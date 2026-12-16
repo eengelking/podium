@@ -77,6 +77,11 @@ import { pinnedMachineName, readOsName, type HostIO } from '../../core/machineHo
 import { OfflineSessions } from '../../core/brainOffline.ts';
 import { hostOfflineFs } from './offlineFs.ts';
 import { MemoryMode, type MemoryHost } from './memoryMode.ts';
+import { findMemoryFolder } from './memoryFolder.ts';
+import { SyncSession, tookSave, type SyncPlace, type SyncSessionHost } from './syncSession.ts';
+import { hostSyncFs, syncHostIO, type SyncEngineSubset } from './syncHost.ts';
+import { hostSyncState } from './syncState.ts';
+import { SYNC_TOOL, syncToolDefinition } from './syncTool.ts';
 import { claudeSettingsPath, resumeWindowFromSettings } from '../../core/resumeWindow.ts';
 import { chooseMachineId, sharedPodiumDir, sharedMachineIdPath, isMachineId, MACHINE_ID_KEY, machineIdPath, machineNamePath, machineInfo, newMachineId, platformRandom, type RandomSource, parseMachineIdFile, trimTrailingSlashes } from '../../core/machine.ts';
 import { brainModeOf, MAIN_LOOP, RECORDING_LIMITS, type ActivityEntry, type BrainMode, type Ask, type Delivery, type DeliveryResult, type MachineInfo, type PeerDelivery, type PeerRequest, type PeerResult, type RecordingGrant, type RespondInfo, type RespondKind, type RespondLevel } from '../../core/protocol.ts';
@@ -129,6 +134,10 @@ const GIT_POLL_MS = 10_000;
 const APP_TITLE_EVERY = 3;
 /** session.end has one ~1.5 s bound for every hook and core together; stay well inside it. */
 const END_FLUSH_MS = 1000;
+/** The courtesy sync of a session's end, made before the final report (the server refuses a sync once that report marks the session done), has this much of `END_FLUSH_MS` at most. The report keeps the rest. */
+const END_COURTESY_MS = 500;
+/** The courtesy sync stops its calls this long before `END_COURTESY_MS` is spent, so its lock on the memory folder is let go of. */
+const END_SYNC_MARGIN_MS = 200;
 const ERRORS_KEPT = 20;
 /** Text read from one watched step before the rest is let through unread: far more than one 300-character entry needs. */
 const STEP_TEXT_MAX = 8000;
@@ -202,6 +211,12 @@ interface Runtime {
     status: () => void;
     /** The engine asks `prompt.section` and `prompt.context` again. */
     invalidate: () => void;
+    /** One call to Podium by the flush timer, giving up after `waitMs` (the sync of the memory files, #1409). */
+    call: (method: 'GET' | 'POST' | 'PUT', path: string, body: unknown, waitMs: number) => Promise<PeerCallOutcome>;
+    /** The memory folder of this session's project, with its files and the reporter's state of it, or null (#1409). */
+    place: () => Promise<SyncPlace | null>;
+    /** Whether `CLAUDE_CODE_DISABLE_AUTO_MEMORY` turns Claude Code's auto memory off. */
+    autoMemoryOff: () => Promise<boolean>;
   };
   /** The flush a tool asked for, waiting to run; null when none waits (`kickFlush`). */
   kick: { cancel: () => void } | null;
@@ -395,8 +410,13 @@ let peerCalls: PeerCall[] = [];
 let peerToolsRegistered = false;
 /** The brain's tools were registered in this load: once the session has reported with the `brain` option on (#1401). */
 let brainToolsRegistered = false;
+let syncToolRegistered = false;
+/** The registration of core's brain tools, which `podium_brain_sync` waits for. */
+let brainRegistering: Promise<void> = Promise.resolve();
 /** `memory` mode in this load (#1430): the load, the search on each prompt and what is done about Claude Code's own memory. Made by `register`. */
 let memoryMode: MemoryMode | null = null;
+/** The sync of the brain with Claude Code's memory files in this load (#1409, SPEC 13.5): at a session's start, by `podium_brain_sync`, after a save and, as a courtesy, at the session's end. Made by `register`. */
+let syncSession: SyncSession | null = null;
 /** The requests seen in this load: each new one is toasted once. */
 let peerRequests = new RequestBook();
 /** The callouts an Admin's reading earned, shown already (#1034). */
@@ -1558,16 +1578,32 @@ function handlePeers($: Engine, r: Runtime): void {
  * so one that stays after the option or the console turns the brain off is refused by the server in words the model reads. With the option off at the start they are never registered.
  */
 function handleBrain($: Engine, r: Runtime): void {
-  if (brainToolsRegistered || !brainOn(r) || r.transport.sent === 0) return;
-  brainToolsRegistered = true;
-  void (async () => {
-    try {
-      for (const def of brainToolDefinitions()) await $.tool.register(def);
-    } catch (err) {
-      brainToolsRegistered = false;
-      record($, 'tool.register', err);
-    }
-  })();
+  if (!brainOn(r) || r.transport.sent === 0) return;
+  if (!brainToolsRegistered) {
+    brainToolsRegistered = true;
+    brainRegistering = (async () => {
+      try {
+        for (const def of brainToolDefinitions()) await $.tool.register(def);
+      } catch (err) {
+        brainToolsRegistered = false;
+        record($, 'tool.register', err);
+      }
+    })();
+  }
+  // `podium_brain_sync` is Claude Code's alone (OpenCode has no memory files) and is offered only in `sync` mode (SPEC 13.7). It is registered in a step and with a flag of its own, so a failure of it is tried again alone and never registers the others a second time.
+  if (opts.brain === 'sync' && !syncToolRegistered) {
+    syncToolRegistered = true;
+    const first = brainRegistering;
+    void (async () => {
+      try {
+        await first; // after the others, so the tools are listed in the same order
+        await $.tool.register(syncToolDefinition());
+      } catch (err) {
+        syncToolRegistered = false;
+        record($, 'tool.register', err);
+      }
+    })();
+  }
 }
 
 /** Whether the brain's tools may run now: the machine's option is on and the session is live. The server judges the rest (the console's switch, the Admin flag, the person). */
@@ -1581,11 +1617,26 @@ async function brainTool($: Engine, name: BrainToolName, e: { agentId?: unknown 
   const io = brainOn(r) ? { sessionId: r.state.id, call: (method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown) => peerCall($, method, path, body) } : null;
   // In `memory` mode a call that cannot reach Podium is answered from the offline copy, and a save waits in the outbox (#1432, SPEC 13.12).
   const offline = r?.offline?.for(r.state.id, r.callOn) ?? null;
-  return runBrainTool(name, e, {
+  let saved = false;
+  const base = io && offline ? { ...io, call: offline.call } : io;
+  // A save that the server took (its reply is the raw one: this is beneath the tool's own handling) is written to its file by a sync, when this session's folder syncs (#1409, SPEC 13.5).
+  const watched = base && name === 'podium_brain_save' ? { ...base, call: async (method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown) => {
+    const out = await base.call(method, path, body);
+    if (tookSave(method, path, out)) saved = true;
+    return out;
+  } } : base;
+  const answer = await runBrainTool(name, e, {
     subagent: fromSubagent(e),
-    io: io && offline ? { ...io, call: offline.call } : io,
+    io: watched,
     off: (prefix) => `${prefix} The brain is off on this machine (the reporter's brain option), or the session has not reported yet.`,
   });
+  if (saved) syncSession?.afterSave();
+  return answer;
+}
+
+/** `podium_brain_sync` (#1409): a sync now, by the session's `SyncSession`. */
+async function syncTool(e: { agentId?: unknown }): Promise<string> {
+  return syncSession ? syncSession.tool(fromSubagent(e)) : 'Not done. The session has not started.';
 }
 
 /** One message or notice, acted on once (responding's dedupe). A message only ever becomes a framed prompt. */
@@ -1899,6 +1950,12 @@ async function start($: Engine, e: { cwd: string; surface: string | null }): Pro
     engine: {
       now: () => engineNow($),
       sleep: (ms) => $.clock.sleep(ms),
+      call: (method, path, body, waitMs) => peerCall($, method, path, body, waitMs),
+      place: () => syncPlace($),
+      autoMemoryOff: async () => {
+        const v = await attempt(() => $.env.get('CLAUDE_CODE_DISABLE_AUTO_MEMORY'), undefined);
+        return typeof v === 'string' && /^(1|true|yes|on)$/i.test(v.trim());
+      },
       surfaces: async () => (await $.session.surfaces()).length,
       tell: (text) => {
         try {
@@ -1971,6 +2028,8 @@ async function start($: Engine, e: { cwd: string; surface: string | null }): Pro
   r.timers.push($.clock.every(BACKGROUND_POLL_MS, () => void refreshBackground($, r)));
   void pollGit($, r);
   showStatus($, r);
+  // The SessionStart hook may have said so before the session was known: the sync of a start or a resume goes now, in the background.
+  syncSession?.launch();
 }
 
 /** A hook carries Claude Code's current `cwd`: take it when the session has moved there, and read git in the new folder at once (#382). */
@@ -1995,6 +2054,12 @@ async function end($: Engine, e: { reason: string; sessionId: string; resume?: {
     const deadline = $.clock.sleep(END_FLUSH_MS, signal ? { signal } : undefined).catch(() => undefined);
     await Promise.race([
       (async () => {
+        // A courtesy sync of the memory files (SPEC 13.5) goes BEFORE the final report, because the server closes the session's sync routes (404) once that report marks it done. It has the first half of the
+        // bound at most, stops its calls shortly before that half is spent so the engine lets go of the folder's lock, and says nothing; a server that does not answer cannot take the report's half. A /clear is no end.
+        if (e.reason !== 'clear' && syncSession) {
+          const half = $.clock.sleep(END_COURTESY_MS, signal ? { signal } : undefined).catch(() => undefined);
+          await Promise.race([syncSession.courtesy(now + END_COURTESY_MS - END_SYNC_MARGIN_MS), half]);
+        }
         await r.transport.idle();
         await flushOnce($, r, now, true);
         await sendRecording($, now);
@@ -2208,6 +2273,47 @@ function memoryHost(): MemoryHost {
   };
 }
 
+// ---- sync with Claude Code's memory files (#1409) -----------------------------------------------
+
+/**
+ * The memory folder of the session's project, the files of a sync over it and the reporter's state of the folder (`~/.podium/brain`), or null when the home or the folder cannot be worked out. It runs on the engine of the hook that
+ * made the session's `rt.engine`, as the timers do, and the engine is never kept (a hook may not assign `$`).
+ */
+async function syncPlace($: Engine): Promise<SyncPlace | null> {
+  const r = rt;
+  const home = (await readHome($)).home;
+  const shared = sharedPodiumDir(home);
+  if (!r || !shared) return null;
+  const io = syncHostIO($ as unknown as SyncEngineSubset);
+  const configDir = await attempt(() => $.env.get('CLAUDE_CONFIG_DIR'), undefined);
+  const root = await findMemoryFolder(io, { configDir, home, cwd: r.state.cwd ?? r.state.projectRoot ?? '', projectRoot: r.state.projectRoot ?? r.state.cwd ?? '' });
+  if (!root) return null;
+  return { root, fs: hostSyncFs(io, () => random().toString(36).slice(2, 10)), state: hostSyncState({ io, dir: `${shared}/brain`, harness: 'claudecode', now: nowMs, random, sleep: (ms) => $.clock.sleep(ms) }) };
+}
+
+/** What `SyncSession` needs of this reporter: the session, a report, one call to Podium, the memory folder with its files and state, a clock, and a way to tell the person. */
+function syncSessionHost(): SyncSessionHost {
+  return {
+    wanted: () => !!rt && opts.brain === 'sync',
+    live: () => !!rt && !rt.state.ended,
+    sessionId: () => rt?.state.id ?? null,
+    reported: () => (rt?.transport.sent ?? 0) > 0,
+    report: async () => {
+      const r = rt;
+      if (!r) return;
+      await r.engine.flush();
+      // A flush that was already running returns at once: wait for its report in short steps.
+      for (let i = 0; i < 20 && r.transport.sent === 0; i++) await r.engine.sleep(100);
+    },
+    call: (method, path, body, waitMs) => (rt ? rt.engine.call(method, path, body, waitMs) : Promise.resolve('unreachable')),
+    place: async () => (rt ? rt.engine.place() : null),
+    autoMemoryOff: async () => (rt ? rt.engine.autoMemoryOff() : false),
+    sleep: (ms) => (rt ? rt.engine.sleep(ms) : Promise.resolve()),
+    now: () => (rt ? rt.engine.now() : Promise.resolve(nowMs())),
+    notify: (text) => rt?.engine.tell(text),
+  };
+}
+
 // ---- registration -------------------------------------------------------------------------------
 
 export const register: Register = (on, rawOptions) => {
@@ -2241,7 +2347,10 @@ export const register: Register = (on, rawOptions) => {
   peerCalls = [];
   peerToolsRegistered = false;
   brainToolsRegistered = false;
+  syncToolRegistered = false;
+  brainRegistering = Promise.resolve();
   memoryMode = new MemoryMode(memoryHost());
+  syncSession = new SyncSession(syncSessionHost());
   peerRequests = new RequestBook();
   adminNoticesSeen = new AdminNoticeSeen();
 
@@ -2530,6 +2639,8 @@ export const register: Register = (on, rawOptions) => {
   for (const name of BRAIN_TOOL_NAMES) {
     on('tool.call', { tool: `mcp__podium-reporter__${name}` }, async ($, e) => ({ result: await brainTool($, name, e as never) })).catch(() => brainFallback);
   }
+  // `podium_brain_sync` (#1409) is Claude Code's alone: it is not in core's list, which OpenCode registers whole.
+  on('tool.call', { tool: `mcp__podium-reporter__${SYNC_TOOL}` }, async (_$, e) => ({ result: await syncTool(e as never) })).catch(() => brainFallback);
 
   on('skill.prompt', async ($, e, next) => {
     seen('skill.prompt', e);
@@ -2588,6 +2699,8 @@ export const register: Register = (on, rawOptions) => {
   on('prompt.section', { name: 'memory' }, async ($, e, next) => {
     seen('prompt.section', e);
     const out = await next(e);
+    // Core's text is null when Claude Code's auto memory is off: then the files a sync writes are not loaded, which the person is told (#1409).
+    syncSession?.nativeMemory(out.text !== null);
     return memoryMode ? memoryMode.section(out) : out;
   }).catch(($, e, next) => next(e));
 
@@ -2612,6 +2725,8 @@ export const register: Register = (on, rawOptions) => {
     if (e.source === 'clear') memoryMode?.reset();
     else if (e.source) memoryMode?.resumed(e.source);
     await movedBy($, e.cwd);
+    // A start or a resume syncs the memory files, in the background (SPEC 13.5; after the hook's own folder is taken); a compaction and a /clear do not.
+    syncSession?.begin(e.source);
     return next(e);
   }).catch(($, e, next) => next(e));
 

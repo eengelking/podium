@@ -62,6 +62,7 @@ say '/podium'; sleep 1; tmux send-keys -t "$T" C-m; sleep 1; tmux capture-pane -
 
 | Capability | Why | Assert |
 |---|---|---|
+| Memory-file sync, `podium_brain_sync` and the sync at a session's start (C32, #1409; #1410 waits for the maintainer's decision) | OpenCode 2.2.5 has no memory files (the spike, #1386), so there is nothing to sync, and the tool is not defined for it | Start with `PODIUM_BRAIN=sync`: no `podium_brain_sync` is offered (the list holds the other brain tools and not this one), a call to `tools.podium_brain_sync` through `execute` finds no such tool, no sync request reaches the server for the session (`server.log` holds none, and once #1411 is merged `GET /api/fleet/respond/brain/imports` lists no entry; that route answers 404 before it, which proves nothing), and nothing is written outside the harness's own folder. |
 | Plan approve, plan feedback | Harness limit: no plan step (`UNSUPPORTED` in `plugin/opencode/answering.ts`) | `accepts` lacks both at every level. Do not answer a made-up ask id: that is `404 unknown ask`, not a refusal. |
 | `/clear` | Harness limit: `capabilities.commands` is `['compact']` | `{"command":"clear"}` returns `422` with a message that the reporter does not take `/clear`. |
 | Typed `reply` in place of a question | Reporter limit (`no-reply-in-place`) | `respond.limits` has `no-reply-in-place`; `{"kind":"reply"}` on a question returns `422 not accepted`. |

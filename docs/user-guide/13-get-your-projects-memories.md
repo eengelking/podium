@@ -78,7 +78,7 @@ have to allow it.
 |---|---|
 | **Read** | Agents search and open your memories and the project's. They cannot save, change, delete, check, vote or flag. |
 | **Read and write** | Agents can also save, change, delete, check, vote and flag, on your own memories. |
-| **Sync** | Agents ask for memories with a tool, while the harness keeps its own memory. The sync of memory files is not built yet. |
+| **Sync** | Agents ask for memories with a tool, while the harness keeps its own memory. In Claude Code the reporter also keeps your memories and the project's memory folder in step, as described below. OpenCode has no memory files, so it does not sync them yet (#1410). |
 | **Memory** | The brain takes the place of the harness's own memory. A session loads summaries of your memories and the project's when it starts, and every prompt you send is searched. |
 
 Changes save as you make them and take effect at the next session.
@@ -102,6 +102,24 @@ decided once, from the session's first report, and the session keeps it for its 
   (see [Directories with no git remote](04-reading-the-console/14-my-reporters.md#directories-with-no-git-remote)). It applies to
   sessions that start after you save it.
 - **A fork** has the same repository name, so it is the same project.
+
+## Sync of memory files in Claude Code
+
+With the machine's option on `sync`, the reporter keeps your own memories of the project and Claude Code's memory folder for it in step.
+It syncs when a session starts or resumes (not after `/compact` or `/clear`), when the agent calls `podium_brain_sync`, after the
+agent saves a memory, and once more as the session ends if there is time. How far it goes is your choice for the machine: at Read it
+only writes files, and it never changes a memory in Podium.
+
+- A memory that changed in Podium is written to its file, and a file you edited becomes a new version of its memory. If both
+  changed, the sync keeps both, leaves your file as it is and waits for you.
+- A first sync, a file that shrank to under half, a file that looks like it holds a secret and a large delete wait for you. They are
+  never sent quietly.
+- You are told what a sync did, in a toast and a line in the transcript. The model is not shown either.
+- Claude Code does not load the files while its auto memory is off. The sync tells you so when that is the case.
+- `[[name]]` in a file becomes a link between memories when it names one memory of the same folder.
+
+The console's side of this (approving a first sync, settling a conflict, choosing what a folder syncs) is not built yet (#1411).
+OpenCode has no memory files, so it does not sync (#1410).
 
 ## Check that it worked
 

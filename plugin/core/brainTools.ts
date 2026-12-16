@@ -35,7 +35,8 @@ export interface BrainTool {
   run: (input: Input, io: BrainToolIo) => Promise<string>;
 }
 
-const SUBAGENT_BRAIN = 'Not done. Only an orchestrator uses the brain tools: they act for the orchestrator, and a note saved from here would carry its name. Ask your orchestrator, or put what you learned in your result.';
+/** What a subagent's call to any brain tool is answered with, `podium_brain_sync` (Claude Code only) included. */
+export const SUBAGENT_BRAIN = 'Not done. Only an orchestrator uses the brain tools: they act for the orchestrator, and a note saved from here would carry its name. Ask your orchestrator, or put what you learned in your result.';
 
 /** What every description says (SPEC 13.7): that project memories exist, and that the feature may be off. */
 const NOTE =
