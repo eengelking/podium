@@ -11,6 +11,6 @@ describe("promise-misuse over the repo", () => {
   for (const tsconfig of ["server/tsconfig.json", "scripts/tsconfig.json"]) {
     it(`finds no Promise used as a value or left floating in ${tsconfig}`, () => {
       expect(scan(join(ROOT, tsconfig), { tests: true }).map(format)).toEqual([]);
-    }, 60_000);
+    }, 300_000); // a type-check of the whole server: well under a minute on a free machine, about 90 s on a shared CI runner
   }
 });
