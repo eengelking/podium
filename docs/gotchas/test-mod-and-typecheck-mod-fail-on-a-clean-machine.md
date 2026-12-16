@@ -12,9 +12,9 @@ order: 44
 
 **You see:** Both commands fail where Claude Code is not installed.
 
-**Why:** Both need Claude Code installed, and CI cannot run them.
+**Why:** Both need Claude Code installed, and CI cannot run them. The type check also reads a `claude-code.d.ts` that the `plugin-authoring` skill writes into the temp folder, so where no session has loaded it the check stops with "No claude-code.d.ts found", and where an older session left one it runs against that older file.
 
-**Do:** Install Claude Code and run them locally when you change the mod.
+**Do:** Install Claude Code and run them locally when you change the mod. Before `npm run typecheck:mod:claudecode`, load the `plugin-authoring` skill in the session (the Skill tool, `skill: "plugin-authoring"`; it writes no mod), then run the check again. A path to a `claude-code.d.ts` can also be passed: `npm run typecheck:mod:claudecode -- <path>`.
 `npm run test:mod:claudecode` builds the plugin with its tests into `.build-test/` and runs `claude plugin test` on that, not on `plugin/claudecode` (see "The reporter will not load from plugin/claudecode").
 
 <!-- nav:start -->
