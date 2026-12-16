@@ -738,9 +738,20 @@ describe('a pin makes a memory (#1515)', () => {
     await pin(w.b.ed, ops, id, { memory: 'me' });
     expect((await w.b.root.delete(ops).set(H).send({})).status).toBe(200);
     const real = w.fleet.brainFor.bind(w.fleet);
-    const gone = vi.spyOn(w.fleet, 'brainFor').mockImplementation((who) => ({ ...real(who), releaseChatSource: async () => Promise.reject(new BrainError('not-found', 'No such memory')) }));
+    const purged = vi.fn(async () => Promise.reject(new BrainError('not-found', 'No such memory')));
+    const gone = vi.spyOn(w.fleet, 'brainFor').mockImplementation((who) => ({ ...real(who), releaseChatSource: purged }));
+    expect(await w.fleet.chat.pins.records.releases(10)).toEqual([expect.objectContaining({ messageId: id, memoryId: expect.any(String) })]);
     expect(await w.fleet.chat.pins.memoryService!.drainReleases()).toBe(1);
+    expect(purged).toHaveBeenCalledTimes(1);
     gone.mockRestore();
     expect((await notices(w.b.ed)).map((n) => n.kind)).toContain('released');
+    // Any other failure stops the drain, and the release waits for the next one.
+    expect((await w.b.ed.post(`${CH}/channels`).set(H).send({ name: 'ops2' })).status).toBe(201);
+    const again = await say(w.b.ed, `${CH}/channels/ops2`, 'Page the lead second.');
+    await pin(w.b.ed, `${CH}/channels/ops2`, again, { memory: 'me' });
+    expect((await w.b.root.delete(`${CH}/channels/ops2`).set(H).send({})).status).toBe(200);
+    vi.spyOn(w.fleet, 'brainFor').mockImplementation((who) => ({ ...real(who), releaseChatSource: async () => Promise.reject(new Error('the disk is gone')) }));
+    await expect(w.fleet.chat.pins.memoryService!.drainReleases()).rejects.toThrow('the disk is gone');
+    expect(await w.fleet.chat.pins.records.releases(10)).toEqual([expect.objectContaining({ messageId: again })]);
   });
 });
