@@ -60,6 +60,16 @@ describe("parseEpic", () => {
     expect([...epic.checked].sort()).toEqual([20, 22, 24]);
     expect([...epic.unchecked].sort()).toEqual([21, 25]);
   });
+  it("reads a long run of blanks in linear time, in a table row and in the checklist (Sonar S8786)", () => {
+    const timed = (body: string) => {
+      const start = performance.now();
+      parseEpic(body);
+      return performance.now() - start;
+    };
+    // The old patterns backtracked over the whole run: about 0.4 s for each of these on a fast machine, and under 1 ms once fixed.
+    expect(timed("|\n|" + " ".repeat(20000) + "x")).toBeLessThan(150);
+    expect(timed(" \n".repeat(20000))).toBeLessThan(150);
+  });
   it("finds nothing in a body with no such table", () => {
     expect(parseEpic("no table\n| a | b |\n|---|---|\n| 1 | 2 |").children).toEqual([]);
   });

@@ -35,7 +35,7 @@ export function parseEpic(body) {
   const lines = String(body).split(/\r?\n/);
   const cells = (l) => l.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
   for (let i = 0; i + 1 < lines.length; i++) {
-    if (!/^\s*\|/.test(lines[i]) || !/^\s*\|[\s:|-]+\|?\s*$/.test(lines[i + 1])) continue;
+    if (!/^\s*\|/.test(lines[i]) || !/^\s*\|[\s:|-]*$/.test(lines[i + 1])) continue;
     const head = cells(lines[i]).map((h) => h.toLowerCase());
     const col = (re) => head.findIndex((h) => re.test(h));
     const issue = col(/^(issue|child)$/);
@@ -61,7 +61,7 @@ export function parseEpic(body) {
   }
   const checked = new Set();
   const unchecked = new Set();
-  for (const m of String(body).matchAll(/^\s*[-*]\s+\[([ xX])\]\s+#(\d+)/gm)) (m[1] === " " ? unchecked : checked).add(Number(m[2]));
+  for (const m of String(body).matchAll(/^[ \t]*[-*][ \t]+\[([ xX])\][ \t]+#(\d+)/gm)) (m[1] === " " ? unchecked : checked).add(Number(m[2]));
   return { children: [...children.values()], checked, unchecked };
 }
 
