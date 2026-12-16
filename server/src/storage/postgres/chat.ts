@@ -11,7 +11,7 @@ import type { AdminReadKind, AdminReadRow, ChannelChange, ChannelMessage, Channe
 import type { PgDb } from './conn.js';
 import { pgGroupChannels } from './groupChannels.js';
 import { pgConversations } from './conversations.js';
-import { NOT_PINNED, dropNoticesOf, dropPinsOf, isPinned, pgChatPinDb } from './chatPins.js';
+import { NOT_KEPT, NOT_PINNED, dropNoticesOf, dropPinsOf, isPinned, pgChatPinDb } from './chatPins.js';
 import { chatPinStoreOver } from '../chatPinStore.js';
 
 const GROUP_COLS = 'id, owner_id, author_kind, author_ref, author_name, text, created_at, issue, project, milestone, reply_to, mentions_json, seq, author_id, edited_at, deleted_at';
@@ -162,7 +162,7 @@ class PgChannel {
 
   /** Retention: a pinned message is kept until it is unpinned (#1036). */
   purge(olderThan: number): Promise<number> {
-    return this.db.run(`DELETE FROM ${this.table} WHERE created_at < ? AND ${NOT_PINNED}`, [olderThan]);
+    return this.db.run(`DELETE FROM ${this.table} WHERE created_at < ? AND ${NOT_KEPT}`, [olderThan, olderThan]);
   }
 }
 

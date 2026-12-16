@@ -27,6 +27,10 @@ export const BRAIN_METHODS = {
   memoryVersions: 'logged',
   memoryVersion: 'logged',
   trashMemory: 'logged',
+  attachPin: 'logged',
+  unpinMemory: 'logged',
+  releaseChatSource: 'logged',
+  assignMemory: 'logged',
   markChecked: 'logged',
   restoreMemory: 'logged',
   flagMemory: 'logged',
@@ -457,6 +461,32 @@ export function auditedBrain(store: BrainStore, log: MemoryLog, who: Toucher): A
       const row = await store.trashMemory(id, by, now, version, reason);
       // Trashing what is in the trash changes nothing: the first delete is the one on record.
       if (was?.state !== 'trashed') note('delete', now, row);
+      return row;
+    },
+    // A chat pin and its memory (#1515): each change of what holds the memory, or who owns it, is on record, and a call that changed nothing is not.
+    async attachPin(id, source, now) {
+      const was = await store.memoryHeader(id);
+      const row = await store.attachPin(id, source, now);
+      if (was?.pinMessage !== row.pinMessage) note('pin', now, row);
+      return row;
+    },
+    async unpinMemory(id, messageId, now) {
+      const was = await store.memoryHeader(id);
+      const row = await store.unpinMemory(id, messageId, now);
+      if (was?.pinMessage !== row.pinMessage) note('unpin', now, row);
+      return row;
+    },
+    async releaseChatSource(id, now) {
+      const was = await store.memoryHeader(id);
+      const row = await store.releaseChatSource(id, now);
+      if (was?.sourceRemovedAt !== row.sourceRemovedAt || was?.pinMessage !== row.pinMessage) note('pin-release', now, row);
+      return row;
+    },
+    async assignMemory(id, toPersonId, now) {
+      const was = await store.memoryHeader(id);
+      const row = await store.assignMemory(id, toPersonId, now);
+      // In the log of the person it was given to, which is where it is from now on.
+      if (was?.ownerId !== row.ownerId) note('pin-assign', now, row);
       return row;
     },
     async markChecked(id, by, now) {

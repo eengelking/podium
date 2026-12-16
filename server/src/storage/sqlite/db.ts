@@ -1689,6 +1689,36 @@ CREATE TABLE brain_shown (
 CREATE INDEX brain_shown_t ON brain_shown(t);`,
     after: fillShown,
   },
+  {
+    version: 88,
+    // A pin makes a memory (#1515, SPEC 13.2, DECISIONS 82). `chat_pins` gets the memory the pin made or the request it waits on, and whether the conversation's members read the memory (`shared`); `chat_pin_notices`
+    // gets what a notice is about (`kind`, `removed` for every row that exists, which is what each was). `chat_unpins` is when a message was last unpinned, so a retention sweep keeps it for a fresh period
+    // counted from the unpin. `chat_pin_releases` keeps a pin whose message went with its conversation, channel or person, when it held a memory or a request, until the server has released the memory and told the
+    // pinner. `brain_memories` gets its source in Chat (the message, its thread, when it was pinned, and when its chat was removed), the message whose pin holds it now (`pin_message`, NULL when nothing pins it),
+    // and the conversation whose current members read it (`share_thread`). Every new column is NULL or its default for a row that exists, which no pin had made, so no row is rewritten and no upgrade case is
+    // needed. The same step is PostgreSQL step 63 and MariaDB step 63.
+    sql: `
+ALTER TABLE chat_pins ADD COLUMN memory_id TEXT;
+ALTER TABLE chat_pins ADD COLUMN request_id TEXT;
+ALTER TABLE chat_pins ADD COLUMN shared INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX chat_pins_request ON chat_pins(request_id);
+CREATE INDEX chat_pins_person ON chat_pins(pinned_by_id, pinned_at, seq);
+ALTER TABLE chat_pin_notices ADD COLUMN kind TEXT NOT NULL DEFAULT 'removed';
+CREATE TABLE chat_unpins (
+  message_id TEXT PRIMARY KEY, unpinned_at INTEGER NOT NULL
+);
+CREATE INDEX chat_unpins_at ON chat_unpins(unpinned_at);
+CREATE TABLE chat_pin_releases (
+  message_id TEXT PRIMARY KEY, thread TEXT NOT NULL, memory_id TEXT, request_id TEXT, pinned_by_id INTEGER, pinned_by_name TEXT NOT NULL
+);
+ALTER TABLE brain_memories ADD COLUMN source_message TEXT;
+ALTER TABLE brain_memories ADD COLUMN source_thread TEXT;
+ALTER TABLE brain_memories ADD COLUMN source_at INTEGER;
+ALTER TABLE brain_memories ADD COLUMN source_removed_at INTEGER;
+ALTER TABLE brain_memories ADD COLUMN pin_message TEXT;
+ALTER TABLE brain_memories ADD COLUMN share_thread TEXT;
+CREATE INDEX brain_memories_share ON brain_memories(share_thread);`,
+  },
 ];
 const storedCost: CostOf = (r) => r.cost_usd;
 

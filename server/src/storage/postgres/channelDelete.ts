@@ -4,6 +4,7 @@ import { CHANNEL_LINE_ACTIONS, NO_PERSON, groupChannelThread } from '../groupCha
 import { DELETE_LAPSE_MS, allApproved, channelNameOf, deleteDetail, deletedGroupName, nameBeforeArchive, resultOf, tallyOf, toDeleteRequest, type DbDeleteAnswer, type DbDeleteRequest } from '../channelDeleteRows.js';
 import { PeopleError, checkTime, type ChannelDeleteRequest, type ChannelDeleteResult } from '../rows.js';
 import { recordTold } from './groupNotices.js';
+import { dropNoticesOf, dropPinsOf } from './chatPins.js';
 import type { PgDb, Param } from './conn.js';
 
 const LINES = CHANNEL_LINE_ACTIONS.map((a) => `'${a}'`).join(', ');
@@ -73,10 +74,9 @@ async function purge(db: PgDb, g: Group, now: number, by: Actor, r: DbDeleteRequ
   const name = deletedGroupName(id);
   // The event is written first, while the group still has its name and the Admins are still read, and it stays.
   await event(db, g, 'deleted', now, by, r, answers);
-  // The pins of its messages, and the notices of its pins removed with who acknowledged them (#1036).
-  await db.run('DELETE FROM chat_pins WHERE message_id IN (SELECT id FROM gchannel_messages WHERE channel_id = ?)', [id]);
-  await db.run('DELETE FROM chat_pin_notice_acks WHERE notice_id IN (SELECT id FROM chat_pin_notices WHERE thread = ?)', [thread]);
-  await db.run('DELETE FROM chat_pin_notices WHERE thread = ?', [thread]);
+  // The pins of its messages, kept as releases when they held a memory or a request (#1515), and the notices of its pins removed with who acknowledged them (#1036).
+  await dropPinsOf(db, 'gchannel_messages', 'channel_id = ?', [id]);
+  await dropNoticesOf(db, thread);
   await db.run('DELETE FROM gchannel_messages WHERE channel_id = ?', [id]);
   await db.run('DELETE FROM gchannel_agents WHERE channel_id = ?', [id]);
   for (const table of ['chat_read_state', 'chat_admin_owed', 'chat_admin_reads']) await db.run(`DELETE FROM ${table} WHERE thread = ?`, [thread]);

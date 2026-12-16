@@ -1391,6 +1391,33 @@ CREATE INDEX IF NOT EXISTS brain_shown_t ON brain_shown(t);
 `),
     after: fillShown,
   },
+  {
+    version: 63,
+    // A pin makes a memory (#1515): the memory or request of a pin and whether its conversation shares it, the kind of a notice, when a message was unpinned, the releases of pins whose chat went, and a memory's
+    // source in Chat, the pin that holds it and the conversation that reads it. See SQLite migration 88. A step that stopped half way runs again: each column, table and index is made only if missing.
+    statements: steps(`
+ALTER TABLE chat_pins ADD COLUMN IF NOT EXISTS memory_id K(36);
+ALTER TABLE chat_pins ADD COLUMN IF NOT EXISTS request_id K(36);
+ALTER TABLE chat_pins ADD COLUMN IF NOT EXISTS shared INT NOT NULL DEFAULT 0;
+CREATE INDEX IF NOT EXISTS chat_pins_request ON chat_pins(request_id);
+CREATE INDEX IF NOT EXISTS chat_pins_person ON chat_pins(pinned_by_id, pinned_at, seq);
+ALTER TABLE chat_pin_notices ADD COLUMN IF NOT EXISTS kind K(16) NOT NULL DEFAULT 'removed';
+CREATE TABLE IF NOT EXISTS chat_unpins (
+  message_id ${ID} PRIMARY KEY, unpinned_at INT NOT NULL
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS chat_unpins_at ON chat_unpins(unpinned_at);
+CREATE TABLE IF NOT EXISTS chat_pin_releases (
+  message_id ${ID} PRIMARY KEY, thread K(255) NOT NULL, memory_id K(36), request_id K(36), pinned_by_id INT, pinned_by_name TXT NOT NULL
+) TABLE_OPTIONS;
+ALTER TABLE brain_memories ADD COLUMN IF NOT EXISTS source_message K(255);
+ALTER TABLE brain_memories ADD COLUMN IF NOT EXISTS source_thread K(255);
+ALTER TABLE brain_memories ADD COLUMN IF NOT EXISTS source_at INT;
+ALTER TABLE brain_memories ADD COLUMN IF NOT EXISTS source_removed_at INT;
+ALTER TABLE brain_memories ADD COLUMN IF NOT EXISTS pin_message K(255);
+ALTER TABLE brain_memories ADD COLUMN IF NOT EXISTS share_thread K(255);
+CREATE INDEX IF NOT EXISTS brain_memories_share ON brain_memories(share_thread);
+`),
+  },
 ];
 
 export const ACTIVITY_STEPS: Step[] = [

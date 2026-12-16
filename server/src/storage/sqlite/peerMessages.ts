@@ -41,7 +41,7 @@ import {
 } from '../../fleet/peerTypes.js';
 import { nameKey } from '../rows.js';
 import { decideChange, overLimitWords } from '../peerEdit.js';
-import { NOT_PINNED, dropPinsOf, inSavepoint, isPinned } from './chatPins.js';
+import { NOT_KEPT, dropPinsOf, inSavepoint, isPinned } from './chatPins.js';
 import { countConversations, type ConversationGroupRow } from '../conversationCounts.js';
 import { headOf, linksOf, pairsOf, toSummary, type SummaryHead } from '../peerSummary.js';
 import { leftOutWhy, listingOf, mayBeLeftOut, onPersonReporter, reachedOf, rightKeys, sameOwnerOn, sortListings } from '../peerReach.js';
@@ -579,7 +579,7 @@ export class PeerMessages implements PeerMessagesApi {
 
   /** Retention of quiet links: a pinned message is kept until it is unpinned (#1036). */
   retain(cutoff: number): number {
-    const r = this.stmt(`DELETE FROM peer_messages WHERE link IN (SELECT link FROM peer_messages GROUP BY link HAVING MAX(sent_at) < ?) AND ${NOT_PINNED}`).run(cutoff);
+    const r = this.stmt(`DELETE FROM peer_messages WHERE link IN (SELECT link FROM peer_messages GROUP BY link HAVING MAX(sent_at) < ?) AND ${NOT_KEPT}`).run(cutoff, cutoff);
     return Number(r.changes);
   }
 

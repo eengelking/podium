@@ -3,7 +3,8 @@ import type { DbProjectNotice, BrainCoreDb, DbEdge, DbFilter, DbRequestFilter, D
 import type { PgDb } from './conn.js';
 
 const MEMORY = `id, kind, owner_id, project_id, type, state, version_id, written_by, written_by_name, approved_by, approved_at, source_memory, source_version, created_at, updated_at, last_used,
-  trashed_at, trashed_by, trashed_by_name, trashed_from, deleted_at, deleted_by, deleted_by_name, delete_reason, rev, last_change, versions_checked_at, checked_at, checked_by, checked_by_name, pinned_at, trash_reason`;
+  trashed_at, trashed_by, trashed_by_name, trashed_from, deleted_at, deleted_by, deleted_by_name, delete_reason, rev, last_change, versions_checked_at, checked_at, checked_by, checked_by_name, pinned_at, trash_reason,
+  source_message, source_thread, source_at, source_removed_at, pin_message, share_thread`;
 const VERSION = 'id, memory_id, parent_id, parent2_id, author_kind, author_id, author_name, asked_by, approved_by, t, hash, type, name, description, body';
 const LOG_COLUMNS = 't, act, memory_id, owner_id, project_id, person_id, agent_id, agent_name, session_id, loaded';
 const VOTE = 'memory_id, person_id, vote_id, agent_id, reason, amount, t';
@@ -39,9 +40,13 @@ const marks = (n: number): string => Array.from({ length: n }, () => '?').join('
 
 /** The WHERE of the memories a reader may read (SPEC 13.3), on `brain_memories` as `m`, and the values it binds: their own personal ones, and the project memories of the projects they are a member of. */
 function scopeWhere(s: DbScope): { sql: string; args: Arg[] } {
-  const own = s.console ? "(m.kind = 'personal' AND m.owner_id = ?)" : `(m.kind = 'personal' AND m.owner_id = ? AND (m.project_id IS NULL${s.project_id === null ? '' : ' OR m.project_id = ?'}))`;
+  const mineOnly = s.console ? "(m.kind = 'personal' AND m.owner_id = ?)" : `(m.kind = 'personal' AND m.owner_id = ? AND (m.project_id IS NULL${s.project_id === null ? '' : ' OR m.project_id = ?'}))`;
   const args: Arg[] = [s.person_id];
   if (!s.console && s.project_id !== null) args.push(s.project_id);
+  // A memory pinned in a person-to-person Direct Message is read by its current members, in the console only (#1515): never by an agent, so never by a session load or a sync.
+  const shared = s.console && s.shared_threads.length > 0;
+  const own = shared ? `(${mineOnly} OR (m.kind = 'personal' AND m.share_thread IN (${marks(s.shared_threads.length)})))` : mineOnly;
+  if (shared) args.push(...s.shared_threads);
   if (s.member_of.length === 0) return { sql: own, args };
   // A hidden memory is read only by those who maintain its project (#1404).
   const mine = s.maintainer_of.length === 0 ? '' : `m.project_id IN (${marks(s.maintainer_of.length)}) OR `;
@@ -79,18 +84,21 @@ export function pgBrainDb(db: PgDb): BrainCoreDb {
   return {
     tx: (fn) => db.tx(fn),
     insertMemoryRow: async (m) =>
-      void (await run(`INSERT INTO brain_memories (${MEMORY}) VALUES (${marks(32)})`, [
+      void (await run(`INSERT INTO brain_memories (${MEMORY}) VALUES (${marks(38)})`, [
         m.id, m.kind, m.owner_id, m.project_id, m.type, m.state, m.version_id, m.written_by, m.written_by_name, m.approved_by, m.approved_at, m.source_memory, m.source_version, m.created_at, m.updated_at,
         m.last_used, m.trashed_at, m.trashed_by, m.trashed_by_name, m.trashed_from, m.deleted_at, m.deleted_by, m.deleted_by_name, m.delete_reason, m.rev, m.last_change, m.versions_checked_at, m.checked_at, m.checked_by, m.checked_by_name, m.pinned_at, m.trash_reason,
+        m.source_message, m.source_thread, m.source_at, m.source_removed_at, m.pin_message, m.share_thread,
       ])),
     updateMemoryRow: async (m) =>
       void (await run(
         `UPDATE brain_memories SET kind = ?, owner_id = ?, project_id = ?, type = ?, state = ?, version_id = ?, written_by = ?, written_by_name = ?, approved_by = ?, approved_at = ?, source_memory = ?, source_version = ?,
           created_at = ?, updated_at = ?, last_used = ?, trashed_at = ?, trashed_by = ?, trashed_by_name = ?, trashed_from = ?, deleted_at = ?, deleted_by = ?, deleted_by_name = ?, delete_reason = ?, rev = ?, last_change = ?,
-          versions_checked_at = ?, checked_at = ?, checked_by = ?, checked_by_name = ?, pinned_at = ?, trash_reason = ? WHERE id = ?`,
+          versions_checked_at = ?, checked_at = ?, checked_by = ?, checked_by_name = ?, pinned_at = ?, trash_reason = ?,
+          source_message = ?, source_thread = ?, source_at = ?, source_removed_at = ?, pin_message = ?, share_thread = ? WHERE id = ?`,
         [
           m.kind, m.owner_id, m.project_id, m.type, m.state, m.version_id, m.written_by, m.written_by_name, m.approved_by, m.approved_at, m.source_memory, m.source_version, m.created_at, m.updated_at, m.last_used,
-          m.trashed_at, m.trashed_by, m.trashed_by_name, m.trashed_from, m.deleted_at, m.deleted_by, m.deleted_by_name, m.delete_reason, m.rev, m.last_change, m.versions_checked_at, m.checked_at, m.checked_by, m.checked_by_name, m.pinned_at, m.trash_reason, m.id,
+          m.trashed_at, m.trashed_by, m.trashed_by_name, m.trashed_from, m.deleted_at, m.deleted_by, m.deleted_by_name, m.delete_reason, m.rev, m.last_change, m.versions_checked_at, m.checked_at, m.checked_by, m.checked_by_name, m.pinned_at, m.trash_reason,
+        m.source_message, m.source_thread, m.source_at, m.source_removed_at, m.pin_message, m.share_thread, m.id,
         ],
       )),
     setLastUsed: async (id, at) => void (await run("UPDATE brain_memories SET last_used = ? WHERE id = ? AND state <> 'deleted'", [at, id])),
@@ -181,9 +189,9 @@ export function pgBrainDb(db: PgDb): BrainCoreDb {
     deleteChangeRows: async (list) => void (await run(`DELETE FROM brain_changes WHERE id IN (${marks(list.length)})`, list)),
     trashedIdsBefore: async (before, limit) => idList(await db.all<{ id: string }>("SELECT id FROM brain_memories WHERE state = 'trashed' AND trashed_at < ? ORDER BY seq LIMIT ?", [before, limit])),
     tombstoneIdsBefore: async (before, limit) => idList(await db.all<{ id: string }>("SELECT id FROM brain_memories WHERE state = 'deleted' AND deleted_at < ? ORDER BY seq LIMIT ?", [before, limit])),
-    personalIdsOf: async (ownerId, limit) => idList(await db.all<{ id: string }>("SELECT id FROM brain_memories WHERE kind = 'personal' AND owner_id = ? AND state <> 'deleted' ORDER BY seq LIMIT ?", [ownerId, limit])),
+    personalIdsOf: async (ownerId, limit) => idList(await db.all<{ id: string }>("SELECT id FROM brain_memories WHERE kind = 'personal' AND owner_id = ? AND state <> 'deleted' AND pin_message IS NULL ORDER BY seq LIMIT ?", [ownerId, limit])),
     orphanedPersonalIds: async (limit) =>
-      idList(await db.all<{ id: string }>("SELECT m.id AS id FROM brain_memories m WHERE m.kind = 'personal' AND m.state <> 'deleted' AND NOT EXISTS (SELECT 1 FROM people p WHERE p.id = m.owner_id) ORDER BY m.seq LIMIT ?", [limit])),
+      idList(await db.all<{ id: string }>("SELECT m.id AS id FROM brain_memories m WHERE m.kind = 'personal' AND m.state <> 'deleted' AND m.pin_message IS NULL AND NOT EXISTS (SELECT 1 FROM people p WHERE p.id = m.owner_id) ORDER BY m.seq LIMIT ?", [limit])),
     versionCheckIds: async (before, limit) =>
       idList(await db.all<{ id: string }>("SELECT m.id AS id FROM brain_memories m WHERE m.state <> 'deleted' AND m.versions_checked_at < ? AND (SELECT COUNT(*) FROM brain_versions v WHERE v.memory_id = m.id) > 1 ORDER BY m.versions_checked_at, m.id LIMIT ?", [before, limit])),
     memoryRowsByIds: (ids) => db.all<DbMemory>(`SELECT ${MEMORY} FROM brain_memories WHERE id IN (${marks(ids.length)}) ORDER BY seq`, ids),

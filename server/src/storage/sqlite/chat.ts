@@ -4,7 +4,7 @@
 import type { DatabaseSync, StatementSync } from 'node:sqlite';
 import type { AsyncLock } from '../lock.js';
 import { conversationsOver } from './conversations.js';
-import { NOT_PINNED, dropNoticesOf, dropPinsOf, isPinned, sqliteChatPinDb } from './chatPins.js';
+import { NOT_KEPT, NOT_PINNED, dropNoticesOf, dropPinsOf, isPinned, sqliteChatPinDb } from './chatPins.js';
 import { chatPinStoreOver } from '../chatPinStore.js';
 import { GroupChannels, groupChannelsApi } from './groupChannels.js';
 import { chunksOf } from '../batches.js';
@@ -162,7 +162,7 @@ class Channel {
 
   /** Retention: a pinned message is kept until it is unpinned (#1036). */
   purge(olderThan: number): number {
-    return Number(this.stmt(`DELETE FROM ${this.table} WHERE created_at < ? AND ${NOT_PINNED}`).run(olderThan).changes);
+    return Number(this.stmt(`DELETE FROM ${this.table} WHERE created_at < ? AND ${NOT_KEPT}`).run(olderThan, olderThan).changes);
   }
 }
 

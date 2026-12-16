@@ -46,7 +46,7 @@ import type { PeerLimits } from '../settings.js';
 import type { AsyncPeerReporterLookup } from '../types.js';
 import { MAX_NOTICES, REPLY_WORDS, cleanNameText, cleanPeerText, decodeCursor, encodeCursor, latestOf, pageSize, roundTripsUsed, settleName, type TripRow } from '../peerText.js';
 import type { PgDb } from './conn.js';
-import { NOT_PINNED, dropPinsOf, isPinned } from './chatPins.js';
+import { NOT_KEPT, dropPinsOf, isPinned } from './chatPins.js';
 
 const RATE_WINDOW_MS = 60_000;
 
@@ -601,7 +601,7 @@ export class PgPeerMessages {
 
   /** Deletes messages on links whose newest message is older than `cutoff`, but a pinned one, which is kept until it is unpinned (#1036). Returns how many. */
   retain(cutoff: number): Promise<number> {
-    return this.db.run(`DELETE FROM peer_messages WHERE link IN (SELECT link FROM peer_messages GROUP BY link HAVING MAX(sent_at) < ?) AND ${NOT_PINNED}`, [cutoff]);
+    return this.db.run(`DELETE FROM peer_messages WHERE link IN (SELECT link FROM peer_messages GROUP BY link HAVING MAX(sent_at) < ?) AND ${NOT_KEPT}`, [cutoff, cutoff]);
   }
 
   // ---- The Chat page (#1034) ---------------------------------------------------------------------------------------

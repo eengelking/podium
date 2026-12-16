@@ -9,7 +9,7 @@ import {
 } from '../groupChannelRows.js';
 import type { ChannelChange, ChannelMessage, ChannelPostInput, GroupChannel, GroupChannelAgent, GroupChannelPage, GroupChannelsApi, MentionState } from '../types.js';
 import type { PgDb } from './conn.js';
-import { NOT_PINNED, isPinned } from './chatPins.js';
+import { NOT_KEPT, isPinned } from './chatPins.js';
 
 /** A current member of a live channel: a person of the group whose token is not revoked. */
 const MEMBER = `SELECT 1 AS x FROM gchannels c JOIN person_groups pg ON pg.group_id = c.id JOIN people p ON p.id = pg.person_id
@@ -201,11 +201,11 @@ class PgGroupChannels {
   }
 
   purge(olderThan: number): Promise<number> {
-    // The cutoff is given twice: for the message's time, and for the last unarchive of its channel (#1494).
+    // The cutoff is given three times: for the message's time, for an unpin that started a fresh period (#1515), and for the last unarchive of its channel (#1494).
     return this.db.run(
-      `DELETE FROM gchannel_messages WHERE created_at < ? AND ${NOT_PINNED}
+      `DELETE FROM gchannel_messages WHERE created_at < ? AND ${NOT_KEPT}
        AND channel_id IN (SELECT id FROM gchannels WHERE archived_at IS NULL AND (unarchived_at IS NULL OR unarchived_at <= ?))`,
-      [olderThan, olderThan],
+      [olderThan, olderThan, olderThan],
     );
   }
 }
