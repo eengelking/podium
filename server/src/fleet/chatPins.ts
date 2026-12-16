@@ -168,6 +168,14 @@ export class ChatPins {
     this.memories = hooks;
   }
 
+  /** The audience that counts the people of a conversation, for a shared pin's chip (#1515); the pins name no audience's store, so the conversations hand it over. */
+  private people: ((conversationId: string) => Promise<number>) | null = null;
+
+  /** Set once, by the conversations, when Chat is made. */
+  countPeopleWith(count: (conversationId: string) => Promise<number>): void {
+    this.people = count;
+  }
+
   /** The memory service, for the request routes that end a request a pin waits on and for the housekeeping that releases pins; null in a test of the pins alone. */
   get memoryService(): PinMemoryHooks | null {
     return this.memories;
@@ -188,10 +196,10 @@ export class ChatPins {
     const counted = new Map<string, number>();
     for (const p of pins) {
       const convo = memoryStateOf(p) === 'shared' && p.thread.startsWith('convo:') ? p.thread.slice('convo:'.length) : null;
-      if (convo === null) continue;
+      if (convo === null || this.people === null) continue;
       let n = counted.get(convo);
       if (n === undefined) {
-        n = ((await this.core.store.conversations.get(convo))?.members ?? []).filter((m) => m.kind === 'person' && m.leftAt === null).length;
+        n = await this.people(convo);
         counted.set(convo, n);
       }
       people.set(p.messageId, n);

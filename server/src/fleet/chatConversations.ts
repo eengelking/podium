@@ -88,7 +88,15 @@ export class ConversationChat {
     private readonly core: ChatCore,
     private readonly reads: AdminReads,
     private readonly pins: ChatPins,
-  ) {}
+  ) {
+    // A shared pin's chip says how many people read it (#1515): this audience counts its own members, and the pins never read its store.
+    pins.countPeopleWith((id) => this.headcount(id));
+  }
+
+  /** How many people are members of a conversation now, for a shared pin's chip; 0 for one that is gone. */
+  private async headcount(id: string): Promise<number> {
+    return ((await this.store.get(id))?.members ?? []).filter((m) => m.kind === 'person' && m.leftAt === null).length;
+  }
 
   private get store() {
     return this.core.store.conversations;
