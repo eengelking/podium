@@ -1882,7 +1882,7 @@ function cmdContext(args) {
 
 // ---------- backup and restore (#1392) ----------
 // A server that starts on an older database migrates it and cannot tell it was restored, so a backup records the release it
-// was taken from and `restore` refuses any other (SPEC 13.9). podiumctl copies files; it never connects to a database.
+// was taken from and `restore` refuses any other (SPEC 13.9). podiumctl copies files and opens no connection of its own to a database; for one it runs it uses that database's own tools inside its container.
 
 /** The record the server writes into its data folder (server/src/versionRecord.ts). */
 const VERSION_FILE = 'server-version.json';
