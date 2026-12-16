@@ -85,6 +85,8 @@ export function ImportPage({ api, rev, now }: { api: SyncApi; rev: number; now: 
   const lists = (uploads ?? []).filter((u) => u.kind === "import");
   // The folder each list is of, for the choice of what to write to it and the size of its index (SPEC 13.5).
   const [folders, setFolders] = useState<SyncFolder[]>([]);
+  // What an approval or a thrown-away list said is the page's, not its card's: the list leaves the page when it is carried out, and the person still reads what happened.
+  const [said, setSaid] = useState("");
   const loadFolders = useCallback(async () => {
     try {
       setFolders((await api.folders()).folders);
@@ -97,6 +99,11 @@ export function ImportPage({ api, rev, now }: { api: SyncApi; rev: number; now: 
   return (
     <>
       <PageHeader title="Import" lead="A folder's first sync. Nothing has happened yet: check the files, then approve what may go up." />
+      {said && (
+        <p className="hint" role="status" data-testid="import-said">
+          {said}
+        </p>
+      )}
       {err && !uploads ? (
         <div className="errbox" role="alert">
           {err}
@@ -106,20 +113,19 @@ export function ImportPage({ api, rev, now }: { api: SyncApi; rev: number; now: 
       ) : lists.length === 0 ? (
         <Blank title="Nothing to import">When you turn Sync on for a machine in My reporters, the first sync of each of its memory folders shows here before anything changes.</Blank>
       ) : (
-        lists.map((u) => <ImportCard key={u.id} u={u} api={api} now={now} reload={reload} folder={folders.find((f) => f.reporterKey === u.reporterKey && f.harness === u.harness && f.folderId === u.folderId)} reloadFolder={reloadFolders} />)
+        lists.map((u) => <ImportCard key={u.id} u={u} api={api} now={now} reload={reload} folder={folders.find((f) => f.reporterKey === u.reporterKey && f.harness === u.harness && f.folderId === u.folderId)} reloadFolder={reloadFolders} onSaid={setSaid} />)
       )}
     </>
   );
 }
 
-function ImportCard({ u, api, now, reload, folder, reloadFolder }: { u: ImportUpload; api: SyncApi; now: number; reload: () => Promise<void>; folder: SyncFolder | undefined; reloadFolder: () => Promise<void> }) {
+function ImportCard({ u, api, now, reload, folder, reloadFolder, onSaid }: { u: ImportUpload; api: SyncApi; now: number; reload: () => Promise<void>; folder: SyncFolder | undefined; reloadFolder: () => Promise<void>; onSaid: (words: string) => void }) {
   const [picked, setPicked] = useState<Set<number>>(() => new Set(u.items.filter((i) => !i.approved && i.scan === null).map((i) => i.pos)));
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
   const [asking, setAsking] = useState<"approve" | "discard" | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const [done, setDone] = useState("");
   const ok = u.items.filter((i) => i.scan === null);
   const blocked = u.items.filter((i) => i.scan !== null);
   const waiting = ok.filter((i) => !i.approved);
@@ -138,7 +144,7 @@ function ImportCard({ u, api, now, reload, folder, reloadFolder }: { u: ImportUp
     try {
       await work();
       setAsking(null);
-      setDone(said);
+      onSaid(said);
       await reload();
     } catch (e) {
       setErr(refusalOf(e));
@@ -209,11 +215,6 @@ function ImportCard({ u, api, now, reload, folder, reloadFolder }: { u: ImportUp
         <div className="errbox" role="alert">
           {err}
         </div>
-      )}
-      {done && (
-        <p className="hint mm-pad" role="status">
-          {done}
-        </p>
       )}
       <div className="tw2">
         <table className="ptab mm-list mm-imp mm-cards" aria-label={`Files from ${folderWords(u)}`}>

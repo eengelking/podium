@@ -75,7 +75,7 @@ describe('Sync in the console', () => {
     cy.request(`${SYNC}/imports`).its('body.uploads.0.items').then((items) => expect(items.map((i) => i.approved)).to.deep.eq([false, false, false]));
     cy.contains('button', 'Approve 1…').click();
     cy.get('[role=alertdialog]').contains('button', 'Approve').click();
-    cy.tid('import-card').should('contain.text', 'Approved 1 file.');
+    cy.tid('import-said').should('contain.text', 'Approved 1 file.');
     cy.request(`${SYNC}/imports`).its('body.uploads.0.items').then((items) => expect(items.map((i) => i.approved)).to.deep.eq([true, false, false]));
   });
 
@@ -141,7 +141,8 @@ describe('Sync in the console', () => {
     });
     cy.tid('folders').contains('tr', 'The alex memory folder').contains('button', 'Pinned only').click().should('have.attr', 'aria-pressed', 'true');
     plan('e2e-f-1', 'The alex memory folder').its('body.settings.pinnedOnly').should('eq', true);
-    cy.request(`${SYNC}/folders`).its('body.folders.0').should((f) => expect(f).to.include({ label: 'The alex memory folder', state: 'ok', includeGlobal: true, pinnedOnly: true }));
+    // The first sync listed in an earlier test is a folder of its own; this one is found by its id.
+    cy.request(`${SYNC}/folders`).its('body.folders').should((fs) => expect(fs.find((f) => f.folderId === 'e2e-f-1')).to.include({ label: 'The alex memory folder', state: 'ok', includeGlobal: true, pinnedOnly: true }));
   });
 
   it('shows a folder that moved, re-links it to the folder it is now after asking, and the new folder takes over its state', () => {
@@ -158,15 +159,17 @@ describe('Sync in the console', () => {
     cy.get('body').type('{esc}');
     cy.tid('relink-ask').should('not.exist');
     cy.get('[role=dialog]').should('exist');
-    cy.request(`${SYNC}/folders`).its('body.folders').should('have.length', 2);
+    cy.request(`${SYNC}/folders`).its('body.folders').should((fs) => expect(fs.map((f) => f.folderId).sort()).to.deep.eq(['e2e-f-1', 'e2e-f-2', 'e2e-folder-1']));
     cy.tid('folders').contains('tr', 'The alex memory folder').contains('button', 'Re-link…').click();
+    // The machine has another folder from an earlier test, so the one it is now is chosen and not left to the first in the list.
+    cy.get('#rl').select('The alex-new memory folder (0 files)');
     cy.tid('relink-ask').contains('button', 'Re-link').click();
     cy.get('[role=dialog]').should('contain.text', 'Folder re-linked.');
     cy.tid('folders').contains('The alex memory folder').should('not.exist');
     // The new folder takes the old one's choices, and its first plan is the order to take over its state.
     cy.request(`${SYNC}/folders`).its('body.folders').should((fs) => {
-      expect(fs).to.have.length(1);
-      expect(fs[0]).to.include({ folderId: 'e2e-f-2', includeGlobal: true, pinnedOnly: true });
+      expect(fs.map((f) => f.folderId).sort()).to.deep.eq(['e2e-f-2', 'e2e-folder-1']);
+      expect(fs.find((f) => f.folderId === 'e2e-f-2')).to.include({ includeGlobal: true, pinnedOnly: true });
     });
     plan('e2e-f-2', 'The alex-new memory folder').then((res) => {
       expect(res.status).to.eq(200);
@@ -233,7 +236,8 @@ describe('Sync in the console', () => {
     cy.contains('button', 'Approve 1…').click();
     cy.get('[role=alertdialog]').should('contain.text', 'a memory of yours now');
     cy.get('[role=alertdialog]').contains('button', 'Approve').click();
-    cy.tid('import-card').should('contain.text', 'They are memories of yours now.');
+    // The list is carried out and leaves the page; what was said stays.
+    cy.tid('import-said').should('contain.text', 'They are memories of yours now.');
     cy.request(`${brain}/memories?project=global`).its('body.rows').should((rows) => expect(rows.map((r) => r.name)).to.include('prefer-tabs'));
   });
 });
