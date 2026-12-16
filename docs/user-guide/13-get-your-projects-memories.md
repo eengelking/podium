@@ -14,6 +14,10 @@ you have read [Set it up](02-set-it-up.md). A certificate and an install alone g
 Memory mode works in Claude Code and in OpenCode. They differ in two places: how you allow the brain on the machine (step 4) and native
 memory, which Claude Code has and OpenCode does not (step 5).
 
+**OpenCode does not ship with a memory of its own, and Podium gives it one.** With the brain on, an OpenCode session loads your memories and
+the project's when it starts, finds the ones that match each prompt, and, with Read and write access, can save new ones, all kept on the Podium server so that they
+survive a restart and are the same in Claude Code and on another machine.
+
 ## What each person does
 
 | Who | Step |
@@ -135,7 +139,8 @@ started in a folder that finds the project.
 
 ## What differs in OpenCode
 
-- **Native memory:** none, so step 5 does not apply.
+- **Native memory:** none. OpenCode 2.2.5 does not ship with one, so Podium's memory is the only memory an OpenCode session has, and step 5
+  does not apply.
 - **Where the summaries go:** in a message of their own ahead of your prompt, not in the instructions, and the same text on every
   request of a turn.
 - **Limits:** the same as Claude Code. About 25 KB load, at most five matches, a 5 second budget for a turn's first memory work, and a
