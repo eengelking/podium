@@ -68,8 +68,15 @@ describe('chat: pins in General', () => {
     cy.openConsole('#/me/memories/global');
     cy.tid('memory-source').should('have.text', 'Pinned in General');
     cy.contains('a.mm-open', FIRST).click();
-    cy.tid('memory-delete').should('have.attr', 'aria-disabled', 'true').and('have.attr', 'title', 'This memory is pinned in General. Unpin the message to delete the memory.');
-    cy.contains('.kv', 'A pinned message in General').should('exist');
+    // Delete is off, with its reason in words beside it and read with it.
+    cy.tid('memory-delete').should('have.attr', 'aria-disabled', 'true').and('have.attr', 'aria-describedby', 'mm-del-why').and('not.have.attr', 'title');
+    cy.tid('memory-delete-why').should('be.visible').and('have.text', 'This memory is pinned in General. Unpin the message to delete the memory.');
+    // The board's Source panel: where, who pinned it and when, and a way back to the message.
+    cy.tid('memory-source-panel').should('contain.text', 'A pinned message in General').and('contain.text', 'Pinned byYou, ').find('h2').should('have.text', 'Source');
+    cy.tid('memory-open-message').should('have.text', 'Open the message').click();
+    cy.location('hash').should('match', /^#\/chat\?thread=/);
+    cy.tid('chat-thread').should('exist');
+    cy.contains('[role=status]', 'Opened General at its newest messages').should('exist');
   });
 
   it('shows every pin in the Pinned tab of the right panel, and closes the panel with its X', () => {

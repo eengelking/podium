@@ -1,7 +1,7 @@
 // What My memories' pages share (#1402, SPEC 13.8): where the page is (its address), how long ago things were, the badges, and one hook that asks the gated routes again when the stream's content-free `brain` counter moves,
 // at most once a second. Nothing here holds the text of a memory.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { IconX } from "./components/Icons";
+import { IconInfo, IconX } from "./components/Icons";
 import { Tip } from "./components/Tip";
 import { whenOf } from "./recordLines";
 import { RespondError, type MemoryListRow } from "./respondApi";
@@ -132,6 +132,16 @@ const flagTip = (by: { person: string; at: number }[]): string => `Flagged by ${
  * State is a shape, a word and a colour, never colour alone. A flagged project memory says how many different people flagged it when the server told how many (#1404): a member reads the count and
  * nothing else, and a maintainer, who is sent the names, gets them on hover and on focus (the app's Tip, which Escape closes). A memory held back by the flags says Hidden and the count.
  */
+/** A memory whose chat was removed (#1515): one badge for the list's Source cell and the page's Source panel, as the board draws it, an info shape, the words and the off colour. */
+export function ChatRemovedBadge() {
+  return (
+    <span className="badge off" data-testid="memory-chat-removed">
+      <IconInfo />
+      Chat removed
+    </span>
+  );
+}
+
 export function StateBadge({ state, flaggers, hidden, flaggedBy }: { state: MemoryListRow["state"]; flaggers?: number; hidden?: boolean; flaggedBy?: { person: string; at: number }[] }): ReactNode {
   if (state === "flagged" || hidden === true) {
     const count = flaggers === undefined ? "Flagged" : `${flaggers} Flagged`;

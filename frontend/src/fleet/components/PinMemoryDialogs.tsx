@@ -5,8 +5,8 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { PinMemoryInfo, UnpinChoice } from "../chatData";
 import { memoriesApi, RespondError, type MemoryOverview } from "../respondApi";
 import { Modal } from "./Modal";
-// The dialogs draw with the page styles of the console's other memory dialogs (.kv), as MemoryPage's do.
-import "../admin/admin.css";
+// The dialogs draw their facts with `.kv` inside `wrapClass="adminv"`, from the memory pages' stylesheet that holds `:is(.adminv, .sg-adm) .kv`, never the Admin pages' own.
+import "../myMemories.css";
 
 /** The value of Just me in the project picker. */
 const JUST_ME = "me";

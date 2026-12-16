@@ -48,11 +48,17 @@ const ACT: Record<string, string> = {
   delete: "Deleted",
   purge: "Purged",
   open: "Opened",
-  // A pin makes a memory (#1515): the pin, the unpin, a release when the chat went, and an Admin's assignment to another person.
-  pin: "Pinned",
-  unpin: "Unpinned",
-  "pin-release": "Released the pin of",
-  "pin-assign": "Assigned the pin of",
+};
+
+/**
+ * What a pin did to a memory (#1515), in the board's words for the memory log: the pin, the unpin, a release when the chat went, and an Admin's assignment to another person. One list, for a memory's History
+ * and for a project's record.
+ */
+export const PIN_ACT_WORDS: Record<string, string> = {
+  pin: "Pinned in chat",
+  unpin: "Pin removed",
+  "pin-release": "Pin released because the chat was removed",
+  "pin-assign": "Pin assigned to another person",
 };
 
 /** Who did it and what happened, for one line, in the mockup's words. A line of a kind this page does not know is said plainly, never hidden. */
@@ -62,6 +68,8 @@ export function wordsOf(r: Row, project: string): Words {
     const who = r.personName ?? r.agentName ?? "An agent";
     if (r.act === "search") return { who, what: `Searched ${project}'s memories` };
     if (r.act === "session-load") return { who, what: `Was shown ${project}'s memories` };
+    const pinned = PIN_ACT_WORDS[r.act];
+    if (pinned) return { who, what: `${pinned}: the memory ${r.memoryId ?? ""}`.trim() };
     return { who, what: `${ACT[r.act] ?? `Touched (${r.act})`} the memory ${r.memoryId ?? ""}`.trim() };
   }
   const person = r.personName ?? GONE;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chatHash, chatWith, fleetHash, openIn, redirectFor, routeFor, replayHash, replayIn } from "./route";
+import { chatHash, chatThreadHash, chatThreadIn, chatThreadOf, chatWith, fleetHash, openIn, redirectFor, routeFor, replayHash, replayIn } from "./route";
 
 describe("routeFor", () => {
   it("opens the history view for #/history, with or without a query", () => {
@@ -109,5 +109,24 @@ describe("the address of a chat with one orchestrator (#1067)", () => {
     const odd = "a b&c=d/é";
     expect(chatWith(chatHash(odd))).toBe(odd);
     expect(routeFor(chatHash(odd))).toBe("chat");
+  });
+});
+
+describe("a conversation by its thread in the address (#1515)", () => {
+  it("builds the address a memory's Open the message uses, and reads back its thread, time and place", () => {
+    const hash = chatThreadHash("dm:person:4|s-rc", 1_800_000_000_000, "release-cutter, your agent");
+    expect(routeFor(hash)).toBe("chat");
+    const q = chatThreadIn(hash);
+    expect(chatThreadOf(q)).toEqual({ thread: "dm:person:4|s-rc", at: 1_800_000_000_000, name: "release-cutter, your agent" });
+    // The same address gives the same string, so the memoized Chat page sees no change on a tick.
+    expect(chatThreadIn(hash)).toBe(q);
+  });
+  it("is nothing for another address, a chat address with no thread, and a broken time or no name", () => {
+    expect(chatThreadIn("#/me/memories")).toBeNull();
+    expect(chatThreadIn("#/chat")).toBeNull();
+    expect(chatThreadIn("#/chat?with=s1")).toBeNull();
+    expect(chatThreadOf(null)).toBeNull();
+    expect(chatThreadOf("at=5")).toBeNull();
+    expect(chatThreadOf("thread=public&at=x")).toEqual({ thread: "public", at: 0, name: "the conversation" });
   });
 });

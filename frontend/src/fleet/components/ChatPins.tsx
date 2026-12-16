@@ -7,6 +7,7 @@ import { onDay, type ChatApi, type PinItem, type PinMark, type PinMemoryInfo, ty
 import { PinChooseDialog, UnpinDialog, asksForProject, unpinAsks } from "./PinMemoryDialogs";
 import { RespondError } from "../respondApi";
 import { ChPin, NOT_YOUR_PIN, type PinChoice } from "./ChatMenu";
+import { IconClock } from "./Icons";
 import { PageNav } from "./PageNav";
 import { fail } from "./useThreadEditing";
 
@@ -46,19 +47,34 @@ export function pinnedOf(v: unknown): { author: string; text: string } | null {
   return null;
 }
 
-/** The words of what a pin holds (#1515), for the chip beside a pinned message and a pinned row: the project by name where there is one, as the accepted board draws it. */
-function memoryWords(state: Exclude<PinMemoryState, null>, project: string | null | undefined): string {
-  if (state === "shared") return "Shared memory";
-  if (state === "request") return project ? `Waiting for ${project}'s maintainers` : "Waiting for a project's maintainers";
+/** The words of what a pin holds (#1515), as the accepted board draws them: the project by name where there is one, and how many people read a shared one. */
+function memoryWords(state: "memory" | "shared", project: string | null | undefined, people: number | null | undefined): string {
+  if (state === "shared") return typeof people === "number" ? `Shared memory, ${people} ${people === 1 ? "person" : "people"}` : "Shared memory";
   return project ? `${project} memory` : "Personal memory";
 }
 
-/** The chip that says what a pin holds (#1515): a memory, one the conversation's members read, or a request a project's maintainers decide. Nothing for a pin from before #1515. */
-export function PinMemoryChip({ state, project }: { state: PinMemoryState | undefined; project?: string | null }) {
+/**
+ * What a pin holds (#1515): a memory, one the conversation's members read, or a request a project's maintainers decide. Nothing for a pin from before #1515. A request that waits is a state, so in a
+ * pinned row (the strip, the Pinned list) it is the board's badge, a clock and the words "Waiting for <project>'s maintainers"; beside the message it is the short chip "Waiting for <project>".
+ */
+export function PinMemoryChip({ state, project, people, row = false }: { state: PinMemoryState | undefined; project?: string | null; people?: number | null; row?: boolean }) {
   if (!state) return null;
+  if (state === "request") {
+    const who = project ?? "a project";
+    return row ? (
+      <span className="badge soon" data-testid="chat-pin-memory">
+        <IconClock />
+        Waiting for {project ? `${project}'s` : "a project's"} maintainers
+      </span>
+    ) : (
+      <span className="chip" data-testid="chat-pin-memory">
+        Waiting for {who}
+      </span>
+    );
+  }
   return (
     <span className="chip" data-testid="chat-pin-memory">
-      {memoryWords(state, project)}
+      {memoryWords(state, project, people)}
     </span>
   );
 }
@@ -69,7 +85,7 @@ export function PinBy({ pin }: { pin: PinMark }) {
     <span className="pn-by" data-testid="chat-pinned-by" title={`Pinned ${onDay(pin.at)}`}>
       <ChPin />
       <span>Pinned by {pin.byName}</span>
-      <PinMemoryChip state={pin.memory} project={pin.project} />
+      <PinMemoryChip state={pin.memory} project={pin.project} people={pin.people} />
     </span>
   );
 }
@@ -295,7 +311,7 @@ export function ChatPinStrip(p: { label: string; items: PinItem<unknown>[]; tota
             <span className="t">
               <RowText it={it} />
               <span>
-                {metaOf(it)} <PinMemoryChip state={it.memory} project={it.project} />
+                {metaOf(it)} <PinMemoryChip state={it.memory} project={it.project} people={it.people} row />
               </span>
             </span>
             <UnpinButton it={it} me={p.me} busy={p.busy === it.messageId} onUnpin={p.onUnpin} onBlocked={p.onBlocked} />
@@ -341,7 +357,7 @@ export function ChatPinnedView(p: { api: ChatApi; place: PinPlace; rev: number; 
                 <span className="ch-mem-t pn-row">
                   <RowText it={it} />
                   <span>
-                    {metaOf(it)} <PinMemoryChip state={it.memory} project={it.project} />
+                    {metaOf(it)} <PinMemoryChip state={it.memory} project={it.project} people={it.people} row />
                   </span>
                 </span>
                 <UnpinButton it={it} me={p.me} busy={p.busy === it.messageId} onUnpin={p.onUnpin} onBlocked={p.onBlocked} />

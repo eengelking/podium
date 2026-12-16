@@ -37,11 +37,22 @@ describe("where a pin asks (#1515)", () => {
   it("says what a pin holds in its chip, and nothing for a pin from before", () => {
     const { container, rerender } = render(<PinMemoryChip state="shared" />);
     expect(container).toHaveTextContent("Shared memory");
+    // How many people read a shared one, as the board's "Shared memory, 2 people".
+    rerender(<PinMemoryChip state="shared" people={2} />);
+    expect(container).toHaveTextContent(/^Shared memory, 2 people$/);
+    rerender(<PinMemoryChip state="shared" people={1} />);
+    expect(container).toHaveTextContent(/^Shared memory, 1 person$/);
+    // A request that waits: beside the message, the short chip; in a pinned row, the board's badge with a clock.
     rerender(<PinMemoryChip state="request" />);
-    expect(container).toHaveTextContent("Waiting for a project's maintainers");
-    // The project by name, as the accepted board draws it (#1515).
+    expect(container).toHaveTextContent(/^Waiting for a project$/);
+    expect(container.querySelector(".chip")).not.toBeNull();
     rerender(<PinMemoryChip state="request" project="garden-api" />);
+    expect(container).toHaveTextContent(/^Waiting for garden-api$/);
+    rerender(<PinMemoryChip state="request" project="garden-api" row />);
     expect(container).toHaveTextContent("Waiting for garden-api's maintainers");
+    expect(container.querySelector(".badge.soon svg")).not.toBeNull();
+    rerender(<PinMemoryChip state="request" row />);
+    expect(container).toHaveTextContent("Waiting for a project's maintainers");
     rerender(<PinMemoryChip state="memory" project="garden-api" />);
     expect(container).toHaveTextContent("garden-api memory");
     rerender(<PinMemoryChip state="memory" project={null} />);
@@ -139,6 +150,8 @@ describe("Admin > People, the pins of people who left (#1515)", () => {
     await flush();
     expect(screen.getByTestId("admin-departed-pins")).toHaveTextContent("BorisDeleted3 pins, with 2 memories");
     fireEvent.click(screen.getByRole("button", { name: "Assign…" }));
+    // A server that names no places: the counts alone.
+    expect(screen.getByTestId("admin-departed-pins-where")).toHaveTextContent(/^Pins held3, with 2 memories$/);
     fireEvent.click(screen.getByTestId("admin-departed-pins-assign"));
     expect(assignPins).not.toHaveBeenCalled();
     fireEvent.change(screen.getByRole("combobox", { name: "Assign to" }), { target: { value: "i" } });
@@ -156,6 +169,38 @@ describe("Admin > People, the pins of people who left (#1515)", () => {
     await flush();
     expect(assignPins).toHaveBeenCalledWith(7, 2);
     expect(screen.getByRole("status")).toHaveTextContent("Gave 3 pins and 2 memories of Boris to Ines. Ines and every Admin were told.");
+  });
+
+  it("names where the pins are as the board does, only the places this Admin reads, and counts the rest (#1647)", async () => {
+    const places = [{ name: "data-ml", kind: "group" as const }, { name: "release-notes", kind: "public" as const }];
+    const people = [{ personId: 7, name: "Boris", why: "left" as const, pins: 3, memories: 3, places, elsewhere: 1 }];
+    const pick = vi.fn(async () => ({ total: 2, rows: [{ id: 2, name: "Ines", canRead: true, cannot: [], cannotElsewhere: 0 }, { id: 3, name: "Priya", canRead: false, cannot: ["data-ml"], cannotElsewhere: 2 }] })) as unknown as AdminApi;
+    render(<DepartedPins api={{ departedPinners: vi.fn(async () => ({ ok: true as const, people })), assignPins: vi.fn(), pinRecipientsPath: PATH }} pick={pick} />);
+    await flush();
+    fireEvent.click(screen.getByRole("button", { name: "Assign…" }));
+    expect(screen.getByTestId("admin-departed-pins-where")).toHaveTextContent("Pins held3, with 3 memoriesIndata-ml (private group channel), release-notes (public channel), a place you do not read");
+    fireEvent.change(screen.getByRole("combobox", { name: "Assign to" }), { target: { value: "i" } });
+    await flush();
+    expect(screen.getByRole("option", { name: /Ines/ })).toHaveTextContent("Can read data-ml, release-notes and a place you do not read");
+    expect(screen.getByRole("option", { name: /Priya/ })).toHaveTextContent("Cannot read data-ml and 2 places you do not read");
+  });
+
+  it("says only how many places when this Admin reads none of them, and a place that is gone", async () => {
+    const people = [
+      { personId: 7, name: "Boris", why: "left" as const, pins: 1, memories: 1, places: [], elsewhere: 2 },
+      { personId: 8, name: "Kim", why: "deleted" as const, pins: 1, memories: 1, places: [{ name: "your conversation with Ed", kind: "conversation" as const }], elsewhere: 0 },
+    ];
+    const pick = vi.fn(async () => ({ total: 1, rows: [{ id: 2, name: "Ines", canRead: true, cannot: [], cannotElsewhere: 0 }] })) as unknown as AdminApi;
+    render(<DepartedPins api={{ departedPinners: vi.fn(async () => ({ ok: true as const, people })), assignPins: vi.fn(), pinRecipientsPath: PATH }} pick={pick} />);
+    await flush();
+    fireEvent.click(screen.getAllByRole("button", { name: "Assign…" })[0]!);
+    expect(screen.getByTestId("admin-departed-pins-where")).toHaveTextContent("In2 places you do not read");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(screen.getAllByRole("button", { name: "Assign…" })[1]!);
+    expect(screen.getByTestId("admin-departed-pins-where")).toHaveTextContent("Inyour conversation with Ed");
+    fireEvent.change(screen.getByRole("combobox", { name: "Assign to" }), { target: { value: "i" } });
+    await flush();
+    expect(screen.getByRole("option", { name: /Ines/ })).toHaveTextContent("Can read your conversation with Ed");
   });
 
   it("keeps the dialog open with the server's words when the assignment is refused, and says when the search fails", async () => {

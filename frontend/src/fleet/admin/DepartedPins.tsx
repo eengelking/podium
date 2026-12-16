@@ -2,7 +2,7 @@
 // still hold pins, and each pin keeps its memory locked. An Admin gives them to another person, found by name among everyone (not only the page of people in view); a person who cannot read where the pins are is
 // listed off, with the reason. Every Admin and the person given them are told; the Admin log has who, whose, to whom and how many. Counts and names only: no message or memory text is shown.
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { chatApi, type DepartedPinner, type PinRecipient } from "../chatData";
+import { chatApi, type DepartedPinner, type PinPlaceName, type PinRecipient } from "../chatData";
 import { Modal } from "../components/Modal";
 import { call, RespondError } from "../respondApi";
 import type { AdminApi } from "./adminApi";
@@ -86,6 +86,30 @@ export function DepartedPins(p: { api?: Api; pick?: AdminApi }) {
 }
 
 /** Choose who takes a departed person's pins, by searching everyone. A pin and its memory move together; every Admin and the person who takes them are told. */
+/** "a", "a and b", "a, b and c". */
+const andList = (xs: readonly string[]): string => (xs.length < 2 ? (xs[0] ?? "") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
+/** Places the Admin does not read, by count only (#1647). */
+const unread = (n: number): string[] => (n === 0 ? [] : [n === 1 ? "a place you do not read" : `${n} places you do not read`]);
+const placeWords = (x: PinPlaceName): string => (x.kind === "public" ? `${x.name} (public channel)` : x.kind === "group" ? `${x.name} (private group channel)` : x.name);
+
+/** Where the pins are, as the board's "data-ml (private group channel), release-notes (public channel)": by name only the places this Admin reads (#1647), and how many others. */
+function inWords(from: DepartedPinner): string | null {
+  if (!from.places) return null;
+  return [...from.places.map(placeWords), ...unread(from.elsewhere ?? 0)].join(", ");
+}
+
+/** A person who reads every place, as the board's "Can read data-ml and release-notes". */
+function canReadWords(from: DepartedPinner): string {
+  const all = [...(from.places ?? []).map((x) => x.name), ...unread(from.elsewhere ?? 0)];
+  return all.length === 0 ? "Can read where these pins are" : `Can read ${andList(all)}`;
+}
+
+/** A person who cannot take them, as the board's "Cannot read data-ml". */
+function cannotWords(r: PinRecipient): string {
+  const all = [...(r.cannot ?? []), ...unread(r.cannotElsewhere ?? 0)];
+  return all.length === 0 ? "Cannot read a conversation these pins are in" : `Cannot read ${andList(all)}`;
+}
+
 function AssignPinsDialog(p: {
   from: DepartedPinner;
   path: string;
@@ -115,9 +139,21 @@ function AssignPinsDialog(p: {
   return (
     <Modal titleId={titleId} title={`Assign ${p.from.name}'s pins`} onClose={p.onClose} className="sm" wrapClass="adminv" initialFocus={cancel}>
       <div className="sbody">
-        <p>
-          {p.from.name} holds {plural(p.from.pins, "pin", "pins")}, with {plural(p.from.memories, "memory", "memories")}. Choose who takes them. A pin and its memory move together. No message text is shown here.
-        </p>
+        <p>{p.from.name} held pins that are still locked. Choose who takes them. A pin and its memory move together. No message text is shown here.</p>
+        <dl className="kv" data-testid="admin-departed-pins-where">
+          <div className="kvrow">
+            <dt>Pins held</dt>
+            <dd>
+              {p.from.pins}, with {plural(p.from.memories, "memory", "memories")}
+            </dd>
+          </div>
+          {inWords(p.from) !== null && (
+            <div className="kvrow">
+              <dt>In</dt>
+              <dd>{inWords(p.from)}</dd>
+            </div>
+          )}
+        </dl>
         <div data-testid="admin-departed-pins-to">
           <SearchPick<PinRecipient>
             api={p.pick}
@@ -126,7 +162,7 @@ function AssignPinsDialog(p: {
             one="person"
             many="people"
             path={p.path}
-            option={(r) => ({ key: r.id, name: r.name, sub: r.canRead ? "Reads where these pins are" : "", off: r.canRead ? "" : "Cannot read a conversation these pins are in" })}
+            option={(r) => ({ key: r.id, name: r.name, sub: r.canRead ? canReadWords(p.from) : "", off: r.canRead ? "" : cannotWords(r) })}
             onPick={(r) => {
               setPerson(r);
               setErr("");

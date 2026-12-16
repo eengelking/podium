@@ -50,6 +50,8 @@ export interface PinMark {
   memory?: PinMemoryState;
   /** The project of a project memory or of the request the pin waits on, by its shown name (#1515); null or absent otherwise. */
   project?: string | null;
+  /** For a shared memory, how many people are in the conversation and read it (#1515); null or absent otherwise. */
+  people?: number | null;
 }
 
 /** What a pin holds (#1515). Never the memory itself. */
@@ -72,20 +74,30 @@ export type UnpinOutcome = "kept" | "deleted" | "asked" | "withdrawn" | "pin-onl
 /** The pinner's choice for the memory on an unpin: keep it, delete it, or ask a project's maintainers to remove it. */
 export type UnpinChoice = "keep" | "delete" | "ask";
 
-/** A person who left with pins standing (#1515), for an Admin. Counts only. */
-/** A person a departed person's pins may go to (#1515), and whether they read every conversation the pins are in. */
+/** A person a departed person's pins may go to (#1515), and whether they read every conversation the pins are in; the places they cannot read, by name among those the Admin reads, and how many others (#1647). */
 export interface PinRecipient {
   id: number;
   name: string;
   canRead: boolean;
+  cannot?: string[];
+  cannotElsewhere?: number;
 }
 
+/** A place pins are in, by its name and kind (#1515). */
+export interface PinPlaceName {
+  name: string;
+  kind: "public" | "group" | "conversation";
+}
+
+/** A person who left with pins standing (#1515), for an Admin: counts, and the places the pins are in that this Admin reads, by name, with how many others (#1647). */
 export interface DepartedPinner {
   personId: number;
   name: string;
   why: "deleted" | "left";
   pins: number;
   memories: number;
+  places?: PinPlaceName[];
+  elsewhere?: number;
 }
 
 /** One row of the Pinned list or the strip: the pin and its message as the conversation's own read shows it, or null when the message is gone. */
@@ -97,6 +109,8 @@ export interface PinItem<V> {
   memory?: PinMemoryState;
   /** The project the pin names (#1515); absent from an older server. */
   project?: string | null;
+  /** For a shared memory, how many people read it (#1515); absent from an older server. */
+  people?: number | null;
   message: V | null;
 }
 

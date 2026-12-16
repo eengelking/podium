@@ -10,7 +10,7 @@ import { IconPin } from "./components/Icons";
 import { ProjectLogButton } from "./ProjectLog";
 import { AskToMaintain, HeldLine, NoMaintainerBar, RequestsLink, useProjectState } from "./ProjectState";
 import { AlertLines, type AlertLine } from "./recordLines";
-import { agoOf, hashOf, plural, refusalOf, ScopeBadge, StateBadge, useLive, Weight } from "./memoriesView";
+import { agoOf, ChatRemovedBadge, hashOf, plural, refusalOf, ScopeBadge, StateBadge, useLive, Weight } from "./memoriesView";
 import type { AccessNoticesApi, MemoriesApi, MemoryFilters, MemoryListRow, RequestsApi } from "./respondApi";
 
 export interface ProjectInfo {
@@ -19,11 +19,15 @@ export interface ProjectInfo {
   maintainer: boolean;
 }
 
-/** The Source cell (#1515): where a memory made from a pin came from, by place and never by message; "Chat removed" once its conversation went; a quiet word for a memory saved another way. */
+/**
+ * The Source cell (#1515): where a memory made from a pin came from, by place and never by message, as the board's "Pinned in release-cutter"; the board's Chat removed badge once its conversation went.
+ * Not drawn on the board, and kept until the maintainer says: "Was pinned in" once the pin is gone, "a conversation you do not read" for a reader the server tells nothing of the place (#1647), and a quiet
+ * "Saved directly" for a memory saved another way.
+ */
 function sourceOf(m: MemoryListRow) {
   if (!m.source) return <span className="muted">Saved directly</span>;
-  if (m.source.removedAt !== null) return <span className="badge off">Chat removed</span>;
-  return `${m.heldByPin ? "Pinned" : "Was pinned"} in ${m.sourceWhere ?? "a chat"}`;
+  if (m.source.removedAt !== null) return <ChatRemovedBadge />;
+  return `${m.heldByPin ? "Pinned" : "Was pinned"} in ${m.sourceWhere ?? "a conversation you do not read"}`;
 }
 
 const TYPES = ["user", "feedback", "project", "reference"] as const;

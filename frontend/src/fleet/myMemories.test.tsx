@@ -170,11 +170,15 @@ describe("a project's list", () => {
   });
   it("says in a Source column where a memory made from a pin came from, by place and never by message (#1515)", async () => {
     const pinned = (id: string, removedAt: number | null, heldByPin: boolean) => row({ id, source: { messageId: `m-${id}`, thread: "public:general", at: NOW - DAY, removedAt }, heldByPin, shared: false, sourceWhere: "General" });
-    const list = vi.fn(async () => ({ ok: true, total: 4, page: 1, pageSize: 50, sort: "changed", rows: [pinned("a1", null, true), pinned("a2", null, false), pinned("a3", NOW, false), row({ id: "a4" })] }));
+    const list = vi.fn(async () => ({ ok: true, total: 4, page: 1, pageSize: 50, sort: "changed", rows: [pinned("a1", null, true), pinned("a2", null, false), pinned("a3", NOW, false), row({ id: "a4" }), row({ id: "a5", source: { removedAt: null }, heldByPin: true })] }));
     show("#/me/memories/project/3", fakeApi({ list }));
     const table = await screen.findByTestId("memory-list");
     expect(within(table).getByRole("columnheader", { name: "Source" })).toBeInTheDocument();
-    expect(within(table).getAllByTestId("memory-source").map((c) => c.textContent)).toEqual(["Pinned in General", "Was pinned in General", "Chat removed", "Saved directly"]);
+    // The last: a reader who does not read the conversation is told only that it came from a pin (#1647).
+    expect(within(table).getAllByTestId("memory-source").map((c) => c.textContent)).toEqual(["Pinned in General", "Was pinned in General", "Chat removed", "Saved directly", "Pinned in a conversation you do not read"]);
+    // Chat removed is the board's badge: an info shape, the words and the off colour.
+    expect(within(table).getByTestId("memory-chat-removed")).toHaveClass("badge", "off");
+    expect(within(table).getByTestId("memory-chat-removed").querySelector("svg")).not.toBeNull();
   });
   it("filters by a tag a row's chip names, and clears the filters", async () => {
     const { api } = show("#/me/memories/project/3");
@@ -250,6 +254,64 @@ describe("the Project log a maintainer who is not an Admin reads (#1433)", () =>
 
 describe("a memory's page", () => {
   const id = "11111111-1111-1111-1111-111111111111";
+
+  describe("the Source panel of a memory made from a pin (#1515)", () => {
+    const PIN_AT = new Date(2026, 11, 11, 10, 12).getTime();
+    const GONE_AT = new Date(2026, 11, 15, 9, 5).getTime();
+    const page = (over: Partial<MemoryDetail["memory"]>) => fakeApi({ get: vi.fn(async () => detail(over)) });
+
+    it("while pinned: where, who pinned it and when, a way to the message, and Delete off with its reason in words beside it", async () => {
+      show(`#/me/memories/memory/${id}`, page({ source: { messageId: "m1", thread: "dm:person:4|s-rc", at: PIN_AT, removedAt: null }, sourceWhere: "release-cutter, your agent", heldByPin: true, pinnedBy: { id: 4, name: "Ed", at: PIN_AT } }));
+      const panel = await screen.findByTestId("memory-source-panel");
+      expect(within(panel).getByRole("heading", { name: "Source" })).toBeInTheDocument();
+      expect(panel).toHaveTextContent("It is pinned, so the pin and the memory live and end together.");
+      expect(panel).toHaveTextContent("Made fromA pinned message in release-cutter, your agent");
+      expect(panel).toHaveTextContent("Pinned byYou, Dec 11, 10:12 AM");
+      const open = within(panel).getByRole("link", { name: "Open the message" });
+      expect(open.getAttribute("href")).toBe(`#/chat?thread=${encodeURIComponent("dm:person:4|s-rc")}&at=${PIN_AT}&name=${encodeURIComponent("release-cutter, your agent").replace(/%20/g, "+")}`);
+      const del = screen.getByTestId("memory-delete");
+      expect(del).toHaveAttribute("aria-disabled", "true");
+      expect(del).not.toBeDisabled();
+      expect(del).not.toHaveAttribute("title");
+      expect(del).toHaveAccessibleDescription("This memory is pinned in release-cutter, your agent. Unpin the message to delete the memory.");
+      expect(screen.getByTestId("memory-delete-why")).toBeVisible();
+    });
+
+    it("names another person who pinned it", async () => {
+      show(`#/me/memories/memory/${id}`, page({ kind: "project", source: { messageId: "m1", thread: "gch:3", at: PIN_AT, removedAt: null }, sourceWhere: "the group channel crew", heldByPin: true, pinnedBy: { id: 9, name: "Sam", at: PIN_AT } }));
+      expect(await screen.findByTestId("memory-source-panel")).toHaveTextContent("Pinned bySam, Dec 11, 10:12 AM");
+    });
+
+    it("after the chat is removed: the Chat removed badge and the date, and Delete is on again", async () => {
+      show(`#/me/memories/memory/${id}`, page({ source: { messageId: "m1", thread: "dm:person:4|s-sam", at: PIN_AT, removedAt: GONE_AT }, sourceWhere: "a Direct Message with Sam Reyes", heldByPin: false }));
+      const panel = await screen.findByTestId("memory-source-panel");
+      expect(panel).toHaveTextContent("The conversation is gone, so nothing pins it any more.");
+      const badge = within(panel).getByTestId("memory-chat-removed");
+      expect(badge).toHaveClass("badge", "off");
+      expect(badge.querySelector("svg")).not.toBeNull();
+      expect(panel).toHaveTextContent("Pinned byYou, Dec 11, 10:12 AM");
+      expect(panel).toHaveTextContent("ReleasedDec 15, 9:05 AM, when the conversation was deleted for good");
+      expect(within(panel).queryByRole("link", { name: "Open the message" })).toBeNull();
+      expect(screen.getByTestId("memory-delete")).not.toHaveAttribute("aria-disabled");
+      expect(screen.queryByTestId("memory-delete-why")).toBeNull();
+    });
+
+    it("unpinned: no longer pinned, and the message can still be opened", async () => {
+      show(`#/me/memories/memory/${id}`, page({ source: { messageId: "m1", thread: "public", at: PIN_AT, removedAt: null }, sourceWhere: "General", heldByPin: false, shared: true }));
+      const panel = await screen.findByTestId("memory-source-panel");
+      expect(panel).toHaveTextContent("Made fromA pinned message in General. Its members read it");
+      expect(panel).toHaveTextContent("StatusNo longer pinned");
+      expect(within(panel).getByRole("link", { name: "Open the message" })).toBeInTheDocument();
+    });
+
+    it("to a reader who does not read the conversation, only that it came from a pin (#1647)", async () => {
+      show(`#/me/memories/memory/${id}`, page({ kind: "project", mine: false, source: { removedAt: null }, heldByPin: true }));
+      const panel = await screen.findByTestId("memory-source-panel");
+      expect(panel).toHaveTextContent("Made fromA pinned message in a conversation you do not read");
+      expect(panel).not.toHaveTextContent("Pinned by");
+      expect(within(panel).queryByRole("link")).toBeNull();
+    });
+  });
 
   it("draws the text as text, with its resource, tags, references, link, history and details", async () => {
     show(`#/me/memories/memory/${id}`);
@@ -355,6 +417,14 @@ describe("a memory's page", () => {
     const log = await screen.findByTestId("memory-log");
     expect(within(log).getByText("You, in the console")).toBeInTheDocument();
     expect(within(log).getByText("worker, an agent")).toBeInTheDocument();
+  });
+
+  it("says what a pin did in the memory's log, in the words the project's record uses (#1515)", async () => {
+    const entries = ["pin", "unpin", "pin-release", "pin-assign"].map((act, i) => ({ seq: i + 1, t: NOW - i, act, memoryId: id, personId: 4, agentName: null }));
+    show(`#/me/memories/memory/${id}`, fakeApi({ log: vi.fn(async () => ({ ok: true, total: 4, page: 1, pageSize: 25, entries })) }));
+    fireEvent.click(await screen.findByRole("button", { name: "Show the log" }));
+    const log = await screen.findByTestId("memory-log");
+    for (const w of ["Pinned in chat", "Pin removed", "Pin released because the chat was removed", "Pin assigned to another person"]) expect(within(log).getByText(w)).toBeInTheDocument();
   });
 
   it("says the log of a project memory is for its maintainers, in the server's words for any other refusal", async () => {

@@ -6,6 +6,7 @@ import axe from "axe-core";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { render, screen, fireEvent, cleanup, act, within, waitFor } from "@testing-library/react";
+import { chatThreadHash } from "../route";
 import { FleetView } from "./FleetApp";
 import { PAGE_INFO } from "./pageInfo";
 import { makeAgent, makeSession } from "./fixtures";
@@ -134,7 +135,7 @@ interface Fake {
   gcReads?: AdminRead[];
   gcNote?: GroupChannelReadNote | null;
   /** The pins of each conversation (#1036), newest last, by the conversation's own path (`/channels/general`, `/dm/a/b`, `/conversations/<id>`, `/group-channels/<n>`). */
-  pins?: Record<string, { messageId: string; byId: number; byName: string; at: number }[]>;
+  pins?: Record<string, { messageId: string; byId: number; byName: string; at: number; memory?: PinItem<unknown>["memory"]; project?: string | null; people?: number | null }[]>;
   /** A refusal the next pin or unpin answers with. */
   pinError?: RespondError;
   pinMemory?: PinMemoryInfo;
@@ -158,7 +159,7 @@ function messagesAt(w: Fake, place: string): { id: string; pinned?: PinMark | nu
 /** The fake's pins as the server answers them: newest first, each with its message. */
 function pinItems(w: Fake, place: string): PinItem<unknown>[] {
   const all = messagesAt(w, place);
-  return [...(w.pins?.[place] ?? [])].reverse().map((p) => ({ messageId: p.messageId, pinnedBy: { id: p.byId, name: p.byName }, pinnedAt: p.at, message: structuredClone(all.find((m) => m.id === p.messageId) ?? null) }));
+  return [...(w.pins?.[place] ?? [])].reverse().map((p) => ({ messageId: p.messageId, pinnedBy: { id: p.byId, name: p.byName }, pinnedAt: p.at, memory: p.memory, project: p.project, people: p.people, message: structuredClone(all.find((m) => m.id === p.messageId) ?? null) }));
 }
 
 function world(over: Partial<Fake> = {}): Fake {
@@ -6181,6 +6182,27 @@ describe("pins in a conversation (#1036)", () => {
     expect(within(thread()).getByTestId("chat-pin-count")).toHaveTextContent("1 pinned");
   });
 
+  it("says what each pin holds as the board draws it: a waiting request as a clock badge in the strip, a shared memory with how many read it (#1515)", async () => {
+    const chat = pinned([["g1", 1], ["g2", 2]], (w) => {
+      w.pins!["/channels/general"] = [
+        { ...w.pins!["/channels/general"]![0]!, memory: "request", project: "garden-api" },
+        { ...w.pins!["/channels/general"]![1]!, memory: "shared", people: 2 },
+      ];
+      const ms = w.channels.general.messages;
+      ms.find((m) => m.id === "g1")!.pinned = { byId: 1, byName: "Ed", at: T0, memory: "request", project: "garden-api" };
+      ms.find((m) => m.id === "g2")!.pinned = { byId: 2, byName: "Maya", at: T0, memory: "shared", people: 2 };
+    });
+    page({ chat });
+    await flush();
+    const strip = within(thread()).getByRole("region", { name: "Pinned in General" });
+    const held = within(strip).getAllByTestId("chat-pin-memory");
+    expect(held.map((h) => h.textContent)).toEqual(["Shared memory, 2 people", "Waiting for garden-api's maintainers"]);
+    expect(held[1]).toHaveClass("badge", "soon");
+    expect(held[1]!.querySelector("svg")).not.toBeNull();
+    const marks = within(thread()).getAllByTestId("chat-pinned-by").map((b) => within(b).getByTestId("chat-pin-memory").textContent);
+    expect(marks).toEqual(expect.arrayContaining(["Waiting for garden-api", "Shared memory, 2 people"]));
+  });
+
   it("opens the Pinned tab from Show all, unpins there, and the strip goes when the last pin does", async () => {
     const p = page({ chat: pinned([["g1", 1]]) });
     await flush();
@@ -6347,6 +6369,19 @@ describe("search in Chat (#1036, mockup/podium-align-chat.html sections 6 to 8)"
     expect(screen.queryByTestId("chat-search-pane")).toBeNull();
     expect(field()).toHaveValue("");
     expect(field()).toHaveFocus();
+  });
+
+  it("opens the conversation a memory's Open the message names (#1515), and says in words one no longer in the list", async () => {
+    window.location.hash = chatThreadHash("dm:person:ed|s-notes", T0 - 60_000, "infra-notes");
+    page({ chat: fakeChat(world()) });
+    await flush();
+    expect(row("d:dm:person:ed|s-notes").querySelector(".ch-row")).toHaveAttribute("aria-current", "true");
+    expect(said()).toHaveTextContent(/^Opened infra-notes at its newest messages\. The message you chose was written .+; scroll up to it if it is not in view\.$/);
+    cleanup();
+    window.location.hash = chatThreadHash("convo:gone", T0, "a conversation with Sam");
+    page({ chat: fakeChat(world()) });
+    await flush();
+    expect(said()).toHaveTextContent("A conversation with Sam is no longer in your list, so it cannot be opened.");
   });
 
   it("closes the results when a conversation is chosen in the sidebar", async () => {

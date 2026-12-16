@@ -46,6 +46,11 @@ describe("what one line says", () => {
     expect(w("session-load", { memoryId: null }).what).toBe("Was shown podium's memories");
     expect(w("odd").what).toBe("Touched (odd) the memory project_export-dates");
     expect(w("open", { memoryId: null }).what).toBe("Opened the memory");
+    // What a pin did (#1515), in the one list a memory's History uses too.
+    expect(w("pin").what).toBe("Pinned in chat: the memory project_export-dates");
+    expect(w("unpin").what).toBe("Pin removed: the memory project_export-dates");
+    expect(w("pin-release").what).toBe("Pin released because the chat was removed: the memory project_export-dates");
+    expect(w("pin-assign", { memoryId: null }).what).toBe("Pin assigned to another person: the memory");
   });
 });
 

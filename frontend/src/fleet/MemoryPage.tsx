@@ -10,7 +10,9 @@ import { Panel } from "./admin/Page";
 import { ChEye } from "./components/ChatIcons";
 import { IconBack, IconCheck, IconPin, IconWarn } from "./components/Icons";
 import { Modal } from "./components/Modal";
-import { agoOf, codeOf, dayOf, daysLeft, hashOf, plural, refusalOf, ScopeBadge, StateBadge, useLive, Weight } from "./memoriesView";
+import { agoOf, ChatRemovedBadge, codeOf, dayOf, daysLeft, hashOf, plural, refusalOf, ScopeBadge, StateBadge, useLive, Weight } from "./memoriesView";
+import { PIN_ACT_WORDS, whenOf } from "./recordLines";
+import { chatThreadHash } from "../route";
 import type { MemoriesApi, MemoryDetail, MemoryLogEntry, MemoryLogPage, RequestsApi } from "./respondApi";
 import type { ProjectInfo } from "./MemoryList";
 import { AskToMaintain, decidersOf, NoMaintainerBar, useProjectState } from "./ProjectState";
@@ -26,8 +28,9 @@ const REASONS = [
 const TYPES = ["user", "feedback", "project", "reference"] as const;
 const ACT_WORDS: Record<string, string> = {
   create: "Created", change: "Changed", open: "Opened", vote: "Voted on", flag: "Flagged", delete: "Moved to Recently deleted", purge: "Purged", link: "Linked", request: "Asked for a change to", approval: "Approved a change to", rejection: "Rejected a change to",
-  pin: "Pinned in chat", unpin: "Pin removed", "pin-release": "Pin released because the chat was removed", "pin-assign": "Pin assigned to another person",
   search: "Searched", "session-load": "Loaded a session with",
+  // What a pin did (#1515), in the one list the project's record uses too.
+  ...PIN_ACT_WORDS,
 };
 
 const tagsOf = (text: string): string[] => [...new Set(text.split(",").map((t) => t.trim().toLowerCase()).filter(Boolean))];
@@ -306,13 +309,14 @@ export function MemoryPage({ api, requests, id, me, projects, rev, now, onGone }
                         Submit to a project…
                       </button>
                     )}
+                    {/* Off while pinned (#1515): aria-disabled, so it stays in the tab order and its reason, in words beside it, is read with it; `disabled` only while a change is on its way. */}
                     <button
                       type="button"
                       className="btn bad"
-                      disabled={busy}
+                      disabled={busy && !held}
                       aria-haspopup="dialog"
                       aria-disabled={held ? true : undefined}
-                      title={held ? heldWords : undefined}
+                      aria-describedby={held ? "mm-del-why" : undefined}
                       data-testid="memory-delete"
                       onClick={(e) => {
                         if (held) return void setSaid(heldWords);
@@ -322,6 +326,11 @@ export function MemoryPage({ api, requests, id, me, projects, rev, now, onGone }
                     >
                       Delete…
                     </button>
+                    {held && (
+                      <span className="hint" id="mm-del-why" data-testid="memory-delete-why">
+                        {heldWords}
+                      </span>
+                    )}
                   </>
                 )}
                 {maintains && (
@@ -376,6 +385,8 @@ export function MemoryPage({ api, requests, id, me, projects, rev, now, onGone }
               </div>
             )}
           </Panel>
+
+          {m.source && <SourcePanel m={m} me={me} />}
 
           {m.resources.length > 0 && (
             <Panel>
@@ -522,29 +533,6 @@ export function MemoryPage({ api, requests, id, me, projects, rev, now, onGone }
               {m.kind === "project" && <Row k="Owner">None. It belongs to {m.project?.name ?? "the project"}.</Row>}
               {m.kind === "project" && ps && <Row k="Maintainers">{ps.maintainers.count === 0 ? "None" : ps.maintainers.names.join(", ")}</Row>}
               {m.kind === "project" && <Row k="Version">{versionNumber}</Row>}
-              {m.source && (
-                <>
-                  {/* Where a memory made from a pin came from (#1515): the place, never the message's text. */}
-                  <Row k="Made from">
-                    A pinned message in {m.sourceWhere ?? "a chat"}
-                    {m.shared ? ". Its members read it" : ""}
-                  </Row>
-                  <Row k="Pin">
-                    {m.heldByPin ? (
-                      "Pinned. Unpin the message to delete the memory."
-                    ) : m.source.removedAt !== null ? (
-                      <>
-                        <span className="chip" data-testid="memory-chat-removed">
-                          Chat removed
-                        </span>{" "}
-                        {dayOf(m.source.removedAt)}
-                      </>
-                    ) : (
-                      "No longer pinned"
-                    )}
-                  </Row>
-                </>
-              )}
               <Row k="Written by">{m.writtenByName}</Row>
               <Row k="Created">{dayOf(m.createdAt)}</Row>
               <Row k="Changed">{agoOf(m.updatedAt, now)}</Row>
@@ -661,6 +649,52 @@ export function MemoryPage({ api, requests, id, me, projects, rev, now, onGone }
         </Modal>
       )}
     </>
+  );
+}
+
+/**
+ * The Source panel (#1515, the board's "The page, while pinned" and "After the chat is removed"): the pinned message's conversation, who pinned it and when, a way to open it, and Chat removed with
+ * its date once the conversation went. Never the message's text. A reader the server tells nothing of the place (#1647: they do not read the conversation) is told only that it came from a pin.
+ */
+function SourcePanel({ m, me }: { m: MemoryDetail["memory"]; me: number | null }) {
+  const s = m.source!;
+  const removed = s.removedAt !== null;
+  const seen = m.sourceWhere !== undefined && typeof s.thread === "string";
+  const help = m.heldByPin ? "Where this memory came from. It is pinned, so the pin and the memory live and end together." : removed ? "Where this memory came from. The conversation is gone, so nothing pins it any more." : "Where this memory came from.";
+  // While it is pinned the server names the pinner; after, the memory's own owner pinned it or was given it.
+  const by = m.pinnedBy ? `${m.pinnedBy.id !== null && m.pinnedBy.id === me ? "You" : m.pinnedBy.name}, ${whenOf(m.pinnedBy.at)}` : m.mine !== false && m.kind === "personal" && typeof s.at === "number" ? `You, ${whenOf(s.at)}` : null;
+  return (
+    <section className="asec" aria-labelledby="mm-src-h" data-testid="memory-source-panel">
+      <div className="asec-h">
+        <div>
+          <h2 id="mm-src-h">Source</h2>
+          <p className="hint">{help}</p>
+        </div>
+      </div>
+      <Panel>
+        <dl className="kv mm-pad">
+          <Row k="Made from">
+            {seen ? `A pinned message in ${m.sourceWhere}` : "A pinned message in a conversation you do not read"}
+            {m.shared ? ". Its members read it" : ""}
+          </Row>
+          {removed && (
+            <Row k="Status">
+              <ChatRemovedBadge />
+            </Row>
+          )}
+          {!removed && !m.heldByPin && <Row k="Status">No longer pinned</Row>}
+          {seen && by !== null && <Row k="Pinned by">{by}</Row>}
+          {removed && <Row k="Released">{whenOf(s.removedAt!)}, when the conversation was deleted for good</Row>}
+          {seen && !removed && (
+            <Row k="The message">
+              <a className="btn sm" href={chatThreadHash(s.thread!, s.at ?? 0, m.sourceWhere!)} data-testid="memory-open-message">
+                Open the message
+              </a>
+            </Row>
+          )}
+        </dl>
+      </Panel>
+    </section>
   );
 }
 
