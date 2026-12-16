@@ -1,0 +1,54 @@
+---
+name: podium-epic-work
+description: How an orchestrator works an epic in Podium - reading the epic and what is really in progress, choosing the next item that is not blocked (and whether it can run beside work already in flight), starting it, and writing the result back into the epic after its PR merges. Load this when the maintainer says "pri" followed by an epic number, "wni" for an epic, "work on epic N", "what is next in the epic", "can this run in parallel with that", or "update the epic"; when an issue has a Part-of line naming an epic and you are about to start or finish it; and after `prm` for an issue that belongs to an epic. Use it even when the request never says "epic", for example "start the next brain issue". To file a new epic and its children, use podium-epic-create.
+---
+
+# Working an epic
+
+An epic is a tracking issue with no code of its own. Its body is the one map that every session and every agent reads to learn what is done, what is claimed, what waits for what, and what the earlier issues left behind. It is only as good as the last person who kept it true, so this skill has two halves: **read it and start**, and **write it back after the merge**. The epic is edited on GitHub and never in a PR.
+
+`/eengelking:github-issue-workflow` owns the lifecycle of one issue (plan-mode research, the task list, the checklist, Validation). This skill adds what the epic changes: which issue, whether it is safe beside the others, and what you owe the epic afterward.
+
+## 1. Read the epic
+
+Do all of it before choosing. Nothing here claims anything.
+
+1. **The epic itself:** `gh issue view <N> --json title,state,labels,milestone,body,comments`. Read the whole body, and the comments, which can hold rulings. Four parts matter most: the **Design basis** (decided, and binding on every child), the **Order of work** table with the text that explains its Parallel column, the **shared-resource rules** (one `db` slot, files two issues cannot both edit), and the **Gates that are not issues** (accepted mockups, a spike that must record its findings first).
+2. **What is really done and claimed:** `node scripts/epic-status.mjs <N>`. It reads GitHub, the worktrees and the open PRs, not the epic's own DONE column, and says DONE, IN PROGRESS, READY, BLOCKED or DB SLOT for each child, plus where the epic and GitHub disagree. Trust it over the table. It is a starting point: it cannot read prose, so a row that says "takes the `db` slot" without the label, or "open points to decide before code", is yours to catch.
+3. **What else is claimed:** the script already counts the worktrees, the open PRs and the branches pushed to origin (from another machine, say); `git worktree list`, `ls .claude/worktrees/` and `gh pr list --state open` show the same things in full, and say how fresh the work is. **A worktree, an open PR or a pushed branch that carries an epic item's number means that item is claimed.** Do not ask, and do not take it. A pushed branch with no worktree here is reported to the maintainer, not assumed abandoned.
+4. When sources disagree, the order is: GitHub state and merged PRs, then the epic's table, then what you remember. Drift you find on an item that is not yours goes in your report, and you leave it alone.
+
+## 2. Choose the item
+
+Take the READY items in the epic's own order (wave, then listed order). For the first one, check all of this before you say it is startable:
+
+- **Its own issue:** read the body and comments in full. Its `Depends on:` line must match the epic's row. If they differ, use the stricter and say so.
+- **Gates.** Any of these stops you, with the reason reported: the issue says some points are the maintainer's to decide before code; it has UI and no accepted mockup in `mockup/` (`node scripts/mockup-inventory.mjs` finds it); it needs a `Decided` answer that is not recorded; a dependency's PR is open but not merged (done means merged into `development`).
+- **Beside what is in flight.** For each IN PROGRESS item, compare: the `db` slot (one `db` issue at a time, and an issue the epic says takes the slot counts even without the label); files two issues cannot both edit (`plugin/claudecode/hooks/register.ts`, `plugin/core/`, the store interface, `contract.ts`); any order the epic names (`#X starts after #Y has merged`); the Serial marks. When two share a resource, the second waits.
+- **Parallel is the maintainer's to scope.** The default is one issue at a time. Start beside work in flight only when the maintainer's prompt said to ("if the next item can run in parallel, proceed"). Without those words, report the choice and ask.
+
+**Show the decision before you start,** as a short block: the item chosen and why it is first; what is in flight; the parallel verdict with the shared resource named; the gates checked. If the maintainer said to proceed when clear and it is clear, print the block and go on. If nothing can start, stop: name each READY item and what it waits for, say you are blocked, and do not start a nearly-clear one. Do not go on until the maintainer confirms.
+
+## 3. Start the work
+
+You are the orchestrator: you oversee, verify and open the PR; fresh sub-agents write the code. Follow `/eengelking:github-issue-workflow` (plan-mode research, the task list) and, in this order:
+
+1. **Claim it first.** Create the worktree right away (`issue/<n>-<slug>` from `origin/development`, folder named after the branch with `/` as `-`, `npm ci --ignore-scripts`, then enter it and confirm with `pwd` and `git branch --show-current`). The worktree is the claim: every other session finds it with `git worktree list`, so make it before the long reading, not after.
+2. **Load the skills the item touches:** the database, a store or a route that reads it → `/podium-db-test-loop`; any code → `/podium-patterns-check`; UI → `/podium-mockup` and `/podium-standards-check`; a feature a browser sees → `/podium-e2e-update`; `plugin/` or the harness contract → `/podium-pr-workflow` and `/podium-live-test`; a structural change → `/podium-atlas-update`.
+3. **Gather what the sub-agents need,** because they know none of this: the issue; the part of the Design basis that applies; the spec pages and DECISIONS it cites; the accepted mockup; and the **hand-off of each issue it depends on**, which is the text in that row of the epic (what it built, what it left to this issue, its schema step numbers). A hand-off is where an earlier agent says what you can rely on and what you must finish.
+4. **Delegate** to fresh, non-fork sub-agents on your own model, with no `isolation: "worktree"`, the worktree path named in the prompt, their authority stated (edit files in that path; no commit, push or merge), their file scope, and the console-output rule (`set -o pipefail; <cmd> 2>&1 | tee <log>`). Review each report and diff, and run the checks yourself rather than take the report's word.
+5. **Open the PR** after the pre-PR steps in `PROJECT.md`, with `Closes #<n>` and `Part of #<epic>` in the body. Opening it is a stopping point: do not start the next item.
+
+## 4. After the merge, write it back
+
+When `prm` has confirmed the merge and closed the issue, update the epic **the same day**. The next agent starts from what you write, so it is part of the work and not paperwork.
+
+1. **Fetch the body again right before editing,** because other agents edit it too: `gh issue view <N> --json body --jq .body > <scratchpad>/epic-<N>.md`. Change only your lines with the Edit tool, then `gh issue edit <N> --body-file <that file>`. Read it back and diff it: only your lines may differ.
+2. **Your row:** mark DONE `X`, and add the **hand-off record** to the What cell: `(done, PR #M)`, what was built, what was left out and where it went, the schema steps, and anything the next agent must know. `references/handoff-record.md` has the fields and real examples.
+3. **The checklist:** tick your box.
+4. **Rows downstream:** for each row that depends on yours or shares its slot, fix any text that is now wrong ("ready for an agent when the `db` slot is free", "(merged)" in a Depends cell, a file it can now touch), and note a new fact it needs.
+5. **Left-out work:** every item left out needs an owner. If there is no issue, tell the maintainer and propose one. Filing is separate from starting it (`/eengelking:github-issue-filing`); add it to the table and checklist only once it exists.
+6. **A decision that changed the design** goes into the Design basis with the date and who decided it, and only when the maintainer decided it. You do not change a decision yourself.
+7. **Check:** run `node scripts/epic-status.mjs <N>` again. Your item is DONE and adds no drift. If yours was the last child, tell the maintainer; only they close an epic, after the `documentation-sync` pass its Definition of Done names.
+
+Then run `node scripts/gh-mentions.mjs` and open your final message with its block if it prints one (`PROJECT.md`).

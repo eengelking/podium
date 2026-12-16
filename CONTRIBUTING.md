@@ -77,6 +77,7 @@ scripts/gpu-sample.sh --help    # sample the Mac's GPU load while a tab is open 
 scripts/agent-context-audit.sh --help  # compare each agent's Tokens with its own transcript
 scripts/agent-tokens-sample.sh --help  # log a running agent's Tokens over time
 scripts/gh-mentions.mjs --help         # unread GitHub mentions, review requests and assignments, and new comments from other people on open issues (read only; a SessionStart hook in .claude/settings.json runs it with your gh login and is silent when gh is missing or logged out)
+scripts/epic-status.mjs --help         # where an epic stands: each child done, in progress, ready or blocked, from GitHub and the worktrees, and where the epic's table disagrees with GitHub (read only)
 scripts/podium-peers-e2e.sh --help     # orchestrator messaging with real Claude Code or OpenCode sessions in tmux (--harness; costs model usage unless the model is local or free)
 scripts/podium-opencode-demo.sh --help  # `start` checks the reporter certificate, builds dist-dev/opencode/, starts Ollama and OpenCode with the plugin; `stop` closes both and checks your OpenCode config is unchanged (macOS, Homebrew)
 node scripts/page-shot.mjs --help      # load a page at a set width (400 px) in headless Chrome, save a PNG, optionally run JavaScript in it
@@ -447,6 +448,8 @@ Claude Code or OpenCode session that shows the problem (it is a command of the s
 It shows the connection state, the `Versions:` line and the report counts, so we can tell whether the mod is
 connected, refused (HTTP 401) or out of step with the server. It does not print your token, but check what you
 paste and remove any token or other secret before posting.
+
+A larger piece of work is filed as an epic with child issues (`/podium-epic-create`), and an agent works one through `/podium-epic-work`. A child names its epic with a `Part of: #N` line and what it depends on with `Depends on:`.
 
 **Security problems are different.** Please do not open a public issue for a suspected vulnerability.
 Follow [SECURITY.md](.github/SECURITY.md) and report it privately.
