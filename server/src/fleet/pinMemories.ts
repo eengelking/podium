@@ -54,6 +54,15 @@ export interface DepartedPinner {
   why: 'deleted' | 'left';
   pins: number;
   memories: number;
+  /** The places the pins are in that the Admin asking reads, by name (#1647: where a pin is, is content); `elsewhere` counts the others. */
+  places: PinPlaceName[];
+  elsewhere: number;
+}
+
+/** A place pins are in, by its name and kind (#1515). */
+export interface PinPlaceName {
+  name: string;
+  kind: 'public' | 'group' | 'conversation';
 }
 
 /** A person a departed person's pins may go to (#1515): by id and name, and whether they read every conversation the pins are in. */
@@ -61,6 +70,9 @@ export interface PinRecipient {
   id: number;
   name: string;
   canRead: boolean;
+  /** The places of the pins this person cannot read, by name, among those the Admin asking reads; `cannotElsewhere` counts the others. */
+  cannot: string[];
+  cannotElsewhere: number;
 }
 
 /** The text of a message as a memory: the first line as its name, the start as its description, the whole as its body. */
@@ -382,14 +394,18 @@ export class PinMemories implements PinMemoryHooks {
   }
 
   /** The people who left with pins standing: deleted, or no longer able to read a conversation or group channel they pinned in. Counts only, for Admin > People. */
-  async departed(): Promise<DepartedPinner[]> {
+  async departed(admin?: ChatViewer): Promise<DepartedPinner[]> {
     const out: DepartedPinner[] = [];
+    // The admin secret reads no conversation of its own, so it is told how many places, and none by name.
+    const adminId = admin?.personId ?? null;
+    const reads = new Set(adminId === null ? [] : await this.fleet.chat.readableThreads(adminId));
     for (const p of await this.pins.pinners()) {
       const person = await this.d.people?.getPerson(p.personId);
       const held = await this.pins.heldBy(p.personId);
       const gone = person ? await this.unreadable(p.personId, held) : held;
       if (gone.length === 0) continue;
-      out.push({ personId: p.personId, name: person?.name ?? p.name, why: person ? 'left' : 'deleted', pins: gone.length, memories: gone.filter((x) => x.memoryId !== null).length });
+      const where = await this.placesSeen(gone, reads, adminId ?? 0);
+      out.push({ personId: p.personId, name: person?.name ?? p.name, why: person ? 'left' : 'deleted', pins: gone.length, memories: gone.filter((x) => x.memoryId !== null).length, ...where });
     }
     return out;
   }
@@ -426,12 +442,22 @@ export class PinMemories implements PinMemoryHooks {
     const people = this.d.people;
     if (!people) return { people: [], total: 0 };
     const got = await people.list({ q: q.trim().slice(0, RECIPIENT_QUERY_MAX), page: 1, pageSize: RECIPIENT_PAGE, sort: 'name', dir: 'asc' });
+    const reads = new Set(await this.fleet.chat.readableThreads(admin.personId));
     const out: PinRecipient[] = [];
     for (const p of got.rows) {
       if (p.id === fromId || p.revokedAt !== null) continue;
-      out.push({ id: p.id, name: p.name, canRead: (await this.unreadable(p.id, found.gone)).length === 0 });
+      const shut = await this.unreadable(p.id, found.gone);
+      const seen = await this.placesSeen(shut, reads, admin.personId);
+      out.push({ id: p.id, name: p.name, canRead: shut.length === 0, cannot: seen.places.map((x) => x.name), cannotElsewhere: seen.elsewhere });
     }
     return { people: out, total: got.total };
+  }
+
+  /** The places of these pins, once each: by name those the Admin reads, and how many others (#1647: an Admin is not told where a pin is in a conversation they do not read). */
+  private async placesSeen(pins: readonly ChatPin[], reads: ReadonlySet<string>, adminId: number): Promise<{ places: PinPlaceName[]; elsewhere: number }> {
+    const threads = [...new Set(pins.map((p) => p.thread))];
+    const seen = threads.filter((t) => reads.has(t));
+    return { places: await Promise.all(seen.map((t) => this.fleet.chat.pinPlaceName(t, adminId))), elsewhere: threads.length - seen.length };
   }
 
   /** The pins of these that the person can no longer read: those of a conversation or a group channel they are not in now. A public channel is everyone's, and My group and a Direct Message are their own. */

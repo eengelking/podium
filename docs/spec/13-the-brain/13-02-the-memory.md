@@ -54,7 +54,10 @@ memory cannot be made from (a secret in it, a limit, no text) is not pinned, wit
 - **What it holds.** The name is the message's first line cut to 120 characters, the description its first 300, and the body the
   whole text. The type is `reference`, and `user` for a Global one. The memory records the message's id, its conversation and when
   it was pinned as its chat source. A pin's chip names what it holds: a personal or a shared memory, or the project of a project
-  memory or of the request it waits on, by name (a project's name is not private content, 13.3).
+  memory or of the request it waits on, by name (a project's name is not private content, 13.3), and a shared one how many people
+  read it. A memory's page shows its source: where it was pinned, who pinned it and when, and a way to open the conversation. Only
+  the memory's owner and a reader of that conversation see where and who; anyone else who reads the memory is told only that it came
+  from a pinned message (#1647).
 - **Where it lands.** In My group, a Direct Message with one's own agents, or a conversation with no one else's people or agents,
   it is the pinner's personal memory, in the project of the pinner's own session that wrote the message, else Global. In a
   conversation that holds another person, or an agent of another person, it is the pinner's personal memory too, and the

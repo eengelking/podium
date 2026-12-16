@@ -137,7 +137,7 @@ describe('pins in a group channel (#1036)', () => {
     const again = await pin(w.b.alex, w.gc, id);
     expect(again.status).toBe(200);
     expect(again.body).toMatchObject({ pinned: false, pin: { pinnedBy: { name: 'Sam' } } });
-    expect((await gcItem(w.b.ed, w, id)).pinned).toEqual({ byId: w.sam.person.id, byName: 'Sam', at: w.now(), memory: 'memory', project: null });
+    expect((await gcItem(w.b.ed, w, id)).pinned).toEqual({ byId: w.sam.person.id, byName: 'Sam', at: w.now(), memory: 'memory', project: null, people: null });
     const list = await pins(w.b.ed, w.gc);
     expect(list.status).toBe(200);
     expect(list.body).toMatchObject({ ok: true, total: 1, page: 1, size: 50 });
@@ -582,7 +582,7 @@ describe('a pin makes a memory (#1515)', () => {
     const mine = await say(w.b.ed, w.general, 'A note for me.');
     expect((await pin(w.b.ed, w.general, mine, { memory: 'me' })).status).toBe(201);
     expect(await fromPin(w.b.ed, mine)).toMatchObject({ kind: 'personal', heldByPin: true });
-    expect((await strip(w.b.ed, w.general)).body.items[0]).toMatchObject({ messageId: mine, memory: 'memory', project: null });
+    expect((await strip(w.b.ed, w.general)).body.items[0]).toMatchObject({ messageId: mine, memory: 'memory', project: null, people: null });
   });
 
   it('releases the pin and tells the pinner when the request is rejected, and withdraws the request on the pinner\'s own unpin', async () => {
@@ -609,15 +609,41 @@ describe('a pin makes a memory (#1515)', () => {
     expect((await pin(w.b.ed, base, id)).status).toBe(201);
     const m = (await fromPin(w.b.ed, id))!;
     expect(m).toMatchObject({ shared: true, heldByPin: true });
-    expect((await w.b.ed.get(`${base}/messages`)).body.messages.find((x: { id: string }) => x.id === id).pinned).toMatchObject({ memory: 'shared' });
+    expect((await w.b.ed.get(`${base}/messages`)).body.messages.find((x: { id: string }) => x.id === id).pinned).toMatchObject({ memory: 'shared' , people: 2 });
+    expect((await strip(w.b.alex, base)).body.items[0]).toMatchObject({ memory: 'shared', people: 2 });
     const read = await w.b.alex.get(`${BRAIN}/memories/${m.id}`);
     expect(read.status).toBe(200);
-    expect(read.body.memory).toMatchObject({ mine: false, shared: true });
+    // A member of the conversation reads where it came from and who pinned it, for the Source panel.
+    expect(read.body.memory).toMatchObject({ mine: false, shared: true, sourceWhere: 'your conversation with Ed', pinnedBy: { id: w.ed.person.id, name: 'Ed', at: w.now() }, source: { messageId: id, thread: expect.stringMatching(/^convo:/) } });
     expect((await w.b.alex.put(`${BRAIN}/memories/${m.id}`).set(H).send({ version: read.body.memory.version, body: 'x' })).body).toMatchObject({ code: 'not-yours' });
     expect((await w.b.mia.get(`${BRAIN}/memories/${m.id}`)).status).toBe(404);
     // The unpin ends the share.
     expect((await unpin(w.b.ed, base, id, { memory: 'keep' })).body).toMatchObject({ memory: 'kept' });
     expect((await w.b.alex.get(`${BRAIN}/memories/${m.id}`)).status).toBe(404);
+  });
+
+  it('tells a reader of the memory who does not read its conversation only that it came from a pin, never where, by whom or the way to it (#1647)', async () => {
+    const w = await world();
+    const shop = await shopOf(w);
+    // Mia is a member of shop through another group, and not in the crew's channel.
+    const ops = await w.people.createGroup('ops');
+    await w.people.addToGroup(w.mia.person.id, ops.id);
+    await w.storage.projects.assignGroup(shop.id, ops.id, w.now());
+    const id = await say(w.b.sam, w.gc, 'Tag releases from main only.');
+    expect((await pin(w.b.sam, w.gc, id, { memory: shop.id })).status).toBe(201);
+    const memoryId = (await w.fleet.chat.pins.records.get(id))!.memoryId!;
+    const sam = (await w.b.sam.get(`${BRAIN}/memories/${memoryId}`)).body.memory;
+    expect(sam).toMatchObject({ heldByPin: true, sourceWhere: 'the group channel crew', pinnedBy: { name: 'Sam' }, source: { messageId: id, thread: `gch:${w.crew.id}` } });
+    const mia = (await w.b.mia.get(`${BRAIN}/memories/${memoryId}`)).body.memory;
+    expect(mia).toMatchObject({ heldByPin: true, shared: false, source: { removedAt: null } });
+    expect(mia.source).toEqual({ removedAt: null });
+    expect(mia).not.toHaveProperty('sourceWhere');
+    expect(mia).not.toHaveProperty('pinnedBy');
+    // The list says the same.
+    const row = (await memories(w.b.mia, `?project=${shop.id}`)).find((r) => r.id === memoryId)!;
+    expect(row.source).toEqual({ removedAt: null });
+    expect(row).not.toHaveProperty('sourceWhere');
+    expect((await memories(w.b.sam, `?project=${shop.id}`)).find((r) => r.id === memoryId)).toMatchObject({ sourceWhere: 'the group channel crew' });
   });
 
   it('releases a pin whose channel was removed: the memory stays marked chat removed, and the pinner is told', async () => {
@@ -655,7 +681,9 @@ describe('a pin makes a memory (#1515)', () => {
     await w.storage.brain.purgePerson(w.ed.person.id, w.now());
     expect((await w.b.alex.get(`${CH}/admin/pins/departed`)).status).toBe(403);
     const listed = await w.b.root.get(`${CH}/admin/pins/departed`);
-    expect(listed.body).toEqual({ ok: true, people: [{ personId: w.ed.person.id, name: 'Ed', why: 'deleted', pins: 1, memories: 1 }] });
+    expect(listed.body).toEqual({ ok: true, people: [{ personId: w.ed.person.id, name: 'Ed', why: 'deleted', pins: 1, memories: 1, places: [{ name: 'General', kind: 'public' }], elsewhere: 0 }] });
+    // The admin secret reads no conversation, so it is told how many places and none by name.
+    expect((await w.b.secret.get(`${CH}/admin/pins/departed`)).body.people).toEqual([expect.objectContaining({ places: [], elsewhere: 1 })]);
     expect(JSON.stringify(listed.body)).not.toContain('Back up');
     for (const bad of [{}, { from: w.ed.person.id, to: w.ed.person.id }, { from: 'x', to: 1 }]) expect((await w.b.root.post(`${CH}/admin/pins/assign`).set(H).send(bad)).status).toBe(400);
     expect((await w.b.root.post(`${CH}/admin/pins/assign`).set(H).send({ from: w.ed.person.id, to: 9999 })).status).toBe(404);
@@ -684,14 +712,17 @@ describe('a pin makes a memory (#1515)', () => {
     expect((await pin(w.b.ed, w.gc, id)).status).toBe(201);
     await w.people.removeFromGroup(w.ed.person.id, w.crew.id);
     const ed = w.ed.person.id;
-    expect((await w.b.root.get(`${CH}/admin/pins/departed`)).body.people).toEqual([{ personId: ed, name: 'Ed', why: 'left', pins: 1, memories: 1 }]);
+    // Where the pins are is the conversation's (#1647): Root, outside the crew's channel, is told there is one place; Alex, an Admin in it, is told its name.
+    expect((await w.b.root.get(`${CH}/admin/pins/departed`)).body.people).toEqual([{ personId: ed, name: 'Ed', why: 'left', pins: 1, memories: 1, places: [], elsewhere: 1 }]);
+    expect((await w.b.alex.get(`${CH}/admin/pins/departed`)).body.people).toEqual([expect.objectContaining({ places: [{ name: 'crew', kind: 'group' }], elsewhere: 0 })]);
     // Who may take them: everyone matching, not a page of people; one who cannot read the group channel is listed, off.
     const rec = `${CH}/admin/pins/departed/${ed}/recipients`;
     const all = await w.b.root.get(`${rec}?q=`);
     expect(all.status).toBe(200);
-    expect(all.body.rows).toEqual(expect.arrayContaining([{ id: w.sam.person.id, name: 'Sam', canRead: true }, { id: w.mia.person.id, name: 'Mia', canRead: false }]));
+    expect(all.body.rows).toEqual(expect.arrayContaining([{ id: w.sam.person.id, name: 'Sam', canRead: true, cannot: [], cannotElsewhere: 0 }, { id: w.mia.person.id, name: 'Mia', canRead: false, cannot: [], cannotElsewhere: 1 }]));
+    expect((await w.b.alex.get(`${rec}?q=Mia`)).body.rows).toEqual([{ id: w.mia.person.id, name: 'Mia', canRead: false, cannot: ['crew'], cannotElsewhere: 0 }]);
     expect(all.body.rows.map((r: { id: number }) => r.id)).not.toContain(ed);
-    expect((await w.b.root.get(`${rec}?q=Mia`)).body.rows).toEqual([{ id: w.mia.person.id, name: 'Mia', canRead: false }]);
+    expect((await w.b.root.get(`${rec}?q=Mia`)).body.rows).toEqual([{ id: w.mia.person.id, name: 'Mia', canRead: false, cannot: [], cannotElsewhere: 1 }]);
     expect((await w.b.mia.get(rec)).status).toBe(403);
     expect((await w.b.root.get(`${CH}/admin/pins/departed/x/recipients`)).status).toBe(400);
     expect((await w.b.root.get(`${CH}/admin/pins/departed/${w.sam.person.id}/recipients`)).status).toBe(404);

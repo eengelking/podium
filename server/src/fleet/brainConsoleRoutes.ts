@@ -97,6 +97,20 @@ export function mountBrainConsoleRoutes(browser: Router, d: PeerDeps, h: Browser
 
   const notMember = (): Refused => new Refused(403, 'not-a-member', NOT_A_MEMBER_WORDS);
 
+  /**
+   * A memory's chat source as this reader may see it (#1515, #1647). Where it was pinned, by whom, when, and the way back to the message are the conversation's, so only its owner and a reader of that
+   * conversation get them: anyone else who reads the memory (an Admin outside the conversation, a project member who is not in the channel) is told only that it came from a pin, and whether its chat
+   * was removed. `reads` is the reader's conversations, read once for a page.
+   */
+  const sourceSeen = (who: Me, m: Pick<MemoryRow, 'kind' | 'ownerId' | 'sourceThread'>, reads: ReadonlySet<string>): boolean =>
+    m.sourceThread !== null && ((m.kind === 'personal' && m.ownerId === who.id) || reads.has(m.sourceThread));
+  const sourceFor = async (who: Me, m: MemoryRow, reads: ReadonlySet<string>) => {
+    const s = chatSourceOf(m);
+    if (m.sourceThread === null) return s;
+    if (!sourceSeen(who, m, reads)) return { ...s, source: { removedAt: m.sourceRemovedAt }, shared: false };
+    return { ...s, sourceWhere: await fleet.chat.pinWhere(m.sourceThread, who.id) };
+  };
+
   /** The memory as its list row: no body. The weight is the index's, faded to now. */
   const rowOf = (limits: BrainLimits, maintained: readonly number[] = []) => (m: ListedMemory) => ({
     id: m.id, kind: m.kind, projectId: m.projectId, type: m.type, state: m.state, name: m.name, description: m.description, tags: m.tags, pinned: m.pinnedAt !== null, createdAt: m.createdAt, updatedAt: m.updatedAt,
@@ -197,8 +211,9 @@ export function mountBrainConsoleRoutes(browser: Router, d: PeerDeps, h: Browser
     );
     await logged(who, page.rows.flatMap((m) => (m.kind === 'project' && m.projectId !== null ? [m.projectId] : [])));
     const rows = page.rows.map(rowOf(await fleet.brainFor({ personId: who.id }).brainLimits(), who.reader.maintainerOf));
-    // The Source column names where a pinned memory came from, in the reader's words (#1515): names only.
-    const named = await Promise.all(rows.map(async (r) => (r.source?.thread ? { ...r, sourceWhere: await fleet.chat.pinWhere(r.source.thread, who.id) } : r)));
+    // The Source column names where a pinned memory came from, in the reader's words (#1515): names only, and only to a reader of that conversation (#1647).
+    const reads = new Set(page.rows.some((m) => m.sourceThread !== null) ? await fleet.chat.readableThreads(who.id) : []);
+    const named = await Promise.all(rows.map(async (r, i) => ({ ...r, ...(await sourceFor(who, page.rows[i]!, reads)) })));
     res.json({ ok: true, total: page.total, page: page.page, pageSize: page.pageSize, sort, rows: named });
     });
   }));
@@ -295,11 +310,14 @@ export function mountBrainConsoleRoutes(browser: Router, d: PeerDeps, h: Browser
     // The Admins reading this project's memories now, for the red notice a maintainer is owed (#1433): an Admin who is not a member reads through Admin > Memories, and the notice follows that read.
     const reading = header.kind === 'project' && header.projectId !== null ? ((await fleet.chat.adminReads.liveFor([projectThread(header.projectId, { kind: 'memories' })])).get(projectThread(header.projectId, { kind: 'memories' })) ?? []) : [];
     const project = header.projectId === null ? null : { id: header.projectId, name: (await projects.get(header.projectId))?.name ?? '' };
+    // The pin that holds it, for the Source panel (#1515): who pinned it and when, to a reader of its conversation only (#1647).
+    const reads = new Set(view.sourceThread === null ? [] : await fleet.chat.readableThreads(who.id));
+    const pin = view.pinMessage !== null && sourceSeen(who, view, reads) ? await fleet.chat.pins.records.get(view.pinMessage) : null;
     res.json({
       ok: true,
       memory: {
         id: view.id, kind: view.kind, project, type: c.type, state: view.state, name: c.name, description: c.description, body: c.body, tags: c.tags, pinned: view.pinnedAt !== null, version: view.versionId,
-        ...chatSourceOf(view), ...(view.sourceThread === null ? {} : { sourceWhere: await fleet.chat.pinWhere(view.sourceThread, who.id) }), mine: view.kind === 'personal' && view.ownerId === who.id,
+        ...(await sourceFor(who, view, reads)), ...(pin ? { pinnedBy: { id: pin.pinnedById, name: pin.pinnedByName, at: pin.pinnedAt } } : {}), mine: view.kind === 'personal' && view.ownerId === who.id,
         createdAt: view.createdAt, updatedAt: view.updatedAt, lastUsed: view.lastUsed, checkedAt: view.checkedAt, checkedByName: view.checkedByName, writtenByName: view.writtenByName,
         resources: c.resources.map((r) => ({ id: r.id, name: r.name, description: r.description, content: r.content })),
         references: view.current.references,

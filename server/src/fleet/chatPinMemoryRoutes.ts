@@ -23,7 +23,7 @@ export function mountChatPinMemoryRoutes(browser: Router, d: ChatBrowserDeps, me
     const v = await viewer(req, res);
     if (!v) return;
     if (!v.admin) return void refuse(req, res, fail(403, 'Only an Admin sees the pins of people who left.', 'not-admin'));
-    res.set('Cache-Control', 'no-store').json({ ok: true, people: await memories.departed() });
+    res.set('Cache-Control', 'no-store').json({ ok: true, people: await memories.departed(v) });
   }));
 
   /** Admin > People, the Assign dialog: the people `?q=` names that a departed person's pins may go to, each with whether they read where the pins are. `{ ok, rows, total }`, as every search-to-pick answers. Names only. */

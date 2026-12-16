@@ -37,6 +37,8 @@ export interface PinMark {
   memory: PinMemoryState;
   /** The project of a project memory or of the request the pin waits on, by its shown name, which is not private content (13.3); null otherwise. */
   project: string | null;
+  /** For a shared memory, how many people are in the conversation now and read it (the board's "Shared memory, 2 people"); null otherwise. Everyone who sees the mark reads the conversation. */
+  people: number | null;
 }
 
 /** One row of the Pinned list or the strip: the pin and the message as the audience's own read shows it, or null when the message is no longer there. */
@@ -46,6 +48,7 @@ export interface PinItem<V> {
   pinnedAt: number;
   memory: PinMemoryState;
   project: string | null;
+  people: number | null;
   message: V | null;
 }
 
@@ -105,12 +108,17 @@ export interface PinView {
   pinnedAt: number;
   memory: PinMemoryState;
   project: string | null;
+  people: number | null;
 }
 
-type Names = ReadonlyMap<string, string>;
-const markOf = (p: ChatPin, names: Names): PinMark => ({ byId: p.pinnedById, byName: p.pinnedByName, at: p.pinnedAt, memory: memoryStateOf(p), project: names.get(p.messageId) ?? null });
-const viewOf = (p: ChatPin, names: Names): PinView => ({
-  messageId: p.messageId, pinnedBy: { id: p.pinnedById, name: p.pinnedByName }, pinnedAt: p.pinnedAt, memory: memoryStateOf(p), project: names.get(p.messageId) ?? null,
+/** What a pin's chip names, by message id: the project, and for a shared memory the people who read it. */
+interface Labels {
+  projects: ReadonlyMap<string, string>;
+  people: ReadonlyMap<string, number>;
+}
+const markOf = (p: ChatPin, l: Labels): PinMark => ({ byId: p.pinnedById, byName: p.pinnedByName, at: p.pinnedAt, memory: memoryStateOf(p), project: l.projects.get(p.messageId) ?? null, people: l.people.get(p.messageId) ?? null });
+const viewOf = (p: ChatPin, l: Labels): PinView => ({
+  messageId: p.messageId, pinnedBy: { id: p.pinnedById, name: p.pinnedByName }, pinnedAt: p.pinnedAt, memory: memoryStateOf(p), project: l.projects.get(p.messageId) ?? null, people: l.people.get(p.messageId) ?? null,
 });
 
 export class ChatPins {
@@ -170,9 +178,25 @@ export class ChatPins {
     return this.store;
   }
 
-  /** The project each pin names on its chip (#1515), by message id; none without the memory service or for a pin that holds no project. */
-  private async projectNames(pins: readonly ChatPin[]): Promise<Names> {
-    return this.memories && pins.length > 0 ? this.memories.projectsOf(pins) : new Map();
+  /**
+   * What each pin's chip names (#1515), by message id: the project, from the memory service (none without it, or for a pin that holds no project); and for a memory shared in a conversation, how many people
+   * are in it now, read once per conversation.
+   */
+  private async projectNames(pins: readonly ChatPin[]): Promise<Labels> {
+    const projects = this.memories && pins.length > 0 ? await this.memories.projectsOf(pins) : new Map<string, string>();
+    const people = new Map<string, number>();
+    const counted = new Map<string, number>();
+    for (const p of pins) {
+      const convo = memoryStateOf(p) === 'shared' && p.thread.startsWith('convo:') ? p.thread.slice('convo:'.length) : null;
+      if (convo === null) continue;
+      let n = counted.get(convo);
+      if (n === undefined) {
+        n = ((await this.core.store.conversations.get(convo))?.members ?? []).filter((m) => m.kind === 'person' && m.leftAt === null).length;
+        counted.set(convo, n);
+      }
+      people.set(p.messageId, n);
+    }
+    return { projects, people };
   }
 
   /** Tells the open panels of a scope that its pins changed (a release, a request ended): the signal, with no text. */

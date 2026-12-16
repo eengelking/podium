@@ -472,6 +472,18 @@ export class ChatService {
     return thread.startsWith('dm:') ? 'one of your Direct Messages' : 'a conversation';
   }
 
+  /**
+   * A place pins are in, by its own name and kind, for the Assign dialog (#1515, the board's "data-ml (private group channel), release-notes (public channel)"): a channel's name, a group channel's
+   * name, or a conversation as `pinWhere` says it to `pid`. Names only. The caller names only places `pid` reads (#1647).
+   */
+  async pinPlaceName(thread: string, pid: number): Promise<{ name: string; kind: 'public' | 'group' | 'conversation' }> {
+    const named = channelOfThread(thread);
+    if (thread === publicThread || named !== null) return { name: named === null ? 'General' : cut(named), kind: 'public' };
+    const gch = groupChannelOfThread(thread);
+    if (gch !== null) return { name: cut((await this.core.store.groupChannels.get(gch))?.name ?? String(gch)), kind: 'group' };
+    return { name: await this.pinWhere(thread, pid), kind: 'conversation' };
+  }
+
   /** The person read a thread of theirs: both counts go to 0. `upTo` is checked for its shape and then ignored, because no cursor is kept (#1296). */
   async markRead(viewer: ChatViewer, thread: unknown, upTo: unknown): Promise<{ ok: true; unread: number; mentions: number } | Fail> {
     if (viewer.personId === null) return fail(403, 'The admin secret has no unread counts of its own.');
