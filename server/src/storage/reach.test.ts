@@ -1,6 +1,6 @@
 // The wait for the database at start (#1624, SPEC 7.2), on a stand-in clock and a stand-in check: no database and no real waiting.
 import { describe, expect, it } from 'vitest';
-import { DatabaseNotReady, DatabaseUnreachable, REACH_INTERVAL_MS, REACH_LIMIT_MS, waitUntilReachable, withoutSecrets, type ReachClock } from './reach.js';
+import { answerWithin, DatabaseNotReady, DatabaseUnreachable, driverReason, REACH_INTERVAL_MS, REACH_LIMIT_MS, waitUntilReachable, withoutSecrets, type ReachClock } from './reach.js';
 
 function clock(): ReachClock & { slept: number[] } {
   let t = 1_000;
@@ -94,6 +94,42 @@ describe('waiting for the database at start', () => {
       expect(text).not.toContain(encodeURIComponent(secret));
       expect(text).toContain('***');
     }
+  });
+});
+
+describe('the reason a driver\'s error gives', () => {
+  it('is the message, with the code after it when the message does not hold it', () => {
+    expect(driverReason(Object.assign(new Error('password authentication failed for user "podium"'), { code: '28P01' }))).toBe('password authentication failed for user "podium" (28P01)');
+    expect(driverReason(Object.assign(new Error('connect ECONNREFUSED 10.0.0.5:5432'), { code: 'ECONNREFUSED' }))).toBe('connect ECONNREFUSED 10.0.0.5:5432');
+    expect(driverReason('odd')).toBe('odd');
+  });
+
+  it('is built from the errors inside an AggregateError whose own message is empty, with each address and port', () => {
+    const one = (address: string) => Object.assign(new Error(`connect ECONNREFUSED ${address}:5432`), { code: 'ECONNREFUSED' });
+    const all = Object.assign(new AggregateError([one('::1'), one('127.0.0.1')], ''), { code: 'ECONNREFUSED' });
+    expect(driverReason(all)).toBe('connect ECONNREFUSED ::1:5432; connect ECONNREFUSED 127.0.0.1:5432');
+    // An inner error with no message of its own still gives its code.
+    expect(driverReason(new AggregateError([Object.assign(new Error(''), { code: 'ETIMEDOUT' })], ''))).toBe('Error (ETIMEDOUT)');
+    // One with a message of its own keeps it.
+    expect(driverReason(new AggregateError([one('::1')], 'all refused'))).toBe('all refused');
+  });
+});
+
+describe('an answer within a time', () => {
+  it('is the answer when it comes in time', async () => {
+    let dropped = false;
+    await expect(answerWithin(Promise.resolve(7), 1_000, () => { dropped = true; })).resolves.toBe(7);
+    await expect(answerWithin(Promise.reject(new Error('its own failure')), 1_000)).rejects.toThrow('its own failure');
+    expect(dropped).toBe(false);
+  });
+
+  it('is a failure to wait out, after the connection is dropped, when no answer comes', async () => {
+    let dropped = false;
+    const err = await answerWithin(new Promise(() => undefined), 20, () => { dropped = true; }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(DatabaseNotReady);
+    expect((err as DatabaseNotReady).verdict).toBe('wait');
+    expect((err as DatabaseNotReady).reason).toBe('the database accepted the connection and did not answer within 20 ms');
+    expect(dropped).toBe(true);
   });
 });
 

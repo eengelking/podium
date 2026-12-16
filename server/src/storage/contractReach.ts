@@ -75,8 +75,11 @@ export async function closedPort(): Promise<number> {
   return port;
 }
 
-/** A stand-in that listens on `port` and passes every connection through to `to`, with the server's first reply passed through `first` when given. */
-export async function forwarder(port: number, to: { host: string; port: number }, first?: (reply: Buffer) => Buffer): Promise<{ close(): Promise<void> }> {
+/**
+ * A stand-in that listens on `port` and passes every connection through to `to`, with the server's first reply passed through `first` when
+ * given. From the first piece the client sends that `hold` returns true for, nothing more the client sends reaches the server.
+ */
+export async function forwarder(port: number, to: { host: string; port: number }, first?: (reply: Buffer) => Buffer, hold?: (sent: Buffer) => boolean): Promise<{ close(): Promise<void> }> {
   const sockets = new Set<net.Socket>();
   const s = net.createServer((client) => {
     const up = net.connect(to.port, to.host);
@@ -85,7 +88,14 @@ export async function forwarder(port: number, to: { host: string; port: number }
       x.on('error', () => undefined);
       x.on('close', () => sockets.delete(x));
     }
-    client.pipe(up);
+    if (!hold) client.pipe(up);
+    else {
+      let held = false;
+      client.on('data', (sent: Buffer) => {
+        held ||= hold(sent);
+        if (!held) up.write(sent);
+      });
+    }
     if (!first) up.pipe(client);
     else {
       up.once('data', (reply: Buffer) => {
@@ -206,6 +216,26 @@ export function reachCases({ adapters }: { adapters: ContractAdapter[] }): void 
             expect(r.lines[1]).toBe('answered');
           } finally {
             await (up as { close(): Promise<void> } | null)?.close();
+          }
+        });
+
+        it('gives up, and does not hang, on a database that accepts the connection and never answers the check', async () => {
+          const port = await closedPort();
+          // The stand-in passes the connection and the sign-in through, and keeps the check's query: the database never answers it.
+          const standIn = await forwarder(port, t.server, undefined, (sent) => sent.includes('SELECT 1'));
+          try {
+            const clock = fakeClock();
+            const err = await reachStorage(targetOf(a.name, t.at('127.0.0.1', port), fileWith(t.password)), { clock, limitMs: 1_000, intervalMs: 1_000, tryMs: 2_000 }).then(
+              () => null,
+              (e: unknown) => e,
+            );
+            expect(err).toBeInstanceOf(DatabaseUnreachable);
+            expect((err as DatabaseUnreachable).code).toBe('DB_UNREACHABLE');
+            expect((err as Error).message).toMatch(new RegExp(`the database 127\\.0\\.0\\.1:${port}/\\S+ did not answer within 1 s: the database accepted the connection and did not answer within 2000 ms$`));
+            expect((err as Error).message).not.toContain(t.password);
+            expect(clock.sleeps, 'it waited, as for a database that is not ready yet').toBe(1);
+          } finally {
+            await standIn.close();
           }
         });
 

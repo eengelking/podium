@@ -36,6 +36,38 @@ export class DatabaseUnreachable extends Error {
   }
 }
 
+/**
+ * The driver's or the database's words, with the error's code after them when the words do not hold it. Node's connect to a name with
+ * several addresses (localhost is ::1 and 127.0.0.1) fails with an AggregateError whose own message is empty: its reason is then each
+ * inner error's, which names its address and port.
+ */
+export function driverReason(err: unknown): string {
+  const e = err as { code?: unknown; message?: unknown; errors?: unknown } | null;
+  let message = typeof e?.message === 'string' ? e.message : '';
+  if (!message && Array.isArray(e?.errors) && e.errors.length > 0) message = e.errors.map(driverReason).join('; ');
+  if (!message) message = String(err);
+  return typeof e?.code === 'string' && !message.includes(e.code) ? `${message} (${e.code})` : message;
+}
+
+/**
+ * `work`'s answer, or a `DatabaseNotReady` that says wait when none has come within `ms`: a database that accepts the connection and never
+ * answers would otherwise hold the check past its limit. `abandon` runs first, to drop the connection the answer would have come on.
+ */
+export async function answerWithin<T>(work: Promise<T>, ms: number, abandon: () => void = () => undefined): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      abandon();
+      reject(new DatabaseNotReady('wait', `the database accepted the connection and did not answer within ${ms} ms`));
+    }, ms);
+  });
+  try {
+    return await Promise.race([work, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export interface ReachClock {
   now(): number;
   sleep(ms: number): Promise<void>;
@@ -57,6 +89,8 @@ interface ReachLog {
 export interface ReachOptions {
   limitMs?: number;
   intervalMs?: number;
+  /** How long one try may take to connect, and then to be answered; the adapter's own default (REACH_CONNECT_TIMEOUT_MS) when not given. */
+  tryMs?: number;
   clock?: ReachClock;
   log?: ReachLog;
 }

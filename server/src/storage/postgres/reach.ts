@@ -1,7 +1,7 @@
 // The PostgreSQL side of the check before start (#1624, SPEC 7.2): one connection of its own, one `SELECT 1`, and which failures the
 // server waits out. The policy (how long, how often, what is logged) is `../reach.ts`, the same for every kind.
 import pg from 'pg';
-import { DatabaseNotReady, REACH_CONNECT_TIMEOUT_MS } from '../reach.js';
+import { answerWithin, DatabaseNotReady, driverReason, REACH_CONNECT_TIMEOUT_MS } from '../reach.js';
 import { withoutSettings } from './conn.js';
 
 /**
@@ -22,22 +22,18 @@ export function pgVerdict(err: unknown): 'wait' | 'stop' {
   return 'stop';
 }
 
-/** The driver's or the server's words, with the SQLSTATE or the system code after them. */
-function reasonOf(err: unknown): string {
-  const e = err as { code?: unknown; message?: unknown } | null;
-  const message = typeof e?.message === 'string' && e.message ? e.message : String(err);
-  return typeof e?.code === 'string' && !message.includes(e.code) ? `${message} (${e.code})` : message;
-}
-
-/** Connects to the database `target` names, asks it `SELECT 1` and disconnects; throws a `DatabaseNotReady` that says whether to wait. */
+/**
+ * Connects to the database `target` names, asks it `SELECT 1` and disconnects; throws a `DatabaseNotReady` that says whether to wait. The
+ * connect and the answer each have `timeoutMs`. A `SELECT 1` left unanswered is still active, so `end` drops the connection.
+ */
 export async function reachPostgres(target: string, timeoutMs: number = REACH_CONNECT_TIMEOUT_MS): Promise<void> {
   const c = new pg.Client({ connectionString: withoutSettings(`postgres://${target}`), connectionTimeoutMillis: timeoutMs, application_name: 'podium-reach' });
   c.on('error', () => undefined); // a drop after the check is not the check's
   try {
     await c.connect();
-    await c.query('SELECT 1');
+    await answerWithin(c.query('SELECT 1'), timeoutMs);
   } catch (err) {
-    throw new DatabaseNotReady(pgVerdict(err), reasonOf(err));
+    throw err instanceof DatabaseNotReady ? err : new DatabaseNotReady(pgVerdict(err), driverReason(err));
   } finally {
     await c.end().catch(() => undefined);
   }

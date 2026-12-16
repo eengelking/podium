@@ -25,7 +25,7 @@ export interface StorageKind {
   /** How a target carries a password (#1624). A kind without it takes none, and PODIUM_DB_PASSWORD_FILE is refused for it. */
   password?: TargetPassword;
   /** Imports the adapter's check that its database answers (#1624). A kind without it (a file) has nothing to wait for. */
-  reach?: () => Promise<(target: string) => Promise<void>>;
+  reach?: () => Promise<(target: string, timeoutMs?: number) => Promise<void>>;
 }
 
 /** Reading and setting the password a target holds. */
@@ -42,7 +42,13 @@ function urlPassword(scheme: string): TargetPassword {
   return {
     of: (target) => {
       const u = parse(target);
-      return u?.password ? decodeURIComponent(u.password) : '';
+      if (!u?.password) return '';
+      try {
+        return decodeURIComponent(u.password);
+      } catch {
+        // The engine's own words ("URI malformed") name no setting; these name it and never the password.
+        throw new Error(`PODIUM_DB: the password in the ${scheme} URL is not valid percent-encoding: a % must be followed by two hex digits, so write a % in the password as %25`);
+      }
     },
     with: (target, password) => {
       const u = parse(target);
@@ -207,7 +213,7 @@ export async function reachStorage(t: StorageTarget, opts: ReachOptions = {}): P
   const reach = registry.get(t.kind)?.reach;
   if (!reach) return;
   const probe = await reach();
-  await waitUntilReachable(() => probe(t.target), t.label, t.secrets, opts);
+  await waitUntilReachable(() => probe(t.target, opts.tryMs), t.label, t.secrets, opts);
 }
 
 /** True when the kind has a server the start-up check waits for. */

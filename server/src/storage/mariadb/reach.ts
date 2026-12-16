@@ -1,7 +1,7 @@
 // The MariaDB side of the check before start (#1624, SPEC 7.2): one connection of its own, made the way every connection of the adapter
 // is made, one `SELECT 1`, and which failures the server waits out. The policy (how long, how often, what is logged) is `../reach.ts`.
 import * as mariadb from 'mariadb';
-import { DatabaseNotReady, REACH_CONNECT_TIMEOUT_MS } from '../reach.js';
+import { answerWithin, DatabaseNotReady, driverReason, REACH_CONNECT_TIMEOUT_MS } from '../reach.js';
 import { connectionConfig, parseTarget } from './conn.js';
 
 /**
@@ -22,23 +22,24 @@ export function mariaVerdict(err: unknown): 'wait' | 'stop' {
   return typeof code === 'string' && WAIT_CODES.has(code) ? 'wait' : 'stop';
 }
 
-/** The driver's or the server's words, with the error's code after them. */
-function reasonOf(err: unknown): string {
-  const e = err as { code?: unknown; message?: unknown } | null;
-  const message = typeof e?.message === 'string' && e.message ? e.message : String(err);
-  return typeof e?.code === 'string' && !message.includes(e.code) ? `${message} (${e.code})` : message;
-}
-
-/** Connects to the database `target` names, asks it `SELECT 1` and disconnects; throws a `DatabaseNotReady` that says whether to wait. */
+/**
+ * Connects to the database `target` names, asks it `SELECT 1` and disconnects; throws a `DatabaseNotReady` that says whether to wait. The
+ * connect and the answer each have `timeoutMs`. A `SELECT 1` left unanswered is dropped with the connection: `end` would wait behind it.
+ */
 export async function reachMariaDb(target: string, timeoutMs: number = REACH_CONNECT_TIMEOUT_MS): Promise<void> {
   let c: mariadb.Connection | undefined;
+  let dropped = false;
   try {
     c = await mariadb.createConnection({ ...connectionConfig(parseTarget(`mariadb://${target}`)), connectTimeout: timeoutMs });
     c.on('error', () => undefined); // a drop after the check is not the check's
-    await c.query('SELECT 1');
+    const conn = c;
+    await answerWithin(conn.query('SELECT 1'), timeoutMs, () => {
+      dropped = true;
+      conn.destroy();
+    });
   } catch (err) {
-    throw new DatabaseNotReady(mariaVerdict(err), reasonOf(err));
+    throw err instanceof DatabaseNotReady ? err : new DatabaseNotReady(mariaVerdict(err), driverReason(err));
   } finally {
-    await c?.end().catch(() => c?.destroy());
+    if (!dropped) await c?.end().catch(() => c?.destroy());
   }
 }

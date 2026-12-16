@@ -287,6 +287,8 @@ export function parseArgs(argv) {
       const [k, inline] = a.slice(2).split(/=(.*)/s);
       if (k === 'tls') throw new Error('--tls is no longer an option: TLS is always on and cannot be turned off');
       // `start --db postgres` names a kind; `logs --db` and `shell --db` take none. The next word is the value only when it is a kind.
+      // `--db=` names no kind; taken as '', it would fall back to SQLite and be saved.
+      if (k === 'db' && inline === '') throw new Error(`--db needs a kind: ${DB_CHOICES.slice(0, -1).join(', ')} or ${DB_CHOICES.at(-1)}`);
       if (k === 'db') flags.db = inline ?? (DB_CHOICES.includes(argv[i + 1]) ? argv[++i] : true);
       else if (valued.has(k)) {
         const v = inline ?? argv[++i];
@@ -677,7 +679,7 @@ function writeConfigFile(obj) {
 const installedEngines = () => ENGINES.filter((e) => spawnSync(e, ['--version'], { stdio: 'ignore' }).status === 0);
 
 let noted = false;
-function loadCfg(flags, { persist, strictPorts = true, strictDb = false, notify = false }) {
+function loadCfg(flags, { persist, saveDb = false, strictPorts = true, strictDb = false, notify = false }) {
   const file = readConfigFile();
   let cfg;
   // A setting that cannot be used is said in words, not as a stack trace.
@@ -693,11 +695,21 @@ function loadCfg(flags, { persist, strictPorts = true, strictDb = false, notify 
     // Saved so stop, status and the boot unit keep using the engine that started the container, whatever is installed later.
     // A managed database runs in a container in both modes, so standalone keeps its engine too.
     if ((cfg.mode === 'container' || cfg.dbKind !== 'sqlite') && cfg.engine) next.PODIUMCTL_ENGINE = cfg.engine;
-    // `--db <kind>` is saved like --mode and --port.
-    if (typeof flags.db === 'string') next.PODIUMCTL_DB = cfg.dbKind;
+    // `--db <kind>` is saved here only for enable; start and restart save it once refuseKindChange has let it through (saveDbKind).
+    if (saveDb && typeof flags.db === 'string') next.PODIUMCTL_DB = cfg.dbKind;
     if (JSON.stringify(next) !== JSON.stringify(file)) writeConfigFile(next);
   }
   return cfg;
+}
+
+/**
+ * Saves `start --db <kind>` (and restart's) once refuseKindChange has let it through. Saved before, a refused change would be the saved
+ * kind, and the boot unit's `run`, which reads it, would refuse at every boot.
+ */
+function saveDbKind(cfg, flags) {
+  if (typeof flags.db !== 'string') return;
+  const file = readConfigFile();
+  if (file.PODIUMCTL_DB !== cfg.dbKind) writeConfigFile({ ...file, PODIUMCTL_DB: cfg.dbKind });
 }
 
 /** Generate the token on first use (RKE2 style) unless the config deliberately sets it empty. */
@@ -948,7 +960,9 @@ function lastDatabase(cfg) {
  * written its record. A SQLite install that never had a database podiumctl runs is not asked, so it calls no engine it did not before.
  */
 function refuseKindChange(cfg, flags) {
-  const target = cfg.dbKind;
+  // A database the person runs (PODIUM_DB names one) is its own kind, not SQLite: PODIUMCTL_DB is sqlite when podiumctl runs nothing.
+  const own = cfg.dbKind === 'sqlite' && isNetworkDb(cfg.db) ? cfg.db.slice(0, cfg.db.indexOf('://')).replace(/^postgresql$/, 'postgres') : null;
+  const target = own ?? cfg.dbKind;
   if (target === 'sqlite' && !fs.existsSync(dbDirPath())) return;
   const last = lastDatabase(cfg);
   if (!last || last.kind === target) return;
@@ -959,7 +973,9 @@ function refuseKindChange(cfg, flags) {
   else if (oldVolume) kept = `the volume ${oldVolume}`;
   const lost = 'every person, certificate, conversation and memory is in that database, so the people would have to be made again and every reporter config reissued (the CA is kept)';
   if (!flags['new-database']) {
-    fail(`PODIUMCTL_DB is ${target}, and the server last ran on the ${last.kind} database, which holds data. podiumctl does not move data from one kind of database to another (#1635), so ${target} would start without it: ${lost}. To start ${target} without that data, and keep it in ${kept}, run this again with --new-database. To go on with the ${last.kind} data, set it back: podiumctl config set PODIUMCTL_DB=${last.kind}. Nothing was started.`);
+    const setting = own ? `PODIUM_DB names a ${target} database` : `PODIUMCTL_DB is ${target}`;
+    const back = own ? `point PODIUM_DB at it again (or set PODIUMCTL_DB=${last.kind} and unset PODIUM_DB)` : `set it back: podiumctl config set PODIUMCTL_DB=${last.kind}`;
+    fail(`${setting}, and the server last ran on the ${last.kind} database, which holds data. podiumctl does not move data from one kind of database to another (#1635), so ${target} would start without it: ${lost}. To start ${target} without that data, and keep it in ${kept}, run this again with --new-database. To go on with the ${last.kind} data, ${back}. Nothing was started.`);
   }
   const newVolume = volumeOf(target);
   const left = newVolume ? `what the ${last.kind} database holds, which comes back with it` : lost;
@@ -978,10 +994,14 @@ function managedDb(cfg, kind) {
   return {
     kind, container: c.container, volume: c.volume, image: DB_IMAGES[kind],
     volumeExists: () => podiumctlLabelOf(cfg.engine, 'volume', c.volume) !== null,
-    /** Starts the database when it is not running; true when it did, so the caller stops it again. */
+    /** Starts the database when it is not running, and waits until it is ready; true when it started it, so the caller stops it again. */
     async start() {
       const state = dbState(cfg, kind);
-      if (/^running/.test(state ?? '')) return false;
+      if (/^running/.test(state ?? '')) {
+        // Running is not ready: one still starting (health `starting`) refuses a dump or a load.
+        if (state !== 'running healthy') await waitDbReady(cfg, kind);
+        return false;
+      }
       if (state === null) await startDatabase(cfg, kind);
       else {
         if (ce(cfg.engine, ['start', c.container], { stdio: ['ignore', 'ignore', 'inherit'] }).status !== 0) fail(`${cfg.engine} start ${c.container} failed`);
@@ -1025,7 +1045,7 @@ async function startDatabase(cfg, kind) {
   if (!hadVolume && ce(cfg.engine, ['volume', 'create', ...mine, c.volume], { stdio: ['ignore', 'ignore', 'inherit'] }).status !== 0) fail(`${cfg.engine} volume create ${c.volume} failed`);
   const hostPort = container ? undefined : await dbHostPort(cfg, kind);
   // Recreated at each start, so a new pinned image or setting applies; the data stays on the volume.
-  ce(cfg.engine, ['rm', '-f', c.container], { stdio: 'ignore' });
+  for (const args of dbContainerRemoval(c.container)) ce(cfg.engine, args, { stdio: 'ignore' });
   say(`Starting the ${kind} database (${c.container}, ${DB_IMAGES[kind].split('/').pop()})...`);
   const run = ce(cfg.engine, dbRunArgs({ kind, dir, n: names, network: container ? names.network : undefined, hostPort, labels: labelArgs() }), { stdio: ['ignore', 'ignore', 'inherit'] });
   if (run.status !== 0) fail(`${cfg.engine} run of the ${kind} database failed`);
@@ -1043,6 +1063,12 @@ async function startDatabase(cfg, kind) {
     dbServerArgs: container ? managedServerArgs({ kind, engine: cfg.engine, n: names, dir, gid: process.getgid?.() ?? 0 }) : [],
   };
 }
+
+/**
+ * The engine calls that remove a database container: a stop with 30 s first, as stopDatabase gives it, so it writes its checkpoint.
+ * `rm -f` alone gives it the engine's 10 s, and `rm -t` is Podman's only (Docker's `rm` has no `-t`), so the stop comes first under both.
+ */
+const dbContainerRemoval = (container) => [['stop', '-t', '30', container], ['rm', '-f', container]];
 
 /** Stops a managed database cleanly (30 s, so it writes its checkpoint). The data is kept. */
 function stopDatabase(cfg, kind) {
@@ -1070,12 +1096,12 @@ function dbStatusLines(cfg, kind, serverRunning) {
   return lines;
 }
 
-/** Removes an object of a managed database only when it carries podiumctl's label; true when it was removed. */
-function removeLabelled(cfg, type, name, args) {
+/** Removes an object of a managed database only when it carries podiumctl's label, with the engine calls given; true when the last succeeded. */
+function removeLabelled(cfg, type, name, ...calls) {
   const label = podiumctlLabelOf(cfg.engine, type, name);
   if (label === null) return false;
   if (label === '') { say(`${name} was left alone: podiumctl did not make it (no ${DB_LABEL} label).`); return false; }
-  return ce(cfg.engine, args, { stdio: 'ignore' }).status === 0;
+  return calls.map((args) => ce(cfg.engine, args, { stdio: 'ignore' }).status).at(-1) === 0;
 }
 
 /**
@@ -1084,7 +1110,7 @@ function removeLabelled(cfg, type, name, args) {
  */
 function removeDatabase(cfg, kind, purge) {
   const c = names.db[kind];
-  if (removeLabelled(cfg, 'container', c.container, ['rm', '-f', c.container])) say(`Database container ${c.container} removed (its volume ${c.volume} is kept).`);
+  if (removeLabelled(cfg, 'container', c.container, ...dbContainerRemoval(c.container))) say(`Database container ${c.container} removed (its volume ${c.volume} is kept).`);
   if (!purge) return;
   say(`--purge also deletes the ${kind} database's volume ${c.volume},${cfg.mode === 'container' ? ` the network ${names.network}` : ''} and the password folder ${dbDirPath()}.`);
   if (removeLabelled(cfg, 'volume', c.volume, ['volume', 'rm', '-f', c.volume])) say(`Volume ${c.volume} removed.`);
@@ -1245,6 +1271,7 @@ async function cmdStart(cfg, flags = {}) {
     if (ce(cfg.engine, ['image', 'inspect', names.image], { stdio: 'ignore' }).status !== 0) { say('No image yet; building it...'); await cmdBuild(cfg); }
     // Before anything is replaced: the record of the last database is read through the image.
     refuseKindChange(cfg, flags);
+    saveDbKind(cfg, flags);
     // The server's container goes first: under Podman it requires the database's, which cannot be replaced while it exists.
     ce(cfg.engine, ['rm', '-f', names.container], { stdio: 'ignore' });
     // The database first, and the server only once it is ready (SPEC 4, "Start order"). A database that is refused
@@ -1263,6 +1290,7 @@ async function cmdStart(cfg, flags = {}) {
     }
     requireBuilt();
     refuseKindChange(cfg, flags);
+    saveDbKind(cfg, flags);
     if (kind) {
       ensureEngine(cfg);
       cfg = await startDatabase(cfg, kind);
@@ -2380,7 +2408,10 @@ async function cmdBackupRestore(cmd, cfg, args, flags) {
 // ---------- main ----------
 
 export async function main(argv) {
-  const { cmd, args, flags } = parseArgs(argv);
+  let parsed;
+  // An option that cannot be read is said in words, not as a stack trace.
+  try { parsed = parseArgs(argv); } catch (e) { fail(e.message); }
+  const { cmd, args, flags } = parsed;
   if (!cmd || flags.help || cmd === 'help') { say(HELP); return cmd || flags.help ? 0 : 1; }
   // Before anything else reads the config or asks an engine, so a bad name acts on nothing.
   instance = instanceFrom(process.env);
@@ -2397,13 +2428,14 @@ export async function main(argv) {
   if (flags['new-database'] && !['start', 'restart', 'run'].includes(cmd)) fail('--new-database is for start, restart and run: it lets a start change the kind of database on an install that holds data');
   // The HTTP and HTTPS ports clashing only stops a command that starts a server or publishes ports. PODIUMCTL_DB beside PODIUM_DB stops
   // every command that would start, dump or load a database.
-  const cfg = loadCfg(flags, { persist, strictPorts: starts, strictDb: starts || cmd === 'backup' || cmd === 'restore', notify: ['start', 'restart', 'status', 'config'].includes(cmd) });
+  const cfg = loadCfg(flags, { persist, saveDb: cmd === 'enable', strictPorts: starts, strictDb: starts || cmd === 'backup' || cmd === 'restore', notify: ['start', 'restart', 'status', 'config'].includes(cmd) });
   switch (cmd) {
     case 'build': await cmdBuild(cfg); return 0;
     case 'start': await cmdStart(cfg, flags); return 0;
     case 'stop': await cmdStop(cfg); return 0;
     // A change of kind is refused before the server is stopped, so a refused restart leaves it running.
-    case 'restart': if (!flags['new-database']) refuseKindChange(cfg, flags); await cmdStop(cfg); await cmdStart(loadCfg({}, { persist: false }), flags); return 0;
+    // `--db <kind>` is not saved yet (cmdStart saves it), so the start is given it again.
+    case 'restart': if (!flags['new-database']) refuseKindChange(cfg, flags); await cmdStop(cfg); await cmdStart(loadCfg({ db: flags.db }, { persist: false }), flags); return 0;
     case 'status': return cmdStatus(cfg);
     case 'logs': return cmdLogs(cfg, flags);
     case 'health': { const ok = await healthy(cfg); say(ok ? 'ok' : 'not answering'); return ok ? 0 : 1; }

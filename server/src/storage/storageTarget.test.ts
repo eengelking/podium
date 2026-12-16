@@ -80,6 +80,20 @@ describe('the target the server opens', () => {
     expect(() => storageTarget(env({ PODIUM_DB: 'mariadb://u:in-the-url@db/podium', PODIUM_DB_PASSWORD_FILE: file }))).toThrow(/holds a password and PODIUM_DB_PASSWORD_FILE is set too/);
   });
 
+  it('stops on a URL password with a stray %, naming PODIUM_DB and never the password', () => {
+    for (const scheme of ['postgres', 'mariadb']) {
+      let message = '';
+      try {
+        storageTarget(env({ PODIUM_DB: `${scheme}://u:se%zzcret@db/podium` }));
+      } catch (err) {
+        message = (err as Error).message;
+      }
+      expect(message).toBe(`PODIUM_DB: the password in the ${scheme} URL is not valid percent-encoding: a % must be followed by two hex digits, so write a % in the password as %25`);
+      expect(message).not.toContain('se%zzcret');
+      expect(message).not.toContain('zzcret');
+    }
+  });
+
   it('stops when the file setting is set and PODIUM_DB is a SQLite file, which takes no password', () => {
     const file = fileWith('s3cret\n');
     for (const db of ['/data/podium.sqlite', 'sqlite:///data/podium.sqlite', undefined]) {
