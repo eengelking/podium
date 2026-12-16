@@ -7,7 +7,7 @@ const folder = { reporterKey: 'laptop', harness: 'claude-code', folderId: 'f1' }
 const ok = { exists: true, readable: true, managedFiles: 3 };
 
 /** A memory in the set: hash `h-<id>-<n>`, version `v-<id>-<n>`. */
-const item = (id: string, n = 1, name = `Memory ${id}`): SyncSetItem => ({ memoryId: id, versionId: `v-${id}-${n}`, hash: `h-${id}-${n}`, name, state: 'active', projectId: 1 });
+const item = (id: string, n = 1, name = `Memory ${id}`): SyncSetItem => ({ memoryId: id, versionId: `v-${id}-${n}`, hash: `h-${id}-${n}`, name, state: 'active', projectId: 1, pinned: false });
 /** A mirror whose base is generation 1 and whose memory is at generation `now`. */
 const mirror = (id: string, now = 1, over: Partial<MirrorRow> = {}): MirrorRow => ({
   ...folder, memoryId: id, baseVersion: `v-${id}-1`, syncedAt: 1, expired: false, state: 'active', currentVersion: `v-${id}-${now}`, currentHash: `h-${id}-${now}`, baseHash: `h-${id}-1`, conflictId: null, ...over,

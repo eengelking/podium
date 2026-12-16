@@ -22,6 +22,7 @@ function world(reply: (method: string, path: string, body: unknown) => Promise<P
     notices: [] as string[],
     changed: 0,
     invalidated: 0,
+    listed: 0,
     reports: 0,
     waiting: [] as { ms: number; end: () => void }[],
     mode: null as unknown as MemoryMode,
@@ -39,6 +40,7 @@ function world(reply: (method: string, path: string, body: unknown) => Promise<P
     notify: (text) => void w.notices.push(text),
     changed: () => void w.changed++,
     invalidate: () => void w.invalidated++,
+    listFiles: async () => void w.listed++,
     now: () => w.t,
     ...over,
   }
@@ -432,5 +434,35 @@ describe('the first turn of a session while Podium is down or hangs (#1430 live 
     const x = world(() => 'unreachable', { sleep: v.sleep, now: v.now })
     await v.run(() => x.mode.context({ blocks: [] }))
     expect(x.mode.status()).toBeNull()
+  })
+})
+
+// The person asked, in the console, for this machine's memory files to be listed once (#1411, SPEC 13.12): the load says so, and the files are listed in the background, once, and again only after a new context.
+describe('the ask to list the memory files', () => {
+  const load = (extra: object = {}) => ({ status: 200, text: JSON.stringify({ ok: true, mode: 'memory', project: null, items: [], total: 0, ...extra }) })
+  test('is carried out once for a live load that carries it, and not for a load that does not, or one from the offline copy', async () => {
+    const w = world(() => load({ importAsked: true }))
+    await w.mode.context({ blocks: [], instructionFiles: [] })
+    await settle()
+    expect(w.listed).toBe(1)
+    await w.mode.context({ blocks: [], instructionFiles: [] })
+    expect(w.listed).toBe(1)
+    w.mode.reset()
+    await w.mode.context({ blocks: [], instructionFiles: [] })
+    await settle()
+    expect(w.listed).toBe(2)
+    const none = world(() => load())
+    await none.mode.context({ blocks: [], instructionFiles: [] })
+    await settle()
+    expect(none.listed).toBe(0)
+    const copy = world(() => load({ importAsked: true, offline: { at: 1_000 } }))
+    await copy.mode.context({ blocks: [], instructionFiles: [] })
+    await settle()
+    expect(copy.listed).toBe(0)
+  })
+  test('is not held up by the listing failing', async () => {
+    const w = world(() => load({ importAsked: true }), { listFiles: () => Promise.reject(new Error('no')) })
+    await expect(w.mode.context({ blocks: [], instructionFiles: [] })).resolves.toBeDefined()
+    await settle()
   })
 })

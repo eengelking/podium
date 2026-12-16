@@ -81,6 +81,14 @@ describe('loadMemory', () => {
     expect(out).toMatchObject({ kind: 'memory', shown: 1, leftOut: 0, offlineAt: null, project: 'podium', ids: ['id1'] });
   });
 
+  test('says that the person asked for the memory files to be listed, only for a live answer (#1411)', async () => {
+    expect(await loadMemory(io(() => json(200, { ...answer([item(1)]), importAsked: true })))).toMatchObject({ kind: 'memory', importAsked: true });
+    expect(await loadMemory(io(() => json(200, answer([item(1)]))))).toMatchObject({ kind: 'memory', importAsked: false });
+    expect(await loadMemory(io(() => json(200, { ...answer([item(1)]), importAsked: 'yes' })))).toMatchObject({ importAsked: false });
+    // A copy made earlier cannot ask for a listing now.
+    expect(await loadMemory(io(() => json(200, { ...answer([item(1)]), importAsked: true, offline: { at: Date.UTC(2026, 11, 8) } })))).toMatchObject({ importAsked: false });
+  });
+
   test('says the date of the copy when the answer came from it', async () => {
     const w = io(() => json(200, { ...answer([item(1)]), offline: { at: Date.UTC(2026, 11, 8) } }));
     expect(await loadMemory(w)).toMatchObject({ kind: 'memory', offlineAt: Date.UTC(2026, 11, 8) });

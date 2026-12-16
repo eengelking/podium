@@ -29,6 +29,8 @@ const REPORT_WAIT_MS = 10_000;
 const CALL_WAIT_MS = 8_000;
 /** The most links saves of one sync. The save route is held to 20 a minute for the session, which the model's own saves share: some of them are left for the model. */
 export const LINK_SAVES_MAX = 15;
+/** The most of its other folders a plan says are gone. */
+const MISSING_MAX = 100;
 
 const NO_SYNC = "Not done. The brain is not syncing memory files on this machine (the reporter's brain option is not sync), or the session is not live.";
 const STILL = 'The sync is still running (a first sync of many files takes a while). It goes on in the background and your person is told what it did. Do not start another; call podium_brain_sync again in a minute for a new one.';
@@ -54,6 +56,8 @@ export function tookSave(method: string, path: string, out: PeerCallOutcome): bo
 /** The folder a session syncs, with its file access and its state file. */
 export interface SyncPlace {
   root: string;
+  /** What the console calls the folder ("The podium memory folder"): the project's name, never a path. */
+  label?: string;
   fs: SyncFs;
   state: HostSyncState;
 }
@@ -184,10 +188,15 @@ export class SyncSession {
       const place = await this.host.place();
       if (!place) return { text: NO_FOLDER, summary: null };
       const folderId = await place.state.folderIdFor(place.root);
+      // The folders of this machine whose paths are gone: a moved folder is a new id, and the old one is listed for the person to re-link (SPEC 13.5, #1411).
+      const missing: string[] = [];
+      for (const o of (await place.state.others(folderId).catch(() => [])).slice(0, MISSING_MAX)) if ((await place.fs.stat(o.path)).kind === 'none') missing.push(o.folderId);
       const io: SyncIo = {
         harness: 'claudecode',
         folderId,
         root: place.root,
+        ...(place.label === undefined ? {} : { label: place.label }),
+        ...(missing.length > 0 ? { missing } : {}),
         includeGlobal: (await place.state.read(folderId))?.includeGlobal ?? false,
         format: claudeCodeMemoryFormat,
         fs: place.fs,

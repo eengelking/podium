@@ -1341,6 +1341,25 @@ ALTER TABLE brain_memories ADD COLUMN share_thread TXT;
 CREATE INDEX brain_memories_share ON brain_memories(share_thread);
 `),
   },
+  {
+    version: 64,
+    // The console's side of the sync of memory files (#1411): the folders a reporter planned a sync for with the person's choices for each, the memory a sync merged by itself and its person has not looked at, and a
+    // reporter asked to list its memory files once. See SQLite migration 89.
+    sql: typed(`
+CREATE TABLE brain_sync_folders (
+  reporter_key TXT NOT NULL, harness TXT NOT NULL, folder_id TXT NOT NULL, person_id INT NOT NULL REFERENCES people(id) ON DELETE CASCADE, label TXT NOT NULL, files INT NOT NULL, present INT NOT NULL,
+  seen_project_id INT, project_id INT, include_global INT NOT NULL, pinned_only INT NOT NULL, settings_at INT, adopt_from TXT, seen_at INT NOT NULL,
+  PRIMARY KEY (reporter_key, harness, folder_id)
+);
+CREATE INDEX brain_sync_folders_person ON brain_sync_folders(person_id, label, folder_id);
+CREATE TABLE brain_merge_notices (
+  memory_id TXT PRIMARY KEY REFERENCES brain_memories(id) ON DELETE CASCADE, version_id TXT NOT NULL, created_at INT NOT NULL
+);
+CREATE TABLE brain_import_asks (
+  reporter_key TXT PRIMARY KEY, person_id INT NOT NULL REFERENCES people(id) ON DELETE CASCADE, asked_at INT NOT NULL
+);
+`),
+  },
 ];
 
 export const ACTIVITY_STEPS: Step[] = [

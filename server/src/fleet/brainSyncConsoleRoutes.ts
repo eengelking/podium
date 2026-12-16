@@ -86,8 +86,12 @@ export function mountBrainSyncConsoleRoutes(browser: Router, d: PeerDeps, h: Bro
       else if (Array.isArray(body.positions) && body.positions.length <= 1000 && body.positions.every((p) => Number.isInteger(p) && (p as number) >= 0)) positions = body.positions as number[];
       else throw invalid('Send all: true, or positions: a list of file positions');
       const approved = await fleet.brainSync.approve(me.id, id, positions);
+      // A reporter in memory mode runs no sync that would carry an approval out, so an approved import is made here, as the person's own memories (SPEC 13.12, uploading only: the local files stay).
+      const upload = (await fleet.brainSync.imports(me.id)).find((u) => u.id === id);
+      const mode = upload?.kind === 'import' ? await fleet.storage.brainAccess.modeOf(upload.reporterKey) : null;
+      const made = mode !== null && mode.personId === me.id && mode.chosen === 'memory' && mode.on ? await fleet.brainSync.applyImport({ personId: me.id, author: me.author, brain: fleet.brainFor({ personId: me.id }) }, id) : null;
       void fleet.brainChanged([]);
-      res.json({ ok: true, approved });
+      res.json({ ok: true, approved, ...(made ? { made: made.made, skipped: made.skipped } : {}) });
     });
   }));
 
@@ -115,11 +119,10 @@ export function mountBrainSyncConsoleRoutes(browser: Router, d: PeerDeps, h: Bro
     if (!me) return;
     await attempt(res, async () => {
       const names = await machines(me.id);
-      const list = [];
-      for (const c of await fleet.brainFor({ personId: me.id }).openConflictsOf(me.id)) {
-        const server = await versionOf(me, c.serverVersion);
-        list.push({ id: c.id, memoryId: c.memoryId, name: server?.name ?? 'A memory', machine: names.get(c.reporterKey) ?? 'A machine that is gone', harness: c.harness, folderId: c.folderId, createdAt: c.createdAt });
-      }
+      // The store names each memory from its current version without reading it as the person does, so a list is no `open` in their log for each row.
+      const list = (await fleet.brainFor({ personId: me.id }).openConflictsOf(me.id)).map((c) => ({
+        id: c.id, memoryId: c.memoryId, name: c.name || 'A memory', machine: names.get(c.reporterKey) ?? 'A machine that is gone', harness: c.harness, folderId: c.folderId, createdAt: c.createdAt,
+      }));
       res.json({ ok: true, conflicts: list });
     });
   }));

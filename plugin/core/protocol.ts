@@ -670,6 +670,8 @@ export interface BrainLoadAnswer {
   project: { id: number; name: string } | null;
   items: BrainLoadItem[];
   total: number;
+  /** In `memory` mode, set when this reporter's person asked it to list its memory files once (#1411, SPEC 13.12): the reporter uploads the list with `POST .../brain/sync/uploads` (`kind: import`) and the person approves it in the console. Never a reason to write a file. Absent from an older server and for a reporter nobody asked. */
+  importAsked?: true;
 }
 
 export interface BrainSimilar {

@@ -183,7 +183,7 @@ export const ADMIN_READS: AdminReadEntry[] = [
     "answers an Admin and another person as for no session on every route: nobody reads a person's files, versions, uploads or conflicts but their own reporter",
   ]),
   // The same on the console (#1411): the person's own waiting uploads and open conflicts, by their own id. The admin secret has no person and is refused, and an Admin who is a person gets only their own.
-  ownerOnly({ call: 'brainSync.imports', files: ['fleet/brainSyncConsoleRoutes.ts'], covers: ['syncUploadsOf'], what: "the person's own waiting first or paused sync lists: each file's name, scan result, type, title, description and size, with no body (#1411); another person's is not found and the admin secret is refused" }, [
+  ownerOnly({ call: 'brainSync.imports', files: ['fleet/brainSyncConsoleRoutes.ts', 'fleet/brainSyncFolderRoutes.ts'], covers: ['syncUploadsOf'], what: "the person's own waiting first or paused sync lists: each file's name, scan result, type, title, description and size, with no body (#1411); another person's is not found and the admin secret is refused" }, [
     'fleet/brainSyncConsoleRoutes.test.ts',
     'refuses the admin secret and a call with no sign-in, and shows an Admin who is a person only their own',
   ]),

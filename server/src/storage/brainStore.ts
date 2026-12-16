@@ -7,13 +7,13 @@ import {
   BRAIN_LIMIT_RANGES, CONFLICT_KEEP_DAYS, SYNC_ENTRIES_MAX, SYNC_FOLDER_MAX, SYNC_HARNESS_MAX, SYNC_UPLOAD_KEEP_DAYS, TRASH_REASON_MAX, DECISION_REASON_MAX, DECISION_REASON_MIN, PROJECT_NOTICE_OWED_MAX, PROJECT_NOTICE_SHOWN_MS, REQUEST_REASON_MAX, brainLimitError, BrainError, DAY_MS, LOG_LOADED_MAX, MEMORY_ACTS, QUERY_KEEP_DAYS, byCodeUnit, QUERY_TEXT_MAX, REQUEST_KEEP_DAYS, VERSIONS_KEEP_RECENT, VERSION_KEEP_DAYS, actorRef, checkedContent, cleanText, contentHash, limitsOf, mayRead, randomId, trashEndsAt, uploadStub,
   type BrainActor, type BrainActorKind, type ChatSource, type BrainContent, type BrainDeleteReason, type BrainEdge, type BrainKind, type BrainLimits, type BrainReferenceKind,
   type BrainLimitsResult, type ConflictResolution, type ConflictRow, type MirrorFolder, type MirrorRow, type BrainRequest, type BrainRequestAction, type BrainRequestState, type BrainState, type BrainSweep, type BrainType, type IndexedMemory, type ListedMemory, type LogEntry, type MemoryAct, type MemoryFilter, type MemoryRow, type MemorySummary, type MemoryView, type NewLogEntry, type NewMemory,
-  type SaveMemory, type SyncSetItem, type SyncUpload, type SweepOptions, type VersionRow, type BrainContentIn, type BrainReader, type DecidedRequest, type FlagResult, type NewRequest, type ProjectAct, type ProjectNoticeIn, type RequestQuery,
+  type SaveMemory, type SyncSetItem, type SyncUpload, type SyncFolderRow, type SyncIndexSize, type MergeNotice, type SweepOptions, type VersionRow, type BrainContentIn, type BrainReader, type DecidedRequest, type FlagResult, type NewRequest, type ProjectAct, type ProjectNoticeIn, type RequestQuery,
 } from './brainRows.js';
 import {
   addToWeight, dayOf, fadeTo, settingsOf, settledWeight, useAmount, voteAmount, weightAt, weightSettingError, weightStateOf, WEIGHT_KEYS, USE_KINDS, VOTE_REASONS,
   type StoredWeight, type UseKind, type UseResult, type VoteEvent, type VoteReason, type VoteResult, type WeightChange, type WeightHistory, type WeightSettings, type WeightSettingsResult, type WeightState,
 } from './brainWeight.js';
-import type { BrainSyncDb, DbConflict, DbFolder, DbMirror } from './brainSyncDb.js';
+import type { BrainSyncDb, DbConflict, DbFolder, DbMirror, DbSyncFolder } from './brainSyncDb.js';
 import type { Paged, PageIn } from './rows.js';
 import type { BrainStore } from './types.js';
 
@@ -914,6 +914,28 @@ export function brainStoreOver(db: BrainDb): BrainStore {
     return { reporter_key: syncText('A reporter key', f.reporterKey, 383), harness: syncText('A harness', f.harness, SYNC_HARNESS_MAX), folder_id: syncText('A folder id', f.folderId, SYNC_FOLDER_MAX) };
   }
   const folderOfRow = (r: DbFolder): MirrorFolder => ({ reporterKey: r.reporter_key, harness: r.harness, folderId: r.folder_id });
+  const syncFolderOf = (r: DbSyncFolder): SyncFolderRow => ({
+    ...folderOfRow(r), personId: r.person_id, label: r.label, files: Number(r.files), present: r.present === 1, seenProjectId: r.seen_project_id === null ? null : Number(r.seen_project_id),
+    projectId: r.project_id === null ? null : Number(r.project_id), includeGlobal: r.include_global === 1, pinnedOnly: r.pinned_only === 1, settingsAt: r.settings_at === null ? null : Number(r.settings_at),
+    adoptFrom: r.adopt_from, seenAt: Number(r.seen_at),
+  });
+  /** The memories a folder mirrors, each with its description (for the size of the index): the owner's own personal memories of the project and, when asked, their Global ones, and only the pinned when asked. */
+  async function setOf(ownerId: number, projectId: number | null, includeGlobal: boolean, pinnedOnly: boolean): Promise<{ item: SyncSetItem; description: string }[]> {
+    checkId(ownerId, 'A person');
+    if (projectId !== null) checkId(projectId, 'A project');
+    const out = new Map<string, { item: SyncSetItem; description: string }>();
+    // The owner's own personal memories, a page at a time (a memory that changes between two pages is kept once); the project is kept here because a Global memory has none, which a filter of the query cannot say.
+    for (let offset = 0; ; offset += SYNC_SET_PAGE) {
+      const rows = await db.memoryRows({ kind: 'personal', owner_id: ownerId, states: ['active', 'flagged'] }, SYNC_SET_PAGE, offset);
+      for (const r of rows) {
+        const mine = (r.project_id === null ? includeGlobal : r.project_id === projectId) && (!pinnedOnly || r.pinned_at !== null);
+        const v = mine && r.version_id !== null ? await db.versionRow(r.version_id) : undefined;
+        if (v) out.set(r.id, { item: { memoryId: r.id, versionId: v.id, hash: v.hash, name: v.name, state: r.state as 'active' | 'flagged', projectId: r.project_id, pinned: r.pinned_at !== null }, description: v.description });
+      }
+      if (rows.length < SYNC_SET_PAGE) break;
+    }
+    return [...out.values()].sort((a, b) => byCodeUnit(a.item.memoryId, b.item.memoryId));
+  }
   const conflictOf = (c: DbConflict): ConflictRow => ({
     ...folderOfRow(c), id: c.id, memoryId: c.memory_id, baseVersion: c.base_version, sideVersion: c.side_version, serverVersion: c.server_version, createdAt: c.created_at,
     resolvedAt: c.resolved_at, resolution: c.resolution as ConflictResolution | null, resolvedVersion: c.resolved_version,
@@ -1274,21 +1296,23 @@ export function brainStoreOver(db: BrainDb): BrainStore {
 
     latestChange: async () => (await db.latestChangeId()) ?? null,
 
-    async syncSet(ownerId, projectId, includeGlobal) {
-      checkId(ownerId, 'A person');
-      if (projectId !== null) checkId(projectId, 'A project');
-      const out = new Map<string, SyncSetItem>();
-      // The owner's own personal memories, a page at a time (a memory that changes between two pages is kept once); the project is kept here because a Global memory has none, which a filter of the query cannot say.
-      for (let offset = 0; ; offset += SYNC_SET_PAGE) {
-        const rows = await db.memoryRows({ kind: 'personal', owner_id: ownerId, states: ['active', 'flagged'] }, SYNC_SET_PAGE, offset);
-        for (const r of rows) {
-          const mine = r.project_id === null ? includeGlobal : r.project_id === projectId;
-          const v = mine && r.version_id !== null ? await db.versionRow(r.version_id) : undefined;
-          if (v) out.set(r.id, { memoryId: r.id, versionId: v.id, hash: v.hash, name: v.name, state: r.state as 'active' | 'flagged', projectId: r.project_id });
+    async syncSet(ownerId, projectId, includeGlobal, pinnedOnly = false) {
+      return (await setOf(ownerId, projectId, includeGlobal, pinnedOnly)).map((x) => x.item);
+    },
+
+    async syncIndexSize(ownerId, projectId, includeGlobal) {
+      const size: SyncIndexSize = { all: { files: 0, bytes: 0 }, pinned: { files: 0, bytes: 0 } };
+      for (const { item, description } of await setOf(ownerId, projectId, includeGlobal, false)) {
+        // One line of the index: `- [name](file.md) - description`, with the file's name as long as the name and the extension.
+        const bytes = new TextEncoder().encode(`- [${item.name}](${item.name}.md) - ${description}\n`).length;
+        size.all.files++;
+        size.all.bytes += bytes;
+        if (item.pinned) {
+          size.pinned.files++;
+          size.pinned.bytes += bytes;
         }
-        if (rows.length < SYNC_SET_PAGE) break;
       }
-      return [...out.values()].sort((a, b) => byCodeUnit(a.memoryId, b.memoryId));
+      return size;
     },
 
     async memoryOfVersion(versionId) {
@@ -1433,8 +1457,144 @@ export function brainStoreOver(db: BrainDb): BrainStore {
 
     async openConflictsOf(ownerId) {
       checkId(ownerId, 'A person');
-      return (await db.openConflictRowsOfOwner(ownerId)).map(conflictOf);
+      const out: (ConflictRow & { name: string })[] = [];
+      for (const c of await db.openConflictRowsOfOwner(ownerId)) out.push({ ...conflictOf(c), name: (await db.versionRow(c.server_version))?.name ?? '' });
+      return out;
     },
+
+    async noteSyncFolder(folder, personId, note, now) {
+      checkTime(now);
+      checkId(personId, 'A person');
+      const f = checkedFolder(folder);
+      const label = cleanText(note.label).trim().slice(0, 255) || 'A memory folder';
+      if (!Number.isSafeInteger(note.files) || note.files < 0) throw new BrainError('invalid', 'A file count is a whole number');
+      if (note.projectId !== null) checkId(note.projectId, 'A project');
+      const missing = [...new Set(note.missing)].filter((id) => id !== f.folder_id).slice(0, SYNC_ENTRIES_MAX).map((id) => syncText('A folder id', id, SYNC_FOLDER_MAX));
+      const out = await db.tx(async () => {
+        const have = await db.syncFolderRow(f);
+        const mine = have !== undefined && have.person_id === personId;
+        const base: DbSyncFolder = mine
+          ? have
+          : { ...f, person_id: personId, label, files: 0, present: 1, seen_project_id: null, project_id: null, include_global: 0, pinned_only: 0, settings_at: null, adopt_from: null, seen_at: now };
+        const next: DbSyncFolder = {
+          ...base, label, files: note.files, present: note.present ? 1 : 0, seen_project_id: note.projectId, seen_at: now,
+          adopt_from: note.adopted !== undefined && note.adopted === base.adopt_from ? null : base.adopt_from,
+        };
+        // A folder row another person had under this key is not theirs any more (the reporter belongs to someone else now).
+        if (have && !mine) await db.deleteSyncFolderRow(f);
+        await (mine ? db.updateSyncFolderRow(next) : db.insertSyncFolderRow(next));
+        for (const id of missing) {
+          const other = await db.syncFolderRow({ ...f, folder_id: id });
+          if (other && other.person_id === personId && other.present === 1) await db.updateSyncFolderRow({ ...other, present: 0 });
+        }
+        return next;
+      });
+      return syncFolderOf(out);
+    },
+
+    async syncFoldersOf(personId) {
+      checkId(personId, 'A person');
+      return (await db.syncFolderRowsOfPerson(personId)).map(syncFolderOf);
+    },
+
+    async syncFolder(folder) {
+      const r = await db.syncFolderRow(checkedFolder(folder));
+      return r ? syncFolderOf(r) : undefined;
+    },
+
+    async setSyncFolder(personId, folder, change, now) {
+      checkTime(now);
+      checkId(personId, 'A person');
+      const f = checkedFolder(folder);
+      if (change.projectId !== undefined && change.projectId !== null) checkId(change.projectId, 'A project');
+      const out = await db.tx(async () => {
+        const have = await db.syncFolderRow(f);
+        if (!have || have.person_id !== personId) throw new BrainError('not-found', 'No such folder');
+        const next: DbSyncFolder = {
+          ...have,
+          project_id: change.projectId === undefined ? have.project_id : change.projectId,
+          include_global: change.includeGlobal === undefined ? have.include_global : change.includeGlobal ? 1 : 0,
+          pinned_only: change.pinnedOnly === undefined ? have.pinned_only : change.pinnedOnly ? 1 : 0,
+          settings_at: now,
+        };
+        await db.updateSyncFolderRow(next);
+        return next;
+      });
+      return syncFolderOf(out);
+    },
+
+    async relinkSyncFolder(personId, reporterKey, harness, from, to, now) {
+      checkTime(now);
+      checkId(personId, 'A person');
+      const a = checkedFolder({ reporterKey, harness, folderId: from });
+      const b = checkedFolder({ reporterKey, harness, folderId: to });
+      if (a.folder_id === b.folder_id) throw new BrainError('invalid', 'A folder is re-linked to another folder');
+      const out = await db.tx(async () => {
+        const old = await db.syncFolderRow(a);
+        const fresh = await db.syncFolderRow(b);
+        if (!old || old.person_id !== personId || !fresh || fresh.person_id !== personId) throw new BrainError('not-found', 'No such folder');
+        if ((await db.mirrorRows(b)).length > 0) throw new BrainError('invalid', 'That folder syncs already, so it cannot take over another');
+        await db.moveFolderRows(a, b.folder_id);
+        await db.deleteSyncFolderRow(a);
+        const next: DbSyncFolder = {
+          ...fresh, project_id: old.project_id, include_global: old.include_global, pinned_only: old.pinned_only, settings_at: old.settings_at, adopt_from: old.folder_id,
+        };
+        await db.updateSyncFolderRow(next);
+        return next;
+      });
+      return syncFolderOf(out);
+    },
+
+    async noteMergeNotice(memoryId, versionId, now) {
+      checkTime(now);
+      const id = syncText('A memory id', memoryId, 64);
+      const version = syncText('A version id', versionId, 64);
+      await db.tx(async () => {
+        const have = await db.mergeNoticeRow(id);
+        await (have ? db.updateMergeNoticeRow({ memory_id: id, version_id: version, created_at: now }) : db.insertMergeNoticeRow({ memory_id: id, version_id: version, created_at: now }));
+      });
+    },
+
+    async mergeNoticesOf(ownerId) {
+      checkId(ownerId, 'A person');
+      const out: MergeNotice[] = [];
+      for (const n of await db.mergeNoticeRowsOfOwner(ownerId)) {
+        // A notice is about the merged version: a memory that has moved on since carries none.
+        const m = await db.memoryRow(n.memory_id);
+        if (m && m.version_id === n.version_id) out.push({ memoryId: n.memory_id, versionId: n.version_id, createdAt: Number(n.created_at) });
+      }
+      return out;
+    },
+
+    async clearMergeNotice(ownerId, memoryId) {
+      checkId(ownerId, 'A person');
+      const m = await db.memoryRow(syncText('A memory id', memoryId, 64));
+      if (!m || m.kind !== 'personal' || m.owner_id !== ownerId) throw notFound();
+      return db.deleteMergeNoticeRow(m.id);
+    },
+
+    async askImport(personId, reporterKey, now) {
+      checkTime(now);
+      checkId(personId, 'A person');
+      const key = syncText('A reporter key', reporterKey, 383);
+      await db.tx(async () => {
+        const have = await db.importAskRow(key);
+        await (have ? db.updateImportAskRow({ reporter_key: key, person_id: personId, asked_at: now }) : db.insertImportAskRow({ reporter_key: key, person_id: personId, asked_at: now }));
+      });
+      return { reporterKey: key, personId, askedAt: now };
+    },
+
+    async importAskOf(reporterKey) {
+      const r = await db.importAskRow(syncText('A reporter key', reporterKey, 383));
+      return r ? { reporterKey: r.reporter_key, personId: r.person_id, askedAt: Number(r.asked_at) } : undefined;
+    },
+
+    async importAsksOf(personId) {
+      checkId(personId, 'A person');
+      return (await db.importAskRowsOfPerson(personId)).map((r) => ({ reporterKey: r.reporter_key, personId: r.person_id, askedAt: Number(r.asked_at) }));
+    },
+
+    clearImportAsk: (reporterKey) => db.deleteImportAskRow(syncText('A reporter key', reporterKey, 383)),
 
     async resolveConflict(id, choice, by, now, limits) {
       checkTime(now);

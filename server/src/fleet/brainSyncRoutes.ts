@@ -39,7 +39,7 @@ export function mountBrainSyncRoutes(router: Router, d: PeerDeps, gate: Gate): v
    * One call of the sync: the gate (`write` for a call that saves and so is refused `read-only` at Read), then the sync's own direction, then the work. `needs` is what the call needs of the direction: `any` is `pull` or `both`,
    * `both` is a call that uploads, and `trash` lets the work check that itself because only a confirm that trashes needs it.
    */
-  const handle = (needs: 'any' | 'both', work: (req: Request<NamedParams>, res: Response, c: SyncCaller) => Promise<void>) =>
+  const handle = (needs: 'any' | 'both' | 'import', work: (req: Request<NamedParams>, res: Response, c: SyncCaller) => Promise<void>) =>
     asyncHandler(async (req, res) => {
       const reader = await gate(req, res, needs === 'both', SYNC_RATES);
       if (!reader) return;
@@ -52,7 +52,9 @@ export function mountBrainSyncRoutes(router: Router, d: PeerDeps, gate: Gate): v
       res.set('Cache-Control', 'no-store');
       try {
         const refusal = await sync.refusal(c, needs === 'both');
-        if (refusal) throw refusal;
+        // A reporter in memory mode, where no sync runs, may upload the list of its memory files once, when its person asked it to (#1411, SPEC 13.12).
+        const asked = refusal !== null && needs === 'import' && (req.body as { kind?: unknown } | undefined)?.kind === 'import' && (await sync.importAsked(c));
+        if (refusal && !asked) throw refusal;
         await work(req, res, c);
       } catch (err) {
         failed(req, res, err);
@@ -75,7 +77,7 @@ export function mountBrainSyncRoutes(router: Router, d: PeerDeps, gate: Gate): v
   router.post('/sessions/:id/brain/sync/conflicts', toolCall(logger, 'podium_brain_sync'), d.requireCertificate, jsonBody({ limit: RECORD_BODY }), conflict);
 
   // The list of a first or a paused sync is stored for the person to approve, and is allowed at Read: a dry run only shows what would be done.
-  const uploads = handle('any', async (req, res, c) => {
+  const uploads = handle('import', async (req, res, c) => {
     const out = await sync.uploadList(c, uploadIn(req.body));
     // The person's console is told, with a counter and nothing else, so its Import page reads again (#1411).
     void fleet.brainChanged([]);

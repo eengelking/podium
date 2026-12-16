@@ -107,7 +107,9 @@ export interface SyncPlanRequest extends SyncFolderRef {
   /** Whether the person turned on Include Global memories for this folder. */
   includeGlobal: boolean;
   /** What the reporter found of the folder. `managedFiles` is how many memory files it manages are there. A folder that does not exist, cannot be read or holds none is never taken for a deleted one. */
-  folder: { exists: boolean; readable: boolean; managedFiles: number };
+  folder: { exists: boolean; readable: boolean; managedFiles: number; label?: string; missing?: string[] };
+  /** The folder id whose state this reporter took over after the person re-linked a moved folder (`adopt` of the answer), so that the server ends the re-link (#1411). */
+  adopted?: string;
   entries: SyncPlanEntryIn[];
   /** Local files with no entry, except the released ones. */
   files: SyncPlanFileIn[];
@@ -165,6 +167,10 @@ export interface SyncPlanAnswer {
   entries: SyncPlanEntry[];
   /** For the `upload` of the request: how many of its files are approved, and how many there are. */
   upload: { approved: number; total: number } | null;
+  /** What the person chose for this folder in the console (#1411): Include Global memories, Pinned only and the project they named. The reporter keeps `includeGlobal` as its own state. Absent from an older server. */
+  settings?: { includeGlobal: boolean; pinnedOnly: boolean; projectId: number | null };
+  /** A folder id whose state this folder takes over, because the person re-linked a moved folder to it (#1411): the reporter copies that folder's entries and plans again, naming it as `adopted`. Nothing else is planned in this answer. */
+  adopt?: string;
 }
 
 /** `GET .../brain/sync/versions/:versionId`: a version of one of the person's own memories, for a merge's base or the text of a `write`. Reading it is an `open` of the memory in the memory log. */
@@ -244,6 +250,8 @@ export interface SyncUploadFileIn {
 /** `POST .../brain/sync/uploads`: the list of a first sync (`import`) or a paused one (`pause`), with each file's content, which is the person's own data and is refused to an Admin. Purged after 7 days if not approved. */
 export interface SyncUploadRequest extends SyncFolderRef {
   kind: 'import' | 'pause';
+  /** What the console calls the folder, as `folder.label` of a plan (#1411). */
+  label?: string;
   files: SyncUploadFileIn[];
 }
 

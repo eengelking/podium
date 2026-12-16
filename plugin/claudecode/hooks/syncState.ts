@@ -52,6 +52,8 @@ export function newFolderId(random: () => number): string {
 export type HostSyncState = SyncStateStore & {
   /** The id of the folder at this path: the one the state file has for it, else a new one, kept. A moved folder is a new id until the person re-links it in the console. */
   folderIdFor(path: string): Promise<string>;
+  /** The folders in the state file other than this one, with their paths: the engine says which are gone, so that the console can offer to re-link them (#1411). */
+  others(exceptId: string): Promise<{ folderId: string; path: string }[]>;
 };
 
 export function hostSyncState(o: SyncStateOptions): HostSyncState {
@@ -184,6 +186,23 @@ export function hostSyncState(o: SyncStateOptions): HostSyncState {
         state.folders[id] = change(state.folders[id] ?? null);
         await save(state);
       });
+    },
+    async adopt(folderId, from) {
+      const id = checked(folderId);
+      const old = checked(from);
+      return writing(async () => {
+        const state = await load();
+        const was = state.folders[old];
+        if (!was || old === id) return false;
+        // The entries, the released files and the last change are the old folder's; the path is where this folder is.
+        state.folders[id] = { ...was, folderId: id, path: state.folders[id]?.path ?? was.path };
+        delete state.folders[old];
+        await save(state);
+        return true;
+      });
+    },
+    async others(exceptId) {
+      return Object.values((await load()).folders).filter((f) => f.folderId !== exceptId).map((f) => ({ folderId: f.folderId, path: f.path }));
     },
     lock(folderId) {
       return take(`${dir}/sync-${o.harness}-${checked(folderId).replace(/:/g, '_')}.lock`, o.lockStaleMs ?? 300_000);

@@ -76,7 +76,7 @@ const dateOf = (at: number): string => new Date(at).toISOString().slice(0, 10);
 
 export type LoadOutcome =
   /** The load is on (live, or from the offline copy dated `offlineAt`), and `block` is what the session starts with. */
-  | { kind: 'memory'; block: string; ids: string[]; shown: number; leftOut: number; offlineAt: number | null; project: string | null }
+  | { kind: 'memory'; block: string; ids: string[]; shown: number; leftOut: number; offlineAt: number | null; project: string | null; importAsked: boolean }
   /** Podium answered that this session is not in `memory` mode (the mode, the Admin's switch or the person), so nothing takes the harness's place. */
   | { kind: 'not-memory'; code: string | null }
   /** Podium could not be reached and there is no copy, or the deadline passed: the harness's own memory is left as it is. */
@@ -140,7 +140,7 @@ export async function loadMemory(io: MemoryIo, budget: number = LOAD_BUDGET, dea
   const answer = asAnswer(body);
   const offline = body.offline && typeof body.offline === 'object' && typeof (body.offline as { at?: unknown }).at === 'number' ? (body.offline as { at: number }).at : null;
   const block = loadBlock(answer, offline, budget);
-  return { kind: 'memory', block: block.text, ids: block.ids, shown: block.shown, leftOut: block.leftOut, offlineAt: offline, project: answer.project?.name ?? null };
+  return { kind: 'memory', block: block.text, ids: block.ids, shown: block.shown, leftOut: block.leftOut, offlineAt: offline, project: answer.project?.name ?? null, importAsked: body.importAsked === true && offline === null };
 }
 
 // ---- The search on each prompt -------------------------------------------------------------------------

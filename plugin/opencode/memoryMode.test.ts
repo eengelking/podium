@@ -505,3 +505,20 @@ describe('the one call to Podium of a root', () => {
     expect(x.attempts).toBe(tried);
   });
 });
+
+// OpenCode 2.2.5 has no memory files of its own (#1386, #1410), so there is nothing for its reporter to list when the person asks a machine in memory mode to list its files once (#1411, SPEC 13.12). The ask reaches it in
+// the load as it reaches Claude Code, and it is left alone: no listing, no upload, and the load is the same.
+describe('the ask to list memory files (#1411)', () => {
+  it('is ignored: no call but the load, no upload, and the context is the same as without it', async () => {
+    const asked = fake();
+    asked.load = { ...LOAD, importAsked: true } as typeof asked.load;
+    const plain = fake();
+    const a = { sessionID: ROOT, messages: messages() as unknown[] };
+    const b = { sessionID: ROOT, messages: messages() as unknown[] };
+    await asked.m.context(a);
+    await plain.m.context(b);
+    expect(JSON.stringify(a.messages)).toBe(JSON.stringify(b.messages));
+    expect(asked.calls.map((c) => `${c.method} ${c.path}`)).toEqual(plain.calls.map((c) => `${c.method} ${c.path}`));
+    expect(asked.calls.some((c) => c.path.includes('/sync/'))).toBe(false);
+  });
+});

@@ -76,7 +76,11 @@ async function scanFolder(c: Ctx, cur: SyncFolderState | null): Promise<{ reques
   }
   const request: SyncPlanRequest = {
     harness: c.io.harness, folderId: c.io.folderId, lastChange: c.change ?? cur?.lastChange ?? null, includeGlobal: c.io.includeGlobal,
-    folder: { exists: listing.exists, readable: listing.readable, managedFiles: listing.names.length }, entries: planEntries, files, released: released.map((r) => r.memoryId),
+    folder: {
+      exists: listing.exists, readable: listing.readable, managedFiles: listing.names.length,
+      ...(c.io.label === undefined ? {} : { label: c.io.label }), ...(c.io.missing && c.io.missing.length > 0 ? { missing: c.io.missing } : {}),
+    },
+    entries: planEntries, files, released: released.map((r) => r.memoryId), ...(c.adopted === undefined ? {} : { adopted: c.adopted }),
   };
   return { request, tooMany: [planEntries, files, released].some((l) => l.length > SYNC_CALL_MAX) };
 }
@@ -104,6 +108,14 @@ async function oneRound(c: Ctx): Promise<boolean> {
   }
   const pending = cur?.pending ?? null;
   const plan = await askPlan(c, request, pending?.id);
+  // What the person chose for the folder in the console is the folder's setting now, and is kept in the state file with it (#1411).
+  if (plan.settings) c.io.includeGlobal = plan.settings.includeGlobal;
+  // The person re-linked a moved folder to this one: its state is taken over first, and the sync plans again with nothing done.
+  if (plan.adopt !== undefined) {
+    if (c.adopted === plan.adopt || !(await c.io.state.adopt(c.io.folderId, plan.adopt))) throw new Fatal('adopt');
+    c.adopted = plan.adopt;
+    return true;
+  }
   const sentUpload = plan.upload === null || !pending ? undefined : pending.id;
   c.plan = plan;
   Object.assign(c.sum, { ran: true, direction: plan.direction, notices: plan.notices });

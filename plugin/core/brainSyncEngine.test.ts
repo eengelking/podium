@@ -130,6 +130,16 @@ class FakeState implements SyncStateStore {
     this.interleave = null;
     this.value = change(this.value && structuredClone(this.value));
   }
+  /** The state of another folder this one can take over (#1411), and the ids it was asked to take over. */
+  adoptable: SyncFolderState | null = null;
+  adopted: string[] = [];
+  async adopt(folderId: string, from: string): Promise<boolean> {
+    this.adopted.push(from);
+    if (!this.adoptable) return false;
+    this.value = { ...structuredClone(this.adoptable), folderId, path: this.value?.path ?? this.adoptable.path };
+    this.adoptable = null;
+    return true;
+  }
   async lock(): Promise<(() => Promise<void>) | null> {
     if (this.held) return null;
     this.held = true;
@@ -1372,5 +1382,49 @@ describe('the words of a report', () => {
       expect(syncReport({ ...sum, ran: true, reason: 'version-mismatch' })).toContain('Synced');
       expect(syncReport({ ...sum, ran: false, reason: 'version-mismatch' })).toContain('again and again');
     });
+  });
+});
+
+describe('what the console settles for a folder (#1411)', () => {
+  test('sends what the folder is called and which of its other folders are gone, and keeps what the person chose for Include Global', async () => {
+    const s = setup({ label: 'The toy memory folder', missing: ['f0', 'f9'] });
+    s.server.script = { settings: { includeGlobal: true, pinnedOnly: false, projectId: 7 } };
+    const sum = await s.run();
+    expect(sum.ran).toBe(true);
+    expect((s.server.routes('/plan')[0]!.body as SyncPlanRequest).folder).toEqual({ exists: true, readable: true, managedFiles: 0, label: 'The toy memory folder', missing: ['f0', 'f9'] });
+    expect(s.state.value?.includeGlobal).toBe(true);
+    // A folder with no label and none gone says neither.
+    const bare = setup();
+    await bare.run();
+    expect((bare.server.routes('/plan')[0]!.body as SyncPlanRequest).folder).toEqual({ exists: true, readable: true, managedFiles: 0 });
+    expect((bare.server.routes('/plan')[0]!.body as SyncPlanRequest).adopted).toBeUndefined();
+  });
+
+  test('takes over the state of a folder the person re-linked, plans nothing until it did, and names it in the plan that follows', async () => {
+    const s = setup();
+    const old: SyncFolderState = { folderId: 'f0', path: '/old', includeGlobal: true, entries: [{ memoryId: 'm1', baseVersion: 'v1', fileName: 'tabs.md', hash: 'h', resources: [], syncedAt: 1 }], released: [], lastChange: 'c0', pending: null };
+    s.state.adoptable = old;
+    s.server.script = { adopt: 'f0', settings: { includeGlobal: true, pinnedOnly: false, projectId: 1 } };
+    s.server.before = (route) => {
+      if (route === '/plan' && s.server.routes('/plan').length === 2) s.server.script = null;
+    };
+    const sum = await s.run();
+    expect(s.state.adopted).toEqual(['f0']);
+    expect(s.server.routes('/plan').map((c) => (c.body as SyncPlanRequest).adopted)).toEqual([undefined, 'f0']);
+    expect(sum.ran).toBe(true);
+    expect(s.state.value).toMatchObject({ folderId: 'f1', path: ROOT, includeGlobal: true, lastChange: expect.any(String) });
+    expect(s.fs.writes).toEqual([]);
+  });
+
+  test('stops, once and loudly, when the state to take over is not there or the server asks for it again', async () => {
+    const gone = setup();
+    gone.server.script = { adopt: 'f0' };
+    expect(await gone.run()).toMatchObject({ ran: false, reason: 'adopt' });
+    expect(gone.server.routes('/plan').length).toBe(1);
+    const again = setup();
+    again.state.adoptable = { folderId: 'f0', path: '/old', includeGlobal: false, entries: [], released: [], lastChange: null, pending: null };
+    again.server.script = { adopt: 'f0' };
+    expect(await again.run()).toMatchObject({ ran: false, reason: 'adopt' });
+    expect(again.server.routes('/plan').length).toBe(2);
   });
 });
