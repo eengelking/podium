@@ -139,7 +139,7 @@ harness supplies only the format ([PATTERNS](../../PATTERNS.md), "A shared rule 
 
 ### 13.5 Claude Code's files (#1409)
 
-Claude Code is the first harness with a format. OpenCode has none yet (#1410).
+Claude Code is the only harness with a format. **OpenCode is excluded from sync (#1410, decided 2026-12-15).** OpenCode 2.2.5 has no built-in memory folder or memory files (the spike, #1386). `AGENTS.md`, and `CLAUDE.md` as a fallback, are instruction files the person writes, not memories the harness stores. So there is nothing to sync, and Podium defines no file set of its own for it. Its reporter offers no `podium_brain_sync`, sends no sync request in `sync` mode and writes nothing outside the harness's own folder, and the direction (`pull` or `both`) does not apply to it. Third-party OpenCode plugins exist that keep their own memory files (for example `opencode-agent-memory`, which writes markdown blocks under `~/.config/opencode/memory/` and `.opencode/memory/`). The reporter does not sync them. A later OpenCode version with memory files, or a decision to sync such a plugin's files, would reopen this under a new issue.
 
 - **The folder and the files.** A file the reporter manages is a top-level `*.md` file of the memory folder, other than `MEMORY.md`,
   whose name starts with a letter or digit and holds only `A-Za-z0-9._-`. Any other file in the folder is left alone. A new file is

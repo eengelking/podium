@@ -157,6 +157,16 @@ describe('the brain tools are offered only with the machine\'s brain option on',
     expect(names(x)).toEqual(expect.arrayContaining(['podium_brain_request', 'podium_brain_requests', 'podium_brain_approve']));
     for (const t of podiumTools(x.r)) expect(t.input).toMatchObject({ type: 'object' });
   });
+
+  it('offers no podium_brain_sync and sends no sync request in sync mode, because OpenCode has no memory files to sync (#1410, SPEC 13.5)', async () => {
+    const x = rig({ PODIUM_BRAIN: 'sync' }, true);
+    await x.r.tick();
+    expect(x.r.offersBrain).toBe(true);
+    expect(names(x)).not.toContain('podium_brain_sync');
+    expect(BRAIN_TOOL_NAMES).not.toContain('podium_brain_sync');
+    expect(x.calls.filter((c) => /sync|import/i.test(c.path))).toEqual([]);
+    expect(x.files.size).toBe(0);
+  });
 });
 
 describe('a brain tool call', () => {
