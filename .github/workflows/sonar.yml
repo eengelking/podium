@@ -56,8 +56,9 @@ jobs:
           fi
           grep docs_only "$GITHUB_OUTPUT" || true
 
-  # Split from scan so the adapters' tests (#822, #823) can have a PostgreSQL and a MariaDB service: scan's self-hosted runner is a container
-  # on a shared Podman host, where a service's published port is not reachable as localhost. This job holds no secret; it hands scan the lcov
+  # Split from scan so the adapters' tests (#822, #823) can have a PostgreSQL and a MariaDB service: the self-hosted runners are containers
+  # on a shared Podman host, where a service's published port is not reachable as localhost, so this job runs in a container of its own
+  # (`container:`) and reaches each server by its service name, as ci.yml's test-postgres does. This job holds no secret; it hands scan the lcov
   # files. Coverage needs every adapter's tests in one run, so both services are here, each on the one version tested (PostgreSQL 17, MariaDB 11.4).
   coverage:
     needs: changes
@@ -68,15 +69,14 @@ jobs:
       (github.event_name == 'push' ||
        (github.event.pull_request.head.repo.full_name == github.repository &&
         (github.base_ref == 'development' || github.head_ref == 'development')))
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","Linux","X64"]') }}
     timeout-minutes: 90 # worst case: three server attempts of 18 minutes and three frontend attempts of 10 minutes (84), plus install
+    container: node:26-slim
     services:
       postgres:
         image: postgres:17
         env:
           POSTGRES_PASSWORD: ${{ format('ci{0}{1}', github.run_id, github.run_attempt) }}
-        ports:
-          - 5432:5432
         options: >-
           --health-cmd "pg_isready -U postgres"
           --health-interval 5s
@@ -88,8 +88,6 @@ jobs:
         env:
           MARIADB_ROOT_PASSWORD: ${{ format('ci{0}{1}', github.run_id, github.run_attempt) }}
           MARIADB_DATABASE: podium_test
-        ports:
-          - 3306:3306
         options: >-
           --health-cmd "healthcheck.sh --connect --innodb_initialized"
           --health-interval 5s
@@ -97,15 +95,10 @@ jobs:
           --health-retries 24
           --tmpfs /var/lib/mysql:rw,size=1g
     env:
-      PODIUM_TEST_PG: postgres://postgres:ci${{ github.run_id }}${{ github.run_attempt }}@localhost:5432/postgres
-      PODIUM_TEST_MARIADB: mariadb://root:ci${{ github.run_id }}${{ github.run_attempt }}@127.0.0.1:3306/podium_test
+      PODIUM_TEST_PG: postgres://postgres:ci${{ github.run_id }}${{ github.run_attempt }}@postgres:5432/postgres
+      PODIUM_TEST_MARIADB: mariadb://root:ci${{ github.run_id }}${{ github.run_attempt }}@mariadb:3306/podium_test
     steps:
       - uses: actions/checkout@v7
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 26
-          cache: npm
 
       - name: Install
         run: npm ci --ignore-scripts
