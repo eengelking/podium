@@ -2,8 +2,8 @@
 <html lang="en" data-theme-name="podium" data-theme="dark">
 <head>
 <meta charset="utf-8">
-<title>Podium: Chat alignment board, pins and search</title>
-<meta name="claude:search" content="An alignment board for Podium Chat: pinning a message (threads moved to a later issue), who is told when a pin is removed, searching chats and group channels with filters and pinned results first, and how a non-member Admin searches a group channel with a warning. The maintainer reads each section, answers the questions, flags anything wrong and copies the answers back. Light and dark, wide and 400 px. All names are made up.">
+<title>Podium: Chat alignment board, pins, pins as memories and search</title>
+<meta name="claude:search" content="An alignment board for Podium Chat: a pin that becomes a memory (where it lands, the project request, the lock, unpin with its two choices, who is told, and how it shows in My memories and its log), pinning a message (threads moved to a later issue), who is told when a pin is removed, searching chats and group channels with filters and pinned results first, and how a non-member Admin searches a group channel with a warning. The maintainer reads each section, answers the questions, flags anything wrong and copies the answers back. Light and dark, wide and 400 px. All names are made up.">
 
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -14,6 +14,7 @@
 <link rel="stylesheet" href="../frontend/src/fleet/fleet.css">
 <link rel="stylesheet" href="../frontend/src/fleet/admin/admin.css">
 <link rel="stylesheet" href="../frontend/src/fleet/chat.css">
+<link rel="stylesheet" href="../frontend/src/fleet/myMemories.css">
 <style>
 /*TEMPLATE-CSS-START: scripts/mockup-board-template.test.ts keeps this block identical in every board built from the template. Put a board's own rules after TEMPLATE-CSS-END.*/
 /* ALIGNMENT BOARD TEMPLATE (.claude/skills/podium-mockup). Fill in the marked placeholders, the sample sections and the BOARD data. Keep the CSS and the script.
@@ -296,6 +297,29 @@ html, body { margin: 0; }
 .al-app .gc-see { border: 1px solid var(--grid); border-radius: 6px; background: var(--bg); padding: 10px 12px; display: grid; gap: 6px; }
 .al-app .gc-see h3 { margin: 0; font-size: 12.5px; font-weight: 650; color: var(--ink2); }
 .al-app .gc-see .ch-nav.ro { margin: 0; }
+/* New 4 (#1515, round 8): a pin that is a memory. Built from existing parts only (.chip, .badge, .callout, .kv, .ptab, .mm-rows, .mm-combo with .ch-ac, .modal.sm); these rules only place them. Prefixed pm-. */
+.al-app .pn-it .t .pm-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.al-app .ch-mh .chip { margin-left: 2px; }
+.al-app .modal.sm.pm-dlg { max-height: none; overflow: visible; }
+.al-app .pm-dlg .sbody { gap: 12px; }
+.al-app .pm-dlg .mm-combo { max-width: none; position: relative; }
+.al-app .pm-dlg .mm-combo label { display: block; margin-bottom: 4px; font-size: 12.5px; font-weight: 600; color: var(--ink2); }
+.al-app .pm-dlg .mm-combo .ch-ac { position: static; width: 100%; box-sizing: border-box; margin-top: 4px; max-height: none; }
+.al-app .pm-dlg .callout { margin: 0; }
+.al-app .pm-dlg .kv { padding: 10px 12px; border: 1px solid var(--grid); border-radius: 6px; background: var(--bg); }
+.al-app .pm-dlg .err { padding: 0; border-top: 0; }
+.al-app .pm-dlg ul.pm-ch { margin: 0; padding-left: 18px; display: grid; gap: 6px; }
+.al-app .pm-dlg .sfoot { justify-content: flex-end; }
+.al-app .pm-dlg .sfoot .hint { flex: 1 1 100%; margin: 0; }
+.al-app .pm-src { display: grid; gap: 12px; }
+.al-app .pm-src .panel { padding: 12px 16px; }
+.al-app .pm-src .kv .row2 { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.al-app .pm-src .btn[aria-disabled="true"] { opacity: .5; cursor: not-allowed; }
+.al-app .pm-tab td, .al-app .pm-tab th { overflow-wrap: anywhere; }
+.al-app .tw2 { overflow: visible; }
+.al-app .pm-page .apager { padding-left: 16px; padding-right: 16px; }
+.al-app .pm-page { display: grid; gap: 14px; }
+.al-app .pm-page h1 { margin: 0; font-size: 18px; overflow-wrap: anywhere; }
 </style>
 </head>
 <body>
@@ -309,8 +333,8 @@ html, body { margin: 0; }
 
 <main class="al-main">
 <header class="al-hero" id="top">
-  <h1>Chat: pin a message, find it later</h1>
-  <p class="al-lede">For issue #1036, part of epic #1032 (DECISIONS 82, DECISIONS 81). Three things are drawn: pinning and unpinning a message or thread, who is told when a pin goes, and searching the conversations a person may see, including how a non-member Admin searches a group channel. Most rules are already decided in the issue and are shown as Decided. The open questions are the ones the issue leaves to the maintainer. This page is not the spec. Nothing here is built. Names, projects and data are made up.</p>
+  <h1>Chat: pin a message, make it a memory, find it later</h1>
+  <p class="al-lede">For issues #1036 and #1515, part of epic #1032 (DECISIONS 82, DECISIONS 81). Sections 9 to 13 (round 8) draw #1515: a pin makes a memory, and the memory and the pin live and end together. Sections 1 to 8 draw #1036. Three things are drawn there: pinning and unpinning a message or thread, who is told when a pin goes, and searching the conversations a person may see, including how a non-member Admin searches a group channel. Most rules are already decided in the issue and are shown as Decided. The open questions are the ones the issue leaves to the maintainer. This page is not the spec. Nothing here is built. Names, projects and data are made up.</p>
   <div class="al-tallies" id="tallies" aria-label="Where this board stands"></div>
   <div class="al-ctl">
     <span>Theme <span class="al-seg" id="c-theme" role="group" aria-label="Theme"><button type="button" data-v="dark" aria-pressed="true">Dark</button><button type="button" data-v="light" aria-pressed="false">Light</button></span></span>
@@ -327,6 +351,7 @@ html, body { margin: 0; }
   <p class="al-look"><b>Round 4.</b> Q10, Q11 and Q12 are Decided. The panel has one Thread tab, not a tab per thread (D22, which replaces A8). Right-click is back as a way to open a thread (A9). The Pinned view's pager has arrow buttons and Rows per page on its own row, reusing the Files, Plan and left-list footer. A Newest replies button was added to the thread and to the main chat, which you decided against the recommendation. New questions: Q13 to Q15.</p>
   <p class="al-look"><b>Round 5.</b> Q13, Q14 and Q15 are Decided. A defect is fixed: the message box now sits on the bottom edge of every chat and thread frame (C15). One new question, Q16, asks whether a standard should say so.</p>
   <p class="al-look"><b>Round 7, at implementation (2026-12-13).</b> #1036 was built from this board, and the board now says what was built where it differs (C18 to C23). Q5 changed: an Admin's removal of someone's pin is told in the console and in <code>podium-reporter</code>, the maintainer's decision. Threads are deferred to #1608: D18, D22, A10, A11, A13, A14, the thread parts of D19 and A9, the replies part of Q12, Pin thread and the Thread tab are not in #1036, so the panel has two tabs, Members and Pinned. Remove all messages keeps pinned messages (D23). A pin keeps a message from delete and retention, and the memory part of D4 stays with #1515. A search result's button is Open the conversation, and a hit says Pinned with no name. The admin secret cannot search Chat at all. Rows per page starts at 50. The drawings are not redrawn: the state notes say where the app differs.</p>
+  <p class="al-look"><b>Round 8, 2026-12-15 (#1515, the memory part of a pin).</b> New sections 9 to 13: where a pin lands and the project request (9), the locked item (10), unpin with its two choices (11), who is told when a pin goes without the person asking (12), and how a pinned item shows in My memories and its log (13). The maintainer's decisions of 2026-12-15 are recorded as D24 to D31 and win over D4's older text, which says a channel pin is a project memory (C24). Six design points the issue does not settle are asked as Q17 to Q23. Nothing in sections 1 to 8 was redrawn. Everything is built from parts the app already has; the one extension is a memory chip beside the pinned marker (A20, with Q8's standards fragment).</p>
   <div data-items="r2"></div>
 </section>
 
@@ -491,6 +516,110 @@ html, body { margin: 0; }
   <div data-slot="s5"></div>
 </section>
 
+<!-- ============ 9. A PIN MAKES A MEMORY ============ -->
+<section class="al-sec" id="pm" data-sec="pm" data-title="A pin makes a memory: where it lands">
+  <header><span class="num">9</span><h2>A pin makes a memory: where it lands</h2><span class="grow"></span><button type="button" class="al-btn sm" data-flag="pm" aria-pressed="false">Flag this section</button></header>
+  <div class="al-flagpanel" data-flagpanel="pm" hidden><label for="fl-pm">What is wrong or missing in section 9?</label><textarea id="fl-pm" rows="2"></textarea></div>
+  <p class="al-look"><b>What you are looking at.</b> Issue #1515. Pinning a message or a thread creates an active memory from it, with the item's id as its source. Where the memory lands depends on where the pin is made, and the diagram shows all four ways, including the one where the pin is refused. The five states walk through them: your own agent's Direct Message, a Direct Message with a person, a channel where you pick a project, the request after you send it, and a refusal. <b>Everything is the app's own parts</b> (the pin menu, the strip, the dialog, the search-to-pick list from the project requests board, the lower-right notice); the only addition is a small memory chip beside the pinned marker and in the strip (A20).</p>
+  <figure class="al-dg" id="fig-pm"></figure>
+  <div class="al-states" data-states>
+    <div class="al-seg" role="group" aria-label="State"></div>
+    <div class="al-state" data-name="Your own agent" data-chg="A pin in My group or a Direct Message with your own agent makes a personal memory, at once. The marker and the strip row say so with a chip. There is no dialog and no notice: you asked for it, and the strip shows it (Decided D24).">
+      <div class="al-frame al-new"><span class="tag">App look, memory chip new</span><div class="al-app podium"><div class="adminv" data-app="pm-personal"></div></div></div></div>
+    <div class="al-state" data-name="Direct Message with a person" data-chg="A pin in a Direct Message between two people makes a memory shared with the members of that conversation, now and afterwards (Decided D24, D27). The chip says who shares it. Nothing is sent to anyone who cannot already read the conversation.">
+      <div class="al-frame al-new"><span class="tag">App look, memory chip new</span><div class="al-app podium"><div class="adminv" data-app="pm-shared"></div></div></div></div>
+    <div class="al-state" data-name="Channel: pick a project" data-chg="A pin in a channel, public or group, opens this dialog. The project list is the app's search-to-pick list and holds only the projects you belong to. The warning says the maintainers will read the message even if they are not in the channel, because the pin goes to them as a request (Decided D24). Whether a Just me row is offered is Q17.">
+      <div class="al-frame al-new"><span class="tag">App look, dialog new, built from existing parts</span><div class="al-app podium"><div class="adminv" data-app="pm-pick"></div></div></div></div>
+    <div class="al-state" data-name="Request sent" data-chg="After Send request the pin stays in the channel, locked (Decided D25), and its row says it is waiting for the project's maintainers. You get one lower-right notice, in words, naming who decides. A person with no project skips this and gets a personal memory, as in the first state (Decided D24).">
+      <div class="al-frame al-new"><span class="tag">App look, shown to Maya</span><div class="al-app podium"><div class="adminv" data-app="pm-sent"></div></div></div></div>
+    <div class="al-state" data-name="Refused" data-chg="A pin that cannot make a memory is refused with the reason, and nothing is pinned: no pin without a memory, no memory without a pin (Decided D26). The reason is an error line in the dialog, in the critical color, saying what went wrong and what to do (patterns.html: an error is never a notice).">
+      <div class="al-frame"><span class="tag">App look</span><div class="al-app podium"><div class="adminv" data-app="pm-refused"></div></div></div></div>
+  </div>
+  <div data-items="pm"></div>
+  <div data-slot="pm"></div>
+</section>
+
+<!-- ============ 10. THE LOCKED ITEM ============ -->
+<section class="al-sec" id="pl" data-sec="pl" data-title="A pinned item is locked">
+  <header><span class="num">10</span><h2>A pinned item is locked</h2><span class="grow"></span><button type="button" class="al-btn sm" data-flag="pl" aria-pressed="false">Flag this section</button></header>
+  <div class="al-flagpanel" data-flagpanel="pl" hidden><label for="fl-pl">What is wrong or missing in section 10?</label><textarea id="fl-pl" rows="2"></textarea></div>
+  <p class="al-look"><b>What you are looking at.</b> While an item is pinned it cannot be deleted, removed or swept by chat retention (Decided D28). The menu's Delete is off and says why. Section 1's Delete is off state is the first of these; this section adds the reasons for the other people who can see it and what happens after an unpin. The lock is the delete control's disabled state, drawn with the app's own menu.</p>
+  <div class="al-states" data-states>
+    <div class="al-seg" role="group" aria-label="State"></div>
+    <div class="al-state" data-name="Your pinned message" data-chg="You pinned your own message. Delete message is off and its reason names the memory. Unpin message is on. Edit stays on (Assumed A1).">
+      <div class="al-frame"><span class="tag">App look</span><div class="al-app podium"><div class="adminv" data-app="pl-own"></div></div></div></div>
+    <div class="al-state" data-name="Someone pinned yours" data-chg="Ines wrote it, Maya pinned it. Ines cannot delete it, and her menu says who can unpin it: only Maya or an Admin. A pinned item of someone else is removed by unpinning first (Decided D28).">
+      <div class="al-frame"><span class="tag">App look, shown to Ines</span><div class="al-app podium"><div class="adminv" data-app="pl-other"></div></div></div></div>
+    <div class="al-state" data-name="After the unpin" data-chg="Once unpinned, Delete is on again, and the thread records when the item will be swept: a fresh retention period starts at the unpin, not at the message's own date (Decided D28, Assumed A19).">
+      <div class="al-frame"><span class="tag">App look</span><div class="al-app podium"><div class="adminv" data-app="pl-after"></div></div></div></div>
+  </div>
+  <div data-items="pl"></div>
+  <div data-slot="pl"></div>
+</section>
+
+<!-- ============ 11. UNPIN ============ -->
+<section class="al-sec" id="pu" data-sec="pu" data-title="Unpin: the memory goes with it, and you are asked">
+  <header><span class="num">11</span><h2>Unpin: the memory goes with it, and you are asked</h2><span class="grow"></span><button type="button" class="al-btn sm" data-flag="pu" aria-pressed="false">Flag this section</button></header>
+  <div class="al-flagpanel" data-flagpanel="pu" hidden><label for="fl-pu">What is wrong or missing in section 11?</label><textarea id="fl-pu" rows="2"></textarea></div>
+  <p class="al-look"><b>What you are looking at.</b> How a pin ends, and every way a pin can end without the person asking. The diagram shows the unpin first (the question, the two choices, the shortcut when nothing is attached) and the cases that release a pin on their own. The four states are the dialog with attached resources, the immediate unpin with none, a project memory when the pinner is not its maintainer, and an Admin's unpin. Only the pinner and an Admin can unpin.</p>
+  <figure class="al-dg" id="fig-pu"></figure>
+  <div class="al-states" data-states>
+    <div class="al-seg" role="group" aria-label="State"></div>
+    <div class="al-state" data-name="With attached resources" data-chg="The memory has versions, resources, links and derived references, so a notice names them by count and kind, never text, and you choose (Decided D29, D31). Keep the memory is the primary button; Delete is the danger button (Q19).">
+      <div class="al-frame al-new"><span class="tag">App look, dialog new, built from existing parts</span><div class="al-app podium"><div class="adminv" data-app="pu-dialog"></div></div></div></div>
+    <div class="al-state" data-name="Nothing attached" data-chg="With no related resources the unpin is immediate and has no dialog: the memory goes to the 30-day trash (Decided D29). The thread says where it went. A person's own personal unpin shows no notice (Decided D30).">
+      <div class="al-frame"><span class="tag">App look</span><div class="al-app podium"><div class="adminv" data-app="pu-none"></div></div></div></div>
+    <div class="al-state" data-name="A project memory, not a maintainer" data-chg="The request was approved, so the memory is the project's and only its maintainers manage it (13.3). You can remove your pin and keep the memory, or ask the maintainers to remove it as well. An unpin while the request is still pending withdraws it (Assumed A18). Q20.">
+      <div class="al-frame al-new"><span class="tag">App look, dialog new, built from existing parts</span><div class="al-app podium"><div class="adminv" data-app="pu-proj"></div></div></div></div>
+    <div class="al-state" data-name="An Admin unpins" data-chg="An Admin removes only the pin, never the person's memory, and the person is told in the console and in podium-reporter (Decided D30, Q21). Reaching a personal pin is an Admin read, so it follows Q9's warning first.">
+      <div class="al-frame al-new"><span class="tag">App look, dialog new, built from existing parts</span><div class="al-app podium"><div class="adminv" data-app="pu-admin"></div></div></div></div>
+  </div>
+  <div data-items="pu"></div>
+  <div data-slot="pu"></div>
+</section>
+
+<!-- ============ 12. TOLD WITHOUT ASKING ============ -->
+<section class="al-sec" id="pt" data-sec="pt" data-title="Who is told when a pin goes without the person asking">
+  <header><span class="num">12</span><h2>Who is told when a pin goes without the person asking</h2><span class="grow"></span><button type="button" class="al-btn sm" data-flag="pt" aria-pressed="false">Flag this section</button></header>
+  <div class="al-flagpanel" data-flagpanel="pt" hidden><label for="fl-pt">What is wrong or missing in section 12?</label><textarea id="fl-pt" rows="2"></textarea></div>
+  <p class="al-look"><b>What you are looking at.</b> Each notice here is the lower-right notice (#1506), never the wall; the same words go to the person in <code>podium-reporter</code> as a callout the model never gets. Section 5's notices (a pinner unpins in a channel, an Admin removes a pin) still stand and are not redrawn; this section adds what the memory changes. The five states: the chat is removed, an Admin removes your pin, an Admin assigns a departed person's pin, who is told of that, and the outcome of a project request.</p>
+  <div class="al-states" data-states>
+    <div class="al-seg" role="group" aria-label="State"></div>
+    <div class="al-state" data-name="The chat is removed" data-chg="A Direct Message is deleted for good, or a channel is permanently deleted. A pin never blocks that: the pin is released, the chat item goes with its chat, the memory stays active with its source marked Chat removed, and the pinner is told (Decided D32). An archived group changes nothing, because the channel is kept.">
+      <div class="al-frame al-new"><span class="tag">App look, shown to Maya</span><div class="al-app podium"><div class="adminv" data-app="pt-gone"></div></div></div></div>
+    <div class="al-state" data-name="An Admin removes your pin" data-chg="Dana, an Admin, unpins Maya's pin. Maya is told in words, with who did it, in the console and in the reporter. Her memory stays (Q21). The rest of a channel sees section 5's notice; a person's own personal-pin unpin shows none (Decided D30).">
+      <div class="al-frame al-new"><span class="tag">App look, shown to Maya</span><div class="al-app podium"><div class="adminv" data-app="pt-admin"></div></div></div></div>
+    <div class="al-state" data-name="Assign a departed person's pin" data-chg="When a person leaves or is deleted while holding a pin, an Admin assigns the pin and its memory to someone (Decided D33). The dialog shows counts and conversation names, never text. A person who cannot read a conversation is listed off with the reason (Assumed A21). Where it starts is Q23.">
+      <div class="al-frame al-new"><span class="tag">App look, dialog new, built from existing parts</span><div class="al-app podium"><div class="adminv" data-app="pt-assign"></div></div></div></div>
+    <div class="al-state" data-name="Who is told of an assignment" data-chg="Every Admin and the person it is assigned to are told, in the lower-right notice and in the reporter, never to the model (Decided D33). The notice names the Admin and the conversation and holds no text.">
+      <div class="al-frame al-new"><span class="tag">App look, shown to an Admin and to Ines</span><div class="al-app podium"><div class="adminv" data-app="pt-assigned"></div></div></div></div>
+    <div class="al-state" data-name="A request is decided" data-chg="Maya sees the outcome once, in the console and as a reporter callout (13.3): approved, or rejected with the maintainer's reason. A rejection releases the pin (Q18); an approval makes the pin's memory the project's.">
+      <div class="al-frame al-new"><span class="tag">App look, shown to Maya</span><div class="al-app podium"><div class="adminv" data-app="pt-decided"></div></div></div></div>
+  </div>
+  <div data-items="pt"></div>
+  <div data-slot="pt"></div>
+</section>
+
+<!-- ============ 13. MY MEMORIES AND THE LOG ============ -->
+<section class="al-sec" id="pr" data-sec="pr" data-title="In My memories and the memory log">
+  <header><span class="num">13</span><h2>In My memories and the memory log</h2><span class="grow"></span><button type="button" class="al-btn sm" data-flag="pr" aria-pressed="false">Flag this section</button></header>
+  <div class="al-flagpanel" data-flagpanel="pr" hidden><label for="fl-pr">What is wrong or missing in section 13?</label><textarea id="fl-pr" rows="2"></textarea></div>
+  <p class="al-look"><b>What you are looking at.</b> The same memory from the other side. A pinned memory is a normal memory in My memories (the list, the page, its history) with one more fact: where it came from. Each change is logged with who and when and never the text (Decided D34). Built from <code>.ptab</code>, <code>.kv</code>, <code>.badge</code> and <code>.mm-rows</code>, which My memories already uses; no new component. The four states: the list row, the memory page (with Delete off while it is pinned), the page after the chat is removed, and the log.</p>
+  <div class="al-states" data-states>
+    <div class="al-seg" role="group" aria-label="State"></div>
+    <div class="al-state" data-name="The list" data-chg="Three memories made from pins. A new Source column says where each came from; the Kind and State columns are today's. The row of a pin whose chat was removed says Chat removed.">
+      <div class="al-frame al-new"><span class="tag">App look, Source column new</span><div class="al-app podium"><div class="adminv" data-app="pr-list"></div></div></div></div>
+    <div class="al-state" data-name="The page, while pinned" data-chg="A Source panel names the pinned message and the conversation, who pinned it and when, and opens the message. Delete memory is off and says why on hover: the pin and the memory live and end together (Q22). Nothing in the panel holds the message's text.">
+      <div class="al-frame al-new"><span class="tag">App look, Source panel new</span><div class="al-app podium"><div class="adminv" data-app="pr-page"></div></div></div></div>
+    <div class="al-state" data-name="After the chat is removed" data-chg="The pin is released, the memory stays active, and the Source panel says Chat removed with the date. Delete memory is on again, because nothing pins it.">
+      <div class="al-frame al-new"><span class="tag">App look</span><div class="al-app podium"><div class="adminv" data-app="pr-gone"></div></div></div></div>
+    <div class="al-state" data-name="The log" data-chg="One line per change, newest first, each with who and when, and never the text. It is the memory log of #1427 (13.13); the lines for a pin are new wording, in the existing list.">
+      <div class="al-frame al-new"><span class="tag">App look, new lines in the existing history list</span><div class="al-app podium"><div class="adminv" data-app="pr-log"></div></div></div></div>
+  </div>
+  <div data-items="pr"></div>
+  <div data-slot="pr"></div>
+</section>
+
 <!-- ============ THE REGISTER ============ -->
 <section class="al-sec" id="register" data-sec="register" data-title="Register">
   <header><h2>Register</h2></header>
@@ -508,6 +637,8 @@ html, body { margin: 0; }
   <header><h2>Pages folded in</h2></header>
   <p class="al-look">This is the first board for Chat, so the old Chat pages are converted a change at a time. This change touches group channels, so it draws on <code>podium-group-channels.html</code>: its thread, its Admin read warning, its red read note, its record line, its lower-right notice and its reporter callout are redrawn here, with the words changed for a search. That page also holds the Admin groups and archived-channels screens, which this change does not touch, so it stays <b>not yet folded in</b>. Every page below stays where it is until you approve removing it. <code>mockup/podium-pin-cards.html</code> (the pin on a wall card, #496) is a different pin and is not part of Chat.</p>
   <ul class="al-list-plain">
+    <li><span class="al-pill gap">◇ Not yet folded in</span> <code>mockup/podium-align-project-requests.html</code> (the request and its project picker, #1404; the picker of section 9 is built the same way, so this change reuses it and leaves that board as it is)</li>
+    <li><span class="al-pill gap">◇ Not yet folded in</span> <code>mockup/podium-my-memories.html</code>, <code>mockup/podium-memory-notices.html</code> (My memories, the history list and the confirm box; sections 11 and 13 use their markup, and those pages stay as they are)</li>
     <li><span class="al-pill gap">◇ Not yet folded in</span> <code>mockup/podium-group-channels.html</code> (group channels, #1485, #1391; used here, see above)</li>
     <li><span class="al-pill gap">◇ Not yet folded in</span> <code>mockup/podium-chat.html</code></li>
     <li><span class="al-pill gap">◇ Not yet folded in</span> <code>mockup/podium-channels.html</code></li>
@@ -646,7 +777,7 @@ html, body { margin: 0; }
     { id: "D1", st: "decided", sec: "s1", t: "Anyone who can read the channel may pin", x: "In a group channel, any current member. Pin and unpin a message or a thread. Decided 2026-12-04, #1036." },
     { id: "D2", st: "decided", sec: "s1", t: "Unpin is for the pinner and for Admins", x: "The person who placed the pin, and any Admin. Decided 2026-12-04, #1036." },
     { id: "D3", st: "decided", sec: "s1", t: "Pinned items show at the top", x: "Requirement of #1036. The strip at the top of the thread is how it is drawn." },
-    { id: "D4", st: "decided", sec: "s1", t: "A pinned item is a memory and cannot be removed while pinned", x: "A pin makes it an active memory and Delete is off until it is unpinned (#1515, #1036). A pin in a channel (public or group) is a project memory; a pin in a person-to-person Direct Message is a memory shared with everyone in that conversation. Decided 2026-12-04. At implementation (C21): #1036 builds the delete lock and the retention exemption; the memory part stays with #1515.", chg: true },
+    { id: "D4", st: "decided", sec: "s1", t: "A pinned item is a memory and cannot be removed while pinned", x: "A pin makes it an active memory and Delete is off until it is unpinned (#1515, #1036). A pin in a person-to-person Direct Message is a memory shared with everyone in that conversation. Decided 2026-12-04. Round 8 (C24): the channel rule that stood here, a project memory, is replaced by D24, a request to the project's maintainers; sections 9 to 13 draw it. At implementation (C21): #1036 builds the delete lock and the retention exemption; the memory part stays with #1515.", chg: true },
     { id: "D23", st: "decided", sec: "s1", t: "Remove all messages keeps pinned messages", x: "Decided by the maintainer 2026-12-13, at implementation. Remove all messages deletes every message of the channel but the pinned ones, which stay with their pins until they are unpinned. Its confirmation says so, and the Admin log line says the pinned ones were kept. Removing a channel or a conversation still removes its pins.", chg: true },
     { id: "A1", st: "assumed", sec: "s1", t: "Edit stays on for your own pinned message", x: "The issue says a pinned item cannot be removed; it says nothing about editing. The mockup keeps Edit message on. It stands unless you object." },
     { id: "A5", st: "assumed", sec: "s1", t: "Pins and unpins arrive on the live stream", x: "A pin or an unpin by anyone changes the strip, the marker and the count for everyone who has the thread open, with no refresh. Nothing here is fetched on open." },
@@ -728,7 +859,71 @@ html, body { margin: 0; }
       opts: [["Only the channels the Admin picks in the Conversation filter", "The warning names them and the count of people to be told. The others are not searched and nobody in them is told."],
              ["Every group channel the Admin is not in, in one search", "One click. Every member of every group channel is told, whatever the Admin was looking for."],
              ["One channel at a time", "Smallest disclosure, but a search across two channels takes two warnings."]],
-      dec: 0, rec: 0, recWhy: "It tells only the people whose words are read, and the warning can say exactly who. Drawn as the Admin flow in this section." }
+      dec: 0, rec: 0, recWhy: "It tells only the people whose words are read, and the warning can say exactly who. Drawn as the Admin flow in this section." },
+    /* ---- round 8, #1515: a pin makes a memory ---- */
+    { id: "C24", st: "changed", sec: "r2", t: "D4's channel rule is replaced: a channel pin is a request", x: "Round 8. D4 (2026-12-04) said a pin in a channel is a project memory, full stop. The maintainer's answer of 2026-12-15 replaces it: the person who pins picks one of their projects, and the memory is a request its maintainers approve (D24). D4's other rules stand." },
+    { id: "C25", st: "changed", sec: "r2", t: "Sections 9 to 13 are new", x: "Round 8. The memory part of a pin (#1515): where it lands (9), the locked item (10), unpin (11), who is told without being asked (12) and My memories with the log (13). Sections 1 to 8 are unchanged." },
+    { id: "D24", st: "decided", sec: "pm", t: "Where a pin's memory lands", x: "Decided by the maintainer, 2026-12-15. A pin in My group or a Direct Message with the person's own agents makes a personal memory. A pin in a channel (public or group) makes the person pick one of the projects they belong to, and the memory is created as a request that project's maintainers approve, as #1404 does for any member's submission; a person with no project gets a personal memory. A pin in a person-to-person Direct Message makes a memory shared with that conversation's members. The memory's source is the chat item's id, never a name (DECISIONS 77). No schema field ties a channel to a project; tenancy (#568) stays future.", chg: true },
+    { id: "D25", st: "decided", sec: "pm", t: "A channel pin stays in the chat while its request waits", x: "Decided 2026-12-15. Private group-channel text is never published to a project until a maintainer accepts it. Meanwhile the pin is in the strip and locked like any pin (D28).", chg: true },
+    { id: "D26", st: "decided", sec: "pm", t: "A pin that cannot make a memory is refused, with the reason", x: "Never a pin without a memory, and never a memory without a pin (#1515, 2026-12-04, confirmed 2026-12-15).", chg: true },
+    { id: "D27", st: "decided", sec: "pm", t: "A person-to-person Direct Message pin is shared with its members", x: "Decided 2026-12-15. Its readers are the members at the time of the pin, and afterwards the current members, so a membership change follows the access rules from current membership. It is the existing idea of a shared memory, reached through the chat.", chg: true },
+    { id: "D28", st: "decided", sec: "pl", t: "A pinned item cannot be deleted, removed or swept; unpinned, it gets a fresh retention period", x: "Decided 2026-12-04 and 2026-12-15. While pinned the item cannot be deleted, removed or swept by chat retention (#1494, #1495). After the unpin it gets a fresh retention period counted from the unpin. Only the pinner and an Admin can unpin, so a pinned item of someone else is removed only by unpinning it first, and its author cannot.", chg: true },
+    { id: "D29", st: "decided", sec: "pu", t: "Unpin removes the memory with it, and the person is asked first when anything is attached", x: "Decided 2026-12-15. With related resources, a notice names what goes (counts and kinds, never text) and the person chooses: (1) delete the pin and the memory, which goes to the 30-day trash and is restorable, or (2) keep the memory and remove only the pin, so the memory stays active and is no longer tied to the chat item. With no related resources the unpin is immediate, with no dialog, and the memory goes to the 30-day trash.", chg: true },
+    { id: "D30", st: "decided", sec: "pu", t: "Who is told of an unpin", x: "Decided 2026-12-04 and 2026-12-15. An Admin's removal of any pin tells the person who placed it, in the lower-right notice (#1506) and in podium-reporter (never the model). When a pin in a channel is removed, everyone in the channel sees a notice. A person's own personal-pin unpin shows none. An Admin never reads in silence (PROJECT.md).", chg: true },
+    { id: "D31", st: "decided", sec: "pu", t: "What the unpin notice names", x: "Decided 2026-12-15. The memory's versions, its attached resources, the links between memories and the references derived from its text (#1397, #1429), as a count and a kind each, never text.", chg: true },
+    { id: "D32", st: "decided", sec: "pt", t: "A removed chat never waits on a pin", x: "Decided 2026-12-15. A Direct Message deleted for good, or a channel permanently deleted (#1496), releases the pin: the chat item goes with its chat, the memory stays active with its source marked Chat removed, and the pinner is told. An archived group changes nothing.", chg: true },
+    { id: "D33", st: "decided", sec: "pt", t: "An Admin assigns a departed person's pin", x: "Decided 2026-12-04 and 2026-12-15. When a person who holds a pin has left or been deleted, an Admin can assign the pin and its memory to someone. Every Admin and the assignee are told, in the lower-right notice and in podium-reporter, never the model.", chg: true },
+    { id: "D34", st: "decided", sec: "pr", t: "Every change is recorded with who and when, never the text", x: "#1515 and #1427 (spec 13.13). Create, request, approve, reject, unpin with either choice, release when a chat is removed, and assignment each write one line.", chg: true },
+    { id: "A18", st: "assumed", sec: "pu", t: "Unpinning while a request is pending withdraws the request", x: "Nothing was approved yet, so no memory exists to keep. The request goes to the maintainers' log as withdrawn, and no choice is asked. It stands unless you object.", chg: true },
+    { id: "A19", st: "assumed", sec: "pl", t: "The thread says when an unpinned item will be swept", x: "A record line in the thread (the app's .ch-rec) gives the date the fresh period ends: 90 days from the unpin at today's default (#1494). It stands unless you object.", chg: true },
+    { id: "A20", st: "assumed", sec: "pm", t: "The memory chip extends the pinned marker from Q8", x: "A chip (the existing .chip) beside the marker and in the strip row says what the pin made: Personal memory, Shared memory with the Direct Message, or the project's name once approved. It joins the fragment for Q8's four parts and adds no component of its own.", chg: true },
+    { id: "A21", st: "assumed", sec: "pt", t: "An assignee must be able to read the pin's conversation", x: "A private text must not reach a person who cannot read its place, so a person who cannot read it is listed off with the reason in the assign dialog. It stands unless you object.", chg: true },
+    { id: "A22", st: "assumed", sec: "pt", t: "A removed chat tells the pinner in the console only", x: "The issue says the pinner is told and names no place. A deleted chat is not an Admin's power to stop something, so the lower-right notice is drawn and no reporter callout. Section 12's other states are told in both places. It stands unless you object.", chg: true },
+    { id: "Q17", sec: "pm", slot: "pm", t: "Can a person pin for themselves in a channel?", q: "A person who belongs to a project and pins in a channel must choose one of their projects. Should the list also have a Just me row that makes a personal memory instead?",
+      why: "The request shows the message to the project's maintainers, who may not be in a private group channel. Without a Just me row, pinning in a private channel always discloses the text to a project's maintainers. With it, the issue's rule for a person with no project is simply the case with one row.",
+      opts: [["Yes, a last row, Just me (a personal memory)", "The pin makes a personal memory and sends nothing to a project. Drawn in the picker. A person with no project sees only this row, so the dialog never differs by project count."],
+             ["No, only projects are listed", "A person with a project cannot pin in a channel for themselves; they pick one or do not pin. A person with none gets a personal memory with no dialog."],
+             ["No row, but a Cancel that leaves the message unpinned", "Same as the second, said plainly in the dialog. A person who wants a personal memory pins in My group."]],
+      dec: 0, decNote: "Decided 2026-12-15 (maintainer): the recommended option.", rec: 0, recWhy: "It is the only way to pin a private message without telling a project's maintainers, and it costs one row. The decision that a person with no project gets a personal memory shows the app already allows a personal pin in a channel.",
+      dep: "No new component. The row is one more item in the existing .ch-ac list." },
+    { id: "Q18", sec: "pm", slot: "pm", t: "What happens to the pin when the request is rejected", q: "The pin stays in the channel while the maintainers decide (D25). If they reject the request, or it goes out of date, what becomes of the pin?",
+      why: "A pin without a memory is not allowed (D26), yet a rejected request makes no memory. The answer decides whether a pinned item can be stuck, locked, with no memory behind it.",
+      opts: [["The pin is released, and the pinner is told with the reason", "The item is free again, with a fresh retention period (D28). The pinner can pin it again and pick another project or Just me. Drawn in section 12."],
+             ["The pin stays, and a personal memory is made for the pinner", "The pin and a memory always exist, but the pinner got a memory they did not ask for, from a message they may not own."],
+             ["The pin stays with no memory until someone unpins it", "Breaks D26: a locked item with nothing behind it."]],
+      dec: 0, decNote: "Decided 2026-12-15 (maintainer): the recommended option.", rec: 0, recWhy: "It keeps D26 without creating a memory nobody asked for. The pinner is told what happened and can pin again.",
+      },
+    { id: "Q19", sec: "pu", slot: "pu", t: "Which button leads in the unpin dialog", q: "The dialog has two choices and a Cancel. Which one is the primary button?",
+      why: "The primary button is the one a hurried person presses. One of the two choices sends a memory and everything attached to the 30-day trash.",
+      opts: [["Keep the memory and remove the pin leads; Delete is the danger button", "The safe choice is the easy one. Deleting is a deliberate press on a red button, and it is restorable for 30 days. Drawn."],
+             ["Delete the pin and the memory leads", "Matches the word 'unpin removes the memory with it' (the default behavior), and the keep choice is the extra step."],
+             ["Neither leads; both are plain buttons", "No default. A person has to read both, but the page has no primary button, which the patterns page asks for."]],
+      dec: 0, decNote: "Decided 2026-12-15 (maintainer): the recommended option.", rec: 0, recWhy: "Nothing is lost by the safe choice, the other is one press away, and one primary button per view is what patterns.html asks for." },
+    { id: "Q20", sec: "pu", slot: "pu", t: "A pinner who is not a maintainer unpins a project memory", q: "After the request is approved, the memory is the project's and only its maintainers manage it (13.3). What does the pinner's unpin do to it?",
+      why: "Unpin removes the memory 'with it' (D29), but a member's removal of a project memory is a request (13.3). The two rules meet here and one has to give.",
+      opts: [["The pin is removed and the memory stays; a second button asks the maintainers to remove it", "Drawn. The pinner never deletes a project memory directly. The second button sends the usual removal request, and the memory stays until a maintainer decides."],
+             ["Unpin always sends a removal request and waits for it", "The pin stays until the maintainers decide. A pin can then outlive the person's wish by days."],
+             ["Unpin deletes the project memory directly", "Contradicts 13.3: anyone could delete a project's memory by pinning and unpinning."]],
+      dec: 0, decNote: "Decided 2026-12-15 (maintainer): the recommended option.", rec: 0, recWhy: "It keeps 13.3 whole, frees the pin at once, and still gives the pinner the way to ask for removal.",
+      dep: "No new component. The dialog is the existing modal with a callout, as My memories' confirm boxes are built." },
+    { id: "Q21", sec: "pu", slot: "pu", t: "What an Admin's unpin does to the memory", q: "An Admin unpins someone else's pin. The person is told (D30). Does the memory go with it?",
+      why: "The person never chose to unpin. Deleting their memory because an Admin cleared a pin would be an Admin deleting a person's memory, which today needs a reason and is trashed with one (13.3).",
+      opts: [["Only the pin goes; the memory stays", "Drawn. An Admin who wants the memory gone uses the existing Admin delete, with its reason. The person's notice says the memory stays."],
+             ["The Admin chooses, as the pinner does", "Same dialog as the pinner, plus a reason for deleting. More power in one dialog, and a person's memory can vanish in a second step."],
+             ["The memory goes with the pin, always", "Matches D29 literally, and takes a memory from a person on an Admin's single decision."]],
+      dec: 0, decNote: "Decided 2026-12-15 (maintainer): the recommended option.", rec: 0, recWhy: "An Admin's power is for stopping a failure, and a pin is stopped by removing the pin. A person's memory has its own, already-told Admin delete." },
+    { id: "Q22", sec: "pr", slot: "pr", t: "Deleting a pinned memory from My memories", q: "The memory page has Delete. While the pin exists, what does Delete do?",
+      why: "The memory and the pin live and end together (D26, D29). A Delete on the memory page is a second way to end one half.",
+      opts: [["Delete is off, and says to unpin first", "Drawn. One way to end a pin: the unpin dialog, which asks what to do. The disabled button explains itself on hover."],
+             ["Delete unpins too, after a confirmation", "Two entrances to the same end. The confirmation has to say a chat item is unpinned, which the memory page has not shown before."],
+             ["Delete asks the same two choices as unpin", "The memory page grows the dialog of section 11."]],
+      dec: 0, decNote: "Decided 2026-12-15 (maintainer): the recommended option.", rec: 0, recWhy: "It keeps one place where a pin ends, which is where the person is told what is attached and what the chat loses." },
+    { id: "Q23", sec: "pt", slot: "pt", t: "Where an Admin starts assigning a departed person's pin", q: "An Admin assigns a pin and its memory to someone (D33). Where does the Admin find the pins a departed person held?",
+      why: "Finding a pin by opening its conversation is an Admin read of a person's content, and never quiet (PROJECT.md). A list of counts and conversation names is not content.",
+      opts: [["From the person's row in Admin > People", "A count of held pins and the conversation names, never text. Assign opens the dialog. No conversation is opened, so no read notice is needed."],
+             ["From the pinned item in its conversation", "The Admin reads the conversation first, under the Admin read warning and notices already built (Q9), then assigns."],
+             ["From Admin > Memories, on the memory", "The memory's page already exists, but it shows the person's text, so an Admin who is not a maintainer reads it under the notice of #1490."]],
+      dec: 0, decNote: "Decided 2026-12-15 (maintainer): the recommended option.", rec: 0, recWhy: "It is the one start that shows no content, so it needs no read notice, and Admin > People is where a departed person's other things already live." }
   ];
   var ST_ORDER = ["open", "decided", "assumed", "changed", "prove", "gap"];
   var ST_LABEL = { open: "○ Open", decided: "✓ Decided", assumed: "≈ Assumed", changed: "Δ Changed this round", prove: "▲ Prove first", gap: "◇ Gap left" };
@@ -890,6 +1085,84 @@ html, body { margin: 0; }
     edge(s, [[240, 273], [330, 280]], { label: "opens that thread", lx: 248, ly: 262, anchor: "start" });
     edge(s, [[710, 156], [800, 156]], { label: "X", lx: 755, ly: 150 });
     caption(fig, "There is one Thread tab. Right-clicking a message and choosing Open thread, or clicking a reply count, shows that thread in it; clicking another thread's reply count shows that one in the same tab. The X closes the whole panel.");
+  })();
+
+  /* ---- diagram 5 (round 8, #1515): a pin makes a memory, where it lands ---- */
+  (function () {
+    var fig = document.getElementById("fig-pm");
+    var n = canvas(fig, "pm-n", 420, 560, "How a pin makes a memory, as a vertical stack. A person pins. The server reads where the pin was made. In your own agent's Direct Message or My group it makes a personal memory. In a Direct Message with a person it makes a memory shared with its members. In a channel the person picks a project, and the pin goes to its maintainers as a request while the pin stays in the chat, locked. Approved, it becomes a project memory. Rejected or out of date, the pin is released and the pinner told. A person with no project gets a personal memory. A pin that cannot make a memory is refused with the reason and nothing is pinned.", "dg-n");
+    var end = stack(n, [
+      { t: ["A person pins", "a message or a thread"], next: "where was it pinned?" },
+      { t: ["Server reads the place", "and whether a memory can be made"], cls: "hi", next: "in a channel" },
+      { t: ["The person picks a project", "or Just me (Q17)"], cls: "new", next: "send request" },
+      { t: ["Request to its maintainers", "the pin stays in the chat, locked"], cls: "new", next: "they decide" },
+      { t: ["Approved: a project memory", "Rejected: the pin is released (Q18)"], cls: "new" }
+    ], { y: 10 });
+    note(n, 20, end + 28, "Own agent or My group: a personal memory, at once.", "start");
+    note(n, 20, end + 46, "Direct Message with a person: shared with its members.", "start");
+    note(n, 20, end + 64, "A person with no project: a personal memory, no dialog.", "start");
+    box(n, 20, end + 84, 380, 52, ["Cannot make a memory: refused", "with the reason; nothing is pinned"], "bad");
+    var s = canvas(fig, "pm", 1000, 330, "How a pin makes a memory, left to right. A person pins a message or a thread. The server reads where it was pinned and whether a memory can be made. In My group or a Direct Message with your own agent it makes a personal memory. In a Direct Message with a person it makes a memory shared with the members of that conversation. In a channel with a project the person picks one of their projects, or Just me, and the pin goes to the project's maintainers as a request while the pin stays in the chat, locked. Approved, it is a project memory. Rejected or out of date, the pin is released and the pinner told. In a channel with no project it makes a personal memory. A pin that cannot make a memory is refused with the reason and nothing is pinned.", "dg-w");
+    box(s, 20, 135, 170, 60, ["A person pins", "a message or a thread"], "");
+    box(s, 235, 10, 185, 310, ["Server", "reads the place", "and checks that a", "memory can be made", "", "the source is the", "item's id, never a name"], "hi");
+    box(s, 490, 10, 240, 46, ["My group, or your own agent", "personal memory, active"], "new");
+    box(s, 490, 70, 240, 46, ["Direct Message with a person", "memory shared with its members"], "new");
+    box(s, 490, 130, 240, 46, ["Channel, you have a project", "pick a project, or Just me (Q17)"], "new");
+    box(s, 490, 190, 240, 46, ["Channel, you have no project", "personal memory, active"], "new");
+    box(s, 490, 274, 240, 46, ["Cannot make a memory", "refused with the reason"], "bad");
+    box(s, 780, 10, 200, 46, ["Approved", "project memory, active"], "good");
+    box(s, 780, 130, 200, 46, ["Request to maintainers", "the pin stays, locked"], "new");
+    box(s, 780, 222, 200, 46, ["Rejected or out of date", "pin released, pinner told"], "bad");
+    edge(s, [[190, 165], [235, 165]], { label: "pin", lx: 212, ly: 159 });
+    [33, 93, 153, 213, 297].forEach(function (y, i) { edge(s, [[420, y], [490, y]], { dash: i === 4 }); });
+    edge(s, [[730, 153], [780, 153]]);
+    edge(s, [[880, 130], [880, 56]], { label: "approve", lx: 890, ly: 98, anchor: "start" });
+    edge(s, [[880, 176], [880, 222]], { dash: true, label: "reject", lx: 890, ly: 204, anchor: "start" });
+    note(s, 20, 232, "Nothing is pinned without a memory,", "start");
+    note(s, 20, 250, "and no memory is made without a pin.", "start");
+    caption(fig, "Notice the channel row. The pin lands at once and stays locked, but the memory is only a request until a maintainer accepts it, so private channel text reaches a project only when someone there says yes. A refusal pins nothing.");
+  })();
+
+  /* ---- diagram 6 (round 8, #1515): how a pin ends ---- */
+  (function () {
+    var fig = document.getElementById("fig-pu");
+    var n = canvas(fig, "pu-n", 420, 640, "How a pin ends, as a vertical stack. The pinner, or an Admin, unpins. The server asks whether anything is attached to the memory. With nothing attached the memory goes to the 30-day trash at once. With something attached a notice names the counts and kinds, never text, and the pinner chooses: keep the memory and remove only the pin, or delete the pin and the memory to the trash for 30 days. When an Admin unpins, only the pin goes and the person is told in the console and in podium-reporter. When a chat is removed the pin is released, the memory stays active with its source marked Chat removed, and the pinner is told. When a pin's holder has left, an Admin assigns the pin and its memory, and every Admin and the assignee are told.", "dg-n");
+    var end = stack(n, [
+      { t: ["The pinner unpins", "an Admin may too"], next: "anything attached?" },
+      { t: ["Server checks the memory", "versions, resources, links, references"], cls: "hi", next: "yes: a notice with counts" },
+      { t: ["The pinner chooses", "keep the memory, or delete both"], cls: "new", next: "delete: 30-day trash" },
+      { t: ["Pin and memory gone", "restorable for 30 days"], cls: "good" }
+    ], { y: 10 });
+    note(n, 20, end + 24, "Nothing attached: no dialog, the memory goes to the trash.", "start");
+    box(n, 20, end + 40, 380, 52, ["Keep the memory: only the pin goes", "the memory stays active, no source link"], "new");
+    box(n, 20, end + 108, 380, 52, ["An Admin unpins: only the pin goes", "the person is told, console and reporter"], "new");
+    box(n, 20, end + 176, 380, 52, ["A chat is removed: the pin is released", "memory stays, source Chat removed, pinner told"], "new");
+    box(n, 20, end + 244, 380, 52, ["The holder has left: an Admin assigns", "every Admin and the assignee are told"], "new");
+    var s = canvas(fig, "pu", 1000, 420, "How a pin ends, left to right. Four things end a pin: the pinner unpins, an Admin unpins, a chat is removed, or the person who holds the pin has left. The server decides each. With nothing attached to the memory, an unpin sends it to the 30-day trash at once. With something attached, a notice names the counts and kinds and never text, and the pinner chooses to delete the pin and the memory, which goes to the trash for 30 days, or to keep the memory and remove only the pin. An Admin's unpin removes only the pin and tells the person in the console and in podium-reporter. A removed chat releases the pin, the memory stays active with its source marked Chat removed, and the pinner is told. When the holder has left, an Admin assigns the pin and its memory, and every Admin and the assignee are told.", "dg-w");
+    box(s, 20, 20, 190, 56, ["The pinner unpins"], "");
+    box(s, 20, 105, 190, 56, ["An Admin unpins", "any pin"], "");
+    box(s, 20, 190, 190, 56, ["A chat is removed", "DM deleted, channel deleted"], "");
+    box(s, 20, 275, 190, 56, ["The holder has left", "or was deleted"], "");
+    box(s, 260, 10, 190, 400, ["Server", "", "only the pinner or an", "Admin can unpin", "", "what is attached to", "the memory?", "", "versions, resources,", "links, references", "(a count and a kind,", "never text)"], "hi");
+    box(s, 520, 10, 230, 50, ["Nothing attached", "memory to the trash, at once"], "new");
+    box(s, 520, 80, 230, 56, ["Something attached", "a notice names it; the", "pinner chooses"], "new");
+    box(s, 790, 62, 190, 46, ["Keep the memory", "only the pin goes"], "good");
+    box(s, 790, 118, 190, 46, ["Delete both", "trash, 30 days, restorable"], "");
+    box(s, 520, 190, 230, 56, ["An Admin's unpin", "only the pin goes; the person", "is told (console, reporter)"], "new");
+    box(s, 520, 262, 230, 56, ["A removed chat", "pin released, source Chat", "removed, pinner told"], "new");
+    box(s, 520, 334, 230, 66, ["The holder has left", "an Admin assigns the pin", "and memory; all Admins and", "the assignee are told"], "new");
+    edge(s, [[210, 48], [260, 48]]);
+    edge(s, [[210, 133], [260, 133]]);
+    edge(s, [[210, 218], [260, 218]]);
+    edge(s, [[210, 303], [260, 303]]);
+    edge(s, [[450, 35], [520, 35]], { label: "none", lx: 485, ly: 29 });
+    edge(s, [[450, 108], [520, 108]], { label: "some", lx: 485, ly: 102 });
+    edge(s, [[750, 100], [770, 100], [770, 85], [790, 85]]);
+    edge(s, [[750, 118], [770, 118], [770, 141], [790, 141]]);
+    edge(s, [[450, 218], [520, 218]]);
+    edge(s, [[450, 290], [520, 290]]);
+    edge(s, [[450, 367], [520, 367]]);
+    caption(fig, "Notice the two sides of an unpin. The pinner is asked what happens to the memory; an Admin is not, and only removes the pin. The last two rows are not an unpin at all: the pin lets go on its own and the person is told.");
   })();
 
   /*TEMPLATE-JS2-START: the board logic (register, questions, flags, bar). Kept identical in every board by scripts/mockup-board-template.test.ts.*/
@@ -1063,7 +1336,7 @@ html, body { margin: 0; }
 
   /* a message, the app's own (.ch-msg), with the proposed marker and an optional open menu */
   function msg(o) {
-    var mine = !!o.mine, mark = o.pin ? '<span class="pn-by">' + I.pin + "<span>Pinned by " + esc(o.pin) + "</span></span>" : "";
+    var mine = !!o.mine, mark = o.pin ? '<span class="pn-by">' + I.pin + "<span>Pinned by " + esc(o.pin) + "</span></span>" + (o.mem ? '<span class="chip">' + esc(o.mem) + "</span>" : "") : "";
     var gut = '<span class="ch-gut">' + av(mine ? "you" : o.kind || "person", o.name, 40, o.fam) + "</span>";
     var mh = '<div class="ch-mh"><span class="who' + (mine ? " me" : "") + '"><bdi>' + (mine ? "You" : esc(o.name)) + "</bdi>" + (o.owner ? ' <span class="re">orchestrator of <bdi>' + esc(o.owner) + "</bdi></span>" : "") + '</span><span class="at">' + o.at + "</span>" + mark + "</div>";
     return '<li class="ch-msg ' + (mine ? "mine " : "") + "first" + (o.reply ? " reply" : "") + (o.pin ? " pn-on" : "") + (o.menu ? " menu-open" : "") + '">' + gut + '<div class="ch-col">' + mh + '<div class="ch-tx">' + o.text + "</div>" + (o.rc ? '<button type="button" class="pn-rc" aria-label="Open thread, 7 replies">' + I.thread + '<span>7 replies</span><span class="when">Last reply 09:48</span></button>' : "") + "</div>" + (o.menu || "") + "</li>";
@@ -1217,9 +1490,9 @@ html, body { margin: 0; }
 
   /* ---- notices: the lower-right notice, as proposed in podium-group-channels.html ---- */
   var SEV = { info: ["Info", I.info], warn: ["Warning", I.warn], crit: ["Critical", I.x] };
-  function note(sev, at, text) {
+  function note(sev, at, text, dayName) {
     var s = SEV[sev];
-    return '<section class="gc-note ' + sev + '" role="group" aria-label="' + s[0] + '">' + s[1] + '<div class="gc-sev"><span>' + s[0] + '</span><time>Dec 11 at ' + at + "</time></div><p>" + text + '</p><div class="gc-acts"><button type="button" class="btn sm" title="Podium records that you acknowledged it">Acknowledge</button></div></section>';
+    return '<section class="gc-note ' + sev + '" role="group" aria-label="' + s[0] + '">' + s[1] + '<div class="gc-sev"><span>' + s[0] + '</span><time>' + (dayName || "Dec 11") + ' at ' + at + "</time></div><p>" + text + '</p><div class="gc-acts"><button type="button" class="btn sm" title="Podium records that you acknowledged it">Acknowledge</button></div></section>';
   }
   function stage(notes, ghost) {
     return '<div class="pn-stage"><div class="pn-ghost">' + (ghost || "Chat, platform-team") + "</div>" + (notes ? '<div class="gc-stack" role="region" aria-label="Notices">' + notes + "</div>" : "") + "</div>";
@@ -1302,6 +1575,177 @@ html, body { margin: 0; }
   };
   VIEW["ad-secret"] = function () {
     return adminSplit(adminPane('<div class="ch-blank"><b>The admin secret cannot search Chat.</b><p>It names no one, so no one could be told who is searching, and it has no conversations of its own. Sign in with your name and token to search. As an Admin you can then search the group channels you are not in, and every member is told.</p><p class="hint">The admin secret is for setting Podium up, and still opens Admin.</p></div>', { sub: '<span>Signed in with the admin secret</span>' }));
+  };
+
+  /* ======== round 8, #1515: a pin that is a memory. Built from existing parts only: .chip, .badge, .callout, .kv, .ptab, .mm-rows, .mm-combo with .ch-ac, .modal.sm, .gc-note. ======== */
+  I.clock = ic('<circle cx="8" cy="8" r="6"/><path d="M8 4.5V8l2.5 1.5"/>', "i");
+  I.ok = ic('<circle cx="8" cy="8" r="6"/><path d="M5.3 8.2l1.8 1.8 3.6-3.8"/>', "i");
+  I.wicon = ic('<path d="M8 2.2L14.2 13H1.8zM8 6.5v3M8 11.3v.1"/>', "i wicon");
+  var chip = function (t) { return '<span class="chip">' + esc(t) + "</span>"; };
+  var badge = function (cls, icon, t) { return '<span class="badge ' + cls + '">' + icon + esc(t) + "</span>"; };
+  function pmHead(name, subs, pins, extra) {
+    return '<div class="ch-head"><div class="ch-head-top"><h2><span class="nm"><bdi>' + esc(name) + "</bdi></span></h2></div><div class=\"sub\">" + subs.map(function (t) { return "<span>" + esc(t) + "</span>"; }).join("") + (extra || "") + (pins ? '<span class="tag">' + I.pin + " " + pins + " pinned</span>" : "") + "</div></div>";
+  }
+  /* the strip, with a row's own state (a chip or a badge) after its line. r.off is the reason Unpin is off. */
+  function pmStrip(label, rows) {
+    return '<div class="pn-strip" role="region" aria-label="' + esc(label) + '"><div class="pn-h">' + I.pin + '<span>Pinned <span class="n">' + rows.length + "</span></span></div><ul>" + rows.map(function (r) {
+      return '<li class="pn-it"><span class="t"><b title="' + esc(r.t) + '">' + esc(r.t) + '</b><span class="pm-sub"><span>' + esc(r.meta) + "</span>" + r.state + '</span></span><button type="button" class="btn sm"' + (r.off ? ' aria-disabled="true" title="' + esc(r.off) + '"' : "") + ">Unpin</button></li>";
+    }).join("") + "</ul></div>";
+  }
+  function pmThread(o) {
+    return '<div class="pn-box"><section class="ch-thread" aria-label="' + esc(o.name) + '">' + pmHead(o.name, o.subs, o.pins, o.extra) + (o.strip || "") + '<div class="ch-body"><div class="ch-flow"><ol class="ch-msgs">' + o.rows + "</ol></div></div>" + composer(false, NOTE) + "</section></div>";
+  }
+  var chanSubs = ["3 people, 2 agents", "14 messages"];
+  var rec = function (icon, t) { return '<li class="ch-rec gc-line"><span aria-hidden="true">' + icon + "</span><span>" + t + "</span></li>"; };
+  function dlg(id, title, sub, body, foot) {
+    return '<div class="scrim"><div class="modal sm pm-dlg" role="dialog" aria-modal="true" aria-labelledby="' + id + '"><div class="mh"><div class="ttl"><h2 id="' + id + '">' + title + "</h2>" + (sub ? '<div class="sub2">' + sub + "</div>" : "") + '</div><button type="button" class="x" aria-label="Close (Esc)">✕</button></div><div class="sbody">' + body + '</div><div class="sfoot">' + foot + "</div></div></div>";
+  }
+  var callout = function (t) { return '<div class="callout mm-ask">' + I.wicon + "<p>" + t + "</p></div>"; };
+  var kv = function (rows) { return '<dl class="kv">' + rows.map(function (r) { return '<div class="kvrow"><dt>' + r[0] + "</dt><dd>" + r[1] + "</dd></div>"; }).join("") + "</dl>"; };
+  var opt = function (h, r, sel, off) { return '<li role="option" aria-selected="' + !!sel + '"' + (off ? ' aria-disabled="true"' : "") + '><span class="t"><span class="h">' + esc(h) + '</span><span class="' + (off ? "off" : "r") + '">' + esc(r) + "</span></span></li>"; };
+  function combo(id, label, value, rows, foot) {
+    return '<div class="mm-combo cr-wrap"><label for="' + id + '">' + label + '</label><input id="' + id + '" class="field" type="search"' + (value ? "" : ' placeholder="Search your projects"') + (rows ? ' role="combobox" aria-expanded="true" aria-controls="' + id + '-l" aria-autocomplete="list"' : "") + ' value="' + esc(value) + '">' +
+      (rows ? '<ul class="ch-ac" id="' + id + '-l" role="listbox" aria-label="' + label + '">' + rows.join("") + '<li class="ft" role="presentation">' + foot + "</li></ul>" : "") + "</div>";
+  }
+  var btnp = function (t, dis) { return '<button type="button" class="btn pri"' + (dis ? ' aria-disabled="true"' : "") + ">" + t + "</button>"; };
+  var btn = function (t, cls, o) { o = o || {}; return '<button type="button" class="btn' + (cls ? " " + cls : "") + '"' + (o.dis ? ' aria-disabled="true"' : "") + (o.title ? ' title="' + esc(o.title) + '"' : "") + ">" + t + "</button>"; };
+  var pre = function (t) { return '<pre class="gc-term">' + t + "</pre>"; };
+  var h3 = function (t) { return "<h3>" + t + "</h3>"; };
+  var TXT_STAGE = "Use the staging queue for the retry test. Drain it first, then run the three databases in order.";
+  var ROLL = "Rollback steps for the reporter, in order: stop the queue, restore the last backup, start it again, then check the count.";
+
+  /* section 9: where a pin lands */
+  VIEW["pm-personal"] = function () {
+    return pmThread({ name: "release-cutter", subs: ["You and one agent", "2 messages"], pins: 1,
+      strip: pmStrip("Pinned in release-cutter", [{ t: TXT_STAGE, meta: "release-cutter, pinned by you, Dec 15", state: chip("Personal memory") }]),
+      rows: day("Today") + msg({ name: "Maya Okafor", mine: true, at: "10:58", text: "How should I run the retry test on staging?" }) + msg({ name: "release-cutter", kind: "agent", fam: "opus", owner: "Maya Okafor", at: "11:02", text: TXT_STAGE, pin: "you", mem: "Personal memory" }) });
+  };
+  VIEW["pm-shared"] = function () {
+    return pmThread({ name: "Sam Reyes", subs: ["You and Sam Reyes", "4 messages"], pins: 1,
+      strip: pmStrip("Pinned in Sam Reyes", [{ t: ROLL, meta: "Sam Reyes, pinned by you, Dec 15", state: chip("Shared memory, 2 people") }]),
+      rows: day("Today") + msg({ name: "Maya Okafor", mine: true, at: "09:50", text: "Can you write down the rollback steps?" }) + msg({ name: "Sam Reyes", at: "09:58", text: ROLL, pin: "you", mem: "Shared memory, 2 people" }) });
+  };
+  var pickList = [opt("garden-api", "You are a member. 2 maintainers decide.", true), opt("garden-docs", "You are a member. 1 maintainer decides."), opt("Just me", "A personal memory. Nothing is sent to a project.")];
+  var pickBody = '<p>The pin stays in <b>platform-team</b>. Your message also goes to the maintainers of the project you choose, as a request to add it as a project memory. Nothing is added to the project until a maintainer accepts it.</p>' +
+    '<div class="ch-nav ro gc-warn" role="note">' + I.warn + "<span><b>platform-team is private.</b> The project's maintainers will read this message to decide, even if they are not in this channel.</span></div>";
+  VIEW["pm-pick"] = function () {
+    return dlg("pm-t1", "Pin this message as a memory", "platform-team, a private group channel",
+      pickBody + combo("pm-proj", "Project", "", pickList, "Showing 3 of 3"),
+      btnp("Send request", true) + btn("Cancel", "") + '<span class="hint">Choose a project first, or Just me.</span>');
+  };
+  VIEW["pm-sent"] = function () {
+    var thr = pmThread({ name: "platform-team", subs: chanSubs, pins: 1, extra: tagLock,
+      strip: pmStrip("Pinned in platform-team", [{ t: T.maya, meta: "Maya Okafor, pinned by you, Dec 15", state: badge("soon", I.clock, "Waiting for garden-api's maintainers") }]),
+      rows: day("Today") + msg({ name: "Sam Reyes", at: "09:12", text: T.sam }) + msg({ name: "Maya Okafor", mine: true, at: "09:40", text: T.maya, pin: "you", mem: "Waiting for garden-api" }) });
+    return '<div class="pn-two">' + thr + stage(note("info", "10:12", "<b>Request sent.</b> Priya Raman and Sam Okafor decide it. Your message stays pinned in <b>platform-team</b> while they do.", "Dec 15"), "Chat, platform-team") + "</div>";
+  };
+  VIEW["pm-refused"] = function () {
+    return dlg("pm-t2", "Pin this message as a memory", "platform-team, a private group channel",
+      pickBody + combo("pm-proj2", "Project", "garden-api", null) + '<p class="err" role="alert">This message was not pinned. You have 100 open requests, the most allowed. Wait for a decision, or withdraw one, then pin it again.</p>',
+      btnp("Send request") + btn("Cancel", ""));
+  };
+
+  /* section 10: the locked item */
+  var lockRows = function (o) { return day("Today") + msg({ name: "Sam Reyes", at: "09:12", text: T.sam }) + o; };
+  VIEW["pl-own"] = function () {
+    var m = menu("Your pinned message", [mi(I.edit, "Edit message"), mi(I.unpin, "Unpin message"), mi(I.trash, "Delete message", { dng: true, dis: true })], "This message is pinned, so it is a memory and cannot be removed. Unpin it first.");
+    return pmThread({ name: "platform-team", subs: chanSubs, pins: 1, extra: tagLock, strip: pmStrip("Pinned in platform-team", [{ t: T.maya, meta: "Maya Okafor, pinned by you, Dec 9", state: chip("garden-api memory") }]),
+      rows: lockRows(msg({ name: "Maya Okafor", mine: true, at: "09:40", text: T.maya, pin: "you", mem: "garden-api memory", menu: m })) });
+  };
+  VIEW["pl-other"] = function () {
+    var m = menu("Your pinned message", [mi(I.edit, "Edit message"), mi(I.trash, "Delete message", { dng: true, dis: true })], "Maya Okafor pinned this message. It cannot be removed while it is pinned, and only Maya or an Admin can unpin it.");
+    return pmThread({ name: "platform-team", subs: chanSubs, pins: 1, extra: tagLock, strip: pmStrip("Pinned in platform-team", [{ t: T.ines, meta: "Ines Calloway, pinned by Maya Okafor, Dec 9", state: chip("garden-api memory"), off: disabledUnpin }]),
+      rows: lockRows(msg({ name: "Ines Calloway", mine: true, at: "09:31", text: T.ines, pin: "Maya Okafor", mem: "garden-api memory", menu: m })) });
+  };
+  VIEW["pl-after"] = function () {
+    var m = menu("Your message", [mi(I.edit, "Edit message"), mi(I.trash, "Delete message", { dng: true })]);
+    return pmThread({ name: "platform-team", subs: chanSubs, pins: 0, extra: tagLock,
+      rows: lockRows(msg({ name: "Ines Calloway", mine: true, at: "09:31", text: T.ines, menu: m }) + rec(I.unpin, "Maya Okafor unpinned this message on Dec 15 at 14:10. Chat keeps it for 90 more days, until Mar 15.")) });
+  };
+
+  /* section 11: unpin */
+  VIEW["pu-dialog"] = function () {
+    return dlg("pu-t1", "Unpin this message?", "release-cutter, pinned Dec 11",
+      callout("This message is a memory, <b>Staging queue for the retry test</b>, and things are attached to it. Nothing is removed until you choose.") +
+      kv([["Versions", "3"], ["Attached resources", "2"], ["Links to other memories", "4"], ["References from its text", "6 (file paths and issue numbers)"]]) +
+      '<ul class="pm-ch"><li><b>Keep the memory and remove only the pin.</b> The memory stays active and is no longer tied to this message. The message can be deleted again and gets a fresh retention period.</li><li><b>Delete the pin and the memory.</b> The memory and what is attached go to Recently deleted for 30 days. You can restore it there.</li></ul>',
+      btnp("Keep the memory, remove the pin") + btn("Delete the pin and the memory", "bad") + btn("Cancel", "") + '<span class="hint">Deleted memories stay in Recently deleted for 30 days.</span>');
+  };
+  VIEW["pu-none"] = function () {
+    return pmThread({ name: "release-cutter", subs: ["You and one agent", "2 messages"], pins: 0,
+      rows: day("Today") + msg({ name: "Maya Okafor", mine: true, at: "10:58", text: "How should I run the retry test on staging?" }) + msg({ name: "release-cutter", kind: "agent", fam: "opus", owner: "Maya Okafor", at: "11:02", text: TXT_STAGE }) + rec(I.unpin, "You unpinned this message on Dec 15 at 14:10. Its memory is in Recently deleted for 30 days. Chat keeps the message for 90 more days.") });
+  };
+  VIEW["pu-proj"] = function () {
+    return dlg("pu-t2", "Unpin this message?", "platform-team, pinned Dec 11",
+      callout("This message is a memory of <b>garden-api</b>, and only its maintainers manage it. Unpinning removes the pin and keeps the memory.") +
+      kv([["Versions", "1"], ["Attached resources", "0"], ["Links to other memories", "2"], ["References from its text", "3 (file paths and issue numbers)"]]) +
+      '<p class="hint">To remove the memory as well, ask its maintainers. Priya Raman and Sam Okafor decide the request.</p>',
+      btnp("Remove the pin") + btn("Remove the pin and ask to remove the memory", "") + btn("Cancel", ""));
+  };
+  VIEW["pu-admin"] = function () {
+    return dlg("pu-t3", "Unpin Maya Okafor's pin?", "platform-team, an Admin's action",
+      callout("<b>Maya Okafor</b> is told that you removed it, in the console and in <code>podium-reporter</code>, with your name. Her memory stays active. Everyone in platform-team is told a pin was removed.") +
+      kv([["Placed by", "Maya Okafor, Dec 11"], ["The pin", "Removed"], ["The memory", "Stays active, no longer tied to the message"]]),
+      btnp("Unpin and tell Maya") + btn("Cancel", ""));
+  };
+
+  /* section 12: told without being asked */
+  var QR = "“Rollback steps for the reporter, in order: stop the queue…”";
+  VIEW["pt-gone"] = function () {
+    return stage(note("info", "09:05", "The Direct Message with <b>Sam Reyes</b> was deleted for good. Your pin on " + esc(QR) + " is released. Your memory <b>Rollback steps for the reporter</b> stays active, and its source now says Chat removed.", "Dec 15"), "Chat, any page");
+  };
+  VIEW["pt-admin"] = function () {
+    return '<div class="pn-two">' + stage(note("warn", "10:48", "<b>Dana Whitlock</b> (an Admin) removed your pin on " + esc(Q2) + " in <b>platform-team</b>. The message stays, and it is no longer pinned. Your memory stays active. Everyone in the channel was told.", "Dec 15"), "Chat, any page") +
+      h3("What podium-reporter shows Maya, in the session. For the person only; the model never gets it.") + pre("Podium: Dana Whitlock (an Admin) removed your pin in platform-team.\nThe message is no longer pinned. Your memory stays active.") + "</div>";
+  };
+  VIEW["pt-assign"] = function () {
+    return dlg("pt-t1", "Assign Boris Nilsen's pins", "Boris Nilsen left Podium on Dec 12",
+      "<p>Boris Nilsen held pins that are still locked. Choose who takes them. A pin and its memory move together. No message text is shown here.</p>" +
+      kv([["Pins held", "3, with 3 memories"], ["In", "data-ml (private group channel), release-notes (public channel)"]]) +
+      combo("pt-who", "Assign to", "Ines", [opt("Ines Calloway", "Can read data-ml and release-notes", true), opt("Priya Raman", "Cannot read data-ml", false, true)], "Showing 2 of 2"),
+      btnp("Assign 3 pins to Ines Calloway") + btn("Cancel", "") + '<span class="hint">Every Admin and Ines Calloway are told, in the console and in podium-reporter.</span>');
+  };
+  VIEW["pt-assigned"] = function () {
+    return '<div class="pn-two">' + h3("Shown to every Admin") + stage(note("info", "11:20", "<b>Dana Whitlock</b> assigned 3 pins of <b>Boris Nilsen</b>, who left, and their memories to <b>Ines Calloway</b>. The conversations are data-ml and release-notes.", "Dec 15"), "Admin > People") +
+      h3("Shown to Ines Calloway") + stage(note("info", "11:20", "<b>Dana Whitlock</b> (an Admin) assigned you 3 pins and their memories that were Boris Nilsen's. They are in My memories. You can unpin them like your own.", "Dec 15"), "Chat, any page") +
+      h3("What podium-reporter shows every Admin and Ines, in the session. For the person only; the model never gets it.") + pre("Podium: Dana Whitlock (an Admin) assigned 3 of Boris Nilsen's pins and their memories to Ines Calloway.") + "</div>";
+  };
+  VIEW["pt-decided"] = function () {
+    return '<div class="pn-two">' + stage(note("info", "14:02", "<b>Priya Raman</b> approved your request. " + esc(Q2) + " is now a memory of <b>garden-api</b>. Your pin stays in <b>platform-team</b>.", "Dec 15") +
+      note("warn", "14:20", "<b>Sam Okafor</b> rejected your request: “Already covered by the incident runbook.” Your pin on “Use the staging queue for the retry test…” in <b>platform-team</b> is released, and the message is free again.", "Dec 15"), "Chat, any page") +
+      h3("What podium-reporter shows Maya, in the session, for the rejection. For the person only; the model never gets it.") + pre("Podium: Sam Okafor rejected your request for garden-api: Already covered by the incident runbook.\nThe pin in platform-team was released.") + "</div>";
+  };
+
+  /* section 13: My memories and the log */
+  var th = function (t, asc) { return '<th scope="col" aria-sort="none"><button type="button" class="thbtn">' + t + '<span class="sarrow" aria-hidden="true"></span></button></th>'; };
+  var td = function (l, h) { return '<td class="mm-c" data-l="' + l + '">' + h + "</td>"; };
+  var open = function (t) { return '<td class="mm-c name" data-l="Memory"><button type="button" class="mm-open mono">' + t + "</button></td>"; };
+  var pager1 = function (n) { return '<div class="apager" aria-label="Memories pages"><span class="hint" role="status">Showing 1 to ' + n + " of " + n + '</span><span class="row2"><label class="hint" for="pm-size">Rows per page</label><select class="field sm" id="pm-size"><option>25</option><option selected>50</option><option>100</option></select><button type="button" class="btn sm" disabled>Previous</button><span class="hint">Page 1 of 1</span><button type="button" class="btn sm" disabled>Next</button></span></div>'; };
+  VIEW["pr-list"] = function () {
+    return '<div class="pm-page"><div class="page-h"><div><h1>My memories</h1><p class="hint">Memories made from a pin say where they came from.</p></div></div><div class="panel"><div class="mm-tbox"><div class="tw2"><table class="ptab mm-list mm-fixed pm-tab"><caption class="vh">Memories made from a pin, sorted by name</caption><colgroup><col><col class="mm-w190"><col class="mm-w120"><col class="mm-w100"></colgroup><thead><tr>' + th("Memory") + th("Source") + th("Kind") + th("State") + "</tr></thead><tbody>" +
+      "<tr>" + open("staging-queue-for-retry-test") + td("Source", "Pinned in release-cutter") + td("Kind", "Personal") + td("State", badge("ok", I.ok, "Active")) + "</tr>" +
+      "<tr>" + open("incident-retry-loop-never-backs-off") + td("Source", "Pinned in platform-team") + td("Kind", "Project, garden-api") + td("State", badge("ok", I.ok, "Active")) + "</tr>" +
+      "<tr>" + open("rollback-steps-for-the-reporter") + td("Source", badge("off", I.info.replace("<svg ", '<svg class="i" '), "Chat removed")) + td("Kind", "Personal") + td("State", badge("ok", I.ok, "Active")) + "</tr>" +
+      "</tbody></table></div>" + pager1(3) + "</div></div></div>";
+  };
+  function srcPage(o) {
+    return '<div class="pm-page"><div class="page-h"><div><h1 class="mono">' + o.name + '</h1><p class="hint">' + o.kind + '</p></div><div class="row2">' + btn("Edit", "") + o.del + '</div></div><section class="asec pm-src" aria-labelledby="pm-src-h"><div class="asec-h"><div><h2 id="pm-src-h">Source</h2><p class="hint">' + o.help + '</p></div></div><div class="panel">' + kv(o.rows) + "</div></section></div>";
+  }
+  VIEW["pr-page"] = function () {
+    return srcPage({ name: "staging-queue-for-retry-test", kind: "Personal memory, active", help: "Where this memory came from. It is pinned, so the pin and the memory live and end together.",
+      del: btn("Delete memory", "bad", { dis: true, title: "This memory is pinned in release-cutter. Unpin the message to delete the memory." }),
+      rows: [["Made from", "A pinned message in release-cutter, your agent"], ["Pinned by", "You, Dec 11 at 10:12"], ["The message", btn("Open the message", "sm")]] });
+  };
+  VIEW["pr-gone"] = function () {
+    return srcPage({ name: "rollback-steps-for-the-reporter", kind: "Personal memory, active", help: "Where this memory came from. The conversation is gone, so nothing pins it any more.",
+      del: btn("Delete memory", "bad"),
+      rows: [["Made from", "A pinned message in a Direct Message with Sam Reyes"], ["Status", badge("off", I.info.replace("<svg ", '<svg class="i" '), "Chat removed")], ["Pinned by", "You, Dec 11 at 10:12"], ["Released", "Dec 15 at 09:05, when the conversation was deleted for good"]] });
+  };
+  VIEW["pr-log"] = function () {
+    var row = function (l, who, when) { return "<li><div><b>" + l + '</b><span class="sub">' + who + ", " + when + "</span></div></li>"; };
+    return '<div class="pm-page"><section class="asec" aria-labelledby="pm-hist-h"><div class="asec-h"><div><h2 id="pm-hist-h">History</h2><p class="hint">Every change, with who and when. Never the text.</p></div></div><div class="panel"><ul class="mm-rows">' +
+      row("Pin removed, memory kept", "Ines Calloway", "Dec 14 at 16:02") + row("Pin assigned to Ines Calloway", "Dana Whitlock (an Admin)", "Dec 13 at 11:20") + row("Memory created from a pin, request approved", "Priya Raman", "Dec 9 at 14:02") + row("Request sent to garden-api", "Boris Nilsen", "Dec 9 at 10:12") +
+      '</ul></div></section><p class="hint">Other lines the log holds for a pin: Pin removed and memory deleted, Pin released because the chat was removed, Request rejected, Request withdrawn.</p></div>';
   };
 
   Array.prototype.slice.call(document.querySelectorAll("[data-app]")).forEach(function (n) { var f = VIEW[n.dataset.app]; if (f) n.innerHTML = f(); });

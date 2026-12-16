@@ -184,7 +184,7 @@ The `code` of a refusal, with its status:
 |---|---|---|
 | `BrainStore` | `server/src/storage/types.ts` | The store of memories and everything of [13.9](13-09-storage-limits-and-retention.md), reached through `Storage`, with a `contract.ts` case for each method |
 | `MemoryIndex` | `server/src/brain/` | The search index of [13.4](13-04-search-and-weight.md), with `indexContract.ts` |
-| `MemoryFormat` | `plugin/<harness>/` | A harness's local file format ([13.5](13-05-sync-with-local-memory-files.md)), with the shared merge in `plugin/core/` |
+| `MemoryFormat` | `plugin/core/` (the interface), `plugin/<harness>/` (each harness's format) | A harness's local file format ([13.5](13-05-sync-with-local-memory-files.md)): the interface and the shared merge are in `plugin/core/`, and each harness supplies its format |
 
 An offer to someone who blocked the sender is accepted by the route and goes nowhere, so the block is not revealed. A sort of the
 console's list by weight is answered from the index, which holds the faded weight, so no adapter does time arithmetic in SQL.
