@@ -5,6 +5,9 @@
 // conversations (`?owner=`) lists no group channel, and an archived channel cannot be read. An Admin's search (#1036) of a group channel picked in the results' Conversation filter asks first with its own warning ("Search and tell N members"), shows a red note with Stop, and tells the members the same way. Not asserted here (unit and server tests): the reporter callout and the Admin log rows.
 // Order: the tests below are one story on one server (the file resets it once, in `before`): each reads what the one before it left. The read that a member must see live is made through the API the way the
 // Admin's open page makes it, because only one browser is open at a time. A reading shows for 30 seconds after the last ping, so a tag read on a row is read on a channel no one has read.
+// The server runs with the test read window (SHORT_READS, #1623): 15 seconds instead of 30 (the words still say 30), and Dana pings again from Node (`danaPings`) before
+// another person's page opens on her live read, as her open page would.
+import { SHORT_READS } from '../../../support/commands';
 
 const API = '/api/fleet/respond/chat';
 const H = { 'X-Podium-Respond': '1' };
@@ -41,10 +44,12 @@ const openOther = (id) => {
   cy.tid('chat-group-before-read').should('exist');
 };
 const reads = (id) => call('GET', `/group-channels/${id}/reads`).its('body.adminReads', { log: false });
+/** Dana's open page pings her read again, from Node with a sign-in of her own, so the browser can be another person's. `path` is under /api/fleet/respond. */
+const danaPings = (path, body = {}) => cy.then(() => cy.task('console:call', { name: dana.name, token: dana.token, method: 'POST', path, body }, { log: false })).its('status').should('eq', 200);
 
 describe('chat: an Admin reads a group channel', () => {
   before(() => {
-    cy.resetServer();
+    cy.resetServer({ env: SHORT_READS });
     cy.addPerson('Maya').then((p) => { maya = p; });
     cy.addPerson('Sam').then((p) => { sam = p; });
     cy.addPerson('Dana').then((p) => { dana = p; });
@@ -142,6 +147,7 @@ describe('chat: an Admin reads a group channel', () => {
     // The Admin's own list says the channel is being read (the Admin reading tag is on the Group channels row), and since #1433 the member's own row for it says so too.
     openAs(dana);
     cy.chatRow(`g:${gid}`).find('[data-testid="chat-tag-reading"]').should('contain.text', 'Admin reading');
+    danaPings(`/chat/group-channels/${gid}/reading`);
     openAs(maya);
     cy.chatRow(`g:${gid}`).closest('#list-ch').should('exist');
     cy.chatRow(`g:${gid}`).find('[data-testid="chat-tag-reading"]').should('contain.text', 'Admin reading');
@@ -150,7 +156,7 @@ describe('chat: an Admin reads a group channel', () => {
     // The record line is there at once and stays.
     cy.tid('chat-group-read-record').first().should('contain.text', 'Dana (an Admin) read this channel on ');
     cy.tid('chat-group-read-record').first().should('not.contain.text', TEXT);
-    // Dana does not ping again, so the banner clears about 30 seconds after the read, with no signal to move the page.
+    // Dana does not ping again, so the banner clears about 15 seconds (the test window) after the read, with no signal to move the page.
     cy.tid('chat-group-reading-banner', { timeout: 60000 }).should('not.exist');
     cy.tid('chat-group-read-record').first().should('contain.text', 'Dana (an Admin) read this channel on ');
   });
@@ -201,6 +207,7 @@ describe('chat: an Admin reads a group channel', () => {
     cy.tid('chat-search-admin-reading').should('not.exist');
     cy.tid('chat-search-hit').should('not.exist');
     // The member is told, as for a read: the channel's row says Admin reading and its banner names the Admin.
+    danaPings('/chat/search/group-channels/reading', { picked: [gid] });
     openAs(maya);
     cy.chatRow(`g:${gid}`).find('[data-testid="chat-tag-reading"]').should('contain.text', 'Admin reading');
     cy.chatRow(`g:${gid}`).find('button.ch-row').click();

@@ -7,9 +7,9 @@ import { ADMIN_SECRET, canonicalReporterName, IDLE_MS, REPORTING_MS, type Creden
 import type { AsyncPeerReporterLookup } from '../types.js';
 import type { PgDb } from './conn.js';
 
-/** The state, in SQL, from the last report, the time the server started and now. Needs `:started` and `:now`. */
+/** The state, in SQL, from the last report, the time the server started, now and the store's reporting threshold. Needs `:started`, `:now` and `:reportingMs` (#1623). */
 export const STATE_SQL = `CASE WHEN r.last_seen_at < :started THEN 'restart'
-  WHEN :now - r.last_seen_at < ${REPORTING_MS} THEN 'reporting'
+  WHEN :now - r.last_seen_at < :reportingMs THEN 'reporting'
   WHEN :now - r.last_seen_at < ${IDLE_MS} THEN 'idle' ELSE 'silent' END`;
 
 interface DbPeerRef {
@@ -46,15 +46,15 @@ const COLS = 'key, machine_name, owner, owner_id, credential, credential_kind, o
 // A person's reporters are the rows that carry the person's id (#1284): a row with none (the admin secret's, or one whose person was deleted) is nobody's.
 const MINE = `owner_id = :ownerId AND kind = 'mod' ORDER BY podium_lower(COALESCE(machine_name, key)), key`;
 
-/** `startedAt` is when the server started: a reporter last heard before it is "Not since restart". */
-export function pgPeerLookup(db: PgDb, startedAt: number = Date.now()): AsyncPeerReporterLookup {
+/** `startedAt` is when the server started: a reporter last heard before it is "Not since restart". `reportingMs` is the storage's reporting threshold (#1623). */
+export function pgPeerLookup(db: PgDb, startedAt: number = Date.now(), reportingMs: number = REPORTING_MS): AsyncPeerReporterLookup {
   return {
     startedAt,
     ofOwnerSeen: async (ownerId, now) => {
       if (ownerId === null) return [];
       const rows = await db.all<DbPeerRef & { last_seen_at: number; state: ReporterState }>(
         `SELECT ${COLS}, last_seen_at, ${STATE_SQL} AS state FROM reporters r WHERE ${MINE}`,
-        { ownerId, now, started: startedAt },
+        { ownerId, now, started: startedAt, reportingMs },
       );
       return rows.map((r) => ({ ...ref(r), state: r.state, lastSeenAt: r.last_seen_at, compat: checkReporter(r.reporter_version, canonicalReporterName(r.reporter_name)) }));
     },

@@ -260,6 +260,11 @@ export interface RespondMe {
   admin: boolean;
   /** The Admin's My usage setting is on (#726), so the top bar offers the page. Absent from an older server, which means off. */
   myUsage?: boolean;
+  /**
+   * How often the page checks the sign-in, in milliseconds. Sent only by a test server (PODIUM_TEST_SIGN_IN_CHECK_MS behind PODIUM_TEST_TIMINGS=1, #1623, DECISIONS 50);
+   * absent from a real one, and the page checks once a minute.
+   */
+  checkMs?: number;
 }
 
 /** One stored activity event as the UI shows it: the event plus who it is about. */
@@ -313,6 +318,11 @@ export interface LifecycleConfig {
   dropAfterMs: number;
   lingerMs: number;
   detachedHideAfterMs: number;
+  /**
+   * How often an Admin's open read pings, in milliseconds: half the server's live window. Sent only by a test server (PODIUM_TEST_READ_LIVE_MS behind
+   * PODIUM_TEST_TIMINGS=1, #1623, DECISIONS 50); absent from a real one, and the page pings every 15 seconds.
+   */
+  readPingMs?: number;
 }
 
 /** The wall's display settings, set in Admin > Settings (SPEC 8.1). Notices default on; background sessions and machine titles default off. */

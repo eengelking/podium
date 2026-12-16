@@ -137,6 +137,34 @@ harness supplies only the format ([PATTERNS](../../PATTERNS.md), "A shared rule 
 - A file that cannot be parsed, or whose body would shrink to less than half of the base's, is not uploaded without the person
   confirming it in the console, because a truncated file must not become every machine's version.
 
+### 13.5 Claude Code's files (#1409)
+
+Claude Code is the only harness with a format. **OpenCode is excluded from sync (#1410, decided 2026-12-15).** OpenCode 2.2.5 has no built-in memory folder or memory files (the spike, #1386). `AGENTS.md`, and `CLAUDE.md` as a fallback, are instruction files the person writes, not memories the harness stores. So there is nothing to sync, and Podium defines no file set of its own for it. Its reporter offers no `podium_brain_sync`, sends no sync request in `sync` mode and writes nothing outside the harness's own folder, and the direction (`pull` or `both`) does not apply to it. Third-party OpenCode plugins exist that keep their own memory files (for example `opencode-agent-memory`, which writes markdown blocks under `~/.config/opencode/memory/` and `.opencode/memory/`). The reporter does not sync them. A later OpenCode version with memory files, or a decision to sync such a plugin's files, would reopen this under a new issue.
+
+- **The folder and the files.** A file the reporter manages is a top-level `*.md` file of the memory folder, other than `MEMORY.md`,
+  whose name starts with a letter or digit and holds only `A-Za-z0-9._-`. Any other file in the folder is left alone. A new file is
+  `<normalized-name>.md`, with `name`, `description` and `type` in its frontmatter and `tags: [a, b]` only when the memory has tags.
+  `type` may also sit under a `metadata:` key, where it is read and kept. A file with no `type` of the four is skipped and counted.
+- **Resources** are files of a folder beside the main file, `<name>.resources/`, one Markdown file each with `name` and
+  `description` frontmatter and the content as the body.
+- **The index.** `MEMORY.md` is edited only on the lines that link a managed file. A new memory adds one line at the end, unless the
+  index would pass Claude Code's limit of 200 lines or 25,000 bytes. Then the file is written, no line is added, and search still
+  finds the memory.
+- **The state file** is `~/.podium/brain/sync-claudecode.json`, readable by its user only, in a folder made for its user only. For
+  each folder it holds the folder id, the path, whether Include Global is on, the entries (memory id, base version, file name,
+  hash, the file of each resource and the time of the last sync), the released files, the last change id and the list awaiting the
+  person's approval. A lock folder per folder keeps two sessions apart.
+- **One call names at most 1000 entries, files or released files.** A folder with more is not synced: the sync stops with
+  `too-many` and does nothing. Only the confirm is split across calls.
+- **The reporter's own shrink hold is all or nothing.** The files held for shrinking to under half of their base go on the person's
+  list with the rest, and are uploaded only when the person has approved the whole list. The next sync carries the approval out,
+  and the reporter does not wait for the person.
+- **The tool and the toast.** `podium_brain_sync` runs a sync when the agent calls it ([13.7](13-07-the-reporters-tools.md)).
+  The person, and never the model, is told by a toast and a transcript line what a sync did, and, when Claude Code's auto memory is
+  off, that Claude Code does not load the files.
+- **Related links** from `[[name]]` are made only in direction `both`, for at most 15 memories of a sync, and only to a memory that
+  is mirrored in the same folder, through the save route of the brain.
+
 ## 13.5 Links between memories
 
 A `[[name]]` link in a local file's body becomes a `related` edge ([13.2](13-02-the-memory.md)) on import and on sync, when exactly one

@@ -4,6 +4,7 @@ import { PeerService } from './peerService.js';
 import type { PeerReporterLookup } from '../../fleet/peerTypes.js';
 import type { AsyncPeerReporterLookup, PeerStoreApi, PeerStoreOptions } from '../types.js';
 import type { AsyncLock } from '../lock.js';
+import { REPORTING_MS } from '../rows.js';
 
 /** The reporter lookup with each read taken under the connection's lock. */
 export function asyncLookupOver(lookup: PeerReporterLookup, lock: AsyncLock): AsyncPeerReporterLookup {
@@ -31,9 +32,10 @@ function bound<T extends object, K extends keyof T>(target: T, lock: AsyncLock, 
  * a rights check and the insert it allows, an answer and the delivery it causes, or a retention pass cannot be split by
  * another task, in or out of a transaction. Steps run in the order they were asked for, as the synchronous calls did. Only a
  * read of the live directory (`messages.live`) answers at once: it is memory, and the routes check it and act in one turn.
+ * `reportingMs` is the storage's reporting threshold (#1623), so a person's own reporters show the state the Admin's list does.
  */
-export function peerStoreOver(db: DatabaseSync, lock: AsyncLock, opts: PeerStoreOptions): PeerStoreApi {
-  const lookup = new ReporterStore(db, opts.startedAt).peerLookup();
+export function peerStoreOver(db: DatabaseSync, lock: AsyncLock, opts: PeerStoreOptions, reportingMs: number = REPORTING_MS): PeerStoreApi {
+  const lookup = new ReporterStore(db, opts.startedAt, reportingMs).peerLookup();
   const svc = new PeerService(db, lookup, opts.now, opts.flagOn);
   const step = <T>(fn: () => T): Promise<T> => lock.run(fn);
   return {

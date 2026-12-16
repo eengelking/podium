@@ -5,6 +5,7 @@
 // session stay, and only the person it is told to can make it. An Admin sees these only for sessions that are their own. A new kind is one entry in WORDS.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { adminWho, readersStops, stamp, type AdminRead, type AdminReading } from "./chatData";
+import { useReadPingMs } from "./readPing";
 import { RespondError, type SessionReadKind } from "./respondApi";
 import { readJson, writeJson } from "./storage";
 import { useRespond } from "./useRespond";
@@ -15,8 +16,6 @@ const KEEP = 200;
 /** The read is asked again this long after the earliest reading's end (the Admin's pings have extended it by then), and after a failed read. */
 const AFTER_MS = 1_500;
 const RETRY_MS = 5_000;
-/** An Admin's open read pings this often; the server counts a reading live for twice that. */
-export const PING_MS = 15_000;
 
 export interface SessionReads {
   /** The Admins reading this session now (by the server's clock), hidden once one's `until` has passed. */
@@ -86,17 +85,18 @@ export function SessionReadsProvider({ rev, children }: { rev: number; children:
 }
 
 /**
- * An Admin's open read of someone else's session keeps its owner's notice alive: pings every 15 seconds while `on`. Nothing is sent for a person's own
+ * An Admin's open read of someone else's session keeps its owner's notice alive: pings every 15 seconds (`useReadPingMs`) while `on`. Nothing is sent for a person's own
  * session (the server tells no one then), and a failed ping is tried again at the next one.
  */
 export function useReadingPing(kind: SessionReadKind, sessionId: string | null, loop: string | undefined, on: boolean): void {
   const api = useRespond()?.api;
+  const every = useReadPingMs();
   useEffect(() => {
     if (!on || !sessionId || !api?.sessionReading) return;
     const ping = () => void api.sessionReading?.(sessionId, kind, loop).catch(() => undefined);
-    const t = setInterval(ping, PING_MS);
+    const t = setInterval(ping, every);
     return () => clearInterval(t);
-  }, [on, sessionId, api, kind, loop]);
+  }, [on, sessionId, api, kind, loop, every]);
 }
 
 // ---- Words --------------------------------------------------------------------------------------------------------------

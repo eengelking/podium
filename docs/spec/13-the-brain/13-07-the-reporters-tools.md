@@ -29,7 +29,7 @@ and a harness that cannot offer a tool says so in its live-test reference.
 | `podium_brain_checked` | Records that a memory of the person's is still true | `readwrite` |
 | `podium_brain_vote` | `not-relevant` on any result; `up`, `outdated`, `wrong` or `unsafe` on one opened in this session | `readwrite` |
 | `podium_brain_flag` | Marks a memory for review with a reason | `readwrite` |
-| `podium_brain_sync` | Runs a sync now ([13.5](13-05-sync-with-local-memory-files.md)) | `sync` mode |
+| `podium_brain_sync` | Runs a sync now ([13.5](13-05-sync-with-local-memory-files.md)). It takes no input, and a subagent is refused. Claude Code offers it (#1409). OpenCode does not, because OpenCode 2.2.5 has no built-in memory files: that exclusion was decided on 2026-12-15 (#1410, [13.5](13-05-sync-with-local-memory-files.md)) | `sync` mode |
 | `podium_brain_review_queue`, `podium_brain_review_propose` | The reviewer's tools ([13.6](13-06-the-reviewer.md)) | `readwrite` and a run started for this session |
 
 There is no tool to offer a memory, accept an offer, restore a memory, appoint a maintainer or start a review run. Those are a

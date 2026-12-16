@@ -565,6 +565,26 @@ describe('the owner’s routes (#412)', () => {
     // Alex, who is not in it, is told nothing.
     expect(((await alexReport(s)).body as { adminNotices?: unknown[] }).adminNotices ?? []).toEqual([]);
   });
+
+  it('tells the maintainers of a project the orchestrators were shown memories of when the admin secret reads the conversation, in the console and not before it is read (#1406)', async () => {
+    const s = await linked('send');
+    await send(s, 'private to Ed and the Admin');
+    const project = await s.fleet.storage.projects.create('shop', 1_800_000_000_000);
+    const crew = await s.people.createGroup('crew', 1_800_000_000_000);
+    const max = await s.people.createPerson('Max', [crew.id]);
+    await s.fleet.storage.projects.assignGroup(project.id, crew.id, 1_800_000_000_000);
+    await s.fleet.storage.projects.appoint(project.id, max.person.id, 1_800_000_000_000);
+    await s.fleet.storage.brain.recordShown([{ sessionId: 'sess-tester', t: 1_800_000_000_000, items: [{ id: 'm1', projectId: project.id }] }]);
+    const maxBrowser = await signedIn(s, 'Max', max.token);
+    const reads = async () => ((await maxBrowser.get('/api/fleet/respond/access-notices').set(H)).body.projectReads.live as { text: string }[]).map((r) => r.text);
+    expect(await reads()).toEqual([]);
+    const admin = await signedIn(s, 'Admin', SECRET);
+    expect((await admin.get('/api/fleet/respond/peers/conversations/sess-dev/sess-tester')).status).toBe(200);
+    expect(await reads()).toEqual(['Admin secret (an Admin, not a member) is reading the messages of an agent in Ed’s session Tester, which was shown 1 memory of shop.']);
+    // The owner's own read tells the maintainers nothing more.
+    expect((await s.edBrowser.get('/api/fleet/respond/peers/conversations/sess-dev/sess-tester')).status).toBe(200);
+    expect(await reads()).toHaveLength(1);
+  });
 });
 
 describe('Traffic’s open read (#412)', () => {

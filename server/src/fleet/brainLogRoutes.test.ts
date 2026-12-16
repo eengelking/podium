@@ -52,7 +52,7 @@ async function setup() {
   const shared = await edBrain.createMemory({ kind: 'project', projectId: shop.id, content: text('shared'), author: { kind: 'agent', id: '7', name: 'worker' } }, NOW);
   const mine = await edBrain.createMemory({ kind: 'personal', ownerId: ed.person.id, projectId: shop.id, content: text('mine', 'feedback'), author: { kind: 'agent', id: '7', name: 'worker' } }, NOW + 1);
   await edBrain.memoryView(mine.id);
-  edBrain.sessionLoaded({ sessionId: 'sess-1', ownerId: ed.person.id, projectId: shop.id, loaded: [shared.id, mine.id], now: NOW + 2 });
+  edBrain.sessionLoaded({ sessionId: 'sess-1', ownerId: ed.person.id, projectId: shop.id, loaded: [shared.id, mine.id], shown: [{ id: shared.id, projectId: shop.id }], now: NOW + 2 });
   return { app, storage, fleet, as, ed, dana, shop, shared, mine };
 }
 

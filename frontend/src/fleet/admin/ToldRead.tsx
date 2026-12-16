@@ -6,11 +6,9 @@ import { ChEye } from "../components/ChatIcons";
 import { IconWarn } from "../components/Icons";
 import { Modal } from "../components/Modal";
 import { dropNotice, raiseNotice } from "../components/noticeStore";
+import { useReadPingMs } from "../readPing";
 import { AdminError, type AdminApi } from "./adminApi";
 import { confirmOf, toldNames, type ReadConfirm } from "./brainAdmin";
-
-/** How often an open read tells the server it is still open, so the people it belongs to keep seeing it. */
-export const KEEP_ALIVE_MS = 15_000;
 
 export interface Told<T> {
   data: T | null;
@@ -62,14 +60,15 @@ export function useTold<T>(api: AdminApi, path: string | null, onLocked: () => v
   }, [api, path, ok, tick]);
   const quiet = data !== null && (opts.quiet?.(data) ?? false);
   const open = data !== null && !quiet;
+  const every = useReadPingMs();
   useEffect(() => {
     if (!open) return;
     const id = setInterval(() => {
       // The page asks by itself: a failed ping is not an error, and the next one tries again.
       ping.current?.().catch(() => undefined);
-    }, KEEP_ALIVE_MS);
+    }, every);
     return () => clearInterval(id);
-  }, [open]);
+  }, [open, every]);
   return { data, error, need, confirm: () => setOk(true), reload: () => setTick((n) => n + 1) };
 }
 

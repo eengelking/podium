@@ -133,8 +133,9 @@ describe('the brain tools are registered only with the machine\'s brain option o
     w.server.reportStatus = 200
     await w.clock.advance(60_000)
     await settle(w)
-    expect(w.registered.filter((t) => t.startsWith('podium_brain_')), 'once a report went through').toEqual([...BRAIN_TOOL_NAMES])
-    expect(w.defs.filter((d) => d.name.startsWith('podium_brain_')), 'the definitions are core\'s').toEqual(brainToolDefinitions())
+    // In sync mode Claude Code offers one more, `podium_brain_sync` (#1409), which is its own and not in core's list (`syncMod.test.ts`).
+    expect(w.registered.filter((t) => t.startsWith('podium_brain_')), 'once a report went through').toEqual([...BRAIN_TOOL_NAMES, 'podium_brain_sync'])
+    expect(w.defs.filter((d) => d.name.startsWith('podium_brain_') && d.name !== 'podium_brain_sync'), 'the definitions are core\'s').toEqual(brainToolDefinitions())
   })
 })
 

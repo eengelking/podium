@@ -2,7 +2,8 @@
 // Activity history and recordings share one database: the Activity tables have names of their own (and their own record of steps), and sit
 // on their own pool and lock, as the SQLite adapter keeps them in their own file. Only this folder knows MariaDB; the registry loads this
 // module when a `mariadb://` target is chosen.
-import type { Storage } from '../types.js';
+import type { Storage, StorageOptions } from '../types.js';
+import { reportingMsOf } from '../rows.js';
 import { MariaDbConn, parseTarget } from './conn.js';
 import { ACTIVITY_MIGRATIONS, ACTIVITY_STEPS, MAIN_MIGRATIONS, MAIN_STEPS, migrate } from './schema.js';
 import { acquireSingleProcessLock, exitOnLockLost, type LockOptions, type SingleProcessLock } from './singleProcess.js';
@@ -39,9 +40,11 @@ const ACTIVITY_POOL = 4;
 /**
  * Opens the database `target` names (what follows `mariadb://`), takes the single-process lock and brings both sets of tables up to date.
  * If the lock is lost later (its connection dropped and could not be taken again, or another server took it) every call rejects and
- * `onLockLost` is called once; the default stops the process through its normal shutdown. `lockOptions` tunes the retries.
+ * `onLockLost` is called once; the default stops the process through its normal shutdown. `lockOptions` tunes the retries. `options` are the
+ * store's own values (#1623); a bad one throws before any connection is made.
  */
-export async function openMariaDbStorage(target: string, now: number = Date.now(), onLockLost: (err: Error) => void = exitOnLockLost, lockOptions: Omit<LockOptions, 'onLost'> = {}): Promise<Storage> {
+export async function openMariaDbStorage(target: string, now: number = Date.now(), onLockLost: (err: Error) => void = exitOnLockLost, lockOptions: Omit<LockOptions, 'onLost'> = {}, options: StorageOptions = {}): Promise<Storage> {
+  const reportingMs = reportingMsOf(options.reportingMs);
   const url = `mariadb://${target}`;
   const where = parseTarget(url); // a URL with no database or an unknown parameter fails here, before any connection
   const dbs: MariaDbConn[] = [];
@@ -68,11 +71,11 @@ export async function openMariaDbStorage(target: string, now: number = Date.now(
     await lock.release();
     throw err;
   }
-  return storageOver(main, activityDb, lock, now);
+  return storageOver(main, activityDb, lock, now, reportingMs);
 }
 
 /** The stores over the two open pools; closing it closes both and releases the lock, each step whether or not the one before it failed. */
-function storageOver(main: MariaDbConn, activityDb: MariaDbConn, lock: SingleProcessLock, now: number): Storage {
+function storageOver(main: MariaDbConn, activityDb: MariaDbConn, lock: SingleProcessLock, now: number, reportingMs: number): Storage {
   // The activity services are built when the first is asked for (at startup), over the pool opened above.
   let connection: MariaActivityConnection | null = null;
   const activityOf = (): MariaActivityConnection => (connection ??= new MariaActivityConnection(activityDb));
@@ -85,13 +88,13 @@ function storageOver(main: MariaDbConn, activityDb: MariaDbConn, lock: SinglePro
     activity: (opts) => activityOf().build(opts),
     fleet: mariaFleet(main),
     people: peopleWithAccessNotices(mariaPeople(main), notices.core, tx),
-    reporters: mariaReporters(main, now),
+    reporters: mariaReporters(main, now, reportingMs),
     featureFlags: mariaFeatureFlags(main),
     wallSettings: mariaWallSettings(main),
     modelPrices: mariaModelPrices(main),
     recordingSettings: mariaRecordingSettings(main),
     activityHistorySettings: (authOn) => mariaActivityHistorySettings(main, authOn),
-    peers: (opts) => mariaPeers(main, opts),
+    peers: (opts) => mariaPeers(main, opts, reportingMs),
     chat: (opts) => mariaChat(main, opts),
     tlsSettings: mariaTlsSettings(main),
     personCerts: mariaPersonCerts(main),

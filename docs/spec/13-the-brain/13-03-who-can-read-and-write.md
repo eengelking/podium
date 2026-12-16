@@ -126,7 +126,11 @@ A sender holds at most 20 open offers, and a recipient can block a sender. The t
 - **An Admin has no search or tag filter over another person's memories,** and sorts that list only by a date or by state
   ([DECISIONS 83](../../decisions/83-the-brains-console-as-settled-with-the-mockups.md)).
 - **An Admin who reads a session** that was shown project memory, when not a member of that project, tells its maintainers
-  ([13.13](13-13-the-record.md)).
+  ([13.13](13-13-the-record.md)). So does the admin secret, which is never a member, and so does a read of a session whose owner was
+  deleted or that has no owner. What a session was shown is kept in a record of its own ([13.9](13-09-storage-limits-and-retention.md)),
+  which a read is checked against including what was shown a moment ago. A session's content includes the messages it is part of, so
+  an Admin's read of the messages between a person's orchestrators, or of a Chat conversation with the session's agents, tells the
+  maintainers too.
 - **With no maintainer,** notices about a project go to its members and the other Admins.
 - **How a person is told.** A red notice in the console names the Admin while the read is live, a permanent record line stays and
   never holds the text, and `podium-reporter` shows the person a callout the model never receives. A person with no live session is

@@ -35,9 +35,8 @@ import { ChDm, ChEye, ChHash, ChLock, ChSearch, ChX } from "./ChatIcons";
 import { ChPin } from "./ChatMenu";
 import { ReadWarning } from "./GroupChannelReads";
 import { PageNav } from "./PageNav";
+import { useReadPingMs } from "../readPing";
 
-/** How often an Admin's open results of picked group channels say they are still open. */
-const KEEP_ALIVE_MS = 15_000;
 /** How long a change of the filters rests before the search runs, so typing in a field asks once. */
 const SETTLE_MS = 250;
 /** How many suggestions a filter shows. */
@@ -392,6 +391,7 @@ export function ChatSearchPane(p: SearchPaneProps) {
   // search is not open any more, the results go and the Admin is told to search again.
   // Only a search the server made: a picked channel's route that refused (the read could not be recorded) read nothing, and tells no one.
   const reading = !needsConfirm && picked.length > 0 && found !== null && !found.refused && !ctx.secret && !found.failed.some((f) => f.source.picked);
+  const every = useReadPingMs();
   useEffect(() => {
     if (!reading) return;
     const ids = pickedKey.split(",").map(Number);
@@ -404,13 +404,13 @@ export function ChatSearchPane(p: SearchPaneProps) {
         }
       });
     };
-    const timer = setInterval(ping, KEEP_ALIVE_MS);
+    const timer = setInterval(ping, every);
     document.addEventListener("visibilitychange", ping);
     return () => {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", ping);
     };
-  }, [api, reading, pickedKey]);
+  }, [api, reading, pickedKey, every]);
 
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {

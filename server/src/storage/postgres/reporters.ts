@@ -2,7 +2,7 @@
 // machine id the reporter sends, or on its source address when it sends none. A method that reads and then writes is one transaction,
 // which is what the SQLite lock gave it. All statements are parameterized.
 import { checkReporter } from '../../fleet/compat.js';
-import { checkTime, keyOf, REFUSED_TOKEN_RETAIN_MS, type CredentialKind, type RefusedTokenReporter, apartKeyOf, SOURCE_MAX, canonicalReporterName, storedReporterNames, REPORTER_STATES, ADMIN_SECRET, sameAccount, IGNORE_KINDS, type ReporterSeen, type ReporterState, type ReporterSort, type ReporterRow, type ReporterList, type ReporterDetail, type ReporterVersionCount, type ReporterPlatformCount, type IgnoreKind, type IgnoreRule, type IgnoreTarget, type ForgetSetting } from '../rows.js';
+import { checkTime, keyOf, REFUSED_TOKEN_RETAIN_MS, type CredentialKind, type RefusedTokenReporter, apartKeyOf, SOURCE_MAX, canonicalReporterName, storedReporterNames, REPORTER_STATES, REPORTING_MS, ADMIN_SECRET, sameAccount, IGNORE_KINDS, type ReporterSeen, type ReporterState, type ReporterSort, type ReporterRow, type ReporterList, type ReporterDetail, type ReporterVersionCount, type ReporterPlatformCount, type IgnoreKind, type IgnoreRule, type IgnoreTarget, type ForgetSetting } from '../rows.js';
 import type { ReporterStoreApi } from '../types.js';
 import type { PgDb } from './conn.js';
 import { pgPeerLookup, STATE_SQL } from './peerLookup.js';
@@ -96,7 +96,14 @@ export class PgReporterStore implements ReporterStoreApi {
     private readonly db: PgDb,
     /** When the server started: a reporter last heard before this has not reported since the restart. */
     private readonly startedAt: number,
+    /** How long a reporter heard from stays "reporting" (`REPORTING_MS` unless the store was opened with another, #1623). */
+    private readonly reportingMs: number = REPORTING_MS,
   ) {}
+
+  /** The values STATE_SQL reads besides `:now`. */
+  private get stateParams() {
+    return { started: this.startedAt, reportingMs: this.reportingMs };
+  }
 
   /**
    * The key one account on a machine is filed under (#221). Two accounts on a machine report the same machine id, so
@@ -205,7 +212,7 @@ export class PgReporterStore implements ReporterStoreApi {
   }
 
   peerLookup() {
-    return pgPeerLookup(this.db, this.startedAt);
+    return pgPeerLookup(this.db, this.startedAt, this.reportingMs);
   }
 
   async hasAny(): Promise<boolean> {
@@ -291,7 +298,7 @@ export class PgReporterStore implements ReporterStoreApi {
   private view(opts: { q?: string; state?: string; admin?: boolean }, now: number) {
     const q = (opts.q ?? '').trim().slice(0, 100);
     const state = REPORTER_STATES.find((s) => s === opts.state);
-    const base = { now, started: this.startedAt };
+    const base = { now, ...this.stateParams };
     const where: string[] = [];
     const params: Record<string, string | number> = { ...base };
     if (opts.admin) {
@@ -362,7 +369,7 @@ export class PgReporterStore implements ReporterStoreApi {
   async get(key: string, now: number, opts: { page?: number; pageSize?: number } = {}): Promise<ReporterDetail | undefined> {
     const r = await this.db.get<DbReporter>(
       `SELECT r.*, ${STATE_SQL} AS state, (${SESSIONS_SQL}) AS sessions, (${LIVE_SQL}) AS live, (${PROJECT_SQL}) AS project FROM reporters r WHERE r.key = :key`,
-      { key, now, started: this.startedAt },
+      { key, now, ...this.stateParams },
     );
     if (!r) return undefined;
     const { page, pageSize } = clampPage(opts);
@@ -409,7 +416,7 @@ export class PgReporterStore implements ReporterStoreApi {
   }
 
   removeState(state: ReporterState, now: number): Promise<number> {
-    return this.db.run(`DELETE FROM reporters WHERE key IN (SELECT r.key FROM reporters r WHERE ${STATE_SQL} = :state)`, { now, started: this.startedAt, state });
+    return this.db.run(`DELETE FROM reporters WHERE key IN (SELECT r.key FROM reporters r WHERE ${STATE_SQL} = :state)`, { now, ...this.stateParams, state });
   }
 
   // ---- ignore rules (issue #167) --------------------------------------------------------------
@@ -489,5 +496,5 @@ export class PgReporterStore implements ReporterStoreApi {
   }
 }
 
-/** `startedAt` is when the server started; it defaults to now, as the SQLite store's `now` does. */
-export const pgReporters = (db: PgDb, startedAt: number = Date.now()): ReporterStoreApi => new PgReporterStore(db, startedAt);
+/** `startedAt` is when the server started; it defaults to now, as the SQLite store's `now` does. `reportingMs` is the storage's reporting threshold (#1623). */
+export const pgReporters = (db: PgDb, startedAt: number = Date.now(), reportingMs: number = REPORTING_MS): ReporterStoreApi => new PgReporterStore(db, startedAt, reportingMs);

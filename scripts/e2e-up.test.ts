@@ -53,6 +53,53 @@ describe("the e2e server's /data", () => {
   });
 });
 
+// A restart's cost that is not the database or the server's own start (#1623): the run waits on the server from inside one exec that polls every 25 ms, not a
+// new exec and node every half second; the seed is an exec in the server's container, not a new container per restart; and both ends of the control channel poll
+// their request and answer files often, because a restart waits on each.
+describe("an e2e restart has no avoidable wait", () => {
+  const text = (): string => lines("e2e-up.sh").join("\n");
+  /** The body of a shell function: a one-line `name() { ...; }`, or from `name() {` to the first `}` at the start of a line. */
+  const fn = (name: string): string =>
+    (text().match(new RegExp(`^${name}\\(\\) \\{.*\\}$`, "m")) ?? text().match(new RegExp(`^${name}\\(\\) \\{[\\s\\S]*?^\\}`, "m")))?.[0] ?? "";
+
+  it("polls the health route in one node process every 25 ms, with a deadline", () => {
+    expect(text()).toMatch(/setTimeout\(go, 25\)/);
+    expect(text()).toMatch(/end = Date\.now\(\) \+ Number\(max\)/);
+  });
+
+  it("kills the server and waits for the new one in the same exec", () => {
+    const up = fn("server_up");
+    expect(up.match(/\$E exec\b/g)).toHaveLength(1);
+    expect(up).toMatch(/kill -9 "\$p"/);
+    expect(up).toMatch(/exec node -e "\$3" "\$4" 60000/);
+    expect(up).toContain('"$HEALTH_POLL"');
+  });
+
+  it("waits from the Cypress container in one exec", () => {
+    const wait = fn("client_wait");
+    expect(wait.match(/\$E exec\b/g)).toHaveLength(1);
+    expect(wait).toContain('node -e "$HEALTH_POLL"');
+    expect(wait).not.toMatch(/\bfor\b|\bsleep\b/);
+  });
+
+  it("no wait loop on the server sleeps between execs any more", () => {
+    for (const name of ["server_up", "server_wait", "server_fresh", "client_wait"]) expect(fn(name), name).not.toMatch(/sleep 0\.[1-9]/);
+  });
+
+  it("seeds with an exec in the server's container, which has the seed's files mounted", () => {
+    expect(fn("server_seed")).toMatch(/\$E exec --env-file "\$WORK\/seed\.env" "\$SRV" node \/repo\/scripts\/e2e-seed\.mjs/);
+    // Cypress's container is the only one the run starts with `run --rm`.
+    expect(lines("e2e-up.sh").filter((l) => /\$E run --rm\b/.test(l))).toHaveLength(1);
+    const create = fn("server_create");
+    for (const mount of ['"$ROOT/scripts:/repo/scripts:ro"', '"$ROOT/plugin/core:/repo/plugin/core:ro"', '"$ROOT/package.json:/repo/package.json:ro"', '"$CTL:/ctl"']) expect(create).toContain(mount);
+  });
+
+  it("checks for a control request every 0.05 s, and Cypress for the answer every 25 ms", () => {
+    expect(fn("controller")).toMatch(/sleep 0\.05\b/);
+    expect(readFileSync(join(SCRIPTS, "..", "e2e/support/tasks.cjs"), "utf8")).toMatch(/await sleep\(25\);/);
+  });
+});
+
 // `down` removes the e2e objects of every run on the machine, another session's running suite included. Nothing tells a person or an agent to use it to clear leftovers.
 describe("no advice to run `down` to clear leftovers", () => {
   const text = (path: string): string => readFileSync(join(SCRIPTS, "..", path), "utf8");

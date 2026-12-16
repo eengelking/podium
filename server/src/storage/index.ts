@@ -2,13 +2,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { repoRoot } from '../serverRoot.js';
 import { waitUntilReachable, type ReachOptions } from './reach.js';
-import type { Storage } from './types.js';
+import type { Storage, StorageOptions } from './types.js';
 import type { ContractAdapter } from './contractAdapter.js';
 
 export type { Storage } from './types.js';
 
-/** Opens the storage a target names. `target` is what follows the kind: a file for a file-based kind. */
-type StorageOpener = (target: string) => Storage | Promise<Storage>;
+/** Opens the storage a target names. `target` is what follows the kind: a file for a file-based kind. `options` are the store's own values (#1623), `{}` for the defaults. */
+type StorageOpener = (target: string, options: StorageOptions) => Storage | Promise<Storage>;
 
 /** Imports a kind's adapter module and returns its opener. Called only when that kind is chosen, so a server never loads another kind's driver. */
 type StorageLoader = () => Promise<StorageOpener>;
@@ -67,12 +67,13 @@ const REPO_ROOT = repoRoot(import.meta.url);
 
 /** The one place that knows which implementations exist: a new database is a registration here. */
 const registry = new Map<string, StorageKind>([
-  [DEFAULT_STORAGE_KIND, { fileBased: true, defaultTarget: () => path.join(REPO_ROOT, 'data', 'podium.sqlite'), load: async () => (await import('./sqlite/index.js')).openSqliteStorage, label: (target) => target,
+  [DEFAULT_STORAGE_KIND, { fileBased: true, defaultTarget: () => path.join(REPO_ROOT, 'data', 'podium.sqlite'), label: (target) => target,
+    load: async () => { const { openSqliteStorage } = await import('./sqlite/index.js'); return (target, options) => openSqliteStorage(target, Date.now(), options); },
     testing: async () => (await import('./sqlite/contractAdapter.js')).sqliteContractAdapter() }],
   ['postgres', {
     fileBased: false,
     defaultTarget: () => { throw new Error('postgres has no default target'); },
-    load: async () => (await import('./postgres/index.js')).openPostgresStorage,
+    load: async () => { const { openPostgresStorage } = await import('./postgres/index.js'); return (target, options) => openPostgresStorage(target, Date.now(), undefined, undefined, options); },
     testing: async () => (await import('./postgres/contractAdapter.js')).postgresContractAdapter(),
     label: (target) => (URL.canParse(`postgres://${target}`) ? hostLabel(new URL(`postgres://${target}`)) : 'postgres://<unparseable>'),
     password: urlPassword('postgres'),
@@ -81,7 +82,7 @@ const registry = new Map<string, StorageKind>([
   ['mariadb', {
     fileBased: false,
     defaultTarget: () => { throw new Error('mariadb has no default target'); },
-    load: async () => (await import('./mariadb/index.js')).openMariaDbStorage,
+    load: async () => { const { openMariaDbStorage } = await import('./mariadb/index.js'); return (target, options) => openMariaDbStorage(target, Date.now(), undefined, undefined, options); },
     testing: async () => (await import('./mariadb/contractAdapter.js')).mariadbContractAdapter(),
     label: (target) => (URL.canParse(`mariadb://${target}`) ? hostLabel(new URL(`mariadb://${target}`)) : 'mariadb://<unparseable>'),
     password: urlPassword('mariadb'),
@@ -195,14 +196,14 @@ export function storageTarget(env: NodeJS.ProcessEnv = process.env, read: (file:
   return { ...spec, target: entry.password.with(spec.target, password), secrets: [password] };
 }
 
-/** Opens what `storageTarget` returned. */
-export function openStorageTarget(t: StorageTarget): Promise<Storage> {
-  return registry.get(t.kind)!.load().then((open) => open(t.target));
+/** Opens what `storageTarget` returned. `options` reach the adapter as they are; the server passes only what the test timings set (#1623), so a real server opens with the defaults. */
+export function openStorageTarget(t: StorageTarget, options: StorageOptions = {}): Promise<Storage> {
+  return registry.get(t.kind)!.load().then((open) => open(t.target, options));
 }
 
 /** PODIUM_DB is a SQLite file by default; `kind://target` picks another registered implementation. An unknown kind, or a password file that is refused or unreadable, throws at once, not as a rejection. */
-export function openStorage(env: NodeJS.ProcessEnv = process.env): Promise<Storage> {
-  return openStorageTarget(storageTarget(env)); // throws now, before a loader runs or anything reads the path
+export function openStorage(env: NodeJS.ProcessEnv = process.env, options: StorageOptions = {}): Promise<Storage> {
+  return openStorageTarget(storageTarget(env), options); // throws now, before a loader runs or anything reads the path
 }
 
 /**

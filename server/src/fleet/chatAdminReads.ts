@@ -133,6 +133,11 @@ export class AdminReads {
   resolveProject: (thread: string) => Promise<ReadSubject | null> = async () => null;
   /** Set by the fleet (#1433): called after an Admin's read of a person's session is recorded, to tell the maintainers of the projects that session was shown memories of. A failure is the caller's. */
   onSessionRead: ((viewer: ChatViewer, kind: SessionReadKind | 'replay', session: { id: string; name: string; owner: string | null; owner_id: number | null }) => Promise<void>) | null = null;
+  /**
+   * Set by the fleet (#1406): called after an Admin's read of the messages of these sessions is recorded (a conversation between a person's orchestrators, or a Chat conversation with agents), to tell the
+   * maintainers of the projects those sessions were shown memories of. `ping` keeps a read the Admin already has. A failure is the caller's, so the read is not made.
+   */
+  onConversationRead: ((viewer: ChatViewer, sessionIds: readonly string[], ping: boolean) => Promise<void>) | null = null;
   /** Replaced by the Chat service: whom a group channel's read tells, from its members now. Used only for a reading no `note` has set in this process (after a restart); a `note` records the members at the time of the read (#1490). */
   resolveChannel: (id: number) => Promise<ReadSubject | null> = async () => null;
 
@@ -142,7 +147,12 @@ export class AdminReads {
   /** The record (by its start) whose Admin log line a read has written, per thread and Admin, so a ping that began the reading does not leave the read quiet (#1166). */
   private readonly lined = new Map<string, number>();
 
-  constructor(private readonly core: ChatCore) {}
+  /** How long a reading is live after the Admin's last read: `LIVE_MS`, or a test server's shorter window (#1623). Every path that tells of a read uses this one. */
+  readonly liveMs: number;
+
+  constructor(private readonly core: ChatCore) {
+    this.liveMs = core.host.readLiveMs ?? LIVE_MS;
+  }
 
   private get store(): ChatAdminReadsApi {
     return this.core.store.adminReads;
@@ -192,12 +202,21 @@ export class AdminReads {
   }
 
   /**
+   * `note` for a conversation whose messages are read (#1406): a conversation between a person's orchestrators, or a Chat conversation with agents. `sessionIds` are the sessions in it, whose projects' maintainers are
+   * told as well, once the people are. A person's end (`person:<id>`) is no session and has no record.
+   */
+  async noteConversation(viewer: ChatViewer, s: ReadSubject, sessionIds: readonly string[], ping = false): Promise<void> {
+    await this.note(viewer, s, ping);
+    await this.onConversationRead?.(viewer, sessionIds, ping);
+  }
+
+  /**
    * An Admin who is not a member of a project read its memories, its log, or a session that was shown them (#1433): recorded first, on the project's own thread, owed to `s.people` (the maintainers, or with none the
    * members and the other Admins). Never any text. Returns whether the read began (or came back after a lapse), so the route can wake the consoles. A `ping` only keeps a read the Admin already has, and records nothing new.
    */
   async noteProject(viewer: ChatViewer, s: ReadSubject, ping = false): Promise<{ changed: boolean; started: boolean }> {
     if (ping) {
-      const kept = await this.store.extend(s.thread, viewer.actor, viewer.personId, this.core.host.now() - LIVE_MS);
+      const kept = await this.store.extend(s.thread, viewer.actor, viewer.personId, this.core.host.now() - this.liveMs);
       if (kept) this.changed();
       return { changed: false, started: false };
     }
@@ -205,7 +224,7 @@ export class AdminReads {
     this.changed();
     this.known.set(s.thread, { subject: s, at: this.core.host.now() });
     this.replayAt = this.core.host.now();
-    const resumed = got.previousSeenAt !== null && this.core.host.now() - got.previousSeenAt > LIVE_MS;
+    const resumed = got.previousSeenAt !== null && this.core.host.now() - got.previousSeenAt > this.liveMs;
     return { changed: got.started || resumed, started: got.started };
   }
 
@@ -224,11 +243,11 @@ export class AdminReads {
   private async readsOf(personId: number, prefix: string): Promise<{ live: (AdminReadRow & { thread: string })[]; ended: (AdminReadRow & { thread: string })[] }> {
     const now = this.core.host.now();
     const mine = (await this.owedTo(personId)).filter((r) => r.thread.startsWith(prefix) && r.kind === 'read');
-    const live = (await this.store.recent(now - LIVE_MS)).filter((r) => r.thread.startsWith(prefix));
+    const live = (await this.store.recent(now - this.liveMs)).filter((r) => r.thread.startsWith(prefix));
     const keys = new Set(mine.map(rowKey));
     const liveMine = live.filter((r) => keys.has(rowKey(r)));
     const liveKeys = new Set(liveMine.map(rowKey));
-    return { live: liveMine, ended: mine.filter((r) => !liveKeys.has(rowKey(r)) && r.lastSeenAt + LIVE_MS <= now) };
+    return { live: liveMine, ended: mine.filter((r) => !liveKeys.has(rowKey(r)) && r.lastSeenAt + this.liveMs <= now) };
   }
 
   /**
@@ -239,7 +258,12 @@ export class AdminReads {
    */
   async noteReplay(viewer: ChatViewer, session: { id: string; name: string; owner: string | null; owner_id: number | null }): Promise<boolean> {
     // Whose a session is, is its owner's id (#1284): one with none (the admin secret's, or whose person was deleted) has no person to tell.
-    if (!viewer.admin || session.owner === null || session.owner_id === null || session.owner_id === viewer.personId) return false;
+    if (!viewer.admin || (session.owner_id !== null && session.owner_id === viewer.personId)) return false;
+    // A session with no owner, or whose person was deleted, has no one to tell, but the maintainers of the projects it was shown memories of are told all the same (#1406).
+    if (session.owner === null || session.owner_id === null) {
+      await this.onSessionRead?.(viewer, 'replay', session);
+      return false;
+    }
     const subject = readSubject('replay', replayThread(session.id), replayPhrase(session.name), { names: [session.owner], ids: [session.owner_id] });
     await this.store.touch(subject.thread, viewer.actor, viewer.personId, SESSION_GAP_MS, subject.people);
     this.changed();
@@ -256,13 +280,13 @@ export class AdminReads {
   async replayersOf(personId: number): Promise<Map<string, AdminReading[]>> {
     const now = this.core.host.now();
     const out = new Map<string, AdminReading[]>();
-    for (const r of await this.store.recent(now - LIVE_MS)) {
+    for (const r of await this.store.recent(now - this.liveMs)) {
       if (!r.thread.startsWith('replay:')) continue;
       const subject = await this.subjectOf(r.thread);
       if (!subject || !subject.people.includes(personId)) continue;
       const id = r.thread.slice('replay:'.length);
       const list = out.get(id) ?? [];
-      list.push({ admin: r.admin, since: r.startedAt, until: r.lastSeenAt + LIVE_MS });
+      list.push({ admin: r.admin, since: r.startedAt, until: r.lastSeenAt + this.liveMs });
       out.set(id, list);
     }
     return out;
@@ -352,7 +376,7 @@ export class AdminReads {
     // The recent rows win: they carry the latest time a ping kept the read live.
     for (const r of [...(await this.owedTo(person)), ...recent]) if (r.thread.startsWith(prefix)) rows.set(rowKey(r), r);
     const now = this.core.host.now();
-    return [...rows.values()].map((r) => requestRecord(r, now, LIVE_MS, true));
+    return [...rows.values()].map((r) => requestRecord(r, now, this.liveMs, true));
   }
 
   /** What the person (`people.id`) is owed and has not seen, from the store once for every session's report. */
@@ -381,7 +405,7 @@ export class AdminReads {
 
   /** The Admin still has the words open: their latest read of the request stays live. False when that read has ended (or there is none), and nothing is recorded. */
   async pingRequest(viewer: ChatViewer, ownerId: number, requestId: string): Promise<boolean> {
-    const kept = await this.store.extend(requestThread(ownerId, requestId), viewer.actor, viewer.personId, this.core.host.now() - LIVE_MS);
+    const kept = await this.store.extend(requestThread(ownerId, requestId), viewer.actor, viewer.personId, this.core.host.now() - this.liveMs);
     if (kept) this.changed();
     return kept;
   }
@@ -392,7 +416,7 @@ export class AdminReads {
     if (!rows.length) return [];
     const unseen = new Set((await this.store.unseenFor(personId)).map(rowKey));
     const now = this.core.host.now();
-    const all = rows.map((r) => requestRecord(r, now, LIVE_MS, unseen.has(rowKey(r))));
+    const all = rows.map((r) => requestRecord(r, now, this.liveMs, unseen.has(rowKey(r))));
     return sessions ? all.filter((r) => r.sessions !== null && sessions.every((id) => r.sessions!.includes(id))) : all;
   }
 
@@ -401,7 +425,7 @@ export class AdminReads {
     const rows = await this.store.under(requestPrefix(personId));
     const now = this.core.host.now();
     let seen = 0;
-    for (const r of rows) if (ids.has(requestRecord(r, now, LIVE_MS, true).id)) seen += await this.store.seenRecord(r.thread, r.admin, r.startedAt, personId);
+    for (const r of rows) if (ids.has(requestRecord(r, now, this.liveMs, true).id)) seen += await this.store.seenRecord(r.thread, r.admin, r.startedAt, personId);
     if (seen) this.changed();
     return seen;
   }
@@ -465,16 +489,21 @@ export class AdminReads {
    */
   async noteSession(viewer: ChatViewer, kind: SessionReadKind, session: { id: string; name: string; owner: string | null; owner_id: number | null }, loop?: string, serving = false): Promise<{ told: boolean; changed: boolean; logDue: boolean }> {
     const none = { told: false, changed: false, logDue: false };
-    if (!viewer.admin || session.owner === null || session.owner_id === null || session.owner_id === viewer.personId) return none;
+    if (!viewer.admin || (session.owner_id !== null && session.owner_id === viewer.personId)) return none;
     if (readNeedsLoop(kind) && !(loop && LOOP_ID.test(loop))) throw new Error(`a ${kind} read needs a loop id`);
+    // A session with no owner, or whose person was deleted, has no one to tell, but the maintainers of the projects it was shown memories of are told all the same (#1406). Nothing else is recorded for it.
+    if (session.owner === null || session.owner_id === null) {
+      await this.onSessionRead?.(viewer, kind, session);
+      return none;
+    }
     const s = sessionSubject(kind, { id: session.id, name: session.name, owner: session.owner }, loop);
     const got = await this.store.touch(s.thread, viewer.actor, viewer.personId, SESSION_GAP_MS, [session.owner_id]);
     this.changed();
     this.replayAt = this.core.host.now();
     await this.onSessionRead?.(viewer, kind, session);
     this.known.set(s.thread, { subject: readSubject('session', s.thread, s.phrase, { names: [s.owner], ids: [session.owner_id] }), at: this.core.host.now() });
-    // a read that lapsed (no ping for LIVE_MS) and resumes is live again, which no console holds an end for, so it wakes them like a start
-    const resumed = got.previousSeenAt !== null && this.core.host.now() - got.previousSeenAt > LIVE_MS;
+    // a read that lapsed (no ping for `liveMs`) and resumes is live again, which no console holds an end for, so it wakes them like a start
+    const resumed = got.previousSeenAt !== null && this.core.host.now() - got.previousSeenAt > this.liveMs;
     let logDue = false;
     if (serving) {
       const key = `${s.thread}\n${nameKey(viewer.actor)}`;
@@ -490,7 +519,7 @@ export class AdminReads {
    */
   async sessionReadersOf(personId: number): Promise<Record<string, Record<string, AdminReading[]>>> {
     const out: Record<string, Record<string, AdminReading[]>> = {};
-    for (const r of await this.store.recent(this.core.host.now() - LIVE_MS)) {
+    for (const r of await this.store.recent(this.core.host.now() - this.liveMs)) {
       const parsed = parseSessionThread(r.thread);
       if (!parsed) continue;
       const subject = await this.subjectOf(r.thread);
@@ -498,7 +527,7 @@ export class AdminReads {
       const bySession = (out[parsed.kind] ??= {});
       const list = (bySession[parsed.sessionId] ??= []);
       const mine = list.find((x) => nameKey(x.admin) === nameKey(r.admin));
-      const until = r.lastSeenAt + LIVE_MS;
+      const until = r.lastSeenAt + this.liveMs;
       if (!mine) list.push({ admin: r.admin, since: r.startedAt, until });
       else {
         mine.since = Math.min(mine.since, r.startedAt);
@@ -621,9 +650,9 @@ export class AdminReads {
   async liveFor(threads: string[]): Promise<Map<string, AdminReading[]>> {
     const now = this.core.host.now();
     const out = new Map<string, AdminReading[]>();
-    for (const r of await this.store.live(threads, now - LIVE_MS)) {
+    for (const r of await this.store.live(threads, now - this.liveMs)) {
       const list = out.get(r.thread) ?? [];
-      list.push({ admin: r.admin, since: r.startedAt, until: r.lastSeenAt + LIVE_MS });
+      list.push({ admin: r.admin, since: r.startedAt, until: r.lastSeenAt + this.liveMs });
       out.set(r.thread, list);
     }
     return out;
@@ -632,7 +661,7 @@ export class AdminReads {
   /** The Direct Message threads an Admin is reading now (#1063): a small read of the records, so the caller loads only those conversations. */
   async liveDmThreads(): Promise<string[]> {
     const now = this.core.host.now();
-    return [...new Set((await this.store.recent(now - LIVE_MS)).map((r) => r.thread).filter((t) => t.startsWith('dm:')))];
+    return [...new Set((await this.store.recent(now - this.liveMs)).map((r) => r.thread).filter((t) => t.startsWith('dm:')))];
   }
 
   /**

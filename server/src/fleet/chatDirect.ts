@@ -415,7 +415,7 @@ export class DirectChat {
       return fail(400, (err as Error).message);
     }
     // An Admin's read is recorded before it is answered, so no conversation is read without a record, and its people are told. A refused read (above) records nothing.
-    if (role === 'admin') await this.reads.note(viewer, await this.subject(c));
+    if (role === 'admin') await this.reads.noteConversation(viewer, await this.subject(c), this.agentsOf(c));
     const info = this.info({ ...c, hiddenAt: null }, new Map());
     const adminReads = await this.reads.list(info.thread);
     // The records go to the person's own console here, so what is owed to them is seen (#1051).
@@ -455,7 +455,7 @@ export class DirectChat {
     const c = await this.find(a, b);
     if (!c) return false;
     // Only an Admin who is not in the conversation is noticed, as in Chat: its owner, and the person who wrote to it, read their own (the read is still served).
-    if (this.role(viewer, c) === 'admin') await this.reads.note(viewer, await this.subject(c));
+    if (this.role(viewer, c) === 'admin') await this.reads.noteConversation(viewer, await this.subject(c), this.agentsOf(c));
     return true;
   }
 
@@ -489,7 +489,7 @@ export class DirectChat {
     const c = await this.find(a, b);
     if (!c) return noConversation();
     if (this.role(viewer, c) !== 'admin') return fail(403, 'That conversation is yours, so reading it is not recorded.');
-    await this.reads.note(viewer, await this.subject(c), true);
+    await this.reads.noteConversation(viewer, await this.subject(c), this.agentsOf(c), true);
     return { ok: true };
   }
 

@@ -3,7 +3,7 @@
 // The expected values are written out, so each runs on every adapter on its own (`onEachAdapter`).
 import { expect } from 'vitest';
 import { onEachAdapter, type Openers } from './contractSame.js';
-import { DAY_MS, LOG_LOADED_MAX, MEMORY_ACTS, type BrainActor, type MemoryView, type NewLogEntry } from './brainRows.js';
+import { DAY_MS, LOG_LOADED_MAX, MEMORY_ACTS, type BrainActor, type MemoryView, type NewLogEntry, type NewShown } from './brainRows.js';
 import type { Storage } from './types.js';
 
 const T0 = 1_800_000_000_000;
@@ -53,26 +53,65 @@ export function brainLogCases(o: Openers): void {
     await expect(s.brain.personLog(-1)).rejects.toMatchObject({ code: 'invalid' });
   });
 
-  onEachAdapter(o, 'the projects a session was shown memories of are counted from its opens, its loads and its searches, and a person\'s own memory is not one (#1433)', async (s) => {
-    const ed = (await s.people.createPerson('ed', [], T0)).person;
-    const shop = await s.projects.create('shop', T0);
-    const docs = await s.projects.create('docs', T0);
-    const project = (projectId: number): Promise<MemoryView> =>
-      s.brain.createMemory({ kind: 'project', projectId, content: { type: 'project', name: 'n', description: 'd', body: 'b', tags: [], resources: [] }, author: AGENT }, T0);
-    const [a, b, c] = [await project(shop.id), await project(shop.id), await project(docs.id)];
-    const own = await memory(s, ed.id);
-    await s.brain.appendLog([
-      entry({ memoryId: a.id, projectId: shop.id, sessionId: 'sess-1' }),
-      entry({ memoryId: a.id, projectId: shop.id, sessionId: 'sess-1', t: T0 + 1 }),
-      entry({ act: 'session-load', memoryId: null, ownerId: ed.id, projectId: shop.id, sessionId: 'sess-1', loaded: [a.id, b.id, own.id, c.id, 'gone'] }),
-      entry({ act: 'search', memoryId: null, ownerId: ed.id, projectId: null, sessionId: 'sess-1', loaded: [] }),
-      entry({ memoryId: b.id, projectId: shop.id, sessionId: 'sess-2' }),
-    ]);
-    // Counted once for each distinct memory, by its project, and not for the person's own memory or an id that is no memory.
-    expect(await s.brain.projectsShown('sess-1')).toEqual([{ projectId: shop.id, memories: 2 }, { projectId: docs.id, memories: 1 }]);
-    expect(await s.brain.projectsShown('sess-2')).toEqual([{ projectId: shop.id, memories: 1 }]);
+  onEachAdapter(o, 'what a session was shown is a record of its own: counted once for each memory under the project it belonged to then, from no scan of the log, and a session with more than 5,000 log rows is read as well (#1406)', async (s) => {
     expect(await s.brain.projectsShown('sess-none')).toEqual([]);
+    expect(await s.brain.recordShown([])).toBe(0);
+    expect(await s.brain.recordShown([
+      { sessionId: 'sess-1', t: T0, items: [{ id: 'a', projectId: 9 }, { id: 'b', projectId: 9 }, { id: 'c', projectId: 4 }] },
+      { sessionId: 'sess-2', t: T0, items: [{ id: 'a', projectId: 9 }] },
+      { sessionId: 'sess-3', t: T0, items: [] },
+    ])).toBe(4);
+    // Shown again, by an open after a search, is the same row; a memory moved to another project and shown there is a second one, and the first stays as it was.
+    expect(await s.brain.recordShown([{ sessionId: 'sess-1', t: T0 + 5, items: [{ id: 'a', projectId: 9 }, { id: 'a', projectId: 4 }] }])).toBe(2);
+    expect(await s.brain.projectsShown('sess-1')).toEqual([{ projectId: 4, memories: 2 }, { projectId: 9, memories: 2 }]);
+    expect(await s.brain.projectsShown('sess-2')).toEqual([{ projectId: 9, memories: 1 }]);
+    expect(await s.brain.projectsShown('sess-3')).toEqual([]);
+    // The memory log does not decide it: more than 5,000 rows of the session, and none of its own, leave the record as it is.
+    const rows = Array.from({ length: 5_100 }, (_, i) => entry({ t: T0 + i, act: 'open', memoryId: `m${i}`, projectId: 9, sessionId: 'sess-big' }));
+    for (let i = 0; i < rows.length; i += 500) await s.brain.appendLog(rows.slice(i, i + 500));
+    expect(await s.brain.projectsShown('sess-big')).toEqual([]);
+    await s.brain.recordShown([{ sessionId: 'sess-big', t: T0, items: [{ id: 'old', projectId: 7 }] }]);
+    expect(await s.brain.projectsShown('sess-big')).toEqual([{ projectId: 7, memories: 1 }]);
   });
+
+  onEachAdapter(o, 'a refused record writes none of it, and names no more than a load does (#1406)', async (s) => {
+    const refused = async (bad: NewShown): Promise<void> => {
+      await expect(s.brain.recordShown([{ sessionId: 'ok', t: T0, items: [{ id: 'm', projectId: 1 }] }, bad])).rejects.toBeDefined();
+      expect(await s.brain.projectsShown('ok')).toEqual([]);
+    };
+    await refused({ sessionId: 'ok', t: 1.5, items: [] });
+    await refused({ sessionId: '', t: T0, items: [] });
+    await refused({ sessionId: 'ok', t: T0, items: [{ id: '', projectId: 1 }] });
+    await refused({ sessionId: 'ok', t: T0, items: [{ id: 'm', projectId: 0 }] });
+    await refused({ sessionId: 'ok', t: T0, items: Array.from({ length: LOG_LOADED_MAX + 1 }, (_, i) => ({ id: `m${i}`, projectId: 1 })) });
+  });
+
+  onEachAdapter(o, 'the record of what a session was shown outlives the memory log and its sweep, and goes when its session is gone and a day has passed (#1406)', async (s) => {
+    const ed = await s.people.createPerson('ed', [], T0);
+    const m = await memory(s, ed.person.id);
+    await s.brain.appendLog([entry({ t: T0, act: 'create', memoryId: m.id, ownerId: ed.person.id }), entry({ t: T0 + 1, act: 'session-load', memoryId: null, ownerId: ed.person.id, projectId: 4, sessionId: 'sess-a', loaded: [m.id] })]);
+    await s.brain.recordShown([
+      { sessionId: 'sess-a', t: T0, items: [{ id: m.id, projectId: 4 }] },
+      { sessionId: 'sess-b', t: T0, items: [{ id: 'x', projectId: 4 }] },
+      { sessionId: 'sess-c', t: T0 + 2 * DAY_MS, items: [{ id: 'y', projectId: 4 }] },
+    ]);
+    // The sweep that removes the log's old rows, a memory's tombstone and what loaded it, leaves the record.
+    await s.brain.sweepBrain(T0 + 400 * DAY_MS);
+    expect(await s.brain.projectsShown('sess-a')).toEqual([{ projectId: 4, memories: 1 }]);
+    // A session the main database still holds keeps it; one it does not hold loses it; one shown something in the last day is not gone yet, and nothing is removed twice.
+    const asked: string[] = [];
+    const exists = async (id: string): Promise<boolean> => (asked.push(id), id === 'sess-a');
+    expect(await s.brain.dropMissingShown(exists, T0 + 2 * DAY_MS + 1)).toBe(1);
+    expect(asked).toEqual(['sess-a', 'sess-b']);
+    expect(await s.brain.projectsShown('sess-a')).toEqual([{ projectId: 4, memories: 1 }]);
+    expect(await s.brain.projectsShown('sess-b')).toEqual([]);
+    expect(await s.brain.projectsShown('sess-c')).toEqual([{ projectId: 4, memories: 1 }]);
+    expect(await s.brain.dropMissingShown(async () => false, T0 + 2 * DAY_MS + 1)).toBe(1);
+    expect(await s.brain.dropMissingShown(async () => false, T0 + 4 * DAY_MS)).toBe(1);
+    expect(await s.brain.projectsShown('sess-c')).toEqual([]);
+    await expect(s.brain.dropMissingShown(async () => false, 1.5)).rejects.toBeDefined();
+  });
+
 
   onEachAdapter(o, 'a batch of entries is written in one step or not at all, every act is known, and a name is cut (#1427)', async (s) => {
     const refusedBatch = async (bad: NewLogEntry): Promise<void> => {

@@ -14,6 +14,10 @@ you have read [Set it up](02-set-it-up.md). A certificate and an install alone g
 Memory mode works in Claude Code and in OpenCode. They differ in two places: how you allow the brain on the machine (step 4) and native
 memory, which Claude Code has and OpenCode does not (step 5).
 
+**OpenCode does not ship with a memory of its own, and Podium gives it one.** With the brain on, an OpenCode session loads your memories and
+the project's when it starts, finds the ones that match each prompt, and, with Read and write access, can save new ones, all kept on the Podium server so that they
+survive a restart and are the same in Claude Code and on another machine.
+
 ## What each person does
 
 | Who | Step |
@@ -78,7 +82,7 @@ have to allow it.
 |---|---|
 | **Read** | Agents search and open your memories and the project's. They cannot save, change, delete, check, vote or flag. |
 | **Read and write** | Agents can also save, change, delete, check, vote and flag, on your own memories. |
-| **Sync** | Agents ask for memories with a tool, while the harness keeps its own memory. The sync of memory files is not built yet. |
+| **Sync** | Agents ask for memories with a tool, while the harness keeps its own memory. In Claude Code the reporter also keeps your memories and the project's memory folder in step, as described below. OpenCode has no built-in memory files, so it does not sync them and the sync direction does not apply to it (#1410). |
 | **Memory** | The brain takes the place of the harness's own memory. A session loads summaries of your memories and the project's when it starts, and every prompt you send is searched. |
 
 Changes save as you make them and take effect at the next session.
@@ -103,6 +107,24 @@ decided once, from the session's first report, and the session keeps it for its 
   sessions that start after you save it.
 - **A fork** has the same repository name, so it is the same project.
 
+## Sync of memory files in Claude Code
+
+With the machine's option on `sync`, the reporter keeps your own memories of the project and Claude Code's memory folder for it in step.
+It syncs when a session starts or resumes (not after `/compact` or `/clear`), when the agent calls `podium_brain_sync`, after the
+agent saves a memory, and once more as the session ends if there is time. How far it goes is your choice for the machine: at Read it
+only writes files, and it never changes a memory in Podium.
+
+- A memory that changed in Podium is written to its file, and a file you edited becomes a new version of its memory. If both
+  changed, the sync keeps both, leaves your file as it is and waits for you.
+- A first sync, a file that shrank to under half, a file that looks like it holds a secret and a large delete wait for you. They are
+  never sent quietly.
+- You are told what a sync did, in a toast and a line in the transcript. The model is not shown either.
+- Claude Code does not load the files while its auto memory is off. The sync tells you so when that is the case.
+- `[[name]]` in a file becomes a link between memories when it names one memory of the same folder.
+
+The console's side of this (approving a first sync, settling a conflict, choosing what a folder syncs) is not built yet (#1411).
+OpenCode 2.2.5 has no built-in memory files, so it does not sync (decided on 2026-12-15, #1410). The memory files that a third-party OpenCode plugin keeps are not synced either.
+
 ## Check that it worked
 
 1. The status line says `live brain` once Podium has answered the session-start load or a prompt's search. It says
@@ -117,7 +139,8 @@ started in a folder that finds the project.
 
 ## What differs in OpenCode
 
-- **Native memory:** none, so step 5 does not apply.
+- **Native memory:** none. OpenCode 2.2.5 does not ship with one, so Podium's memory is the only memory an OpenCode session has, and step 5
+  does not apply.
 - **Where the summaries go:** in a message of their own ahead of your prompt, not in the instructions, and the same text on every
   request of a turn.
 - **Limits:** the same as Claude Code. About 25 KB load, at most five matches, a 5 second budget for a turn's first memory work, and a

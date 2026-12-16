@@ -21,7 +21,7 @@ import type {
 } from './rows.js';
 import type { PeerLimits } from './settings.js';
 import type {
-  BrainActor, BrainEdge, BrainLimits, BrainLimitsResult, BrainReader, BrainRequest, BrainSweep, ConflictChoice, ConflictRow, MirrorEntryIn, MirrorFolder, MirrorRow, NewConflict, NewSyncUpload, SyncSetItem, SyncUpload, DecidedRequest, FlagResult, NewRequest, ProjectAct, RequestQuery, IndexedMemory, IndexPage, ListedMemory, LogEntry, MemoryFilter, MemoryRow, MemorySummary, MemoryView, NewLogEntry, NewMemory, ProjectNoticeIn, ProjectNoticeRow, ReadableList, SaveMemory, StoredMemoryQuery, SweepOptions, TagCount, VersionRow,
+  BrainActor, BrainEdge, BrainLimits, BrainLimitsResult, BrainReader, BrainRequest, BrainSweep, ConflictChoice, ConflictRow, MirrorEntryIn, MirrorFolder, MirrorRow, NewConflict, NewSyncUpload, SyncSetItem, SyncUpload, DecidedRequest, FlagResult, NewRequest, ProjectAct, RequestQuery, IndexedMemory, IndexPage, ListedMemory, LogEntry, MemoryFilter, MemoryRow, MemorySummary, MemoryView, NewLogEntry, NewMemory, NewShown, ProjectNoticeIn, ProjectNoticeRow, ReadableList, SaveMemory, StoredMemoryQuery, SweepOptions, TagCount, VersionRow,
 } from './brainRows.js';
 import type {
   DirectoryRuleRow, MAINTAINER_SORTS, MemberProject, PROJECT_GROUP_SORTS, PROJECT_SORTS, ProjectChangeRow, ProjectDetail, ProjectGroupRow, MaintainAsk, ProjectListRow, ProjectMaintainerRow, ProjectPick,
@@ -1744,10 +1744,22 @@ export interface BrainStore {
   /** The log of a person's own memories, newest first: each touch of a memory of theirs, by anyone, and the loads of their own sessions. */
   personLog(personId: number, page?: Partial<PageIn>): Promise<Paged<LogEntry>>;
   /**
-   * The projects whose memories a session was shown, with how many distinct memories of each, by project id (#1433, SPEC 13.13): a memory it opened, and a project memory in what it was loaded with or a search returned. A person's own
-   * memory is not counted. Counts only, never a memory's text. Reads at most the newest 5000 entries of the session.
+   * The record of which project memories a session was shown (#1406, SPEC 13.9): by a session-start load, a search or an open, each with the project the memory belonged to when it was shown (a later move does not
+   * change it). Written in one transaction and resolves with how many memories the entries named; a memory shown again to the same session under the same project is still one row. It holds ids and a time, never any text, and `sweepBrain`
+   * does not remove it: it lasts as long as anything of the session an Admin could read, and `dropMissingShown` removes it once the session is gone. Rejects with a `BrainError` (`invalid`) for a time that is not a whole
+   * number, an empty id, a project that is not an id, or more than `LOG_LOADED_MAX` items in one entry, and then writes none.
+   */
+  recordShown(entries: NewShown[]): Promise<number>;
+  /**
+   * The projects whose memories a session was shown, with how many distinct memories of each, by project id (#1433, SPEC 13.13), read from the record `recordShown` writes. No scan of the memory log and no limit.
+   * Counts only, never a memory's text.
    */
   projectsShown(sessionId: string): Promise<{ projectId: number; memories: number }[]>;
+  /**
+   * Removes the record of every session `exists` says is gone, once its newest entry is a day old (a session that was shown memories before it reported is not gone yet). `exists` is asked again just before a
+   * session's rows go. Works in batches and resolves with how many sessions were removed.
+   */
+  dropMissingShown(exists: (sessionId: string) => Promise<boolean>, now: number): Promise<number>;
   /** The log of one memory, newest first. */
   memoryLog(memoryId: string, page?: Partial<PageIn>): Promise<Paged<LogEntry>>;
   // Weight, votes and flags (#1400, SPEC 13.4). A memory keeps a use part, a vote part and when both were last faded to; both fade by the half-life, lazily, when an event happens, in the transaction of the event.
@@ -1792,6 +1804,15 @@ export interface BrainStore {
    * by person id, with zeros for a person with none. It returns counts and no content.
    */
   personMemoryCounts(personIds: number[]): Promise<{ personId: number; memories: number; trashed: number }[]>;
+}
+
+/**
+ * What a storage is opened with besides its target. Each is the store's own value for one open storage, the same on every adapter, and the default holds when it is left out.
+ * `reportingMs` is how long a reporter heard from stays "reporting" before it is "idle" (`REPORTING_MS`, 2 minutes). Only the end-to-end suite's test server shortens it
+ * (PODIUM_TEST_REPORTING_MS behind PODIUM_TEST_TIMINGS=1, #1623, DECISIONS 50): a real server never passes it.
+ */
+export interface StorageOptions {
+  reportingMs?: number;
 }
 
 /** All the stores over one backing database. */

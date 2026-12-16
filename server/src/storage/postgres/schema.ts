@@ -7,6 +7,7 @@
 import { PgDb } from './conn.js';
 import { flagScopeWithId, listWithIds, OWED_FILLED_KEY, owedIds, peerPersonKey, personKey, threadWithId, type PersonIndex } from '../chatRows.js';
 import { CHAT_IDS_DONE_KEY, keepOwnerSettings, OWNED_PEER_TABLES, OWNER_EVIDENCE_TABLES, PEER_IDS_DONE_KEY, PERSON_END_COLUMNS, personEndRewrite, personFirstDay, renameLinkEnd } from '../peerOwnerIds.js';
+import { readShownLog, SHOWN_BACKFILL_IDS, SHOWN_BACKFILL_PAGE, shownOfNamed, type ShownLogRow } from '../brainShownBackfill.js';
 import { GROUP_RENAMED_KIND, UPGRADE_ACTOR, groupIdForName, isNewServer, planGroupRenames, renameLogDetail } from '../groupNames.js';
 import { nameKey } from '../rows.js';
 
@@ -246,6 +247,27 @@ async function convertGroupNames(db: DB): Promise<void> {
     }
   };
   await body();
+}
+
+/** Fills `brain_shown` from the memory log (#1406), as SQLite's `fillShown` does; a step that stopped half way runs again and adds nothing twice. */
+async function fillShown(db: DB): Promise<void> {
+  let after = 0;
+  for (;;) {
+    const rows = await db.all<ShownLogRow>("SELECT seq, t, act, memory_id, project_id, session_id, loaded FROM brain_log WHERE seq > ? AND session_id IS NOT NULL AND (act = 'open' OR loaded IS NOT NULL) ORDER BY seq LIMIT ?", [after, SHOWN_BACKFILL_PAGE]);
+    if (rows.length === 0) return;
+    after = Number(rows[rows.length - 1]!.seq);
+    const { opens, named } = readShownLog(rows);
+    const ids = [...new Set(named.map((n) => n.id))];
+    const projects = new Map<string, number>();
+    for (let i = 0; i < ids.length; i += SHOWN_BACKFILL_IDS) {
+      const part = ids.slice(i, i + SHOWN_BACKFILL_IDS);
+      // order-insensitive: the projects are read into a map by memory id.
+      for (const m of await db.all<{ id: string; project_id: number }>(`SELECT id, project_id FROM brain_memories WHERE kind = 'project' AND project_id IS NOT NULL AND id IN (${part.map(() => '?').join(', ')}) ORDER BY id`, part)) projects.set(m.id, Number(m.project_id));
+    }
+    for (const r of [...opens, ...shownOfNamed(named, projects)]) {
+      await db.run('INSERT INTO brain_shown (session_id, project_id, memory_id, t) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING', [r.session_id, r.project_id, r.memory_id, r.t]);
+    }
+  }
 }
 
 export const MAIN_STEPS: Step[] = [
@@ -1280,6 +1302,17 @@ CREATE INDEX brain_conflicts_memory ON brain_conflicts(memory_id, created_at);
 CREATE INDEX brain_conflicts_mirror ON brain_conflicts(reporter_key, harness, folder_id, memory_id);
 CREATE INDEX brain_conflicts_resolved ON brain_conflicts(resolved_at);
 `),
+  },
+  {
+    version: 62,
+    // The record of which project memories a session was shown (#1406): one row for each session, project and memory, never any text, filled from the memory log by `fillShown`. See SQLite migration 87.
+    sql: typed(`
+CREATE TABLE brain_shown (
+  session_id TXT NOT NULL, project_id INT NOT NULL, memory_id TXT NOT NULL, t INT NOT NULL, PRIMARY KEY (session_id, project_id, memory_id)
+);
+CREATE INDEX brain_shown_t ON brain_shown(t);
+`),
+    after: fillShown,
   },
 ];
 

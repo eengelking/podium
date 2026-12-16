@@ -10,7 +10,8 @@ import { RespondButton, RespondModal } from "./components/Respond";
 import { TopBar } from "./components/TopBar";
 import { ActivityFeed } from "./components/ActivityFeed";
 import { RespondError, type RespondApi } from "./respondApi";
-import { PING_MS, SessionReadsProvider } from "./sessionReads";
+import { SessionReadsProvider } from "./sessionReads";
+import { READ_PING_MS as PING_MS } from "./readPing";
 import type { Ask, AskDetail, AskSummary, RespondMe, SessionView } from "./types";
 
 const T0 = 1_800_000_000_000;

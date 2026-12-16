@@ -112,6 +112,11 @@ export interface LegacyExtras {
   ownerSettings?: { owner: string; trust: boolean }[];
   /** People as a database from before a person could be in several groups stores them (#1390): each with the one group they are in, made once however many are in it. */
   members?: { name: string; group: string | null; createdAt: number; revoked?: boolean }[];
+  /** Memories and memory log rows as a database from before the record of what a session was shown stores them (#1406): a memory with only the columns the older schema requires, and a log row as the log wrote it. */
+  brainLog?: {
+    memories: { id: string; kind: 'personal' | 'project'; ownerId: number | null; projectId: number | null }[];
+    log: { t: number; act: string; memoryId: string | null; projectId: number | null; sessionId: string | null; loaded: string[] | null }[];
+  };
   /** Requests for a project's memories as a database from before a request named a memory it was copied from, the other end of a link and when its outcome was seen stores them (#1404). */
   brainRequests?: { id: string; action: string; memoryId: string | null; projectId: number; requesterId: number; requesterName: string; baseVersion: string | null; contentJson: string | null; state: string; createdAt: number; decidedAt: number | null; decidedBy: string | null }[];
 }
@@ -1093,6 +1098,31 @@ export function upgradeCases(o: UpgradeOpeners): void {
       for (const name of ['a', 'b', 'c']) await s.brain.flag(id, (await s.people.createPerson(name, [], T0)).person.id, T0 + 12);
       expect(await s.brain.isHidden(id)).toBe(true);
       expect(await s.brain.flaggerCount(id)).toBe(3);
+    } finally {
+      await s.close();
+    }
+  });
+  it('fills the record of what a session was shown from the memory log an older database holds, under each memory\'s project, and keeps it working, when the database is upgraded (#1406)', async () => {
+    const own = { ownerId: 5, projectId: null };
+    const log = (t: number, act: string, sessionId: string | null, memoryId: string | null, projectId: number | null, loaded: string[] | null = null) => ({ t, act, memoryId, projectId, sessionId, loaded });
+    const s = await o.openUpgraded([], [], [], [], [], [], [], {
+      brainLog: {
+        memories: [{ id: 'm-a', kind: 'project', ownerId: null, projectId: 7 }, { id: 'm-b', kind: 'project', ownerId: null, projectId: 8 }, { id: 'm-own', kind: 'personal', ...own }],
+        log: [
+          log(T0, 'open', 's1', 'm-a', 7), log(T0 + 1, 'open', 's1', 'm-a', 7), log(T0 + 2, 'open', 's1', 'm-own', null),
+          log(T0 + 3, 'session-load', 's1', null, 7, ['m-a', 'm-b', 'm-own', 'gone']), log(T0 + 4, 'search', 's2', null, 7, ['m-b']),
+          log(T0 + 5, 'search', 's3', null, 7, []), log(T0 + 6, 'open', null, 'm-a', 7), log(T0 + 7, 'create', 's4', 'm-a', 7),
+        ],
+      },
+    });
+    try {
+      // An open and a load or a search that named a project memory are in the record, once for each memory, under the memory's project; a person's own memory, an id that is no memory and a row of no session are not.
+      expect(await s.brain.projectsShown('s1')).toEqual([{ projectId: 7, memories: 1 }, { projectId: 8, memories: 1 }]);
+      expect(await s.brain.projectsShown('s2')).toEqual([{ projectId: 8, memories: 1 }]);
+      for (const none of ['s3', 's4', 'nobody']) expect(await s.brain.projectsShown(none)).toEqual([]);
+      // It goes on as a record that was made new.
+      expect(await s.brain.recordShown([{ sessionId: 's2', t: T0 + 10, items: [{ id: 'm-a', projectId: 7 }, { id: 'm-b', projectId: 8 }] }])).toBe(2);
+      expect(await s.brain.projectsShown('s2')).toEqual([{ projectId: 7, memories: 1 }, { projectId: 8, memories: 1 }]);
     } finally {
       await s.close();
     }

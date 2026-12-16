@@ -5,7 +5,9 @@
 // and the reason, never the memory's text; the Memory record lists the reads, deletes and purges with who was told and no text, and its Show choice picks one kind. The admin secret names no Admin, so it reads nothing.
 // Not asserted here: the reporter callout (`podium-reporter`) that goes with each notice, which needs a live session (`server/src/admin/adminMemories.test.ts`, `frontend/src/fleet/memoryReadNotices.test.tsx`).
 // Order: the tests below are one story on one server (the file resets it once, in `before`): each reads what the one before it left.
-import { seeded } from '../../../support/commands';
+// The server runs with the test read window (SHORT_READS, #1623): a read clears about 15 seconds after its last ping instead of 30 (the words still say 30), and Dana pings
+// again from Node (`danaPings`) just before Alex's page opens on her live read, as her open page would.
+import { SHORT_READS, seeded } from '../../../support/commands';
 
 const ADMIN = { 'X-Podium-Admin': '1' };
 const H = { 'X-Podium-Respond': '1' };
@@ -46,10 +48,14 @@ const danaReadsAlex = () => {
   adminAs(dana);
   cy.request({ url: `/api/admin/brain/people/${alexId}/memories?confirm=1`, log: false }).its('status').should('eq', 200);
 };
-const alexOpensConsole = () => {
+/** `ping`, when given, is Dana's open page pinging her read again just before Alex's page opens (from Node, so the browser stays Alex's): the read is live when it loads. */
+const alexOpensConsole = (ping) => {
   cy.signIn('Alex');
+  if (ping) ping();
   cy.openConsole('#/');
 };
+/** Dana's open page pings a read, through Admin's route, from Node with an unlock of her own. `path` is under /api/admin. */
+const danaPings = (path, body = {}) => cy.then(() => cy.task('admin:as', { name: dana.name, token: dana.token, method: 'POST', path, body }, { log: false })).its('status').should('eq', 200);
 /** A notice of the list of every notice, by its words. */
 const inList = (words, opts) => cy.openNotices().contains('.cnote', words, opts);
 const confirmRead = () => {
@@ -62,7 +68,7 @@ const recordRows = () => cy.tid('memory-record').find('tbody tr');
 
 describe('admin: People\'s memories, and every read told', () => {
   before(() => {
-    cy.resetServer().then((m) => {
+    cy.resetServer({ env: SHORT_READS }).then((m) => {
       sid = m.sessions.alex;
       alexId = seeded().people.Alex.id;
     });
@@ -160,14 +166,14 @@ describe('admin: People\'s memories, and every read told', () => {
   it('tells the person in the console, Critical with no X while the read is live and Info with an X after, which the person closes', () => {
     cy.intercept('POST', '**/brain/admin-reads/seen').as('seen');
     danaReadsAlex();
-    alexOpensConsole();
+    alexOpensConsole(() => danaPings(`/brain/people/${alexId}/reading`));
     inList('Dana (an Admin) is reading your memories', { timeout: 20000 }).should('have.attr', 'data-severity', 'crit').and('contain.text', 'Critical').and('contain.text', 'The notice clears about 30 seconds after Dana stops.')
       .and('contain.text', 'It cannot be dismissed while the read is live.').within(() => {
         cy.get('button.x').should('not.exist');
         cy.contains('a', 'Open My memories').should('have.attr', 'href', '#/me/memories');
       });
     cy.closeNotices();
-    // Dana reads on no more, so about 30 seconds later it is over: the live notice goes and an Info notice with an X takes its place.
+    // Dana reads on no more, so about 15 seconds later (the test window) it is over: the live notice goes and an Info notice with an X takes its place.
     cy.contains('.cnote', 'is reading your memories', { timeout: 60000 }).should('not.exist');
     inList('Dana (an Admin) read your memories').should('have.attr', 'data-severity', 'info').and('contain.text', 'Info').and('not.contain.text', 'feedback_prefer-tabs').find('button.x').click();
     cy.wait('@seen').its('response.statusCode').should('eq', 200);
@@ -332,7 +338,7 @@ describe('admin: People\'s memories, and every read told', () => {
     cy.contains('[role=alertdialog] button', 'Cancel').click();
     // The maintainer is told, Critical with no X while it is live.
     danaReadsProject();
-    alexOpensConsole();
+    alexOpensConsole(() => danaPings(`/brain/projects/${pid}/reading`, { what: 'memories' }));
     inList(`Dana (an Admin, not a member) is reading ${PROJECT}’s memories`, { timeout: 20000 }).should('have.attr', 'data-severity', 'crit').within(() => cy.get('button.x').should('not.exist'));
   });
 });

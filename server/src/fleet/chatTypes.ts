@@ -146,6 +146,8 @@ export interface ChatHost {
   liveIds(): string[];
   /** The admin secret and anything else that must never be stored or sent on. */
   secrets(): string[];
+  /** How long an Admin's read stays live after its last ping when a test server shortens it (#1623); unset, it is `LIVE_MS`. */
+  readonly readLiveMs?: number;
   /** Tells open consoles that Chat changed (content-free). */
   signal(s: ChatSignal): void;
   warn(what: string, err: unknown): void;

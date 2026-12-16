@@ -152,6 +152,19 @@ describe('GET /sessions/:id/brain/load', () => {
   });
 });
 
+describe('what a session was shown is recorded (#1406)', () => {
+  it('records the project memories a load shows, under their project, and not the person\'s own memories', async () => {
+    const w = await setup();
+    await w.mine(w.alpha.id, 'own of alpha');
+    await w.shared('shared one');
+    await w.shared('shared two');
+    expect((await w.load('s1', w.ed.token)).status).toBe(200);
+    await w.fleet.flush();
+    expect(await w.storage.brain.projectsShown('s1')).toEqual([{ projectId: w.alpha.id, memories: 2 }]);
+    expect(await w.storage.brain.projectsShown('s3')).toEqual([]);
+  });
+});
+
 describe('the cap of 200 summaries', () => {
   it('is the same where the route cuts the load, where the offline copy answers one and where a search leaves the loaded ids out', () => {
     const number = (file: string, name: string): number => {
