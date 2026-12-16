@@ -64,7 +64,8 @@ memory cannot be made from (a secret in it, a limit, no text) is not pinned, wit
 - **While it is pinned.** The message cannot be deleted or swept by retention, and the memory cannot be trashed (`pinned`), or
   purged with its person: a pinned memory of a deleted person waits until an Admin gives the person's pins to another person or
   unpins them. An Admin finds the person among everyone, and gives the pins only to someone who reads every conversation they are
-  in. Every Admin and the person given them are told, in the console and in `podium-reporter`, never any text. A memory found to
+  in. A shared pin given to another person is no longer shared. Every Admin and the person given them are told, in the console
+  and in `podium-reporter`, never any text, and an Admin who does not read a conversation the pins are in is not told where. A memory found to
   hold a secret is still purged.
 - **Unpin.** Only the pinner or an Admin unpins. The pinner chooses: keep the memory and remove the pin, or delete both (the memory
   goes to Recently deleted for 30 days). A memory that holds nothing besides its first version's text (one version, no resource,

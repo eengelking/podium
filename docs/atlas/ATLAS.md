@@ -365,7 +365,7 @@ code. A function's line number is on the page, not here, because it moves.
 | Server | `class ChatService` | Chat's overview, read state and hourly upkeep. In `server/src/fleet/chat.ts`. |
 | Server | `pinNotices` | The notices of a pin removed that the person is owed, for the lower-right corner: ids, names, words and a time, never a message's text. In `server/src/fleet/chat.ts`. |
 | Server | `class ChatPins` | Pins and unpins a message, the Pinned list and its strip, and the notices of a pin removed, for every audience through each one's own place. In `server/src/fleet/chatPins.ts`. |
-| Server | `class PinMemories` | The memory a pin makes and the project its chip names, what an unpin does with it, the pins released when their chat goes, and the pins of people who left, given to someone who reads them (#1515). In `server/src/fleet/pinMemories.ts`. |
+| Server | `class PinMemories` | The memory a pin makes and the project its chip names, what it holds (to an Admin outside its conversation only inside a live read), what an unpin does with it, the pins released when their chat goes, and the pins of people who left, given to someone who reads them (#1515). In `server/src/fleet/pinMemories.ts`. |
 | Server | `mountChatPinMemoryRoutes` | What a pin holds, counts only, and an Admin's list, search for a recipient and assign of the pins of people who left. In `server/src/fleet/chatPinMemoryRoutes.ts`. |
 | Server | `class ChatSearch` | Chat's search, one for each audience, over parts read from Storage and every hit re-read through it. In `server/src/brain/chatSearch.ts`. |
 | Server | `watchChatStore` | Tells the search index of every write to Chat's stores that changes what it finds. In `server/src/brain/chatSearch.ts`. |
