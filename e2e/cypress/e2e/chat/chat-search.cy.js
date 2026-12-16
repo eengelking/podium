@@ -54,7 +54,7 @@ describe('chat: search', () => {
     // Ed pins the checklist, so it is the one the results put first.
     cy.signIn('Ed');
     cy.request({ url: `${API}/channels/general/messages?limit=100`, log: false }).its('body.messages').then((ms) => {
-      as('Ed', 'PUT', `/chat/channels/general/messages/${ms.find((m) => m.text === GENERAL_PINNED).id}/pin`).its('status', { log: false }).should('eq', 201);
+      as('Ed', 'PUT', `/chat/channels/general/messages/${ms.find((m) => m.text === GENERAL_PINNED).id}/pin`, { memory: 'me' }).its('status', { log: false }).should('eq', 201);
     });
   });
 

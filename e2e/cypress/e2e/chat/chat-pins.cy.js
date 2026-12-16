@@ -1,4 +1,4 @@
-// SPEC 8.1 Chat page (#1036), pins: Pin message in a message's menu, the pinned marker ("Pinned by <name>"), the strip at the top of a conversation ("Pinned N", "Show all N"), the Pinned tab of the right
+// SPEC 8.1 Chat page (#1036), pins: Pin message in a message's menu (which in a channel asks for a project or Just me, #1515), the memory it makes in My memories with its source and Delete off, the pinned marker ("Pinned by <name>"), the strip at the top of a conversation ("Pinned N", "Show all N"), the Pinned tab of the right
 // panel, Unpin, Delete off (with its reason) while a message is pinned, a pinned message that stays when an Admin removes all messages, and the warning an Admin's removal of someone's pin raises in the
 // lower-right corner. Not asserted here (unit and server tests): the reporter's callout, the Admin log rows, the paging of the Pinned view and the other audiences' routes.
 // Order: in each describe the tests run in order on one server, and a later one reads what an earlier one left (named where it matters); each describe resets the server once, in `before`.
@@ -49,11 +49,27 @@ describe('chat: pins in General', () => {
     msg(FIRST).find('.ch-tx').rightclick();
     cy.tid('chat-menu').find('[role=menuitem]').should(($i) => expect([...$i].map((i) => i.textContent.trim())).to.satisfy((t) => t.some((x) => x.startsWith('Pin message'))));
     menuItem('Pin message').click();
-    msg(FIRST).find('[data-testid=chat-pinned-by]').should('contain.text', 'Pinned by Ed');
+    // A pin in a channel asks which project's maintainers get it, or Just me (#1515); nothing is pinned before the choice.
+    cy.contains('[role=dialog]', 'Pin this message as a memory').should('exist');
+    msg(FIRST).find('[data-testid=chat-pinned-by]').should('not.exist');
+    cy.tid('chat-pin-project').select('Just me');
+    cy.tid('chat-pin-send').should('have.text', 'Pin as my memory').click();
+    msg(FIRST).find('[data-testid=chat-pinned-by]').should('contain.text', 'Pinned by Ed').find('[data-testid=chat-pin-memory]').should('have.text', 'Memory');
     msg(SECOND).find('[data-testid=chat-pinned-by]').should('not.exist');
     cy.tid('chat-pin-strip').should('have.attr', 'aria-label', 'Pinned in General').and('contain.text', 'Showing 1 of 1').and('contain.text', FIRST);
     cy.tid('chat-pin-strip').contains('button', 'Show all 1').should('exist');
     cy.tid('chat-pin-count').should('contain.text', '1 pinned');
+  });
+
+  it('keeps the pinned message as a memory in My memories, says where it came from, and turns Delete off while it is pinned (#1515)', () => {
+    // Reads the pin of the first test.
+    cy.setFlags({ brain: true });
+    cy.signIn('Ed');
+    cy.openConsole('#/me/memories/global');
+    cy.tid('memory-source').should('have.text', 'Pinned in General');
+    cy.contains('a.mm-open', FIRST).click();
+    cy.tid('memory-delete').should('have.attr', 'aria-disabled', 'true').and('have.attr', 'title', 'This memory is pinned in General. Unpin the message to delete the memory.');
+    cy.contains('.kv', 'A pinned message in General').should('exist');
   });
 
   it('shows every pin in the Pinned tab of the right panel, and closes the panel with its X', () => {
@@ -71,7 +87,7 @@ describe('chat: pins in General', () => {
     msg(FIRST).find('.ch-tx').rightclick();
     menuItem(/^Delete message/).should('have.attr', 'aria-disabled', 'true');
     menuItem('Unpin message').should('not.have.attr', 'aria-disabled');
-    cy.tid('chat-menu').find('.why').should('contain.text', 'This message is pinned. Unpin it before you delete it.');
+    cy.tid('chat-menu').find('.why').should('contain.text', 'This message is pinned, so it is a memory and cannot be removed. Unpin it first.');
     cy.focused().type('{esc}');
     cy.tid('chat-menu').should('not.exist');
     cy.tid('chat-pin-strip').contains('button', 'Unpin').click();
@@ -92,7 +108,7 @@ describe('chat: pins in General', () => {
       });
       open(GENERAL);
       idIn('general', SECOND).then((id) => {
-        as('Ed', 'PUT', `/chat/channels/general/messages/${id}/pin`).its('status', { log: false }).should('eq', 201);
+        as('Ed', 'PUT', `/chat/channels/general/messages/${id}/pin`, { memory: 'me' }).its('status', { log: false }).should('eq', 201);
         msg(SECOND).find('[data-testid=chat-pinned-by]').should('contain.text', 'Pinned by Ed');
         cy.task('console:call', { name: dana.name, token: dana.token, method: 'DELETE', path: `/chat/channels/general/messages/${id}/pin` }, { log: false }).its('status').should('eq', 200);
       });
