@@ -3,6 +3,7 @@
 // their own agents), Direct Messages (read only by their owner and an Admin) and People and agents (to start a message with).
 // The page reads again whenever the console's content-free `chat` signal moves `rev`. Message text is only ever drawn as text.
 import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { chatThreadOf } from "../route";
 import "./chat.css";
 import "./admin/admin.css";
 import { Blank } from "./components/Blank";
@@ -86,6 +87,8 @@ interface ChatPageProps {
   /** What was concluded, read once by the console for the wall and this page (#1311). */
   concluded: ConcludedRead;
   openWith?: string | null;
+  /** The conversation a memory's "Open the message" asks for (#1515), by thread, with the message's time and the place's name. */
+  openThread?: string | null;
 }
 
 // Memoized so a commit of the console that changes nothing this page draws (the top bar's count, the tick) leaves it alone (#1311).
@@ -288,7 +291,7 @@ function ChatBody(props: ChatPageProps) {
    * Opens a search result's conversation (#1036), by its thread, from the reader's own lists. The thread opens at its newest messages: Chat has no way yet to move to one message, so the page
    * says so and says when the message was written. A thread the lists no longer hold (left, deleted, archived) is said in words.
    */
-  const openResult = (item: SearchItem, name: string): boolean => {
+  const openResult = (item: { thread: string; at: number }, name: string): boolean => {
     if (!o) return false;
     const t = item.thread;
     const gid = t.startsWith("gch:") ? Number(t.slice("gch:".length)) : Number.NaN;
@@ -300,7 +303,7 @@ function ChatBody(props: ChatPageProps) {
     else if (cid !== null && o.conversations?.some((c) => c.id === cid)) select({ kind: "convo", id: cid });
     else if (d) select({ kind: "dm", a: d.a.sessionId, b: d.b.sessionId, key: dmKey(d) });
     else {
-      setSaid(`${name} is no longer in your list, so it cannot be opened.`);
+      setSaid(`${name.charAt(0).toUpperCase()}${name.slice(1)} is no longer in your list, so it cannot be opened.`);
       return true;
     }
     setSaid(`Opened ${name} at its newest messages. The message you chose was written ${onDay(item.at)}; scroll up to it if it is not in view.`);
@@ -311,6 +314,16 @@ function ChatBody(props: ChatPageProps) {
     if (openResult(openLater.item, openLater.name)) setOpenLater(null);
     // Waits for the Admin's own overview to land after Stop reading.
   }, [openLater, o, stale, readAs]);
+  // A memory's "Open the message" opens #/chat?thread=...&at=... (#1515): its conversation, as a search result opens, once per address, from the person's own lists.
+  const threadKey = props.openThread ?? null;
+  const wantThread = chatThreadOf(threadKey);
+  const threadOpened = useRef<string | null>(null);
+  useEffect(() => {
+    if (threadKey === null) threadOpened.current = null;
+    if (!wantThread || !o || stale || readAs !== null || threadOpened.current === threadKey) return;
+    threadOpened.current = threadKey;
+    openResult(wantThread, wantThread.name);
+  }, [o, stale, readAs, threadKey]);
 
   const closeMenu = (restore: boolean) => {
     const k = menu?.key;

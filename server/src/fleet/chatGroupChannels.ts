@@ -697,10 +697,11 @@ export class GroupChannelChat {
       where: `the group channel ${ch.name}`,
       reader: member ? 'member' : 'admin',
       shared: true,
+      kind: 'channel',
       subject: () => this.subjectOf(id, viewer),
       message: async (messageId) => {
         const m = await this.find(id, messageId);
-        return m ? { deleted: m.deletedAt !== null } : null;
+        return m ? { deleted: m.deletedAt !== null, text: m.text, authorSession: m.authorKind === 'person' ? null : m.authorRef } : null;
       },
       views: async (ids, marks) => {
         const ms = await got(ids);

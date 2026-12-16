@@ -4,7 +4,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import type { AsyncLock } from '../lock.js';
 import { decodeCursor, encodeCursor, pageSize } from '../peerText.js';
-import { NOT_PINNED, dropPinsOf, isPinned } from './chatPins.js';
+import { NOT_KEPT, dropPinsOf, isPinned } from './chatPins.js';
 import {
   DELIVERY_COLS, MAX_CONVERSATION_MEMBERS, MEMBER_COLS, MESSAGE_COLS, checkAuthor, checkMembers, checkNewMembers, checkTargets, firstDeliveryState, nextDeliveryState, membersKey, newConversationId, newConversationMessageId, refuseConversationChange, toConversation, toConversationMessage, toConversations,
   type DbConversation, type DbConversationMessage, type DbDelivery, type DbMember,
@@ -243,8 +243,8 @@ class Conversations {
   purge(olderThan: number): number {
     return this.tx(() => {
       // A pinned message is kept, with its deliveries, until it is unpinned (#1036).
-      this.db.prepare(`DELETE FROM conversation_deliveries WHERE message_id IN (SELECT id FROM conversation_messages WHERE created_at < ? AND ${NOT_PINNED})`).run(olderThan);
-      return Number(this.db.prepare(`DELETE FROM conversation_messages WHERE created_at < ? AND ${NOT_PINNED}`).run(olderThan).changes);
+      this.db.prepare(`DELETE FROM conversation_deliveries WHERE message_id IN (SELECT id FROM conversation_messages WHERE created_at < ? AND ${NOT_KEPT})`).run(olderThan, olderThan);
+      return Number(this.db.prepare(`DELETE FROM conversation_messages WHERE created_at < ? AND ${NOT_KEPT}`).run(olderThan, olderThan).changes);
     });
   }
 }

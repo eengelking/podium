@@ -38,13 +38,66 @@ export type AdminReadKind =
   | "link_removed"
   | "channel_edited"
   | "channel_removed"
-  | "pin_removed";
+  | "pin_removed"
+  | "pins_assigned";
 
 /** Who pinned a message and when (#1036): a person by id and the name shown at the time. Never any text. Absent from a server older than #1036. */
 export interface PinMark {
   byId: number | null;
   byName: string;
   at: number;
+  /** What the pin holds (#1515): a memory, one shared with the conversation's members, a request a project's maintainers decide, or nothing. Absent from a server older than #1515. */
+  memory?: PinMemoryState;
+  /** The project of a project memory or of the request the pin waits on, by its shown name (#1515); null or absent otherwise. */
+  project?: string | null;
+  /** For a shared memory, how many people are in the conversation and read it (#1515); null or absent otherwise. */
+  people?: number | null;
+}
+
+/** What a pin holds (#1515). Never the memory itself. */
+export type PinMemoryState = "memory" | "shared" | "request" | null;
+
+/** What the unpin dialog is shown of a pin (#1515): what it holds, and for its pinner the counts of what the memory holds besides its text. Never any text. */
+export interface PinMemoryInfo {
+  ok: true;
+  holds: "personal" | "project" | "request" | "nothing";
+  project: string | null;
+  maintainer: boolean;
+  shared: boolean;
+  counts: { versions: number; resources: number; links: number; references: number } | null;
+  related: boolean;
+  pinnedBy: { id: number | null; name: string };
+}
+
+/** What a pin's memory became on an unpin (#1515). */
+export type UnpinOutcome = "kept" | "deleted" | "asked" | "withdrawn" | "pin-only";
+/** The pinner's choice for the memory on an unpin: keep it, delete it, or ask a project's maintainers to remove it. */
+export type UnpinChoice = "keep" | "delete" | "ask";
+
+/** A person a departed person's pins may go to (#1515), and whether they read every conversation the pins are in; the places they cannot read, by name among those the Admin reads, and how many others (#1647). */
+export interface PinRecipient {
+  id: number;
+  name: string;
+  canRead: boolean;
+  cannot?: string[];
+  cannotElsewhere?: number;
+}
+
+/** A place pins are in, by its name and kind (#1515). */
+export interface PinPlaceName {
+  name: string;
+  kind: "public" | "group" | "conversation";
+}
+
+/** A person who left with pins standing (#1515), for an Admin: counts, and the places the pins are in that this Admin reads, by name, with how many others (#1647). */
+export interface DepartedPinner {
+  personId: number;
+  name: string;
+  why: "deleted" | "left";
+  pins: number;
+  memories: number;
+  places?: PinPlaceName[];
+  elsewhere?: number;
 }
 
 /** One row of the Pinned list or the strip: the pin and its message as the conversation's own read shows it, or null when the message is gone. */
@@ -52,6 +105,12 @@ export interface PinItem<V> {
   messageId: string;
   pinnedBy: { id: number | null; name: string };
   pinnedAt: number;
+  /** What the pin holds (#1515); absent from an older server. */
+  memory?: PinMemoryState;
+  /** The project the pin names (#1515); absent from an older server. */
+  project?: string | null;
+  /** For a shared memory, how many people read it (#1515); absent from an older server. */
+  people?: number | null;
   message: V | null;
 }
 
@@ -74,6 +133,8 @@ export interface PinStrip<V> {
 /** A notice of a pin removed (#1036), as the person's lower-right notice shows it: ids, names and the server's words, never a message's text. `yours` is a pin of the person's that an Admin removed. */
 export interface PinNoticeView {
   id: number;
+  /** What the notice is about (#1515): a pin removed, released with its chat, a request that ended, or pins given to the person. Absent from an older server. */
+  kind?: "removed" | "released" | "request-ended" | "assigned";
   thread: string;
   messageId: string;
   where: string;
@@ -855,10 +916,19 @@ export const chatApi = {
    * Pins (#1036). `place` is the conversation's own path under Chat (`/channels/general`, `/group-channels/3`, `/conversations/<id>`, `/dm/<a>/<b>`), so every audience keeps its own route and no
    * answer holds the text of two. `owner` names another person's group for an Admin reading it, in the body of a change and the query of a read, as the messages do.
    */
-  pin: (place: string, id: string, owner?: string | null) =>
-    call<{ ok: true; pinned: boolean }>("PUT", `${BASE}${place}/messages/${enc(id)}/pin`, owner ? { owner } : {}),
-  unpin: (place: string, id: string, owner?: string | null) =>
-    call<{ ok: true; notice: number | null; told: number }>("DELETE", `${BASE}${place}/messages/${enc(id)}/pin`, owner ? { owner } : {}),
+  /** A pin makes a memory (#1515). In a channel `memory` is the project the request goes to, or "me" for Just me; elsewhere it is not sent. */
+  pin: (place: string, id: string, owner?: string | null, memory?: number | "me") =>
+    call<{ ok: true; pinned: boolean }>("PUT", `${BASE}${place}/messages/${enc(id)}/pin`, { ...(owner ? { owner } : {}), ...(memory === undefined ? {} : { memory }) }),
+  /** `memory` is the pinner's choice for the memory; without it the server deletes a memory that holds nothing more and asks (choose-memory) for one that does. */
+  unpin: (place: string, id: string, owner?: string | null, memory?: UnpinChoice) =>
+    call<{ ok: true; notice: number | null; told: number; memory?: UnpinOutcome | null }>("DELETE", `${BASE}${place}/messages/${enc(id)}/pin`, { ...(owner ? { owner } : {}), ...(memory ? { memory } : {}) }),
+  /** What a pin holds, for its pinner or an Admin: counts only (#1515). */
+  pinMemory: (id: string) => call<PinMemoryInfo>("GET", `${BASE}/pins/${enc(id)}/memory`),
+  /** Admin: the people who left with pins standing, and the assignment of their pins to another person (#1515). Counts only. */
+  departedPinners: () => call<{ ok: true; people: DepartedPinner[] }>("GET", `${BASE}/admin/pins/departed`),
+  /** The search-to-pick path of who may take a departed person's pins (#1515), for `SearchPick`. */
+  pinRecipientsPath: (from: number) => `${BASE}/admin/pins/departed/${from}/recipients`,
+  assignPins: (from: number, to: number) => call<{ ok: true; pins: number; memories: number }>("POST", `${BASE}/admin/pins/assign`, { from, to }),
   /** The Pinned list: `page` from 1, `size` 25, 50 or 100. Each message is as its conversation's own read answers it, which differs by audience, so it is read with `pinnedOf`. */
   pins: (place: string, page: number, size: number, owner?: string | null) =>
     call<PinPage<unknown>>("GET", `${BASE}${place}/pins?${new URLSearchParams({ page: String(page), size: String(size), ...(owner ? { owner } : {}) })}`),
@@ -1551,6 +1621,7 @@ const GONE_WHAT: Record<AdminReadKind, string> = {
   channel_edited: "edited the description of a channel you opened",
   channel_removed: "removed a channel you opened",
   pin_removed: "removed your pin of a message",
+  pins_assigned: "assigned the pins of a person who left",
 };
 
 /** An Admin's stop or delete of the person's own things (#1078): it has no conversation, so the line names no other party. */

@@ -328,10 +328,11 @@ export class ChannelChat {
       where: group ? 'your Podium group' : channel === GENERAL ? 'General' : `the channel ${channel}`,
       reader: group && group.id !== viewer.personId ? 'admin' : 'member',
       shared: group === null,
+      kind: group === null ? 'channel' : 'own',
       subject: async () => (group ? groupSubject(group.id, group.name) : null),
       message: async (id) => {
         const m = await h.getMessage(id);
-        return m ? { deleted: m.deletedAt !== null } : null;
+        return m ? { deleted: m.deletedAt !== null, text: m.text, authorSession: m.authorKind === 'person' ? null : m.authorRef } : null;
       },
       views: async (ids, marks) => {
         const ms = await got(ids);

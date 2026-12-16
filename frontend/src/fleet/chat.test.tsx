@@ -6,6 +6,7 @@ import axe from "axe-core";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { render, screen, fireEvent, cleanup, act, within, waitFor } from "@testing-library/react";
+import { chatThreadHash } from "../route";
 import { FleetView } from "./FleetApp";
 import { PAGE_INFO } from "./pageInfo";
 import { makeAgent, makeSession } from "./fixtures";
@@ -13,7 +14,7 @@ import { stateFrom } from "./testState";
 import { fleetReducer, LEAVE_MS } from "./store";
 import { RespondError, type PeersApi, type RequestReadRecord, type RespondApi } from "./respondApi";
 import { messageParts, onDay } from "./chatData";
-import type { GroupChannelInfo, GroupChannelOther, GroupChannelReadNote, GroupChannelItem, GroupChannelLine, Address, AdminRead, ChannelLink, Concluded,ConversationInfo, ConversationMemberInput, ConversationMessage, DirectTarget, ChatApi, Cross, ChatOverview, ChannelMessage, DirectInfo, DirectMessage, DirectPageRead, GoneRead, Party, PinItem, PinMark, PinNoticeView } from "./chatData";
+import type { GroupChannelInfo, GroupChannelOther, GroupChannelReadNote, GroupChannelItem, GroupChannelLine, Address, AdminRead, ChannelLink, Concluded,ConversationInfo, ConversationMemberInput, ConversationMessage, DirectTarget, ChatApi, Cross, ChatOverview, ChannelMessage, DirectInfo, DirectMessage, DirectPageRead, GoneRead, Party, PinItem, PinMark, PinMemoryInfo, PinNoticeView } from "./chatData";
 import type { RespondMe } from "./types";
 import type { SearchBody, SearchItem, SearchRoute } from "./chatSearch";
 
@@ -134,9 +135,10 @@ interface Fake {
   gcReads?: AdminRead[];
   gcNote?: GroupChannelReadNote | null;
   /** The pins of each conversation (#1036), newest last, by the conversation's own path (`/channels/general`, `/dm/a/b`, `/conversations/<id>`, `/group-channels/<n>`). */
-  pins?: Record<string, { messageId: string; byId: number; byName: string; at: number }[]>;
+  pins?: Record<string, { messageId: string; byId: number; byName: string; at: number; memory?: PinItem<unknown>["memory"]; project?: string | null; people?: number | null }[]>;
   /** A refusal the next pin or unpin answers with. */
   pinError?: RespondError;
+  pinMemory?: PinMemoryInfo;
   /** The notices of a pin removed the person is owed. */
   pinNotices?: PinNoticeView[];
   /** What each search route holds (#1036), and a refusal by route. */
@@ -157,7 +159,7 @@ function messagesAt(w: Fake, place: string): { id: string; pinned?: PinMark | nu
 /** The fake's pins as the server answers them: newest first, each with its message. */
 function pinItems(w: Fake, place: string): PinItem<unknown>[] {
   const all = messagesAt(w, place);
-  return [...(w.pins?.[place] ?? [])].reverse().map((p) => ({ messageId: p.messageId, pinnedBy: { id: p.byId, name: p.byName }, pinnedAt: p.at, message: structuredClone(all.find((m) => m.id === p.messageId) ?? null) }));
+  return [...(w.pins?.[place] ?? [])].reverse().map((p) => ({ messageId: p.messageId, pinnedBy: { id: p.byId, name: p.byName }, pinnedAt: p.at, memory: p.memory, project: p.project, people: p.people, message: structuredClone(all.find((m) => m.id === p.messageId) ?? null) }));
 }
 
 function world(over: Partial<Fake> = {}): Fake {
@@ -408,6 +410,14 @@ function fakeChat(w: Fake = world()) {
       if (m) m.pinned = null;
       return { ok: true as const, notice: null, told: 0 };
     }),
+    // What a pin holds (#1515): a test sets `w.pinMemory`; without it the read is not found, as from a server older than #1515, and an unpin goes at once.
+    pinMemory: vi.fn(async (_id: string) => {
+      if (!w.pinMemory) throw new RespondError(404, { ok: false, error: "This message is not pinned here." });
+      return structuredClone(w.pinMemory);
+    }),
+    departedPinners: vi.fn(async () => ({ ok: true as const, people: [] })),
+    assignPins: vi.fn(async (_from: number, _to: number) => ({ ok: true as const, pins: 0, memories: 0 })),
+    pinRecipientsPath: (from: number) => `/api/fleet/respond/chat/admin/pins/departed/${from}/recipients`,
     pins: vi.fn(async (place: string, page: number, size: number, _owner?: string | null) => {
       const all = pinItems(w, place);
       return { ok: true as const, items: all.slice((page - 1) * size, page * size), total: all.length, page, size };
@@ -444,6 +454,15 @@ const flush = () =>
   act(async () => {
     for (let i = 0; i < 20; i++) await Promise.resolve();
   });
+
+/** A channel's pin asks which project first (#1515): the test picks Just me and pins. */
+async function chooseJustMe() {
+  await flush();
+  const dialog = screen.getByRole("dialog", { name: "Pin this message as a memory" });
+  fireEvent.change(within(dialog).getByTestId("chat-pin-project"), { target: { value: "me" } });
+  fireEvent.click(within(dialog).getByTestId("chat-pin-send"));
+  await flush();
+}
 
 function page(opts: { chat?: ReturnType<typeof fakeChat>; me?: RespondMe; peersFlag?: boolean; sessions?: ReturnType<typeof makeSession>[]; wall?: { notices: Record<string, boolean>; showBackgroundSessions: boolean; cardTitleMachine: boolean }; view?: "wall"; requestReads?: RequestReadRecord[] } = {}) {
   const chat = opts.chat ?? fakeChat();
@@ -4709,7 +4728,7 @@ describe("conversations of people and agents (#1278)", () => {
       fireEvent.click(within(screen.getByRole("menu", { name: "Message by Maya" })).getByRole("menuitem", { name: "Pin message" }));
       await flush();
       const id = chat.w.convoMessages.cnv_1![0]!.id;
-      expect(chat.api.pin).toHaveBeenCalledWith("/conversations/cnv_1", id, null);
+      expect(chat.api.pin).toHaveBeenCalledWith("/conversations/cnv_1", id, null, undefined);
       p.signal();
       await flush();
       expect(c.getAllByTestId("chat-message")[0]).toHaveClass("pn-on");
@@ -5256,9 +5275,9 @@ describe("group channels in the Chat page (#1492, DECISIONS 88)", () => {
     const first = within(thread()).getAllByTestId("chat-message")[0]!;
     fireEvent.contextMenu(first);
     fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: "Pin message" }));
-    await flush();
+    await chooseJustMe();
     const id = chat.w.gcItems[GID]!.find((i) => i.kind === "message")!;
-    expect(chat.api.pin).toHaveBeenCalledWith(`/group-channels/${GID}`, id.kind === "message" ? id.message.id : "", null);
+    expect(chat.api.pin).toHaveBeenCalledWith(`/group-channels/${GID}`, id.kind === "message" ? id.message.id : "", null, "me");
     p.signal();
     await flush();
     expect(within(thread()).getAllByTestId("chat-message")[0]).toHaveClass("pn-on");
@@ -6152,8 +6171,8 @@ describe("pins in a conversation (#1036)", () => {
     const menu = screen.getByRole("menu", { name: "Message by Maya" });
     expect(within(menu).getAllByRole("menuitem")[0]).toHaveTextContent("Pin message");
     fireEvent.click(within(menu).getByRole("menuitem", { name: "Pin message" }));
-    await flush();
-    expect(p.chat.api.pin).toHaveBeenCalledWith("/channels/general", "g1", null);
+    await chooseJustMe();
+    expect(p.chat.api.pin).toHaveBeenCalledWith("/channels/general", "g1", null, "me");
     expect(said()).toHaveTextContent("Message pinned.");
     expect(within(thread()).getByRole("region", { name: "Pinned in General" })).toHaveTextContent("Heads up: staging restarts at 17:00.");
     p.signal();
@@ -6161,6 +6180,27 @@ describe("pins in a conversation (#1036)", () => {
     expect(msgs()[0]).toHaveClass("pn-on");
     expect(within(msgs()[0]!).getByTestId("chat-pinned-by")).toHaveTextContent("Pinned by Ed");
     expect(within(thread()).getByTestId("chat-pin-count")).toHaveTextContent("1 pinned");
+  });
+
+  it("says what each pin holds as the board draws it: a waiting request as a clock badge in the strip, a shared memory with how many read it (#1515)", async () => {
+    const chat = pinned([["g1", 1], ["g2", 2]], (w) => {
+      w.pins!["/channels/general"] = [
+        { ...w.pins!["/channels/general"]![0]!, memory: "request", project: "garden-api" },
+        { ...w.pins!["/channels/general"]![1]!, memory: "shared", people: 2 },
+      ];
+      const ms = w.channels.general.messages;
+      ms.find((m) => m.id === "g1")!.pinned = { byId: 1, byName: "Ed", at: T0, memory: "request", project: "garden-api" };
+      ms.find((m) => m.id === "g2")!.pinned = { byId: 2, byName: "Maya", at: T0, memory: "shared", people: 2 };
+    });
+    page({ chat });
+    await flush();
+    const strip = within(thread()).getByRole("region", { name: "Pinned in General" });
+    const held = within(strip).getAllByTestId("chat-pin-memory");
+    expect(held.map((h) => h.textContent)).toEqual(["Shared memory, 2 people", "Waiting for garden-api's maintainers"]);
+    expect(held[1]).toHaveClass("badge", "soon");
+    expect(held[1]!.querySelector("svg")).not.toBeNull();
+    const marks = within(thread()).getAllByTestId("chat-pinned-by").map((b) => within(b).getByTestId("chat-pin-memory").textContent);
+    expect(marks).toEqual(expect.arrayContaining(["Waiting for garden-api", "Shared memory, 2 people"]));
   });
 
   it("opens the Pinned tab from Show all, unpins there, and the strip goes when the last pin does", async () => {
@@ -6173,12 +6213,30 @@ describe("pins in a conversation (#1036)", () => {
     expect(within(panel).getAllByTestId("chat-pinned-row")).toHaveLength(1);
     fireEvent.click(within(panel).getByRole("button", { name: "Unpin the message by Maya" }));
     await flush();
-    expect(p.chat.api.unpin).toHaveBeenCalledWith("/channels/general", "g1", null);
+    expect(p.chat.api.unpin).toHaveBeenCalledWith("/channels/general", "g1", null, undefined);
     p.signal();
     await flush();
     expect(within(screen.getByRole("complementary", { name: "Right panel of General" })).getByText("No pinned messages yet. Pin one from its menu.")).toBeInTheDocument();
     expect(within(thread()).queryByRole("region", { name: "Pinned in General" })).toBeNull();
     expect(msgs()[0]).not.toHaveClass("pn-on");
+  });
+
+  it("asks what to do with a memory that holds more than the message, and says what became of it (#1515)", async () => {
+    const chat = pinned([["g1", 1]]);
+    chat.w.pinMemory = { ok: true, holds: "personal", project: null, maintainer: false, shared: false, counts: { versions: 2, resources: 0, links: 1, references: 0 }, related: true, pinnedBy: { id: 1, name: "Ed" } };
+    chat.api.unpin.mockImplementationOnce(async () => ({ ok: true as const, notice: null, told: 0, memory: "kept" as const }));
+    page({ chat });
+    await flush();
+    fireEvent.click(within(thread()).getByRole("button", { name: "Unpin the message by Maya" }));
+    await flush();
+    const dialog = screen.getByRole("alertdialog", { name: "Unpin this message?" });
+    expect(within(dialog).getByTestId("chat-unpin-counts")).toHaveTextContent("Versions2");
+    expect(chat.api.unpin).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByTestId("chat-unpin-keep"));
+    await flush();
+    expect(chat.api.unpin).toHaveBeenCalledWith("/channels/general", "g1", null, "keep");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.getAllByTestId("chat-msg-said")[0]!).toHaveTextContent("Message unpinned. The memory stays active.");
   });
 
   it("keeps Edit on your pinned message and turns Delete off with the reason, from the menu and from the Delete key", async () => {
@@ -6192,16 +6250,16 @@ describe("pins in a conversation (#1036)", () => {
       ["Unpin message", null],
       ["Delete messageDel", "true"],
     ]);
-    expect(menu.querySelector(".why")).toHaveTextContent("This message is pinned. Unpin it before you delete it.");
+    expect(menu.querySelector(".why")).toHaveTextContent("This message is pinned, so it is a memory and cannot be removed. Unpin it first.");
     fireEvent.click(within(menu).getByRole("menuitem", { name: /^Delete message/ }));
-    expect(said()).toHaveTextContent("This message is pinned. Unpin it before you delete it.");
+    expect(said()).toHaveTextContent("This message is pinned, so it is a memory and cannot be removed. Unpin it first.");
     expect(screen.queryByRole("alertdialog")).toBeNull();
     fireEvent.keyDown(menu, { key: "Escape" });
     await flush();
     act(() => msgs()[1]!.focus());
     fireEvent.keyDown(msgs()[1]!, { key: "Delete" });
     expect(screen.queryByRole("alertdialog")).toBeNull();
-    expect(said()).toHaveTextContent("This message is pinned. Unpin it before you delete it.");
+    expect(said()).toHaveTextContent("This message is pinned, so it is a memory and cannot be removed. Unpin it first.");
     fireEvent.keyDown(msgs()[1]!, { key: "e" });
     expect(within(thread()).getByRole("textbox", { name: "Edit your message" })).toBeInTheDocument();
   });
@@ -6222,7 +6280,8 @@ describe("pins in a conversation (#1036)", () => {
     fireEvent.contextMenu(msgs()[0]!);
     fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: "Pin message" }));
     await flush();
-    expect(within(thread()).getByTestId("chat-pin-error")).toHaveTextContent("That message was deleted, so it cannot be pinned.");
+    await chooseJustMe();
+    expect(within(screen.getByRole("dialog", { name: "Pin this message as a memory" })).getByRole("alert")).toHaveTextContent("That message was deleted, so it cannot be pinned.");
   });
 
   it("gives a Direct Message the Pinned tab only, through its own route", async () => {
@@ -6310,6 +6369,19 @@ describe("search in Chat (#1036, mockup/podium-align-chat.html sections 6 to 8)"
     expect(screen.queryByTestId("chat-search-pane")).toBeNull();
     expect(field()).toHaveValue("");
     expect(field()).toHaveFocus();
+  });
+
+  it("opens the conversation a memory's Open the message names (#1515), and says in words one no longer in the list", async () => {
+    window.location.hash = chatThreadHash("dm:person:ed|s-notes", T0 - 60_000, "infra-notes");
+    page({ chat: fakeChat(world()) });
+    await flush();
+    expect(row("d:dm:person:ed|s-notes").querySelector(".ch-row")).toHaveAttribute("aria-current", "true");
+    expect(said()).toHaveTextContent(/^Opened infra-notes at its newest messages\. The message you chose was written .+; scroll up to it if it is not in view\.$/);
+    cleanup();
+    window.location.hash = chatThreadHash("convo:gone", T0, "a conversation with Sam");
+    page({ chat: fakeChat(world()) });
+    await flush();
+    expect(said()).toHaveTextContent("A conversation with Sam is no longer in your list, so it cannot be opened.");
   });
 
   it("closes the results when a conversation is chosen in the sidebar", async () => {

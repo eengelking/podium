@@ -10,13 +10,24 @@ import { IconPin } from "./components/Icons";
 import { ProjectLogButton } from "./ProjectLog";
 import { AskToMaintain, HeldLine, NoMaintainerBar, RequestsLink, useProjectState } from "./ProjectState";
 import { AlertLines, type AlertLine } from "./recordLines";
-import { agoOf, hashOf, plural, refusalOf, ScopeBadge, StateBadge, useLive, Weight } from "./memoriesView";
+import { agoOf, ChatRemovedBadge, hashOf, plural, refusalOf, ScopeBadge, StateBadge, useLive, Weight } from "./memoriesView";
 import type { AccessNoticesApi, MemoriesApi, MemoryFilters, MemoryListRow, RequestsApi } from "./respondApi";
 
 export interface ProjectInfo {
   id: number;
   name: string;
   maintainer: boolean;
+}
+
+/**
+ * The Source cell (#1515): where a memory made from a pin came from, by place and never by message, as the board's "Pinned in release-cutter"; the board's Chat removed badge once its conversation went.
+ * Not drawn on the board, and kept until the maintainer says: "Was pinned in" once the pin is gone, "a conversation you do not read" for a reader the server tells nothing of the place (#1647), and a quiet
+ * "Saved directly" for a memory saved another way.
+ */
+function sourceOf(m: MemoryListRow) {
+  if (!m.source) return <span className="muted">Saved directly</span>;
+  if (m.source.removedAt !== null) return <ChatRemovedBadge />;
+  return `${m.heldByPin ? "Pinned" : "Was pinned"} in ${m.sourceWhere ?? "a conversation you do not read"}`;
 }
 
 const TYPES = ["user", "feedback", "project", "reference"] as const;
@@ -216,6 +227,7 @@ export function MemoryListPage({ api, access, requests, target, admin, rev, acce
               <table className="ptab mm-list mm-fixed" aria-label={`Memories in ${name}`} data-testid="memory-list">
                 <colgroup>
                   <col />
+                  <col className="mm-w190" />
                   <col className="mm-w90" />
                   <col className="mm-w130" />
                   <col className="mm-w100" />
@@ -226,6 +238,7 @@ export function MemoryListPage({ api, access, requests, target, admin, rev, acce
                 <thead>
                   <tr>
                     <th scope="col">Memory</th>
+                    <th scope="col">Source</th>
                     <th scope="col">Type</th>
                     <th scope="col">Scope</th>
                     <th scope="col">State</th>
@@ -262,6 +275,10 @@ export function MemoryListPage({ api, access, requests, target, admin, rev, acce
                             </span>
                           )}
                         </div>
+                      </td>
+                      <td className="mm-c" data-l="Source" data-testid="memory-source">
+                        {/* Where a memory made from a pin came from (#1515, the board's Source column): the place, never the message. */}
+                        {sourceOf(m)}
                       </td>
                       <td className="mm-c" data-l="Type">
                         {m.type}

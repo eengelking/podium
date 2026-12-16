@@ -19,7 +19,7 @@ export type BrainRequestAction = 'add' | 'update' | 'remove' | 'link';
 export type BrainRequestState = 'open' | 'approved' | 'rejected' | 'withdrawn' | 'stale';
 export type BrainReferenceKind = 'path' | 'issue' | 'url';
 
-export type BrainErrorCode = 'invalid' | 'not-found' | 'version-mismatch' | 'over-limit';
+export type BrainErrorCode = 'invalid' | 'not-found' | 'version-mismatch' | 'over-limit' | 'pinned';
 
 /** A refusal of a brain call. For `over-limit` the message names the limit, and `limit` is its name. */
 export class BrainError extends Error {
@@ -201,6 +201,26 @@ export interface MemoryRow {
   checkedByName: string | null;
   /** When the person pinned the memory so it leads their lists (#1402), and null when it is not pinned. Pinning is not a change of the memory: no version, change id or `updatedAt`. */
   pinnedAt: number | null;
+  /**
+   * The chat message the memory was made from (#1515, SPEC 13.2), its thread and when it was pinned, and null for a memory not made from Chat. They stay when the pin goes, so the memory still says where it came from.
+   * `sourceRemovedAt` is when that chat (the conversation, the channel or the message) was removed: the "chat removed" mark, and null while it is there.
+   */
+  sourceMessage: string | null;
+  sourceThread: string | null;
+  sourceAt: number | null;
+  sourceRemovedAt: number | null;
+  /** The message whose pin holds the memory now, and null when nothing pins it. A memory a pin holds is not trashed, deleted or purged with its person until the pin goes (SPEC 13.2). */
+  pinMessage: string | null;
+  /** The person-to-person Direct Message whose current members read this personal memory in the console (#1515, SPEC 13.3), and null for none. It ends with the pin. */
+  shareThread: string | null;
+}
+
+/** Where a memory made from a pin came from (#1515): the message, its thread, when it was pinned, and the conversation whose members read it when it is shared. */
+export interface ChatSource {
+  messageId: string;
+  thread: string;
+  at: number;
+  shareThread?: string | null;
 }
 
 export interface VersionRow {
@@ -237,6 +257,8 @@ export interface NewMemory {
   asked?: string;
   approvedBy?: BrainActor;
   source?: { memoryId: string; versionId: string };
+  /** A memory made by pinning a chat message (#1515): it is held by the pin from the start. */
+  chat?: ChatSource;
 }
 
 export interface SaveMemory {
@@ -421,7 +443,7 @@ export interface FlagResult {
 }
 
 /** What a touch of a memory is, in the memory log (#1427, SPEC 13.13): `open` is a full open (the text was returned), `search` the one entry per memory search with the ids it returned and never its query, `session-load` the one entry per session for what was loaded at its start. */
-export const MEMORY_ACTS = ['create', 'change', 'request', 'approval', 'rejection', 'link', 'vote', 'flag', 'delete', 'purge', 'open', 'search', 'session-load'] as const;
+export const MEMORY_ACTS = ['create', 'change', 'request', 'approval', 'rejection', 'link', 'vote', 'flag', 'delete', 'purge', 'open', 'search', 'session-load', 'pin', 'unpin', 'pin-assign', 'pin-release'] as const;
 export type MemoryAct = (typeof MEMORY_ACTS)[number];
 /** The most memory ids one `session-load` entry names: what a session start loads is bounded far below this (about 25 KB of summaries). */
 export const LOG_LOADED_MAX = 500;
@@ -572,13 +594,22 @@ export interface BrainReader {
    * The projects the reader maintains: a project memory hidden by flags (#1404) is still read by them, to clear the flags, and by no one else. The route decides it, like `memberOf`; none by default.
    */
   maintainerOf?: number[];
+  /**
+   * The person-to-person Direct Messages the reader is a current member of (#1515): a personal memory pinned in one of them is read in the console by its members, and never by an agent. The route decides it, and only
+   * for the console; none by default.
+   */
+  sharedThreads?: string[];
 }
 
-/** The access rules of SPEC 13.3 for a memory that is not a tombstone or in the trash: a project memory by membership, a personal one by its owner, in the project the session works in or Global. */
-export function mayRead(r: BrainReader, m: { kind: string; ownerId: number | null; projectId: number | null; state: string }): boolean {
+/**
+ * The access rules of SPEC 13.3 for a memory that is not a tombstone or in the trash: a project memory by membership, a personal one by its owner, in the project the session works in or Global, and in the console by the
+ * members of the Direct Message it is pinned in and shared with (#1515).
+ */
+export function mayRead(r: BrainReader, m: { kind: string; ownerId: number | null; projectId: number | null; state: string; shareThread?: string | null }): boolean {
   if (m.state !== 'active' && m.state !== 'flagged') return false;
   if (m.kind === 'project') return m.projectId !== null && r.memberOf.includes(m.projectId);
-  return m.ownerId === r.personId && (r.console === true || m.projectId === null || m.projectId === r.projectId);
+  if (m.ownerId === r.personId) return r.console === true || m.projectId === null || m.projectId === r.projectId;
+  return r.console === true && m.shareThread != null && (r.sharedThreads ?? []).includes(m.shareThread);
 }
 
 /** What the index holds of a memory that is active or flagged: the words of its current version, and what filters and ranks it. */

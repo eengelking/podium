@@ -8,7 +8,7 @@ import {
 } from '../conversationRows.js';
 import type { Conversation, ConversationChange, ConversationDeliveryState, ConversationMemberInput, ConversationMemberKind, ConversationMessage, ConversationPage, ConversationPostInput, ConversationsApi } from '../types.js';
 import type { PgDb } from './conn.js';
-import { NOT_PINNED, dropPinsOf, isPinned } from './chatPins.js';
+import { NOT_KEPT, dropPinsOf, isPinned } from './chatPins.js';
 
 type MemberRef = { kind: ConversationMemberKind; ref: string };
 
@@ -230,8 +230,8 @@ class PgConversations {
   purge(olderThan: number): Promise<number> {
     return this.db.tx(async () => {
       // A pinned message is kept, with its deliveries, until it is unpinned (#1036).
-      await this.db.run(`DELETE FROM conversation_deliveries WHERE message_id IN (SELECT id FROM conversation_messages WHERE created_at < ? AND ${NOT_PINNED})`, [olderThan]);
-      return this.db.run(`DELETE FROM conversation_messages WHERE created_at < ? AND ${NOT_PINNED}`, [olderThan]);
+      await this.db.run(`DELETE FROM conversation_deliveries WHERE message_id IN (SELECT id FROM conversation_messages WHERE created_at < ? AND ${NOT_KEPT})`, [olderThan, olderThan]);
+      return this.db.run(`DELETE FROM conversation_messages WHERE created_at < ? AND ${NOT_KEPT}`, [olderThan, olderThan]);
     });
   }
 }

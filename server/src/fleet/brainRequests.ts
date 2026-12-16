@@ -537,6 +537,8 @@ export class BrainRequests {
     const versions = done.applied ? (await brain.memoryVersions(done.applied.id)).length : null;
     // Whoever was told that this request waits is not shown it any more.
     await this.fleet.projectNotices.withdraw(`request:${found.id}`);
+    // A pin that waits on it holds the memory it made, or is released (#1515).
+    await this.fleet.chat.pins.memoryService?.requestEnded(done);
     if (found.requesterId !== a.personId) {
       await this.fleet.projectNotices.tell([found.requesterId], noticeWords.outcome(found, project, state, a.agent ? `${a.name}'s agent ${a.agent.name}` : a.name, memory, { version: versions, reason: done.decisionReason, agent: null }));
     }
@@ -553,6 +555,8 @@ export class BrainRequests {
     if (!found || found.requesterId !== a.personId) throw noRequest();
     const done = await brain.decideRequest(found.id, 'withdrawn', this.personActor(a), this.fleet.now(), a.agent ? { agent: { id: a.agent.id, name: a.agent.name } } : {});
     await this.fleet.projectNotices.withdraw(`request:${found.id}`);
+    // A pin that waits on it is released: the sender took the request back (#1515).
+    await this.fleet.chat.pins.memoryService?.requestEnded(done);
     return (await this.views(a, [done]))[0]!;
   }
 

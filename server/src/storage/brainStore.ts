@@ -5,7 +5,7 @@ import { referencesOf } from './brainReferences.js';
 import { pageIn } from './projectRows.js';
 import {
   BRAIN_LIMIT_RANGES, CONFLICT_KEEP_DAYS, SYNC_ENTRIES_MAX, SYNC_FOLDER_MAX, SYNC_HARNESS_MAX, SYNC_UPLOAD_KEEP_DAYS, TRASH_REASON_MAX, DECISION_REASON_MAX, DECISION_REASON_MIN, PROJECT_NOTICE_OWED_MAX, PROJECT_NOTICE_SHOWN_MS, REQUEST_REASON_MAX, brainLimitError, BrainError, DAY_MS, LOG_LOADED_MAX, MEMORY_ACTS, QUERY_KEEP_DAYS, byCodeUnit, QUERY_TEXT_MAX, REQUEST_KEEP_DAYS, VERSIONS_KEEP_RECENT, VERSION_KEEP_DAYS, actorRef, checkedContent, cleanText, contentHash, limitsOf, mayRead, randomId, trashEndsAt, uploadStub,
-  type BrainActor, type BrainActorKind, type BrainContent, type BrainDeleteReason, type BrainEdge, type BrainKind, type BrainLimits, type BrainReferenceKind,
+  type BrainActor, type BrainActorKind, type ChatSource, type BrainContent, type BrainDeleteReason, type BrainEdge, type BrainKind, type BrainLimits, type BrainReferenceKind,
   type BrainLimitsResult, type ConflictResolution, type ConflictRow, type MirrorFolder, type MirrorRow, type BrainRequest, type BrainRequestAction, type BrainRequestState, type BrainState, type BrainSweep, type BrainType, type IndexedMemory, type ListedMemory, type LogEntry, type MemoryAct, type MemoryFilter, type MemoryRow, type MemorySummary, type MemoryView, type NewLogEntry, type NewMemory,
   type SaveMemory, type SyncSetItem, type SweepOptions, type VersionRow, type BrainContentIn, type BrainReader, type DecidedRequest, type FlagResult, type NewRequest, type ProjectAct, type ProjectNoticeIn, type RequestQuery,
 } from './brainRows.js';
@@ -53,6 +53,13 @@ export interface DbMemory {
   pinned_at: number | null;
   /** The reason an Admin typed for a trash or a purge (#1584), and null for none. */
   trash_reason: string | null;
+  /** The chat message a pin made it from, its thread, when it was pinned and when its chat was removed (#1515); the message whose pin holds it now; the Direct Message whose members read it. Null for none. */
+  source_message: string | null;
+  source_thread: string | null;
+  source_at: number | null;
+  source_removed_at: number | null;
+  pin_message: string | null;
+  share_thread: string | null;
 }
 export interface DbVersion {
   id: string;
@@ -118,6 +125,8 @@ export interface DbScope {
   /** The projects whose hidden memories the reader still reads, and how many different flaggers hide a project memory (#1404). */
   maintainer_of: number[];
   hide_at: number;
+  /** The Direct Messages whose shared personal memories the console reader reads (#1515): only for `console`, and none otherwise. */
+  shared_threads: string[];
 }
 /** A console list (#1402): the memories the scope may read, filtered and ordered by the database. `project_id` null is the Global memories. Pinned ones lead whatever the sort, and a sort by a time that may be null puts the null last. */
 export interface DbList {
@@ -354,6 +363,7 @@ const checkTime = (t: number): void => {
 /** Who reads, as a query holds it: the reader's memberships, the projects they maintain (they still read a hidden memory), and how many flaggers hide a project memory. */
 const scopeOf = (reader: BrainReader, hideAt: number): DbScope => ({
   person_id: reader.personId, project_id: reader.projectId, console: reader.console === true, member_of: [...new Set(reader.memberOf)], maintainer_of: [...new Set(reader.maintainerOf ?? [])], hide_at: hideAt,
+  shared_threads: reader.console === true ? [...new Set(reader.sharedThreads ?? [])] : [],
 });
 const checkId = (n: number, what: string): void => {
   if (!Number.isSafeInteger(n) || n < 1) throw new BrainError('invalid', `${what} is a person or project id`);
@@ -382,6 +392,8 @@ const memoryRow = (r: DbMemory): MemoryRow => ({
   createdAt: r.created_at, updatedAt: r.updated_at, lastUsed: r.last_used, trashedAt: r.trashed_at, trashedBy: r.trashed_by, trashedByName: r.trashed_by_name, deletedAt: r.deleted_at,
   deletedBy: r.deleted_by, deletedByName: r.deleted_by_name, deleteReason: r.delete_reason as BrainDeleteReason | null, rev: r.rev, lastChange: r.last_change,
   checkedAt: r.checked_at, checkedBy: r.checked_by, checkedByName: r.checked_by_name, pinnedAt: r.pinned_at, trashReason: r.trash_reason,
+  sourceMessage: r.source_message, sourceThread: r.source_thread, sourceAt: r.source_at, sourceRemovedAt: r.source_removed_at,
+  pinMessage: r.pin_message, shareThread: r.share_thread,
 });
 
 const requestOf = (r: DbRequest): BrainRequest => ({
@@ -655,6 +667,38 @@ export function brainStoreOver(db: BrainDb): BrainStore {
     return row;
   }
 
+  const pinnedError = (): BrainError => new BrainError('pinned', 'A chat pin holds this memory: unpin the message first');
+  /** Records where a memory made from a pin came from, and that the pin holds it (#1515). */
+  const checkChatSource = (c: ChatSource): void => {
+    const key = (v: unknown): boolean => typeof v === 'string' && v !== '' && v.length <= 255;
+    if (!key(c.messageId) || !key(c.thread) || (c.shareThread != null && !key(c.shareThread))) throw new BrainError('invalid', 'A chat source is a message and its thread, each of 1 to 255 characters');
+    checkTime(c.at);
+  };
+  const setChatSource = (row: DbMemory, c: ChatSource): void => {
+    checkChatSource(c);
+    const share = c.shareThread ?? null;
+    if (share !== null && row.kind !== 'personal') throw new BrainError('invalid', 'Only a personal memory is shared with a Direct Message');
+    row.source_message = c.messageId;
+    row.source_thread = c.thread;
+    row.source_at = c.at;
+    row.source_removed_at = null;
+    row.pin_message = c.messageId;
+    row.share_thread = share;
+  };
+  /** The memory as the pin store keeps it: what changes when a pin attaches, goes or is released is no change of the memory (no version, change id or `updatedAt`), only what the index and the readers see. */
+  async function pinChange(id: string, edit: (row: DbMemory) => boolean, o: { trashed?: boolean } = {}): Promise<MemoryRow> {
+    const out = await db.tx(async () => {
+      const row = await livingRow(id);
+      if (row.state === 'trashed' && !o.trashed) throw notFound();
+      const did = edit(row);
+      if (did) await db.updateMemoryRow(row);
+      return { row: memoryRow(row), did };
+    });
+    // Who reads it may have changed (a share began or ended), so the index is told.
+    if (out.did) await changed([id]);
+    return out.row;
+  }
+
   const checkGlobal = (kind: string, projectId: number | null, type: BrainType): void => {
     if (kind === 'personal' && projectId === null && !GLOBAL_TYPES.includes(type)) throw new BrainError('invalid', 'A Global memory is of type user or feedback');
   };
@@ -762,7 +806,9 @@ export function brainStoreOver(db: BrainDb): BrainStore {
       approved_by: approved, approved_at: approved ? now : null, source_memory: input.source?.memoryId ?? null, source_version: input.source?.versionId ?? null, created_at: now, updated_at: now,
       last_used: null, trashed_at: null, trashed_by: null, trashed_by_name: null, trashed_from: null, deleted_at: null, deleted_by: null, deleted_by_name: null, delete_reason: null, rev: 0, last_change: '',
       versions_checked_at: now, checked_at: null, checked_by: null, checked_by_name: null, pinned_at: null, trash_reason: null,
+      source_message: null, source_thread: null, source_at: null, source_removed_at: null, pin_message: null, share_thread: null,
     };
+    if (input.chat) setChatSource(row, input.chat);
     await db.insertMemoryRow(row);
     await insertVersion(versionOf(versionId, id, null, null, input.author, input.asked ?? null, approved, now, content), content);
     await change(row, 'create', now);
@@ -801,6 +847,8 @@ export function brainStoreOver(db: BrainDb): BrainStore {
     // In the transaction that trashes, so a save between the check and the delete cannot slip by.
     if (version !== undefined && version !== row.version_id) throw new BrainError('version-mismatch', 'The memory has a newer version');
     if (row.state === 'trashed') return memoryRow(row);
+    // A memory a chat pin holds stays until the pin goes (#1515, SPEC 13.2).
+    if (row.pin_message !== null) throw pinnedError();
     row.trashed_from = row.state;
     row.state = 'trashed';
     row.trash_reason = typed ?? null;
@@ -1020,6 +1068,51 @@ export function brainStoreOver(db: BrainDb): BrainStore {
       const out = await db.tx(() => trashIn(id, by, now, version, typed));
       await changed([id]);
       return out;
+    },
+
+    attachPin: async (id, source, now) => {
+      checkTime(now);
+      checkChatSource(source);
+      return pinChange(id, (row) => {
+        if (row.pin_message !== null && row.pin_message !== source.messageId) throw pinnedError();
+        if (row.pin_message !== null && row.source_thread === source.thread && row.share_thread === (source.shareThread ?? null)) return false;
+        setChatSource(row, source);
+        return true;
+      });
+    },
+
+    unpinMemory: async (id, messageId, now) => {
+      checkTime(now);
+      return pinChange(id, (row) => {
+        if (row.pin_message === null || row.pin_message !== messageId) return false;
+        row.pin_message = null;
+        row.share_thread = null;
+        return true;
+      }, { trashed: true });
+    },
+
+    releaseChatSource: async (id, now) => {
+      checkTime(now);
+      return pinChange(id, (row) => {
+        if (row.source_removed_at !== null && row.pin_message === null && row.share_thread === null) return false;
+        row.source_removed_at ??= now;
+        row.pin_message = null;
+        row.share_thread = null;
+        return true;
+      }, { trashed: true });
+    },
+
+    assignMemory: async (id, toPersonId, now) => {
+      checkTime(now);
+      checkId(toPersonId, 'A person');
+      return pinChange(id, (row) => {
+        if (row.kind !== 'personal' || row.pin_message === null) throw new BrainError('invalid', 'Only a personal memory a pin holds is given to another person');
+        if (row.owner_id === toPersonId) return false;
+        row.owner_id = toPersonId;
+        // The sharing was the pinner's, with a conversation the new owner may not be in.
+        row.share_thread = null;
+        return true;
+      }, { trashed: true });
     },
 
     restoreMemory: async (id, now, o) => {
@@ -1375,6 +1468,18 @@ export function brainStoreOver(db: BrainDb): BrainStore {
 
     async edgesOf(memoryId) {
       return (await db.edgeRows(memoryId)).map(edgeOf);
+    },
+
+    async relatedCounts(memoryId) {
+      const row = await db.memoryRow(memoryId);
+      if (!row || row.state === 'deleted') return undefined;
+      const [versions, edges, resources, references] = await Promise.all([
+        db.versionRows(memoryId),
+        db.edgeRows(memoryId),
+        row.version_id === null ? [] : db.versionResources(row.version_id),
+        row.version_id === null ? [] : db.versionReferences(row.version_id),
+      ]);
+      return { versions: versions.length, resources: resources.length, links: edges.length, references: references.length };
     },
 
     async openRequest(input: NewRequest, now, o) {

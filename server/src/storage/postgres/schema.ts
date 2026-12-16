@@ -1314,6 +1314,33 @@ CREATE INDEX brain_shown_t ON brain_shown(t);
 `),
     after: fillShown,
   },
+  {
+    version: 63,
+    // A pin makes a memory (#1515): the memory or request of a pin and whether its conversation shares it, the kind of a notice, when a message was unpinned, the releases of pins whose chat went, and a memory's
+    // source in Chat, the pin that holds it and the conversation that reads it. See SQLite migration 88.
+    sql: typed(`
+ALTER TABLE chat_pins ADD COLUMN memory_id TXT;
+ALTER TABLE chat_pins ADD COLUMN request_id TXT;
+ALTER TABLE chat_pins ADD COLUMN shared INT NOT NULL DEFAULT 0;
+CREATE INDEX chat_pins_request ON chat_pins(request_id);
+CREATE INDEX chat_pins_person ON chat_pins(pinned_by_id, pinned_at, seq);
+ALTER TABLE chat_pin_notices ADD COLUMN kind TXT NOT NULL DEFAULT 'removed';
+CREATE TABLE chat_unpins (
+  message_id TXT PRIMARY KEY, unpinned_at INT NOT NULL
+);
+CREATE INDEX chat_unpins_at ON chat_unpins(unpinned_at);
+CREATE TABLE chat_pin_releases (
+  message_id TXT PRIMARY KEY, thread TXT NOT NULL, memory_id TXT, request_id TXT, pinned_by_id INT, pinned_by_name TXT NOT NULL
+);
+ALTER TABLE brain_memories ADD COLUMN source_message TXT;
+ALTER TABLE brain_memories ADD COLUMN source_thread TXT;
+ALTER TABLE brain_memories ADD COLUMN source_at INT;
+ALTER TABLE brain_memories ADD COLUMN source_removed_at INT;
+ALTER TABLE brain_memories ADD COLUMN pin_message TXT;
+ALTER TABLE brain_memories ADD COLUMN share_thread TXT;
+CREATE INDEX brain_memories_share ON brain_memories(share_thread);
+`),
+  },
 ];
 
 export const ACTIVITY_STEPS: Step[] = [

@@ -17,7 +17,7 @@ import type { ChatViewer } from './chatTypes.js';
 import type { AuditedBrain } from '../brain/memoryLog.js';
 import { jsonBody } from '../jsonBody.js';
 import {
-  BrainError, LIST_SORTS, trashEndsAt,
+  BrainError, LIST_SORTS, mayRead, trashEndsAt,
   type BrainActor, type BrainLimits, type BrainReader, type BrainType, type ListSort, type ListedMemory, type MemoryRow,
 } from '../storage/brainRows.js';
 
@@ -31,6 +31,13 @@ const NOT_A_MEMBER_WORDS = 'you are not a member of this project. An Admin reads
 const NAMES_AT_ONCE = 50;
 
 const round2 = (n: number): number => Math.round(n * 100) / 100;
+
+/** Where a memory made from a pin came from (#1515): the message, its thread, when it was pinned, the "chat removed" mark, and whether the pin still holds it and whether it is shared. Ids and times, never any text. */
+const chatSourceOf = (m: MemoryRow) => ({
+  source: m.sourceMessage === null ? null : { messageId: m.sourceMessage, thread: m.sourceThread, at: m.sourceAt, removedAt: m.sourceRemovedAt },
+  heldByPin: m.pinMessage !== null,
+  shared: m.shareThread !== null,
+});
 
 export function mountBrainConsoleRoutes(browser: Router, d: PeerDeps, h: BrowserHelpers): void {
   const { fleet } = d;
@@ -60,7 +67,8 @@ export function mountBrainConsoleRoutes(browser: Router, d: PeerDeps, h: Browser
     res.set('Cache-Control', 'no-store');
     return {
       // A maintainer also reads the memories of their projects that flags have hidden, to clear them (#1404).
-      id: v.personId, name: v.name, reader: { personId: v.personId, projectId: null, memberOf: mine.map((p) => p.id), console: true, maintainerOf: mine.filter((p) => p.maintainer).map((p) => p.id) }, author: { kind: 'person', id: String(v.personId), name: v.name },
+      // A person also reads the memories pinned and shared in the conversations they are in now (#1515), here and nowhere an agent reads.
+      id: v.personId, name: v.name, reader: { personId: v.personId, projectId: null, memberOf: mine.map((p) => p.id), console: true, maintainerOf: mine.filter((p) => p.maintainer).map((p) => p.id), sharedThreads: (await fleet.chat.readableThreads(v.personId)).filter((t) => t.startsWith('convo:')) }, author: { kind: 'person', id: String(v.personId), name: v.name },
       viewer: { name: v.name, actor: v.actor, admin: v.admin, personId: v.personId },
     };
   };
@@ -89,9 +97,24 @@ export function mountBrainConsoleRoutes(browser: Router, d: PeerDeps, h: Browser
 
   const notMember = (): Refused => new Refused(403, 'not-a-member', NOT_A_MEMBER_WORDS);
 
+  /**
+   * A memory's chat source as this reader may see it (#1515, #1647). Where it was pinned, by whom, when, and the way back to the message are the conversation's, so only its owner and a reader of that
+   * conversation get them: anyone else who reads the memory (an Admin outside the conversation, a project member who is not in the channel) is told only that it came from a pin, and whether its chat
+   * was removed. `reads` is the reader's conversations, read once for a page.
+   */
+  const sourceSeen = (who: Me, m: Pick<MemoryRow, 'kind' | 'ownerId' | 'sourceThread'>, reads: ReadonlySet<string>): boolean =>
+    m.sourceThread !== null && ((m.kind === 'personal' && m.ownerId === who.id) || reads.has(m.sourceThread));
+  const sourceFor = async (who: Me, m: MemoryRow, reads: ReadonlySet<string>) => {
+    const s = chatSourceOf(m);
+    if (m.sourceThread === null) return s;
+    if (!sourceSeen(who, m, reads)) return { ...s, source: { removedAt: m.sourceRemovedAt }, shared: false };
+    return { ...s, sourceWhere: await fleet.chat.pinWhere(m.sourceThread, who.id) };
+  };
+
   /** The memory as its list row: no body. The weight is the index's, faded to now. */
   const rowOf = (limits: BrainLimits, maintained: readonly number[] = []) => (m: ListedMemory) => ({
     id: m.id, kind: m.kind, projectId: m.projectId, type: m.type, state: m.state, name: m.name, description: m.description, tags: m.tags, pinned: m.pinnedAt !== null, createdAt: m.createdAt, updatedAt: m.updatedAt,
+    ...chatSourceOf(m),
     lastUsed: m.lastUsed, checkedAt: m.checkedAt, weight: round2(fleet.brainSearch.index.weightAt(m.id, fleet.now())), writtenByName: m.writtenByName,
     ...(m.trashedAt === null ? {} : { trashedAt: m.trashedAt, trashedByName: m.trashedByName, endsAt: trashEndsAt(m.trashedAt, limits), ...(m.trashReason === null ? {} : { trashReason: m.trashReason }) }),
     // How many different people flagged a project memory, and whether that holds it back from the members, is the maintainers' to read; the members see a count of the held ones on the project's page (#1404).
@@ -110,11 +133,14 @@ export function mountBrainConsoleRoutes(browser: Router, d: PeerDeps, h: Browser
    * A memory the person may open: their own (in the trash too, to restore it) or a project's they are a member of. Another person's, one that is not there and an id that is none are one `not-found`. A project memory an
    * Admin who is not a member asks for is refused, so that the confirmation of Admin > Memories is the only way in.
    */
-  const reachable = async (who: Me, memoryId: string): Promise<MemoryRow> => {
+  const reachable = async (who: Me, memoryId: string, write = false): Promise<MemoryRow> => {
     const header = await fleet.brainFor({ personId: who.id }).memoryHeader(memoryId);
     if (!header || header.state === 'deleted') throw new BrainError('not-found', 'No such memory');
     if (header.kind === 'personal') {
-      if (header.ownerId !== who.id) throw new BrainError('not-found', 'No such memory');
+      // Another person's memory is read only when it is pinned and shared in a conversation the reader is in now (#1515), and only while it is active or flagged.
+      if (header.ownerId !== who.id && !mayRead(who.reader, header)) throw new BrainError('not-found', 'No such memory');
+      // A memory shared with a conversation is read by its members and changed by its owner alone.
+      if (header.ownerId !== who.id && write) throw new Refused(403, 'not-yours', 'This memory was pinned and shared by another person: only they change it.');
       return header;
     }
     if (header.projectId === null || !who.reader.memberOf.includes(header.projectId)) {
@@ -129,7 +155,7 @@ export function mountBrainConsoleRoutes(browser: Router, d: PeerDeps, h: Browser
 
   /** One of the person's own memories: a project memory is a maintainer's change by request (#1404), and is refused with the words that say so. */
   const own = async (who: Me, memoryId: string): Promise<MemoryRow> => {
-    const header = await reachable(who, memoryId);
+    const header = await reachable(who, memoryId, true);
     if (header.kind !== 'personal') throw new Refused(403, 'not-a-maintainer', 'This is a project memory: a change to it is a request to its maintainers.');
     return header;
   };
@@ -184,7 +210,11 @@ export function mountBrainConsoleRoutes(browser: Router, d: PeerDeps, h: Browser
       (memoryId) => fleet.brainSearch.index.weightAt(memoryId, fleet.now()),
     );
     await logged(who, page.rows.flatMap((m) => (m.kind === 'project' && m.projectId !== null ? [m.projectId] : [])));
-    res.json({ ok: true, total: page.total, page: page.page, pageSize: page.pageSize, sort, rows: page.rows.map(rowOf(await fleet.brainFor({ personId: who.id }).brainLimits(), who.reader.maintainerOf)) });
+    const rows = page.rows.map(rowOf(await fleet.brainFor({ personId: who.id }).brainLimits(), who.reader.maintainerOf));
+    // The Source column names where a pinned memory came from, in the reader's words (#1515): names only, and only to a reader of that conversation (#1647).
+    const reads = new Set(page.rows.some((m) => m.sourceThread !== null) ? await fleet.chat.readableThreads(who.id) : []);
+    const named = await Promise.all(rows.map(async (r, i) => ({ ...r, ...(await sourceFor(who, page.rows[i]!, reads)) })));
+    res.json({ ok: true, total: page.total, page: page.page, pageSize: page.pageSize, sort, rows: named });
     });
   }));
 
@@ -280,10 +310,14 @@ export function mountBrainConsoleRoutes(browser: Router, d: PeerDeps, h: Browser
     // The Admins reading this project's memories now, for the red notice a maintainer is owed (#1433): an Admin who is not a member reads through Admin > Memories, and the notice follows that read.
     const reading = header.kind === 'project' && header.projectId !== null ? ((await fleet.chat.adminReads.liveFor([projectThread(header.projectId, { kind: 'memories' })])).get(projectThread(header.projectId, { kind: 'memories' })) ?? []) : [];
     const project = header.projectId === null ? null : { id: header.projectId, name: (await projects.get(header.projectId))?.name ?? '' };
+    // The pin that holds it, for the Source panel (#1515): who pinned it and when, to a reader of its conversation only (#1647).
+    const reads = new Set(view.sourceThread === null ? [] : await fleet.chat.readableThreads(who.id));
+    const pin = view.pinMessage !== null && sourceSeen(who, view, reads) ? await fleet.chat.pins.records.get(view.pinMessage) : null;
     res.json({
       ok: true,
       memory: {
         id: view.id, kind: view.kind, project, type: c.type, state: view.state, name: c.name, description: c.description, body: c.body, tags: c.tags, pinned: view.pinnedAt !== null, version: view.versionId,
+        ...(await sourceFor(who, view, reads)), ...(pin ? { pinnedBy: { id: pin.pinnedById, name: pin.pinnedByName, at: pin.pinnedAt } } : {}), mine: view.kind === 'personal' && view.ownerId === who.id,
         createdAt: view.createdAt, updatedAt: view.updatedAt, lastUsed: view.lastUsed, checkedAt: view.checkedAt, checkedByName: view.checkedByName, writtenByName: view.writtenByName,
         resources: c.resources.map((r) => ({ id: r.id, name: r.name, description: r.description, content: r.content })),
         references: view.current.references,
@@ -324,7 +358,7 @@ export function mountBrainConsoleRoutes(browser: Router, d: PeerDeps, h: Browser
     const who = await viewer(req, res);
     if (!who) return;
     await attempt(res, async () => {
-    const header = await reachable(who, id(req));
+    const header = await reachable(who, id(req), true);
     if (header.state === 'trashed') throw new BrainError('not-found', 'No such memory');
     const body = isObject(req.body) ? req.body : {};
     if (header.kind === 'project') {
@@ -354,7 +388,7 @@ export function mountBrainConsoleRoutes(browser: Router, d: PeerDeps, h: Browser
     const who = await viewer(req, res);
     if (!who) return;
     await attempt(res, async () => {
-    const header = await reachable(who, id(req));
+    const header = await reachable(who, id(req), true);
     const version = req.query.version;
     if (typeof version !== 'string' || version === '') throw invalid('A delete names the version it was made from: open the memory and send its version');
     if (header.kind === 'project') {

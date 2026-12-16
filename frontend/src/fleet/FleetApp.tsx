@@ -55,7 +55,7 @@ import { memoriesApi, accessNoticesApi, type AccessNoticesApi, type MemoriesApi 
 import { MyUsagePage } from "./MyUsage";
 import type { ReportsClient } from "./admin/reportsApi";
 import { LazyBoundary } from "../LazyBoundary";
-import { chatWith, fleetHash, openIn, replayIn } from "../route";
+import { chatThreadIn, chatWith, fleetHash, openIn, replayIn } from "../route";
 import { TrafficPage } from "./Traffic";
 import { trafficApi, type TrafficApi } from "./trafficData";
 import { ChatPage } from "./Chat";
@@ -606,7 +606,7 @@ function FleetViewBody({ state, updateEvery = 2, onUpdateEvery, board = false, m
           <div className="mid">
             {(chat || myUsage) && <StatusLine />}
             {chat ? (
-              <ChatPage key={signInTurn} me={signedIn ?? null} peersOn={peersOn} sessions={state.sessions} rev={state.chatRev} api={chatApiProp ?? chatApi} now={chatNow} concluded={concluded} openWith={chatWith(window.location.hash)} />
+              <ChatPage key={signInTurn} me={signedIn ?? null} peersOn={peersOn} sessions={state.sessions} rev={state.chatRev} api={chatApiProp ?? chatApi} now={chatNow} concluded={concluded} openWith={chatWith(window.location.hash)} openThread={chatThreadIn(window.location.hash)} />
             ) : myUsage ? (
               <MyUsagePage key={signInTurn} me={signedIn ?? null} on={state.phase === "loading" ? null : state.features["my-usage"] === true} client={usageClientProp} />
             ) : myMemories ? (

@@ -10,7 +10,7 @@ import type { Rate, RateWindows } from '../brain/rateLimit.js';
 export const MEMORY_ID = /^[0-9a-fA-F-]{8,64}$/;
 
 /** The status of each refusal of the brain's own (SPEC 13.11). */
-export const CODE_STATUS = { invalid: 400, 'not-found': 404, 'version-mismatch': 409, 'over-limit': 422 } as const;
+export const CODE_STATUS = { invalid: 400, 'not-found': 404, 'version-mismatch': 409, 'over-limit': 422, pinned: 409 } as const;
 
 export type BrainTool =
   | 'podium_brain_search'

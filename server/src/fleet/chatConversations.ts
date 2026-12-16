@@ -88,7 +88,15 @@ export class ConversationChat {
     private readonly core: ChatCore,
     private readonly reads: AdminReads,
     private readonly pins: ChatPins,
-  ) {}
+  ) {
+    // A shared pin's chip says how many people read it (#1515): this audience counts its own members, and the pins never read its store.
+    pins.countPeopleWith((id) => this.headcount(id));
+  }
+
+  /** How many people are members of a conversation now, for a shared pin's chip; 0 for one that is gone. */
+  private async headcount(id: string): Promise<number> {
+    return ((await this.store.get(id))?.members ?? []).filter((m) => m.kind === 'person' && m.leftAt === null).length;
+  }
 
   private get store() {
     return this.core.store.conversations;
@@ -286,10 +294,12 @@ export class ConversationChat {
       where: others.length ? `your Podium conversation with ${others.join(', ')}` : 'your Podium conversation',
       reader: role === 'member' ? 'member' : 'admin',
       shared: true,
+      // A conversation of the person and their own agents is theirs; one with another person, or another person's agent (the person who added an agent is its own), is shared with its members (#1515).
+      kind: c.members.some((m) => m.leftAt === null && (m.kind === 'person' ? m.ref !== String(viewer.personId) : m.addedBy !== viewer.personId)) ? 'shared' : 'own',
       subject: async () => this.subject(c),
       message: async (messageId) => {
         const [m] = await got([messageId]);
-        return m ? { deleted: m.deletedAt !== null } : null;
+        return m ? { deleted: m.deletedAt !== null, text: m.text, authorSession: m.authorKind === 'person' ? null : m.authorRef } : null;
       },
       views: async (ids, marks) => new Map((await got(ids)).map((m) => [m.id, this.view(viewer, m, marks)])),
     };

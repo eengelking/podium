@@ -10,7 +10,9 @@ import { Panel } from "./admin/Page";
 import { ChEye } from "./components/ChatIcons";
 import { IconBack, IconCheck, IconPin, IconWarn } from "./components/Icons";
 import { Modal } from "./components/Modal";
-import { agoOf, codeOf, dayOf, daysLeft, hashOf, plural, refusalOf, ScopeBadge, StateBadge, useLive, Weight } from "./memoriesView";
+import { agoOf, ChatRemovedBadge, codeOf, dayOf, daysLeft, hashOf, plural, refusalOf, ScopeBadge, StateBadge, useLive, Weight } from "./memoriesView";
+import { PIN_ACT_WORDS, whenOf } from "./recordLines";
+import { chatThreadHash } from "../route";
 import type { MemoriesApi, MemoryDetail, MemoryLogEntry, MemoryLogPage, RequestsApi } from "./respondApi";
 import type { ProjectInfo } from "./MemoryList";
 import { AskToMaintain, decidersOf, NoMaintainerBar, useProjectState } from "./ProjectState";
@@ -27,6 +29,8 @@ const TYPES = ["user", "feedback", "project", "reference"] as const;
 const ACT_WORDS: Record<string, string> = {
   create: "Created", change: "Changed", open: "Opened", vote: "Voted on", flag: "Flagged", delete: "Moved to Recently deleted", purge: "Purged", link: "Linked", request: "Asked for a change to", approval: "Approved a change to", rejection: "Rejected a change to",
   search: "Searched", "session-load": "Loaded a session with",
+  // What a pin did (#1515), in the one list the project's record uses too.
+  ...PIN_ACT_WORDS,
 };
 
 const tagsOf = (text: string): string[] => [...new Set(text.split(",").map((t) => t.trim().toLowerCase()).filter(Boolean))];
@@ -78,7 +82,11 @@ export function MemoryPage({ api, requests, id, me, projects, rev, now, onGone }
   useLive(rev, loadLog, `${id}|${logOn}|${logPage}|${logSize}`);
 
   const m = data?.memory;
-  const own = m?.kind === "personal";
+  // A memory pinned and shared in a conversation is read by its members and changed by its owner alone (#1515); an older server sends no `mine`.
+  const own = m?.kind === "personal" && m.mine !== false;
+  // A pinned memory cannot be deleted until the message is unpinned (#1515).
+  const held = m?.heldByPin === true;
+  const heldWords = `This memory is pinned in ${m?.sourceWhere ?? "a chat"}. Unpin the message to delete the memory.`;
   const trashed = m?.state === "trashed";
   // A project memory belongs to its project: a maintainer manages it, and a member reads it, votes, flags it and asks for a change (#1404).
   const projectState = useProjectState(requests, m?.kind === "project" ? (m.project?.id ?? null) : null, rev);
@@ -301,18 +309,28 @@ export function MemoryPage({ api, requests, id, me, projects, rev, now, onGone }
                         Submit to a project…
                       </button>
                     )}
+                    {/* Off while pinned (#1515): aria-disabled, so it stays in the tab order and its reason, in words beside it, is read with it; `disabled` only while a change is on its way. */}
                     <button
                       type="button"
                       className="btn bad"
-                      disabled={busy}
+                      disabled={busy && !held}
                       aria-haspopup="dialog"
+                      aria-disabled={held ? true : undefined}
+                      aria-describedby={held ? "mm-del-why" : undefined}
+                      data-testid="memory-delete"
                       onClick={(e) => {
+                        if (held) return void setSaid(heldWords);
                         dialogOpener.current = e.currentTarget;
                         setAsking(true);
                       }}
                     >
                       Delete…
                     </button>
+                    {held && (
+                      <span className="hint" id="mm-del-why" data-testid="memory-delete-why">
+                        {heldWords}
+                      </span>
+                    )}
                   </>
                 )}
                 {maintains && (
@@ -330,7 +348,11 @@ export function MemoryPage({ api, requests, id, me, projects, rev, now, onGone }
                       className="btn bad"
                       disabled={busy}
                       aria-haspopup="dialog"
+                      aria-disabled={held ? true : undefined}
+                      title={held ? heldWords : undefined}
+                      data-testid="memory-delete"
                       onClick={(e) => {
+                        if (held) return void setSaid(heldWords);
                         dialogOpener.current = e.currentTarget;
                         setAsking(true);
                       }}
@@ -363,6 +385,8 @@ export function MemoryPage({ api, requests, id, me, projects, rev, now, onGone }
               </div>
             )}
           </Panel>
+
+          {m.source && <SourcePanel m={m} me={me} />}
 
           {m.resources.length > 0 && (
             <Panel>
@@ -625,6 +649,52 @@ export function MemoryPage({ api, requests, id, me, projects, rev, now, onGone }
         </Modal>
       )}
     </>
+  );
+}
+
+/**
+ * The Source panel (#1515, the board's "The page, while pinned" and "After the chat is removed"): the pinned message's conversation, who pinned it and when, a way to open it, and Chat removed with
+ * its date once the conversation went. Never the message's text. A reader the server tells nothing of the place (#1647: they do not read the conversation) is told only that it came from a pin.
+ */
+function SourcePanel({ m, me }: { m: MemoryDetail["memory"]; me: number | null }) {
+  const s = m.source!;
+  const removed = s.removedAt !== null;
+  const seen = m.sourceWhere !== undefined && typeof s.thread === "string";
+  const help = m.heldByPin ? "Where this memory came from. It is pinned, so the pin and the memory live and end together." : removed ? "Where this memory came from. The conversation is gone, so nothing pins it any more." : "Where this memory came from.";
+  // While it is pinned the server names the pinner; after, the memory's own owner pinned it or was given it.
+  const by = m.pinnedBy ? `${m.pinnedBy.id !== null && m.pinnedBy.id === me ? "You" : m.pinnedBy.name}, ${whenOf(m.pinnedBy.at)}` : m.mine !== false && m.kind === "personal" && typeof s.at === "number" ? `You, ${whenOf(s.at)}` : null;
+  return (
+    <section className="asec" aria-labelledby="mm-src-h" data-testid="memory-source-panel">
+      <div className="asec-h">
+        <div>
+          <h2 id="mm-src-h">Source</h2>
+          <p className="hint">{help}</p>
+        </div>
+      </div>
+      <Panel>
+        <dl className="kv mm-pad">
+          <Row k="Made from">
+            {seen ? `A pinned message in ${m.sourceWhere}` : "A pinned message in a conversation you do not read"}
+            {m.shared ? ". Its members read it" : ""}
+          </Row>
+          {removed && (
+            <Row k="Status">
+              <ChatRemovedBadge />
+            </Row>
+          )}
+          {!removed && !m.heldByPin && <Row k="Status">No longer pinned</Row>}
+          {seen && by !== null && <Row k="Pinned by">{by}</Row>}
+          {removed && <Row k="Released">{whenOf(s.removedAt!)}, when the conversation was deleted for good</Row>}
+          {seen && !removed && (
+            <Row k="The message">
+              <a className="btn sm" href={chatThreadHash(s.thread!, s.at ?? 0, m.sourceWhere!)} data-testid="memory-open-message">
+                Open the message
+              </a>
+            </Row>
+          )}
+        </dl>
+      </Panel>
+    </section>
   );
 }
 

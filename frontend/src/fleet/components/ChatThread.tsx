@@ -1276,6 +1276,7 @@ export function ChatThread(p: ThreadProps) {
             {pins.acts.error}
           </div>
         )}
+        {pins.acts.dialog}
       </div>
       <ChatPinStrip
         label={title}

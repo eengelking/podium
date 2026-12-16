@@ -8,6 +8,7 @@ import { CreateUser } from "./CreateUser";
 import { groupsWord, plural } from "./groupWords";
 import { NameCell } from "./NameCell";
 import { Pager } from "./Pager";
+import { DepartedPins } from "./DepartedPins";
 import { Panel, Section } from "./Page";
 import { MachinesDialog, PersonGroupsDialog } from "./PersonDialogs";
 import { RowMenu, type MenuGroup } from "./RowMenu";
@@ -373,6 +374,7 @@ export function PeopleTab(
           )}
         </Panel>
       </Section>
+      <DepartedPins />
       {open?.kind === "groups" && <PersonGroupsDialog api={api} person={open.person} onClose={closeList} onLocked={props.onLocked} onRemovedSelf={props.onRemovedSelf} onChanged={list.reload} />}
       {open?.kind === "machines" && <MachinesDialog api={api} person={open.person} onClose={closeList} onLocked={props.onLocked} />}
       {doomed && (

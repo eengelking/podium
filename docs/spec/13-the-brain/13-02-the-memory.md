@@ -46,6 +46,40 @@ best effort, as redaction is: a secret can take any shape. It also matches some 
 or header name that means a secret ("Password: must be at least 12 characters."), and some long ordinary names, such as a long
 path with digits in it.
 
+## 13.2 A memory made from a pin
+
+Pinning a message in Chat makes it a memory (#1515). There is never a pin without a memory or a request for one, and a message the
+memory cannot be made from (a secret in it, a limit, no text) is not pinned, with the reason. Threads follow #1608.
+
+- **What it holds.** The name is the message's first line cut to 120 characters, the description its first 300, and the body the
+  whole text. The type is `reference`, and `user` for a Global one. The memory records the message's id, its conversation and when
+  it was pinned as its chat source. A pin's chip names what it holds: a personal or a shared memory, or the project of a project
+  memory or of the request it waits on, by name (a project's name is not private content, 13.3), and a shared one how many people
+  read it. A memory's page shows its source: where it was pinned, who pinned it and when, and a way to open the conversation. Only
+  the memory's owner and a reader of that conversation see where and who; anyone else who reads the memory is told only that it came
+  from a pinned message (#1647).
+- **Where it lands.** In My group, a Direct Message with one's own agents, or a conversation with no one else's people or agents,
+  it is the pinner's personal memory, in the project of the pinner's own session that wrote the message, else Global. In a
+  conversation that holds another person, or an agent of another person, it is the pinner's personal memory too, and the
+  conversation's current members read it in the console ([13.3](13-03-who-can-read-and-write.md)), never an agent, a search by an
+  agent or a synced folder. The share ends with the pin. In General, a public channel or a group channel, the pinner chooses a
+  project, whose maintainers get a request to add it, or Just me. A maintainer's own pin is applied at once.
+- **While it is pinned.** The message cannot be deleted or swept by retention, and the memory cannot be trashed (`pinned`), or
+  purged with its person: a pinned memory of a deleted person waits until an Admin gives the person's pins to another person or
+  unpins them. An Admin finds the person among everyone, and gives the pins only to someone who reads every conversation they are
+  in. A shared pin given to another person is no longer shared. Every Admin and the person given them are told, in the console
+  and in `podium-reporter`, never any text, and an Admin who does not read a conversation the pins are in is not told where. A memory found to
+  hold a secret is still purged.
+- **Unpin.** Only the pinner or an Admin unpins. The pinner chooses: keep the memory and remove the pin, or delete both (the memory
+  goes to Recently deleted for 30 days). A memory that holds nothing besides its first version's text (one version, no resource,
+  link or reference) is deleted at once with no question. A pinner who does not maintain the project keeps a project memory, and may
+  ask its maintainers to remove it. A pinner's unpin of a pin that waits on a request withdraws the request. An Admin's unpin of
+  another person's pin removes only the pin, and the pinner is told in the console and in `podium-reporter`.
+- **After.** An unpinned message gets a fresh retention period from the unpin. A pin whose conversation is removed is released:
+  the memory stays, marked chat removed, and the pinner is told. A request that is rejected or goes out of date releases its pin, and
+  the pinner is told.
+- **The record.** Every change is in the memory log ([13.13](13-13-the-record.md)), with who and when and never the text.
+
 ## 13.2 Versions
 
 Every change to `name`, `description`, `body`, `resources`, `tags` or `type` makes a new **version**: an id, the id of its parent

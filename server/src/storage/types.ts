@@ -21,7 +21,7 @@ import type {
 } from './rows.js';
 import type { PeerLimits } from './settings.js';
 import type {
-  BrainActor, BrainEdge, BrainLimits, BrainLimitsResult, BrainReader, BrainRequest, BrainSweep, ConflictChoice, ConflictRow, MirrorEntryIn, MirrorFolder, MirrorRow, NewConflict, NewSyncUpload, SyncSetItem, SyncUpload, DecidedRequest, FlagResult, NewRequest, ProjectAct, RequestQuery, IndexedMemory, IndexPage, ListedMemory, LogEntry, MemoryFilter, MemoryRow, MemorySummary, MemoryView, NewLogEntry, NewMemory, NewShown, ProjectNoticeIn, ProjectNoticeRow, ReadableList, SaveMemory, StoredMemoryQuery, SweepOptions, TagCount, VersionRow,
+  BrainActor, BrainEdge, ChatSource, BrainLimits, BrainLimitsResult, BrainReader, BrainRequest, BrainSweep, ConflictChoice, ConflictRow, MirrorEntryIn, MirrorFolder, MirrorRow, NewConflict, NewSyncUpload, SyncSetItem, SyncUpload, DecidedRequest, FlagResult, NewRequest, ProjectAct, RequestQuery, IndexedMemory, IndexPage, ListedMemory, LogEntry, MemoryFilter, MemoryRow, MemorySummary, MemoryView, NewLogEntry, NewMemory, NewShown, ProjectNoticeIn, ProjectNoticeRow, ReadableList, SaveMemory, StoredMemoryQuery, SweepOptions, TagCount, VersionRow,
 } from './brainRows.js';
 import type {
   DirectoryRuleRow, MAINTAINER_SORTS, MemberProject, PROJECT_GROUP_SORTS, PROJECT_SORTS, ProjectChangeRow, ProjectDetail, ProjectGroupRow, MaintainAsk, ProjectListRow, ProjectMaintainerRow, ProjectPick,
@@ -681,7 +681,7 @@ type AdminActKindName = 'recording_stopped' | 'recording_deleted' | 'activity_de
  * An Admin's stop on a person's messaging links or on a public channel they opened (#1328), or an Admin's removal of a person's pin (#1036): kept with its words in `detail`, owed to the person until they
  * have seen it, and shown in their reporter sessions from the record.
  */
-export type AdminStopKindName = 'links_paused' | 'links_resumed' | 'link_removed' | 'channel_edited' | 'channel_removed' | 'pin_removed';
+export type AdminStopKindName = 'links_paused' | 'links_resumed' | 'link_removed' | 'channel_edited' | 'channel_removed' | 'pin_removed' | 'pins_assigned';
 
 export interface AdminReadRow {
   admin: string;
@@ -935,7 +935,33 @@ export interface ChatPin {
   pinnedById: number | null;
   pinnedByName: string;
   pinnedAt: number;
+  /** The memory the pin made (#1515), or null while its request waits or for a pin made before #1515. */
+  memoryId: string | null;
+  /** The request to a project's maintainers the pin waits on (#1515), or null. */
+  requestId: string | null;
+  /** True when the pin's memory is read by the current members of its conversation (a person-to-person Direct Message, #1515). */
+  shared: boolean;
 }
+
+/** What a pin is tied to when it is made (#1515): its memory, or the request it waits on, and whether the conversation's members read the memory. */
+export interface ChatPinLink {
+  memoryId: string | null;
+  requestId: string | null;
+  shared: boolean;
+}
+
+/** A pin whose message went with its conversation, channel or person (#1515): kept until the server has released its memory and told the pinner. */
+export interface ChatPinRelease {
+  messageId: string;
+  thread: string;
+  memoryId: string | null;
+  requestId: string | null;
+  pinnedById: number | null;
+  pinnedByName: string;
+}
+
+/** What a notice of a pin is about (#1036, #1515): a pin removed, a pin released because its chat or its request ended, or pins assigned to someone. */
+export type ChatPinNoticeKind = 'removed' | 'released' | 'request-ended' | 'assigned';
 
 /**
  * The record of one pin removed (#1036): one row for each removal, whoever it is told to, never a message's text. The server tells everyone who can read `thread` (a channel's members) except the
@@ -943,6 +969,7 @@ export interface ChatPin {
  */
 export interface ChatPinNotice {
   id: number;
+  kind: ChatPinNoticeKind;
   thread: string;
   messageId: string;
   byId: number | null;
@@ -962,25 +989,61 @@ export interface ChatPinNoticeInput {
   at: number;
 }
 
+/** A notice of a pin that names its people (#1515): one row for each person, of a kind, about a message in a thread, with who did it. */
+export interface ChatPinTell {
+  kind: Exclude<ChatPinNoticeKind, 'removed'>;
+  thread: string;
+  messageId: string;
+  by: ChatPinActor;
+  byAdmin: boolean;
+  personIds: number[];
+  at: number;
+}
+
 /**
  * The pins of Chat (#1036) in `chat_pins`, and the notices of a pin removed in `chat_pin_notices` with `chat_pin_notice_acks`. One table for every audience, keyed by the message id, which is unique across the
  * audiences. The store never reads a message: who may pin, unpin or see a pin is the server's to check first, against the audience's own store. A pinned message is kept by every retention sweep and by Remove
  * all messages, and cannot be deleted by its author (`pinned`); removing a conversation, a channel, a group channel or a Direct Message removes its pins in the same step.
  */
 export interface ChatPinsApi {
-  /** Pins a message in `thread`. `pinned` is false when it is already pinned, and `pin` is then the pin that stands. Throws for an empty thread or message id, an id over `ID_MAX`, or a time that is not a whole number. */
-  pin(thread: string, messageId: string, by: ChatPinActor, at: number): Promise<{ pinned: boolean; pin: ChatPin }>;
-  /** Removes the pin of a message, with the notice of its removal written in the same transaction when one is given. Null when the message is not pinned (and nothing is written). */
-  unpin(messageId: string, notice?: ChatPinNoticeInput | null): Promise<{ pin: ChatPin; notice: ChatPinNotice | null } | null>;
+  /**
+   * Pins a message in `thread`, tied to the memory or request it made (`link`, #1515). `pinned` is false when it is already pinned, and `pin` is then the pin that stands. Throws for an empty thread or message id, an id over
+   * `ID_MAX`, or a time that is not a whole number.
+   */
+  pin(thread: string, messageId: string, by: ChatPinActor, at: number, link?: ChatPinLink): Promise<{ pinned: boolean; pin: ChatPin }>;
+  /**
+   * Removes the pin of a message, with the notice of its removal written in the same transaction when one is given. Null when the message is not pinned (and nothing is written). The message gets a fresh retention period
+   * from `at` (the notice's time, or `unpinnedAt` when there is no notice, #1515): a retention sweep keeps it until that period ends.
+   */
+  unpin(messageId: string, notice?: ChatPinNoticeInput | null, unpinnedAt?: number): Promise<{ pin: ChatPin; notice: ChatPinNotice | null } | null>;
   get(messageId: string): Promise<ChatPin | null>;
+  /** The pin that waits on a request (#1515), or null. */
+  byRequest(requestId: string): Promise<ChatPin | null>;
+  /** Ties a pin to its memory or its request instead (an approved request, #1515). False when the message is not pinned. */
+  link(messageId: string, link: { memoryId: string | null; requestId: string | null }): Promise<boolean>;
+  /** The pins a person placed (#1515), oldest first (time, then the earlier pin), at most 500. */
+  heldBy(personId: number): Promise<ChatPin[]>;
+  /** Everyone who has placed a pin that stands (#1515): their id, the name on their newest pin and how many they hold, by id, at most 1000. The Admin finds the pins of people who left in it. */
+  pinners(): Promise<{ personId: number; name: string; pins: number }[]>;
+  /** Moves these pins to another person (an Admin's assignment of a departed person's pins, #1515), no longer shared: the share was the first pinner's, and the conversation's members stop reading the memory. Returns how many moved. */
+  reassign(messageIds: readonly string[], to: ChatPinActor): Promise<number>;
+  /** Writes one notice for each person named, in one transaction (#1515). Returns their ids. */
+  tell(t: ChatPinTell): Promise<number[]>;
+  /**
+   * The pins whose messages went with their conversation, channel or person and that held a memory or a request (#1515), by message id, at most `limit`: what the server releases and tells the pinner of. A pin with
+   * neither goes with its message and is not kept.
+   */
+  releases(limit: number): Promise<ChatPinRelease[]>;
+  /** Forgets these releases once they are done. Returns how many. */
+  clearReleases(messageIds: readonly string[]): Promise<number>;
+  /** Forgets the unpins made before `olderThan`, which no retention period reaches any more. Returns how many. */
+  purgeUnpins(olderThan: number): Promise<number>;
   /** Which of these messages are pinned, in the order asked and once each; batched, so the statements do not grow past one for each 500 ids. */
   isPinnedMany(messageIds: readonly string[]): Promise<string[]>;
   /** The newest pins of a thread (the strip), newest first: `pinnedAt`, then the later pin first. `limit` is held to 1 to 100. */
   forThread(thread: string, limit: number): Promise<ChatPin[]>;
   /** One page of a thread's pins in the same order, with how many it has. `limit` is held to 1 to 100 and `offset` to 0 or more. */
   pageFor(thread: string, page: { offset: number; limit: number }): Promise<{ rows: ChatPin[]; total: number }>;
-  /** Removes every pin of a thread, with no notice. Returns how many. */
-  removeThread(thread: string): Promise<number>;
   /**
    * The notices the person has not acknowledged, written at `since` or later, newest first (time, then id), at most 200: those of the threads given (the ones the person can read now, which the server works out)
    * and those that name the person, never one the person removed themself.
@@ -1575,6 +1638,31 @@ export interface BrainStore {
    * A person's own trash has none.
    */
   trashMemory(id: string, by: BrainActor, now: number, version?: string, reason?: string): Promise<MemoryRow>;
+  /**
+   * A chat pin holds a memory from now on (#1515, SPEC 13.2): the memory a request from a pin made, once it is approved. It records where it came from and the message whose pin holds it, so it is not trashed or deleted
+   * until the pin goes. Rejects with `not-found` for a memory that is not active or flagged, and `pinned` when another message's pin holds it.
+   */
+  attachPin(id: string, source: ChatSource, now: number): Promise<MemoryRow>;
+  /**
+   * The pin of `messageId` no longer holds the memory (#1515): it may be trashed and deleted again, and the sharing with a Direct Message ends. Where it came from stays. A memory another pin holds, or none, changes
+   * nothing. Rejects with `not-found` for a tombstone.
+   */
+  unpinMemory(id: string, messageId: string, now: number): Promise<MemoryRow>;
+  /**
+   * The chat of the pin that held the memory was removed (#1515): the pin is gone, the memory stays as it is, its source is marked "chat removed" at `now` and the sharing ends. Marking it again changes nothing. Rejects
+   * with `not-found` for a tombstone.
+   */
+  releaseChatSource(id: string, now: number): Promise<MemoryRow>;
+  /**
+   * An Admin gives a departed person's pinned personal memory to another person (#1515): it becomes that person's. Only a personal memory a pin holds is given. Rejects with `not-found` for a memory that is not active,
+   * flagged or trashed, and `invalid` for a project memory or one no pin holds.
+   */
+  assignMemory(id: string, toPersonId: number, now: number): Promise<MemoryRow>;
+  /**
+   * How much a memory holds besides its text (#1515): its versions, the resources and references of its current version, and its links. Counts only, never any text, for the dialog that asks whether an unpin keeps the
+   * memory. Undefined for no memory or a tombstone.
+   */
+  relatedCounts(memoryId: string): Promise<{ versions: number; resources: number; links: number; references: number } | undefined>;
   /** Records that an active or flagged memory was confirmed to be still true, by whom and when (SPEC 13.2). It is not a change: no version, change id or `updatedAt`. Rejects with `not-found` for any other memory. */
   markChecked(id: string, by: BrainActor, now: number): Promise<MemoryRow>;
   /** Brings a trashed memory back, to the state it had, within the trash window. Rejects with `not-found` after it. */

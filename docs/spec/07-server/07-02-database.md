@@ -381,6 +381,23 @@ CREATE INDEX chat_pin_notices_thread ON chat_pin_notices(thread, created_at);
 CREATE INDEX chat_pin_notices_person ON chat_pin_notices(person_id, created_at);
 CREATE INDEX chat_pin_notices_created ON chat_pin_notices(created_at);
 CREATE TABLE chat_pin_notice_acks (notice_id INTEGER NOT NULL, person_id INTEGER NOT NULL, acknowledged_at INTEGER NOT NULL, PRIMARY KEY (notice_id, person_id));
+-- 88 (#1515, PostgreSQL and MariaDB step 63): a pin makes a memory. Every new column is NULL or its default for a row that exists, so no row is rewritten. See "Chat pins (#1036)" below
+ALTER TABLE chat_pins ADD COLUMN memory_id TEXT;
+ALTER TABLE chat_pins ADD COLUMN request_id TEXT;
+ALTER TABLE chat_pins ADD COLUMN shared INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX chat_pins_request ON chat_pins(request_id);
+CREATE INDEX chat_pins_person ON chat_pins(pinned_by_id, pinned_at, seq);
+ALTER TABLE chat_pin_notices ADD COLUMN kind TEXT NOT NULL DEFAULT 'removed';
+CREATE TABLE chat_unpins (message_id TEXT PRIMARY KEY, unpinned_at INTEGER NOT NULL);
+CREATE INDEX chat_unpins_at ON chat_unpins(unpinned_at);
+CREATE TABLE chat_pin_releases (message_id TEXT PRIMARY KEY, thread TEXT NOT NULL, memory_id TEXT, request_id TEXT, pinned_by_id INTEGER, pinned_by_name TEXT NOT NULL);
+ALTER TABLE brain_memories ADD COLUMN source_message TEXT;
+ALTER TABLE brain_memories ADD COLUMN source_thread TEXT;
+ALTER TABLE brain_memories ADD COLUMN source_at INTEGER;
+ALTER TABLE brain_memories ADD COLUMN source_removed_at INTEGER;
+ALTER TABLE brain_memories ADD COLUMN pin_message TEXT;
+ALTER TABLE brain_memories ADD COLUMN share_thread TEXT;
+CREATE INDEX brain_memories_share ON brain_memories(share_thread);
 -- 26 (#890): open requests are listed oldest first, with an insertion number as peer messages have (migration 25)
 ALTER TABLE peer_requests ADD COLUMN seq INTEGER;              -- existing rows numbered by time, then id
 CREATE INDEX peer_requests_seq ON peer_requests(created_at, seq);
@@ -657,11 +674,12 @@ A pin marks one message of any Chat audience ([DECISIONS 91](../../decisions/91-
 
 - **`chat_pins`** is one row for each pinned message, keyed by the message id, which is unique across the audiences, so one table serves General, the public channels, My group, the group channels, the conversations of people and the Direct Messages. `thread` is the read-state key of its conversation (`public`, `public:<name>`, `group:<id>`, `gch:<id>`, `convo:<id>` or `dm:<a>|<b>`). `pinned_by_id` is the person's id (bound by id, never by name) and `pinned_by_name` the name as it was then; `seq` is the insertion number (`MAX(seq) + 1`), so two pins made at one time list in the same order on every database (newest `pinned_at` first, then the later `seq`).
 - **The store never reads a message.** Who may pin, unpin or see a pin is checked by the server first, against the audience's own store, so a pin route of one audience cannot answer about another's message.
-- **What a pin keeps.** A pinned message is skipped by every age sweep of Chat (General, the public channels, every group, every group channel, the conversations of people, and the messages of a link past the Admin's period) and by **Remove all messages**, which leaves the pinned messages with their pins. Its author cannot delete it (`409` `pinned`, "This message is pinned. Unpin it before you delete it.") and can still edit it. Once unpinned, it is measured from its own date again.
+- **What a pin keeps.** A pinned message is skipped by every age sweep of Chat (General, the public channels, every group, every group channel, the conversations of people, and the messages of a link past the Admin's period) and by **Remove all messages**, which leaves the pinned messages with their pins. Its author cannot delete it (`409` `pinned`, "This message is pinned, so it is a memory and cannot be removed. Unpin it first.") and can still edit it. Once unpinned, it gets a fresh retention period counted from the unpin (#1515): `chat_unpins` holds when each message was last unpinned, every age sweep keeps a message unpinned after its cutoff, and the hourly run drops a record older than 400 days, longer than any period counts.
 - **What removes a pin.** An unpin. Removing a public channel, deleting a conversation or a Direct Message, the last person leaving a conversation (or being deleted from it), and the hidden Direct Message sweep ([7.5](07-05-lifecycle-timers.md)) remove the messages and their pins in the same step. Removing a public channel also removes the notices of its pins.
 - **`chat_pin_notices`** is one row for each pin removed that someone is told of, written in the same transaction as the unpin: the thread and message, who removed it (`by_id`, `by_name`), `by_admin`, and `person_id`, the person named (the pinner, when an Admin removed someone else's pin; NULL otherwise). It never holds a message's text. A shared conversation (a channel, a group channel, a conversation of people) is told through one row, not one for each reader: the server works out who can read the thread when it lists a person's notices, and the person named is shown it wherever it was. A person's own unpin in their own My group or Direct Message writes no row.
 - **`chat_pin_notice_acks`** is each person's acknowledgement of a notice, `(notice_id, person_id)`. A notice is listed for 7 days, and the hourly run deletes the older ones with their acknowledgements.
 - **No foreign key.** A pin and a notice name people by id, which is never reused, and outlive them as the messages do.
+- **The memory a pin holds (#1515, [13.2](../13-the-brain/13-02-the-memory.md#132-a-memory-made-from-a-pin)).** `chat_pins.memory_id` is the memory the pin made, `request_id` the request it waits on (a channel pin to a project its pinner does not maintain), and `shared` whether the conversation's members read it. On the memory, `brain_memories.pin_message` is the message whose pin holds it (NULL when nothing pins it, so it may be trashed and purged again), `share_thread` the conversation whose members read it, and `source_message`, `source_thread`, `source_at` and `source_removed_at` where it came from and when its chat went. `chat_pin_notices.kind` says what a notice is about: `removed`, `released`, `request-ended` or `assigned`. A removal that drops pins holding a memory or a request first writes each to `chat_pin_releases`, in the same step; the hourly run marks each memory chat removed, tells its pinner and deletes the row.
 - **The reporter callout** for a pin an Admin removed is a stop of kind `pin_removed` on the person's `act:<id>` record (`chat_admin_reads` and `chat_admin_owed`, #1328), recorded before the pin is removed, so it is owed until they have seen it, as the other stops are.
 
 ## Group channels (#1391)

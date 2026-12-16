@@ -61,6 +61,7 @@ A review of spec section 13 and the code on 2026-11-29 also found ways around th
 - **An Admin who is a member of a project is a maintainer of it.** Reading and changing its memories raises no read notice, and is logged like any maintainer's act.
 - **An Admin who is not a member** cannot add or update. If they read a project memory, the project's memory log, or a session that was shown one, the maintainers are told. They can delete or purge for security, and the maintainers are told. With no maintainer, the members and the other Admins are told.
 - **Personal memories are unchanged:** an Admin reads and deletes, never edits, and the person is told every time.
+- **What a Chat pin holds is content** (#1647, decided by the maintainer on 2026-12-15): its pinner, whether it holds a memory or waits on a request, the project it names and whether it is shared. An Admin who is not the pinner reads it only as a member of the pin's conversation, or inside a live Admin read of that conversation, which already told its people and is noted again (the console notice, the `podium-reporter` callout, the record line and the Admin log, never text). Outside both, the Admin gets nothing, not even that the message is pinned. An Admin told of an assignment of pins in a conversation they do not read is not told where the pins are.
 
 ### Who looked
 

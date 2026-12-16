@@ -28,7 +28,7 @@ export function chatPinCases(o: Openers): void {
       const second = await chat.public.post('general', input('the fix'));
       const third = await chat.public.post('general', input('the follow-up'));
       const pinned = await rec('pin', p.pin('public', first.id, ED, T0 + 10));
-      expect(pinned).toEqual({ pinned: true, pin: { messageId: first.id, thread: 'public', pinnedById: ED.id, pinnedByName: 'Ed', pinnedAt: T0 + 10 } });
+      expect(pinned).toEqual({ pinned: true, pin: { messageId: first.id, thread: 'public', pinnedById: ED.id, pinnedByName: 'Ed', pinnedAt: T0 + 10, memoryId: null, requestId: null, shared: false } });
       // A second pin of the same message changes nothing: the first pin stands.
       const again = await rec('pin again, by someone else', p.pin('public', first.id, EVE, T0 + 20));
       expect(again).toEqual({ pinned: false, pin: pinned.pin });
@@ -52,11 +52,11 @@ export function chatPinCases(o: Openers): void {
       expect(await rec('which are pinned (none asked)', p.isPinnedMany([]))).toEqual([]);
 
       // The pinner removes their own pin, telling no one: no notice is written.
-      expect(await rec('unpin, no notice', p.unpin(third.id))).toEqual({ pin: { messageId: third.id, thread: 'public', pinnedById: null, pinnedByName: 'admin', pinnedAt: T0 + 5 }, notice: null });
+      expect(await rec('unpin, no notice', p.unpin(third.id))).toEqual({ pin: { messageId: third.id, thread: 'public', pinnedById: null, pinnedByName: 'admin', pinnedAt: T0 + 5, memoryId: null, requestId: null, shared: false }, notice: null });
       expect(await rec('unpin again', p.unpin(third.id))).toBeNull();
       // An Admin removes Ed's pin: one notice, which names Ed and the Admin. Eve removes her own channel pin: one notice for the channel.
       const byAdmin = await rec('an Admin unpins Ed\'s pin', p.unpin(first.id, { by: ROOT, byAdmin: true, personId: ED.id, at: T0 + 100 }));
-      expect(byAdmin?.notice).toEqual({ id: 1, thread: 'public', messageId: first.id, byId: ROOT.id, byName: 'Root', byAdmin: true, personId: ED.id, createdAt: T0 + 100 });
+      expect(byAdmin?.notice).toEqual({ id: 1, kind: 'removed', thread: 'public', messageId: first.id, byId: ROOT.id, byName: 'Root', byAdmin: true, personId: ED.id, createdAt: T0 + 100 });
       const byEve = await rec('Eve unpins her own channel pin', p.unpin(second.id, { by: EVE, byAdmin: false, personId: null, at: T0 + 100 }));
       expect(byEve?.notice).toMatchObject({ id: 2, byAdmin: false, personId: null });
       expect(await rec('unpin with a notice, not pinned', p.unpin(second.id, { by: EVE, byAdmin: false, personId: null, at: T0 + 100 }))).toBeNull();
@@ -77,13 +77,6 @@ export function chatPinCases(o: Openers): void {
       expect(await rec('purge notices (none older)', p.purgeNotices(T0 + 100))).toBe(0);
       expect(await rec('purge notices', p.purgeNotices(T0 + 101))).toBe(2);
       expect(await rec('owed after the purge', p.noticesOwed(EVE.id, ['public'], T0))).toEqual([]);
-
-      // A thread's pins go together, with no notice.
-      await p.pin('group:11', 'grp_a', ED, T0);
-      await p.pin('group:11', 'grp_b', ED, T0 + 1);
-      await p.pin('group:12', 'grp_c', EVE, T0);
-      expect(await rec('remove a thread\'s pins', p.removeThread('group:11'))).toBe(2);
-      expect(ids(await rec('the other thread keeps its pin', p.forThread('group:12', 10)))).toEqual(['grp_c']);
     });
     expect(t.get('pin with no thread')).toEqual({ threw: 'A pin needs a thread' });
     expect(t.get('pin at a time that is not whole')).toEqual({ threw: 'A time must be a whole number' });
@@ -94,7 +87,7 @@ export function chatPinCases(o: Openers): void {
     await p.pin('public', 'pub_x', ED, T0);
     const unpin = await counted(() => p.unpin('pub_x', { by: ROOT, byAdmin: true, personId: ED.id, at: T0 + 1 }));
     expect(unpin.value?.notice?.id).toBe(1);
-    expect(unpin.statements).toBeLessThanOrEqual(4);
+    expect(unpin.statements).toBeLessThanOrEqual(5);
     const threads = Array.from({ length: 1200 }, (_, i) => `convo:cnv_${i}`).concat('public');
     const read = await counted(() => p.noticesOwed(EVE.id, threads, T0));
     expect(noticeIds(read.value)).toEqual([1]);

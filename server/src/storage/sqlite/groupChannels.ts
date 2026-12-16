@@ -3,7 +3,7 @@
 // `person_groups` and `people.revoked_at` each time a channel is read or written, and an archived channel is not found by anyone.
 import type { DatabaseSync, StatementSync } from 'node:sqlite';
 import { pageSize } from '../peerText.js';
-import { NOT_PINNED, isPinned } from './chatPins.js';
+import { NOT_KEPT, isPinned } from './chatPins.js';
 import { checkAuthorKind, heldLikes, holdsHeld, mentionLike, mentionsOf, newChannelId, refuseChange, toChannelMessage, withMentionState, type DbChannelRow } from '../chatRows.js';
 import {
   CHANNEL_LINE_ACTIONS, GCH_COLS, NOT_FOUND, authorOf, copyLike, decodePlace, firstCopy, linesBefore, mentionedSince, mergePage, messagesBefore, toGroupChannel, toGroupChannelAgent,
@@ -195,12 +195,12 @@ export class GroupChannels {
   }
 
   purge(olderThan: number): number {
-    // The cutoff is given twice: for the message's time, and for the last unarchive of its channel (#1494).
+    // The cutoff is given three times: for the message's time, for an unpin that started a fresh period (#1515), and for the last unarchive of its channel (#1494).
     return Number(
       this.stmt(
-        `DELETE FROM gchannel_messages WHERE created_at < ? AND ${NOT_PINNED}
+        `DELETE FROM gchannel_messages WHERE created_at < ? AND ${NOT_KEPT}
          AND channel_id IN (SELECT id FROM gchannels WHERE archived_at IS NULL AND (unarchived_at IS NULL OR unarchived_at <= ?))`,
-      ).run(olderThan, olderThan).changes,
+      ).run(olderThan, olderThan, olderThan).changes,
     );
   }
 }

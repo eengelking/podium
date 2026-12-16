@@ -83,7 +83,11 @@ export const ADMIN_READS: AdminReadEntry[] = [
     'fleet/chatPins.test.ts',
     'lets an Admin who is not in a conversation read its pins only inside a live read, and notes the read for its people with no text',
   ], 'fleet/chatPins.ts'),
-  told({ call: 'pins.strip', files: ['fleet/chatChannelRoutes.ts', 'fleet/chatGroupChannelRoutes.ts', 'fleet/chatConversationRoutes.ts', 'fleet/chatDmRoutes.ts'], what: 'the newest pins of a conversation in Chat with their messages, for the strip at its top (#1036), under the same rules as the Pinned list' }, 'reads.note', [
+  told({ call: 'memories.info', files: ['fleet/chatPinMemoryRoutes.ts'], what: "what a Chat pin holds, for the unpin dialog (#1515): its pinner, whether it holds a memory or a request, the project by name, whether it is shared, and for the pinner the counts; never any text. It is content (#1647): an Admin who is not the pinner is answered as a member of the pin's conversation, or inside the live read that already told its people, which it notes again, and is refused with no details otherwise" }, 'reads.note', [
+    'fleet/chatPins.test.ts',
+    'answers what a pin holds to its pinner and an Admin who reads the conversation, gives nothing to an Admin outside it, and notes the read of an Admin inside a live read (#1647)',
+  ], 'fleet/chatPins.ts'),
+  told({ call: 'pins.strip',files: ['fleet/chatChannelRoutes.ts', 'fleet/chatGroupChannelRoutes.ts', 'fleet/chatConversationRoutes.ts', 'fleet/chatDmRoutes.ts'], what: 'the newest pins of a conversation in Chat with their messages, for the strip at its top (#1036), under the same rules as the Pinned list' }, 'reads.note', [
     'fleet/chatPins.test.ts',
     'lets an Admin who is not in a conversation read its pins only inside a live read, and notes the read for its people with no text',
   ], 'fleet/chatPins.ts'),
