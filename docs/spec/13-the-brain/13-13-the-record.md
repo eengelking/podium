@@ -14,7 +14,7 @@ Every touch of a memory writes one entry: create, change, request, approval, rej
 pin (`pin`), its unpin (`unpin`), its release when the chat goes (`pin-release`) and an Admin's assignment of it (`pin-assign`, #1515), and full
 open, **one entry per memory search**, and **one entry per session for what was loaded at its start**. An entry has the person, the
 agent, the time, the memory and the act, **never the text**. A search is one entry whatever it returned: it names no memory, lists the ids
-it returned and never the query or a filter, and is written for a search that found nothing too. The ids are shown in the log of the
+it returned and never the query or a filter, and is written for a search that found nothing too. The one exception is an Admin's search of a project's memories (#1587): its entry has no person who owns it, so no person's own log shows it, and it holds the words searched for (at most 200 characters, checked for a secret first), which only the project's maintainers and an Admin who is a member of the project read in the project's log. The ids are shown in the log of the
 person who searched, who may read every one of them. A project's log shows how many a search returned and not
 which, as it does for a session's load. A session load and a search name no one memory, so they last as long as a tombstone is kept.
 
@@ -40,7 +40,7 @@ A prompt is still a prompt: where an Admin can read a person's prompts today, th
 
 ## 13.13 An Admin's reads, deletes and purges of memories
 
-Built in #1403. An Admin's read of a person's own memories is recorded before it is answered, on the person's `pmr:` thread, and the person is told in the console (Critical while it is live, Info after, which they may close) and in each live reporter session, or from the record when none is live. An Admin's delete or purge of a memory is kept with its words on the `mact:` thread of each person told, and is Critical until that person closes it. A project's memories read by an Admin who is not a member tell the maintainers the same way. The Admin log and **Memory record** list each one with who, whose, when and the reason, and never any text.
+Built in #1403. An Admin's read of a person's own memories is recorded before it is answered, on the person's `pmr:` thread, and the person is told in the console (Critical while it is live, Info after, which they may close) and in each live reporter session, or from the record when none is live. An Admin's delete or purge of a memory is kept with its words on the `mact:` thread of each person told, and is Critical until that person closes it. A project's memories read by an Admin who is not a member tell the maintainers the same way. So does an Admin's search of them (#1587), and there the notice, the Admin log line of the Admin who searched, and the project's log hold the words searched for: the notice reads "Dana (an Admin, not a member) is searching shop’s memories for “deploy”". The Memory record and the Admin log as another Admin reads it say that a search was made and by whom, and not for what. The Admin log and **Memory record** list each one with who, whose, when and the reason, and never any text.
 
 ## 13.13 Access changes
 

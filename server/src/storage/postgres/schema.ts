@@ -1341,6 +1341,13 @@ ALTER TABLE brain_memories ADD COLUMN share_thread TXT;
 CREATE INDEX brain_memories_share ON brain_memories(share_thread);
 `),
   },
+  {
+    version: 64,
+    // An Admin's search of a project's memories keeps the words searched for (#1587, SPEC 13.3 and 13.13, DECISIONS 82): `brain_log.query_text`, NULL for every entry that exists. See SQLite migration 89.
+    sql: typed(`
+ALTER TABLE brain_log ADD COLUMN query_text TXT;
+`),
+  },
 ];
 
 export const ACTIVITY_STEPS: Step[] = [

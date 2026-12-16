@@ -350,6 +350,104 @@ describe("an Admin's read of a person's memories", () => {
   });
 });
 
+describe("an Admin's search of a project's memories (#1587)", () => {
+  /** A project that holds a memory a search finds by its description and its tag, over the one 'shared deploy' (whose body holds words no Admin reads). */
+  const searchable = async () => {
+    const w = await setup();
+    await w.storage.brain.createMemory({ kind: 'project', projectId: w.shop.id, content: text('release train', 'project', { description: 'how deploys ship', tags: ['ops'] }), author: AGENT }, NOW + 5);
+    await w.fleet.brainSearch.start();
+    return w;
+  };
+  const url = (w: World) => `${A}/projects/${w.shop.id}/memories`;
+  const names = (body: { rows: { name: string }[] }): string[] => body.rows.map((r) => r.name).sort((a, b) => a.localeCompare(b));
+
+  it('tells the maintainers what an Admin who is not a member searched a project for, and logs it for a member', async () => {
+    const w = await searchable();
+    // A non-member Admin: the confirmation first, and nothing is told, searched or logged before it.
+    expect((await w.admin.dana.get(`${url(w)}?q=deploy`)).body).toMatchObject({ code: 'confirm' });
+    expect((await w.fleet.projectReads.readsOf(w.kim.person.id)).live).toEqual([]);
+    expect((await w.logged()).filter((l) => l[0] === 'project_memory_read')).toEqual([]);
+    // Then the search finds a memory by a word in its name, description or tag, ranked by the index, with no body, and never a person's own memory.
+    const got = await w.admin.dana.get(`${url(w)}?q=deploy&confirm=1`);
+    expect(got.status).toBe(200);
+    expect(got.body).toMatchObject({ ok: true, sort: 'relevance', member: false, search: { q: 'deploy', more: false }, told: { names: ['Kim', 'Rita'] } });
+    expect(names(got.body)).toEqual(['release train', 'shared deploy']);
+    expect(got.body.rows[0].weight).toBeUndefined();
+    noText(got.body);
+    expect(JSON.stringify(got.body)).not.toContain(NAME);
+    expect(names((await w.admin.dana.get(`${url(w)}?q=%23ops&confirm=1`)).body)).toEqual(['release train']);
+    // A word only the body holds finds nothing: an Admin does not read the text.
+    expect((await w.admin.dana.get(`${url(w)}?q=hunter2&confirm=1`)).body).toMatchObject({ total: 0, rows: [] });
+    // The maintainers are told what was searched for, in the console and in their reporter session; a member who is not one is not.
+    const kim = (await w.fleet.projectReads.readsOf(w.kim.person.id)).live.map((r) => r.text);
+    expect(kim).toContain('Dana (an Admin, not a member) is searching shop’s memories for “deploy”.');
+    expect(kim).toContain('Dana (an Admin, not a member) is searching shop’s memories for “#ops”.');
+    expect(await w.sessionOf('Kim', w.kim.token, 'sess-kim')).toContain('Dana (an Admin, not a member) is searching shop’s memories for “deploy”.');
+    expect((await w.fleet.projectReads.readsOf(w.ed.person.id)).live).toEqual([]);
+    expect(JSON.stringify(await feed(w, 'ed'))).not.toContain('deploy”');
+    expect((await w.sessionOf('Ed', w.ed.token, 'sess-ed')).join(' ')).not.toContain('deploy”');
+    // The Admin log holds the words, once for each search.
+    expect((await w.logged()).filter((l) => l[0] === 'project_memory_search').map((l) => l[1])).toEqual([
+      'Dana searched shop’s memories for “deploy”, not being a member',
+      'Dana searched shop’s memories for “#ops”, not being a member',
+      'Dana searched shop’s memories for “hunter2”, not being a member',
+    ]);
+    // The project's memory log holds who, the project, when, how many and the words, and no person's own log holds them.
+    await w.fleet.memoryLog.flush();
+    const rows = (await w.storage.brain.projectLog(w.shop.id)).rows.filter((e) => e.act === 'search');
+    expect(rows.map((e) => [e.query, e.loaded?.length, e.ownerId, e.personId, e.projectId]).sort((a, b) => String(a[0]).localeCompare(String(b[0])))).toEqual([
+      ['#ops', 1, null, w.dana.person.id, w.shop.id], ['deploy', 2, null, w.dana.person.id, w.shop.id], ['hunter2', 0, null, w.dana.person.id, w.shop.id],
+    ]);
+    expect((await w.storage.brain.personLog(w.dana.person.id)).rows.filter((e) => e.query !== undefined)).toEqual([]);
+    // A member Admin acts as a maintainer: no confirmation, no notice, the same lines with the words and the weight.
+    const before = (await w.fleet.projectReads.readsOf(w.kim.person.id)).live.length;
+    const member = await w.admin.rita.get(`${url(w)}?q=deploy`);
+    expect(member.body).toMatchObject({ ok: true, member: true, total: 2 });
+    expect(member.body.rows[0].weight).toEqual(expect.any(Number));
+    expect((await w.fleet.projectReads.readsOf(w.kim.person.id)).live).toHaveLength(before);
+    expect((await w.logged()).filter((l) => l[0] === 'project_memory_search').map((l) => l[1])).toContain('Rita searched shop’s memories for “deploy”, as a maintainer');
+    // The words are in the project's log for a maintainer and an Admin who is a member, and an Admin who is not one sees that a search was made and not what for.
+    const logUrl = `${A}/projects/${w.shop.id}/log`;
+    const asMember = (await w.admin.rita.get(logUrl)).body as { entries: { act: string; query?: string }[] };
+    expect(asMember.entries.filter((e) => e.act === 'search').map((e) => e.query).sort((a, b) => String(a).localeCompare(String(b)))).toEqual(['#ops', 'deploy', 'deploy', 'hunter2']);
+    const outsider = (await w.admin.dana.get(`${logUrl}?confirm=1`)).body as { entries: { act: string; query?: string }[] };
+    expect(outsider.entries.filter((e) => e.act === 'search')).toHaveLength(4);
+    expect(JSON.stringify(outsider)).not.toContain('hunter2');
+    expect(outsider.entries.every((e) => e.query === undefined)).toBe(true);
+    // The record every Admin reads says that a search was made and by whom, and not what for; the Admin log shows the words to the Admin who searched and not to another.
+    const record = JSON.stringify((await w.admin.rita.get(`${A}/record`)).body);
+    expect(record).toContain('Dana (an Admin, not a member) searched shop’s memories"');
+    expect(record).not.toContain('deploy”');
+    const logOf = async (a: keyof World['admin']) => ((await w.admin[a].get('/api/admin/log?pageSize=100')).body.rows as { kind: string; detail: string }[]).filter((r) => r.kind === 'project_memory_search').map((r) => r.detail);
+    expect(await logOf('dana')).toContain('Dana searched shop’s memories for “deploy”, not being a member');
+    const others = await logOf('rita');
+    expect(others).toContain('Dana searched shop’s memories, not being a member');
+    expect(others).toContain('Rita searched shop’s memories for “deploy”, as a maintainer');
+    expect(others.join(' ')).not.toContain('Dana searched shop’s memories for');
+  });
+
+  it('finds a tag typed in capitals, because a memory keeps its tags in lower case', async () => {
+    const w = await searchable();
+    expect(names((await w.admin.dana.get(`${url(w)}?q=%23OPS&confirm=1`)).body)).toEqual(['release train']);
+  });
+
+  it('refuses the admin secret, words that look like a secret, long words and a control character, before anything is told or logged', async () => {
+    const w = await searchable();
+    expect((await w.admin.secret.get(`${url(w)}?q=deploy&confirm=1`)).body).toMatchObject({ code: 'admin-read-needs-notice' });
+    const key = encodeURIComponent(`AKIA${'Q3EGWXLZ7P2NRTVB'}`);
+    expect((await w.admin.dana.get(`${url(w)}?q=${key}&confirm=1`)).body).toMatchObject({ code: 'secret-found' });
+    expect((await w.admin.dana.get(`${url(w)}?q=${'a'.repeat(101)}&confirm=1`)).status).toBe(400);
+    expect((await w.admin.dana.get(`${url(w)}?q=a%01b&confirm=1`)).status).toBe(400);
+    expect((await w.admin.dana.get(`${url(w)}?q=%23a%20%23b%20%23c%20%23d%20%23e%20%23f&confirm=1`)).status).toBe(400);
+    expect((await w.fleet.projectReads.readsOf(w.kim.person.id)).live).toEqual([]);
+    expect((await w.logged()).filter((l) => l[0].startsWith('project_memory_'))).toEqual([]);
+    await w.fleet.memoryLog.flush();
+    expect((await w.storage.brain.projectLog(w.shop.id)).rows.filter((e) => e.act === 'search')).toEqual([]);
+    // Blank words are no search at all: the list, as it was.
+    expect((await w.admin.dana.get(`${url(w)}?q=%20%20&confirm=1`)).body).toMatchObject({ sort: 'changed' });
+  });
+});
+
 describe('a project with no maintainer', () => {
   it('tells its members and the other Admins, and says so in the confirmation, the Admin log and the record', async () => {
     const w = await setup();

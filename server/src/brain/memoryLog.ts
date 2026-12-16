@@ -133,8 +133,9 @@ export type AuditedBrain = Pick<BrainStore, Of<'logged'> | Of<'metadata'>> & {
   /**
    * The one entry of a memory search: the ids it returned (the page, at most `LOG_LOADED_MAX`), never the query, a filter or any text. It is written for every search, with no hits too. `ownerId` is the searcher,
    * whose own log holds the ids (a personal memory is only ever returned to its owner); a project's log gets the count and no ids. `Fleet.searchBrain` is the one door a route searches through.
+   * An Admin's search of a project's memories (#1587) has no owner, so no person's own log shows it, and `query` is the words searched for: the one entry of the log that holds any, for the project's maintainers.
    */
-  searched(a: { sessionId: string | null; ownerId: number; projectId: number | null; returned: string[]; shown: ShownItem[]; now: number }): void;
+  searched(a: { sessionId: string | null; ownerId: number | null; projectId: number | null; returned: string[]; shown: ShownItem[]; now: number; query?: string }): void;
   /**
    * A save that keeps what it does not name (#1398): `build` is given the current version to make the save from, and what it returns is saved. One touch, so one `change` entry and no `open`:
    * the current text is for building the save and is never answered to anyone. A `build` that throws saves and records nothing.
@@ -396,8 +397,8 @@ function entryOf(who: Toucher, act: MemoryAct, t: number, memory: { id: string |
 }
 
 /** The entry of a `session-load` or a `search`: it names no one memory, and lists the ids in `loaded`. */
-function unscoped(who: Toucher, act: 'session-load' | 'search', t: number, ownerId: number, projectId: number | null, sessionId: string | null, ids: string[]): NewLogEntry {
-  return { t, act, memoryId: null, ownerId, projectId, personId: who.personId, agentId: who.agent?.id ?? null, agentName: who.agent?.name ?? null, sessionId, loaded: ids.slice(0, LOG_LOADED_MAX) };
+function unscoped(who: Toucher, act: 'session-load' | 'search', t: number, ownerId: number | null, projectId: number | null, sessionId: string | null, ids: string[], query?: string): NewLogEntry {
+  return { t, act, memoryId: null, ownerId, projectId, personId: who.personId, agentId: who.agent?.id ?? null, agentName: who.agent?.name ?? null, sessionId, loaded: ids.slice(0, LOG_LOADED_MAX), ...(query === undefined ? {} : { query }) };
 }
 
 /**
@@ -658,7 +659,7 @@ export function auditedBrain(store: BrainStore, log: MemoryLog, who: Toucher): A
       noteShown(a.sessionId, a.now, a.shown);
     },
     searched: (a) => {
-      log.note(unscoped(who, 'search', a.now, a.ownerId, a.projectId, a.sessionId, a.returned));
+      log.note(unscoped(who, 'search', a.now, a.ownerId, a.projectId, a.sessionId, a.returned, a.query));
       if (a.sessionId !== null) noteShown(a.sessionId, a.now, a.shown);
     },
     async requestsWithText(ids) {

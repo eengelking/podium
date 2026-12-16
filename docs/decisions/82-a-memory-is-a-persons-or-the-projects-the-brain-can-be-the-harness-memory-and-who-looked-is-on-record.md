@@ -14,6 +14,8 @@ order: 82
 
 *Amended by #1427: a memory search is a touch too, written as one `search` entry with the ids it returned and never the query (SPEC 13.13).*
 
+*Amended by #1587 (maintainer, 2026-12-15): an Admin's search of a project's memories keeps its words, for security. They are shown to the project's maintainers in the notice and the project's memory log, and kept in the Admin log for the Admin who searched; no other Admin, member or record shows them. A person's own query text is still stored for its owner only, and an Admin never reads a person's memory queries.*
+
 *Amended by [83](83-the-brains-console-as-settled-with-the-mockups.md) (#1388): an access change is also told to the person it is about, the join, read and leave alert shows for 30 days, and the version window starts at 1.8. The text below is what was decided on 2026-11-29.*
 
 *Amended by [81](81-memory-search-is-an-in-process-index-behind-an-interface-fed-from-storage-and-checked-against-it.md#checked-against-the-library-1387) (#1387): the index is cut into one part per project, one per person and project, and one per person's Global memories.*
@@ -52,7 +54,7 @@ A review of spec section 13 and the code on 2026-11-29 also found ways around th
 ### Queries
 
 - **The text of each memory search is stored for the person who made it,** shown in a **Memory** tab of the Activity window, and kept 30 days. An Admin is refused it, and the route is registered owner-only.
-- **No server log holds query text.** It records who, which session and project, when, which memories came back and how long it took.
+- **No server log holds query text.** It records who, which session and project, when, which memories came back and how long it took. The one exception is an Admin's search of a project's memories (#1587): a project cannot be searched by an Admin without its maintainers learning what for, so the words are in the notice, the project's memory log (`brain_log.query_text`) and the Admin log, and nowhere else.
 - **Brain tool inputs and results are left out of the Activity feed, stored activity and recordings.**
 - **A prompt is still a prompt.** Where an Admin can read a person's prompts today, they still can, and the person is told each time.
 

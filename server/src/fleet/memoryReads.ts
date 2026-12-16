@@ -176,7 +176,7 @@ export class MemoryReads {
         maintainers.set(p.projectId, { names: await Promise.all(told.people.slice(0, 5).map(nameOf)), more: Math.max(0, told.people.length - 5) });
       }
       const t = maintainers.get(p.projectId)!;
-      out.push({ what: 'read', scope: 'project', aboutId: p.projectId, about: name, admin: r.admin, at: r.startedAt, endedAt: r.lastSeenAt, text: `${readerWho(r.admin)} ${projectPhrase(p.what, { project: name }, false)}`, told: t.names, toldMore: t.more });
+      out.push({ what: 'read', scope: 'project', aboutId: p.projectId, about: name, admin: r.admin, at: r.startedAt, endedAt: r.lastSeenAt, text: `${readerWho(r.admin)} ${projectPhrase(p.what.kind === 'search' ? { kind: 'search', query: '' } : p.what, { project: name }, false)}`, told: t.names, toldMore: t.more });
     }
     // One delete told to several people is one row on the thread of each, written within moments of each other: they are one line here.
     const acts: RecordRow[] = [];

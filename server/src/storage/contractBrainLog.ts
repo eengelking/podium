@@ -3,7 +3,7 @@
 // The expected values are written out, so each runs on every adapter on its own (`onEachAdapter`).
 import { expect } from 'vitest';
 import { onEachAdapter, type Openers } from './contractSame.js';
-import { DAY_MS, LOG_LOADED_MAX, MEMORY_ACTS, type BrainActor, type MemoryView, type NewLogEntry, type NewShown } from './brainRows.js';
+import { DAY_MS, LOG_LOADED_MAX, LOG_QUERY_MAX, MEMORY_ACTS, type BrainActor, type MemoryView, type NewLogEntry, type NewShown } from './brainRows.js';
 import type { Storage } from './types.js';
 
 const T0 = 1_800_000_000_000;
@@ -51,6 +51,26 @@ export function brainLogCases(o: Openers): void {
     expect(Object.keys(project.rows[0]!).sort((a, b) => a.localeCompare(b))).toEqual(['act', 'agentId', 'agentName', 'id', 'loaded', 'memoryId', 'ownerId', 'personId', 'projectId', 'sessionId', 't']);
     await expect(s.brain.projectLog(0)).rejects.toMatchObject({ code: 'invalid' });
     await expect(s.brain.personLog(-1)).rejects.toMatchObject({ code: 'invalid' });
+  });
+
+  onEachAdapter(o, 'an Admin\u2019s search of a project keeps the words searched for on its one search entry, cut at 200 characters, and no other entry has any (#1587)', async (s) => {
+    expect(LOG_QUERY_MAX).toBe(200);
+    expect(await s.brain.appendLog([
+      entry({ t: T0, act: 'search', memoryId: null, ownerId: null, projectId: 9, personId: 5, loaded: ['a', 'b'], query: 'deploy keys' }),
+      entry({ t: T0 + 1, act: 'search', memoryId: null, ownerId: null, projectId: 9, personId: 5, loaded: [], query: 'x'.repeat(LOG_QUERY_MAX + 50) }),
+      entry({ t: T0 + 2, act: 'search', memoryId: null, ownerId: 5, projectId: 9, personId: 5, loaded: ['a'] }),
+      entry({ t: T0 + 3, act: 'open', memoryId: 'a', ownerId: null, projectId: 9, personId: 5 }),
+    ])).toBe(4);
+    const rows = (await s.brain.projectLog(9)).rows;
+    expect(rows.map((r) => [r.act, r.query])).toEqual([['open', undefined], ['search', undefined], ['search', 'x'.repeat(LOG_QUERY_MAX)], ['search', 'deploy keys']]);
+    // An entry with no words has no `query` field at all, so the shape of every other entry is as it was.
+    expect(Object.keys(rows[0]!)).not.toContain('query');
+    expect(Object.keys(rows[1]!)).not.toContain('query');
+    // A person's own log never holds it, and nothing else may carry words: a search a person owns, or any other act.
+    expect((await s.brain.personLog(5)).rows.map((r) => r.query)).toEqual([undefined]);
+    await expect(s.brain.appendLog([entry({ act: 'search', memoryId: null, ownerId: 5, projectId: 9, loaded: [], query: 'mine' })])).rejects.toMatchObject({ code: 'invalid' });
+    await expect(s.brain.appendLog([entry({ act: 'open', memoryId: 'a', query: 'words' })])).rejects.toMatchObject({ code: 'invalid' });
+    expect((await s.brain.projectLog(9)).total).toBe(4);
   });
 
   onEachAdapter(o, 'what a session was shown is a record of its own: counted once for each memory under the project it belonged to then, from no scan of the log, and a session with more than 5,000 log rows is read as well (#1406)', async (s) => {

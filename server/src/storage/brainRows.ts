@@ -447,11 +447,15 @@ export const MEMORY_ACTS = ['create', 'change', 'request', 'approval', 'rejectio
 export type MemoryAct = (typeof MEMORY_ACTS)[number];
 /** The most memory ids one `session-load` entry names: what a session start loads is bounded far below this (about 25 KB of summaries). */
 export const LOG_LOADED_MAX = 500;
+/** The most characters of the words an Admin searched a project's memories for that one `search` entry keeps (#1587, DECISIONS 82). */
+export const LOG_QUERY_MAX = 200;
 
 /**
  * One entry of the memory log, as it is written: who, when, which memory and what act, and never any text of a memory. `ownerId` is the person the entry shows in the log of
  * (the owner of a personal memory, and for a `session-load` the person whose session it was), `projectId` the project it shows in. `personId` is null for no one (the server itself).
  * A `session-load` and a `search` name no memory and list the ids they loaded or returned in `loaded`; any other act names one memory, or none for a request to add.
+ * `query` is the one place the log holds words of a search (#1587, DECISIONS 82): the words an Admin searched a project's memories for, on that `search` entry, which has no `ownerId`, so no person's own log shows it.
+ * It is at most `LOG_QUERY_MAX` characters, and the route that writes it has refused text that looks like a secret. It is for the project's maintainers and the Admin who searched, and no other act has one.
  */
 export interface NewLogEntry {
   t: number;
@@ -465,6 +469,8 @@ export interface NewLogEntry {
   agentName: string | null;
   sessionId: string | null;
   loaded: string[] | null;
+  /** The words an Admin searched a project's memories for (#1587); only on a `search` entry with no `ownerId`. Absent on every other entry. */
+  query?: string;
 }
 
 /** An entry as it is read, with its place in the log. */

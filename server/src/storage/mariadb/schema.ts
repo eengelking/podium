@@ -1418,6 +1418,13 @@ ALTER TABLE brain_memories ADD COLUMN IF NOT EXISTS share_thread K(255);
 CREATE INDEX IF NOT EXISTS brain_memories_share ON brain_memories(share_thread);
 `),
   },
+  {
+    version: 64,
+    // An Admin's search of a project's memories keeps the words searched for (#1587): `brain_log.query_text`, NULL for every entry that exists. See SQLite migration 89. A step that stopped half way runs again: the column is made only if missing.
+    statements: steps(`
+ALTER TABLE brain_log ADD COLUMN IF NOT EXISTS query_text TXT;
+`),
+  },
 ];
 
 export const ACTIVITY_STEPS: Step[] = [

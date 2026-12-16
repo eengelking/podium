@@ -386,12 +386,14 @@ export function mountBrainBrowserRoutes(browser: Router, d: PeerDeps, h: Browser
 
   const pageOf = (req: Request): Partial<{ page: number; pageSize: number }> => ({ page: Number(req.query.page), pageSize: Number(req.query.pageSize) });
   /** An entry as the console gets it. A project's log gives how many memories a session was loaded with and not which, since some may be a person's own. */
-  const shown = (e: LogEntry, ids: boolean) => {
-    const { loaded, ...rest } = e;
-    return ids ? { ...rest, loaded } : { ...rest, loaded: undefined, loadedCount: loaded === null ? null : loaded.length };
+  const shown = (e: LogEntry, ids: boolean, words: boolean) => {
+    const { loaded, query, ...rest } = e;
+    // The words an Admin searched a project's memories for are only for that project's maintainers (#1587): `words` is whether this reader is one.
+    const more = words && query !== undefined ? { query } : {};
+    return ids ? { ...rest, loaded, ...more } : { ...rest, loaded: undefined, loadedCount: loaded === null ? null : loaded.length, ...more };
   };
-  const send = (res: Response, log: Paged<LogEntry>, ids: boolean, asks?: unknown): void => {
-    res.set('Cache-Control', 'no-store').json({ ok: true, total: log.total, page: log.page, pageSize: log.pageSize, entries: log.rows.map((e) => shown(e, ids)), ...(asks === undefined ? {} : { asks }) });
+  const send = (res: Response, log: Paged<LogEntry>, ids: boolean, asks?: unknown, words = false): void => {
+    res.set('Cache-Control', 'no-store').json({ ok: true, total: log.total, page: log.page, pageSize: log.pageSize, entries: log.rows.map((e) => shown(e, ids, words)), ...(asks === undefined ? {} : { asks }) });
   };
   /**
    * The ask history of a project, for its log (#1404, board Q21): each ask to maintain with who made it and when, and how it ended (`asked` while it is open, then `appointed`, `other-appointed` or `withdrawn`), newest first and paged
@@ -418,10 +420,13 @@ export function mountBrainBrowserRoutes(browser: Router, d: PeerDeps, h: Browser
     const projectId = /^\d{1,12}$/.test(String(req.params.projectId)) ? Number(req.params.projectId) : null;
     if (projectId === null || projectId < 1) return void res.status(400).json({ ok: false, error: 'bad id' });
     if (me.admin && !(await fleet.storage.projects.get(projectId))) return void res.status(404).json({ ok: false, error: 'unknown project', code: 'not-found' });
-    if (!(await fleet.storage.projects.maintainerOf(projectId, me.personId)) && !me.admin) return notYours(res, 'not-a-maintainer');
+    const maintainer = await fleet.storage.projects.maintainerOf(projectId, me.personId);
+    if (!maintainer && !me.admin) return notYours(res, 'not-a-maintainer');
     if (!(await recorded(req, res, me, projectId, { kind: 'log' }))) return;
     await fleet.memoryLog.flush();
-    send(res, await fleet.brainFor({ personId: me.personId }).projectLog(projectId, pageOf(req)), false, await askHistory(req, projectId));
+    // An Admin who is a member acts as a maintainer and reads the words of a search too; one who is not sees that a search was made and not what for (#1587).
+    const words = Boolean(maintainer) || (me.admin && (await fleet.storage.projects.memberOf(projectId, me.personId)));
+    send(res, await fleet.brainFor({ personId: me.personId }).projectLog(projectId, pageOf(req)), false, await askHistory(req, projectId), words);
   }));
 
   // An Admin's open read of a project's log pings this every 15 seconds so the maintainers keep seeing that it is being read (#1433). It records nothing new: a read that was never made is not kept alive.
