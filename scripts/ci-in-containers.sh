@@ -21,7 +21,8 @@ However the script ends (an error, a signal, a cancelled job) it removes the con
 
 Options:
   --kinds LIST       The databases to start, space or comma separated.
-  --node-image REF   The image COMMAND runs in (default $CI_NODE_IMAGE, else docker.io/library/node:26-slim, the node major of the workflows).
+  --node-image REF   The image COMMAND runs in (default $CI_NODE_IMAGE, else docker.io/library/node:26, the node major of the workflows; the full image, not -slim,
+                     because the tests need git and openssl and the slim image has neither).
   --workdir DIR      The folder COMMAND runs in, default the current folder. It must be inside the folder that is mounted ($PWD).
   --env NAME         Also pass this variable of the caller's environment (repeatable).
   --dry-run          Print the names, the URLs (password hidden) and the engine commands, start nothing.
@@ -42,7 +43,7 @@ USAGE
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 TABLE="$ROOT/scripts/db-adapters.mjs"
-kinds_arg="" ; node_image="${CI_NODE_IMAGE:-docker.io/library/node:26-slim}" ; workdir="" ; dry=0
+kinds_arg="" ; node_image="${CI_NODE_IMAGE:-docker.io/library/node:26}" ; workdir="" ; dry=0
 EXTRA_ENV=()
 while (($#)); do
   case "$1" in

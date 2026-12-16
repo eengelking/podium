@@ -66,7 +66,7 @@ describe("scripts/ci-in-containers.sh", () => {
     expect(r.stdout).not.toContain("database:");
     expect(r.stdout).toContain("env: CI=true PODIUM_TEST_ONLY FOO");
     expect(r.stdout).not.toContain("OTHER");
-    expect(r.stdout).toMatch(/\(docker\.io\/library\/node:26-slim\) in \S+\/server, mounting /);
+    expect(r.stdout).toMatch(/\(docker\.io\/library\/node:26\) in \S+\/server, mounting /);
     expect(r.stdout).toContain("command: npm test -w server");
   });
 
