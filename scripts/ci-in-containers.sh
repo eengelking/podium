@@ -36,6 +36,8 @@ Environment:
                      checkout; on Podman the container also runs with --security-opt label=disable, as the runners do, or SELinux
                      refuses its first write), "host" (the caller's uid:gid with HOME=/tmp; the default on Docker, so no root-owned file is left in the checkout)
                      or a uid:gid.
+  CI_CPUS            How many CPUs the test container may use (default 6; 0 for no limit). Node and vitest start a worker per CPU they see, so on a
+                     shared host several jobs at once oversubscribe it and a type-check ran 18x slower than on a free machine.
   GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT, GITHUB_JOB  Make the network's name and the database password (ci<run id><attempt>); a random
                      password and name otherwise.
 Objects carry the labels of scripts/container-labels.mjs and dev.podium.test-db, so `node scripts/podman-sweep.mjs` knows them.
@@ -111,6 +113,11 @@ fi
 # container is given the same label-free run as the runners, and is the only one that mounts the checkout.
 SEC_ARGS=()
 ((is_podman)) && SEC_ARGS=(--security-opt label=disable)
+# One job must not take the whole shared host. The container gets a CPU limit, and node sees it as its worker count.
+CPU_ARGS=()
+cpus="${CI_CPUS:-6}"
+[[ "$cpus" =~ ^[0-9]+$ ]] || { echo "ci-in-containers: CI_CPUS must be a whole number, not $cpus" >&2; exit 2; }
+((cpus > 0)) && CPU_ARGS=(--cpus "$cpus")
 USER_ARGS=()
 case "$user_mode" in
   image) ;;
@@ -157,6 +164,7 @@ for n in ${EXTRA_ENV[@]+"${EXTRA_ENV[@]}"}; do env_names+=("$n"); done
 
 if ((dry)); then
   echo "network: $net"
+  echo "cpus: ${cpus} (0 is no limit)"
   echo "runner: $runner_name ($node_image) in $workdir, mounting $here, as $user_mode${SEC_ARGS[*]:+, with ${SEC_ARGS[*]}}"
   for i in ${KINDS[@]+"${!KINDS[@]}"}; do
     echo "database: ${NAMES[$i]} (${KINDS[$i]}) ${DB_VARS[$i]}=$(mask "${DB_URLS[$i]}")"
@@ -228,11 +236,11 @@ for n in ${env_names[@]+"${env_names[@]}"}; do RUN_ENV+=(-e "$n"); done
 # checkout, so a permission failure on a runner shows its cause in the log at once instead of as an error from the tests.
 if [[ -n "${CI_PROBE:-${GITHUB_ACTIONS:-}}" ]]; then
   echo "ci-in-containers: test container: $engine run --network $net ${SEC_ARGS[*]:-} ${USER_ARGS[*]:-} -v $here:$here -w $workdir $node_image"
-  "$engine" run --rm --name "$runner_name-probe" --network "$net" "${PODIUM_LABELS[@]}" "${RUN_LABEL[@]}" ${SEC_ARGS[@]+"${SEC_ARGS[@]}"} ${USER_ARGS[@]+"${USER_ARGS[@]}"} \
+  "$engine" run --rm --name "$runner_name-probe" --network "$net" "${PODIUM_LABELS[@]}" "${RUN_LABEL[@]}" ${SEC_ARGS[@]+"${SEC_ARGS[@]}"} ${CPU_ARGS[@]+"${CPU_ARGS[@]}"} ${USER_ARGS[@]+"${USER_ARGS[@]}"} \
     -v "$here:$here" -w "$workdir" "$node_image" sh -c 'echo "probe: $(id)"; ls -ldn . server 2>&1 | sed "s/^/probe: /"; if touch server/.ci-probe 2>/dev/null; then rm -f server/.ci-probe; echo "probe: can write into server/"; else echo "probe: CANNOT write into server/"; fi' </dev/null 2>&1 || true
 fi
 RUN_PID=""
-"$engine" run --name "$runner_name" --network "$net" "${PODIUM_LABELS[@]}" "${RUN_LABEL[@]}" ${SEC_ARGS[@]+"${SEC_ARGS[@]}"} ${USER_ARGS[@]+"${USER_ARGS[@]}"} "${RUN_ENV[@]}" \
+"$engine" run --name "$runner_name" --network "$net" "${PODIUM_LABELS[@]}" "${RUN_LABEL[@]}" ${SEC_ARGS[@]+"${SEC_ARGS[@]}"} ${CPU_ARGS[@]+"${CPU_ARGS[@]}"} ${USER_ARGS[@]+"${USER_ARGS[@]}"} "${RUN_ENV[@]}" \
   -v "$here:$here" -w "$workdir" "$node_image" "$@" </dev/null &
 RUN_PID=$!
 wait "$RUN_PID"

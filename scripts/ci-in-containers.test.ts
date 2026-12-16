@@ -35,6 +35,12 @@ describe("scripts/ci-in-containers.sh", () => {
     expect(docker.stdout).not.toContain("label=disable");
   });
 
+  it("limits the test container to 6 CPUs unless CI_CPUS says otherwise, and refuses a value that is not a number", () => {
+    expect(run(["--dry-run", "--", "true"]).stdout).toContain("cpus: 6 ");
+    expect(run(["--dry-run", "--", "true"], { CI_CPUS: "0" }).stdout).toContain("cpus: 0 (0 is no limit)");
+    expect(run(["--dry-run", "--", "true"], { CI_CPUS: "all" }).stderr).toContain("CI_CPUS must be a whole number");
+  });
+
   it("takes what the engine is from CI_RUNTIME when the caller says, whatever the engine's name", () => {
     expect(run(["--dry-run", "--", "true"], { CONTAINER_ENGINE: "docker", CI_RUNTIME: "podman" }).stdout).toContain("with --security-opt label=disable");
     expect(run(["--dry-run", "--", "true"], { CONTAINER_ENGINE: "podman", CI_RUNTIME: "docker" }).stdout).not.toContain("label=disable");
