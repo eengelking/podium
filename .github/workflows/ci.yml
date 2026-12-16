@@ -112,7 +112,7 @@ jobs:
       postgres:
         image: postgres:17
         env:
-          POSTGRES_PASSWORD: ci${{ github.run_id }}${{ github.run_attempt }}
+          POSTGRES_PASSWORD: ${{ format('ci{0}{1}', github.run_id, github.run_attempt) }}
         ports:
           - 5432:5432
         options: >-
@@ -155,7 +155,7 @@ jobs:
       mariadb:
         image: mariadb:11.4
         env:
-          MARIADB_ROOT_PASSWORD: ci${{ github.run_id }}${{ github.run_attempt }}
+          MARIADB_ROOT_PASSWORD: ${{ format('ci{0}{1}', github.run_id, github.run_attempt) }}
           MARIADB_DATABASE: podium_test
         ports:
           - 3306:3306
