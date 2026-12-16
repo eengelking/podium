@@ -41,6 +41,7 @@ import { parseDeleteBody, parseFilter, parsePaging, parseSettings } from '../fle
 import type { RecordingState } from '../fleet/protocol.js';
 import { answerDelete, cancelDelete, expireDue, requestDelete, type ChannelDeleteDeps, type DeleteLog } from '../fleet/channelDelete.js';
 import { createLogger, loggerFromLine, type Fields, type Logger } from '../logging/logger.js';
+import { SEARCH_LOG_KIND, redactSearchLog } from '../fleet/projectReadWords.js';
 
 /** How long the stopped-features count is kept before the report is read again (#724). */
 const STOPPED_CACHE_MS = 5 * 60_000;
@@ -1606,7 +1607,11 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
   if (opts.reports) router.use('/reports', createReportRouter({ ...opts.reports, platforms: opts.reports.platforms ?? (reporters ? (since) => reporters.platformCounts(since) : undefined) }));
 
   router.get('/log', asyncHandler(async (req, res) => {
-    res.json({ ...(await people.listLog(paging(req))), ...(opts.logRetainMs === undefined ? {} : { retainMs: opts.logRetainMs }) });
+    // The line of an Admin's search of a project's memories holds the words searched for, which another Admin does not read (#1587, DECISIONS 82).
+    const log = await people.listLog(paging(req));
+    const me = (await adminRef(req)).name;
+    const rows = log.rows.map((r) => (r.kind === SEARCH_LOG_KIND && r.actor !== me ? { ...r, detail: redactSearchLog(r.detail) } : r));
+    res.json({ ...log, rows, ...(opts.logRetainMs === undefined ? {} : { retainMs: opts.logRetainMs }) });
   }));
 
   router.use((err: Error & { type?: string }, req: Request, res: Response, _next: NextFunction) => {

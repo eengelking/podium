@@ -1,6 +1,7 @@
 // A project's memories and its log in Admin > Memories (#1403, SPEC 13.3 and 13.8, mockup/podium-admin-memories.html "a project's memories" and "the memory log"). An Admin who is a member of the project reads as one of its
 // maintainers: the read is logged, nobody gets a notice, and the list shows the weight and the last use. An Admin who is not a member makes a told read: the confirmation first, the maintainers told in the console and in
-// `podium-reporter` while it is open (its members and the other Admins when there is no maintainer), and a line left in the project's record. Nothing here edits a memory, and there is no search over them.
+// `podium-reporter` while it is open (its members and the other Admins when there is no maintainer), and a line left in the project's record. Nothing here edits a memory. The Admin can search the project's memories
+// (#1587): the words are told to the maintainers, in the notice and in the project's log, and kept in the Admin log, which the confirmation says first.
 import { useEffect, useState } from "react";
 import { IconBack } from "../components/Icons";
 import { whenOf } from "../recordLines";
@@ -19,6 +20,8 @@ const BASE_SORTS: SortChoice[] = [
   { value: "created:desc", text: "Created, newest first" },
 ];
 const MEMBER_SORTS: SortChoice[] = [...BASE_SORTS, { value: "used:desc", text: "Last used, newest first" }, { value: "weight:desc", text: "Weight, heaviest first" }];
+/** A search is ranked by the brain's index, so its table has the one order. */
+const RANKED: SortChoice[] = [{ value: "relevance:desc", text: "Best match first" }];
 const NONE: ReadonlySet<string> = new Set();
 
 type View = { k: "list" } | { k: "log" } | { k: "memory"; id: string };
@@ -60,8 +63,12 @@ function MemoriesList(props: { api: AdminApi; project: { id: number; name: strin
   const [pageSize, setPageSize] = useState(25);
   const [by, setBy] = useState<Sorting>({ sort: "changed", dir: "desc" });
   const [type, setType] = useState("");
+  // What was typed, and what was searched: a search is made only when the Admin asks for one (Enter or Search), because the maintainers are told every one.
+  const [typed, setTyped] = useState("");
+  const [words, setWords] = useState("");
   const [removing, setRemoving] = useState<{ m: ListedMemory; purge: boolean } | null>(null);
-  const path = `/brain/projects/${project.id}/memories${query({ page, pageSize, sort: by.sort, type })}`;
+  const searching = words !== "";
+  const path = `/brain/projects/${project.id}/memories${searching ? query({ q: words, type }) : query({ page, pageSize, sort: by.sort, type })}`;
   const told = useTold<ProjectList>(api, path, onLocked, { confirmed: props.confirmed, quiet: (d) => d.member, keepAlive: () => api("POST", `/brain/projects/${project.id}/reading`, { what: "memories" }, { background: true }) });
   const d = told.data;
   const { onOpened } = props;
@@ -79,7 +86,7 @@ function MemoriesList(props: { api: AdminApi; project: { id: number; name: strin
             title={`Read ${project.name}'s memories?`}
             text={
               <>
-                You are not a member of {project.name}. <b>{toldSentence(told.need, "that you read its memories")}</b> The Admin log records your name, the project and the time, never the text.
+                You are not a member of {project.name}. <b>{toldSentence(told.need, "that you read its memories, and the words you search them for")}</b> The Admin log records your name, the project, the time and the words you search for, never a memory's text.
               </>
             }
             confirm={told.need}
@@ -106,7 +113,19 @@ function MemoriesList(props: { api: AdminApi; project: { id: number; name: strin
       />
       {!d.member && <ReadBanner words={`Reading ${project.name}'s memories as an Admin who is not a member. You cannot add or edit.`} who={toldLine(d.told, "record")} onStop={props.onStop} />}
       <Panel>
-        <div className="tool">
+        <form
+          className="tool"
+          role="search"
+          onSubmit={(e) => {
+            e.preventDefault();
+            setWords(typed.replace(/\s+/g, " ").trim());
+            setPage(1);
+          }}
+        >
+          <div className="f grow mm-search">
+            <label htmlFor="project-memories-search">Search</label>
+            <input id="project-memories-search" className="field" type="search" autoComplete="off" placeholder="Words, or #tag for one tag" maxLength={100} value={typed} onChange={(e) => setTyped(e.target.value)} />
+          </div>
           <div className="f">
             <label htmlFor="project-memories-type">Type</label>
             <select id="project-memories-type" className="field" value={type} onChange={(e) => (setType(e.target.value), setPage(1))}>
@@ -117,11 +136,26 @@ function MemoriesList(props: { api: AdminApi; project: { id: number; name: strin
               ))}
             </select>
           </div>
-        </div>
+          <button type="submit" className="btn" data-testid="project-memories-search-go">
+            Search
+          </button>
+        </form>
+        <p className="hint" role="status" data-testid="project-memories-search-hint">
+          {d.member
+            ? "A search is in the project's memory log and the Admin log. Nobody is told."
+            : d.told.names.length === 0
+              ? "Nobody else is on this project to tell. It stays in the project's log and the Admin log."
+              : `${toldNames(d.told)} ${d.told.names.length + d.told.more > 1 ? "see" : "sees"} what you search for, in the console and in their session. It stays in the project's log and the Admin log.`}
+        </p>
+        {told.error && (
+          <div className="err" role="alert" data-testid="project-memories-search-error">
+            {told.error}
+          </div>
+        )}
         {d.rows.length === 0 ? (
           <div className="none" data-testid="project-memories-empty">
-            <b>{type ? "No memory matches" : "No memories yet"}</b>
-            <p className="hint">{type ? "Set the type back to All." : "Memories appear here when a maintainer adds one or approves a request."}</p>
+            <b>{searching || type ? "No memory matches" : "No memories yet"}</b>
+            <p className="hint">{searching ? "Clear the search, or set the type back to All. A search finds a word in a memory's name, description or tags." : type ? "Set the type back to All." : "Memories appear here when a maintainer adds one or approves a request."}</p>
           </div>
         ) : (
           <MemoryTable
@@ -129,14 +163,19 @@ function MemoriesList(props: { api: AdminApi; project: { id: number; name: strin
             rows={d.rows}
             kind="project"
             member={d.member}
-            by={by}
-            sorts={d.member ? MEMBER_SORTS : BASE_SORTS}
+            by={searching ? { sort: "relevance", dir: "desc" } : by}
+            sorts={searching ? RANKED : d.member ? MEMBER_SORTS : BASE_SORTS}
             sortable={NONE}
             onSort={(next) => (setBy({ sort: next.sort, dir: "desc" }), setPage(1))}
             onAct={(m, act) => (act === "open" ? props.onOpen(m.id) : setRemoving({ m, purge: act === "purge" }))}
           />
         )}
-        {d.total > 0 && <Pager id="project-memories-pager" page={d.page} pageSize={d.pageSize} total={d.total} onPage={setPage} onSize={(s) => (setPageSize(s), setPage(1))} />}
+        {searching && d.search?.more && (
+          <p className="hint" data-testid="project-memories-search-more">
+            Showing the best matches. Search for more words to narrow them.
+          </p>
+        )}
+        {d.total > 0 && !searching && <Pager id="project-memories-pager" page={d.page} pageSize={d.pageSize} total={d.total} onPage={setPage} onSize={(s) => (setPageSize(s), setPage(1))} />}
       </Panel>
       {removing && (
         <RemoveMemory
@@ -236,7 +275,7 @@ function ProjectLogPage(props: { api: AdminApi; project: { id: number; name: str
                         {ACT_WORDS[e.act] ?? e.act}
                       </td>
                       <td className="name" data-l="Memory">
-                        {e.memoryId ? <span className="mono mm-id">{e.memoryId}</span> : e.loadedCount !== null ? `${e.loadedCount} memories` : ""}
+                        {e.memoryId ? <span className="mono mm-id">{e.memoryId}</span> : e.loadedCount !== null ? `${e.query === undefined ? "" : `“${e.query}”: `}${e.loadedCount} memories` : ""}
                       </td>
                     </tr>
                   ))}

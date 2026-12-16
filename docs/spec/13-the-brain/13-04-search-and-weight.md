@@ -189,7 +189,9 @@ decides it.
 done to a page after it is cut. Both ends of such an edge are in the same part, and an edge from a memory that is not in the index
 does not count. The edges of the memories returned are checked through `Storage` too, and a hidden memory is filtered out; a
 difference is a stale index, handled as above. A search result is never a use. Query text is never written to a server log; it is
-stored for its person ([13.13](13-13-the-record.md)).
+stored for its person ([13.13](13-13-the-record.md)). The one other place it is kept is an Admin's search of a project's memories, which goes through this same
+index: the Admin is shown only a memory whose name, description or tags hold a word of the query, and the words are kept for the project's maintainers and the Admin who searched
+([13.3](13-03-who-can-read-and-write.md), [13.13](13-13-the-record.md)).
 
 ## 13.4 Weight
 
@@ -244,7 +246,7 @@ store removes the vote's faded remainder and adds the new amount, so voting, wai
 - **A write reaches the index in the request that made it.** The store tells its listeners which memories a write changed (a new memory, a saved version, a move, a flag, a trash or restore, a purge for an exposed secret, a tombstone, an edge made or removed), after the write committed and before the reply, and the index reads each one again by id through `Storage`. A purge for an exposed secret therefore removes the memory from the index, from every part it was in, in the same request; nothing of it is left in a search result, the tags list or an index part.
 - **Every page is re-checked through `Storage`.** A candidate page is checked with the access rules of [13.3](13-03-who-can-read-and-write.md) and what the reader may not read is left out, as if it did not exist; up to 3 pages are read to fill one. A refusal is counted and logged, never named.
 - **A check every 10 minutes** compares each memory's change counter and each `supersedes` edge the index holds with the store, puts right a difference (a defect, logged with counts), and rebuilds when there are more than 500.
-- **Query text is never logged,** and neither is a memory: only counts.
+- **Query text is never logged,** and neither is a memory: only counts. The one exception is the words an Admin searched a project's memories for (13.3), which are the project's maintainers' and the searching Admin's to read.
 
 ## 13.4 What the server holds
 

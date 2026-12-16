@@ -1440,6 +1440,13 @@ CREATE TABLE IF NOT EXISTS brain_import_asks (
 ) TABLE_OPTIONS;
 `),
   },
+  {
+    version: 65,
+    // An Admin's search of a project's memories keeps the words searched for (#1587): `brain_log.query_text`, NULL for every entry that exists. See SQLite migration 90. A step that stopped half way runs again: the column is made only if missing.
+    statements: steps(`
+ALTER TABLE brain_log ADD COLUMN IF NOT EXISTS query_text TXT;
+`),
+  },
 ];
 
 export const ACTIVITY_STEPS: Step[] = [

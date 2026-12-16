@@ -128,6 +128,13 @@ A sender holds at most 20 open offers, and a recipient can block a sender. The t
 
 - **An Admin has no search or tag filter over another person's memories,** and sorts that list only by a date or by state
   ([DECISIONS 83](../../decisions/83-the-brains-console-as-settled-with-the-mockups.md)).
+- **An Admin can search a project's memories** (#1587), through the same index and ranking as the reporter's search ([13.4](13-04-search-and-weight.md)), and sees only
+  what the list shows: the names, descriptions and tags, and a memory is shown only for a word in them, never one that only its text holds. The search never returns a
+  person's own memory, and the admin secret is refused. An Admin who is not a member searches only after the confirmation that names who is told. **The words searched for are kept
+  and shown, for security** ([DECISIONS 82](../../decisions/82-a-memory-is-a-persons-or-the-projects-the-brain-can-be-the-harness-memory-and-who-looked-is-on-record.md)):
+  to the project's maintainers, in the notice (console and `podium-reporter`, never the model) and in the project's memory log; and to the Admin who searched, in the Admin log.
+  Another Admin, another member of the project and the record every Admin reads see that a search was made and not what for. An Admin who is a member acts as a maintainer: no
+  notice, the same lines. The words are at most 100 characters, with no control character, and are refused when they look like a secret (the check of [13.2](13-02-the-memory.md)), because the maintainers are shown them.
 - **An Admin who reads a session** that was shown project memory, when not a member of that project, tells its maintainers
   ([13.13](13-13-the-record.md)). So does the admin secret, which is never a member, and so does a read of a session whose owner was
   deleted or that has no owner. What a session was shown is kept in a record of its own ([13.9](13-09-storage-limits-and-retention.md)),

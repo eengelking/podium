@@ -316,7 +316,7 @@ describe('admin: People\'s memories, and every read told', () => {
     cy.tid('project-open-memories').should('have.text', 'Open memories').and('have.attr', 'aria-haspopup', 'dialog');
     cy.tid('project-open-log').should('have.text', 'Project log');
     cy.tid('project-open-memories').click();
-    cy.get('[role=alertdialog]').should('contain.text', `Read ${PROJECT}'s memories?`).and('contain.text', `You are not a member of ${PROJECT}.`).and('contain.text', 'Alex is told that you read its memories.');
+    cy.get('[role=alertdialog]').should('contain.text', `Read ${PROJECT}'s memories?`).and('contain.text', `You are not a member of ${PROJECT}.`).and('contain.text', 'Alex is told that you read its memories, and the words you search them for.');
     cy.tid('read-confirm-yes').should('have.text', 'Read and tell them');
     cy.contains('[role=alertdialog] button', 'Cancel').click();
     cy.get('[role=alertdialog]').should('not.exist');

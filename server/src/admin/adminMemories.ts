@@ -5,8 +5,9 @@
 // - a project's memories, its log, or a delete or purge, are a maintainer's act when the Admin is a member of the project (logged, no one told) and a told read when not (confirmed first, the maintainers told, with
 //   none its members and the other Admins);
 // - a delete trashes with a reason and a purge removes every copy for an exposed secret, both told in those words. Neither returns text;
-// - there is no search or tag filter over a person's memories, no edit of one, and no route here that returns a memory query (SPEC 13.13: `owner-only`).
-// Every answer here is words, counts and times, and for a read the content the Admin was told of. No log line, record or error holds a memory's text.
+// - there is no search or tag filter over a person's memories, no edit of one, and no route here that returns a memory query (SPEC 13.13: `owner-only`). A project's memories can be searched (#1587): the words searched for
+//   are kept, for the project's maintainers (in the notice, the project's memory log and the Admin log) and for the Admin who searched (the Admin log), and nowhere else (DECISIONS 82).
+// Every answer here is words, counts and times, and for a read the content the Admin was told of. No log line, record or error holds a memory's text; the only words a person typed that one holds are those of a search of a project.
 import type { Request, RequestHandler, Response, Router } from 'express';
 import { asyncHandler, type NamedParams } from '../fleet/asyncHandler.js';
 import { MEMORY_ID } from '../fleet/brainCall.js';
@@ -16,6 +17,7 @@ import type { MemoryAudience, MemoryOwner, MemoryReads, RecordRow } from '../fle
 import type { ProjectReads } from '../fleet/projectReads.js';
 import { secretPatternNames } from '../fleet/secretPatterns.js';
 import type { AuditedBrain, Toucher } from '../brain/memoryLog.js';
+import { IndexingError, PAGE_MAX, type SearchPage, type SearchRequest } from '../brain/brainSearch.js';
 import { BRAIN_LIMIT_RANGES, brainLimitError, limitsOf, trashEndsAt, type BrainActor, type BrainLimits, type BrainReader, type ListSort, type ListedMemory, type LogEntry, type MemoryRow, type MemoryView, type ReadableList, type VersionRow } from '../storage/brainRows.js';
 import type { PageIn, Paged } from '../storage/rows.js';
 import { MAX_PAGE_SIZE, DEFAULT_PAGE_SIZE } from '../storage/rows.js';
@@ -30,6 +32,11 @@ export interface BrainAdminDeps {
   brainFor(who: Toucher): AuditedBrain;
   /** The memories `reader` may read, as an Admin's list shows them: the names, descriptions and tags, no body. Each is a touch in the memory log with the Admin as the toucher. */
   adminMemoryList(who: Toucher, reader: BrainReader, q: ReadableList, page: Partial<PageIn>, weightOf?: (id: string) => number): Promise<Paged<ListedMemory>>;
+  /**
+   * A search of a project's memories for an Admin (#1587), through the one index and ranking the reporter's search uses, with the entry in the memory log that holds `typed`, the words searched for. Reads only what `reader`
+   * may read, so only the project's memories, never a person's own, and shows a memory only for a word its name, description or tags hold.
+   */
+  adminMemorySearch(who: Toucher, projectId: number, reader: BrainReader, req: SearchRequest, typed: string): Promise<SearchPage>;
   /** One memory with its current text, and its versions (who wrote each and when, no text). One `open` in the memory log, with the Admin as the toucher. */
   adminMemoryOpen(who: Toucher, id: string): Promise<{ view: MemoryView | undefined; versions: VersionRow[] }>;
   /** A memory's weight now, as the index holds it. */
@@ -61,6 +68,11 @@ const PROJECT_SORTS = ['changed', 'created', 'used', 'weight'] as const;
 /** The most people one page of counts reads when it sorts by a count, which needs every person's. */
 const MAX_COUNTED = 1000;
 const PEOPLE_SORTS = ['name', 'memories', 'trashed'] as const;
+
+/** The most characters an Admin's search of a project's memories may have: what is kept, and shown to the maintainers, is the words as typed. */
+const SEARCH_MAX = 100;
+/** The most tags one search may name with `#`. */
+const SEARCH_TAGS_MAX = 5;
 
 const round2 = (n: number): number => Math.round(n * 100) / 100;
 
@@ -373,11 +385,12 @@ export function mountMemoryAdminRoutes(d: MemoryAdminDeps): void {
   }));
 
   // The log of a project's memory: who touched it and how, never any text. A person's own memory has none here: its log is the person's (SPEC 13.13).
-  const entries = (log: Paged<LogEntry>) => log.rows.map((e) => {
-    const { loaded, ...rest } = e;
-    return { ...rest, loaded: undefined, loadedCount: loaded === null ? null : loaded.length };
+  // The words an Admin searched a project's memories for are in a project's log for its maintainers, and an Admin who is one (a member) reads them; any other Admin sees that a search was made and not what for (#1587, DECISIONS 82).
+  const entries = (log: Paged<LogEntry>, withWords: boolean) => log.rows.map((e) => {
+    const { loaded, query, ...rest } = e;
+    return { ...rest, loaded: undefined, loadedCount: loaded === null ? null : loaded.length, ...(withWords && query !== undefined ? { query } : {}) };
   });
-  const sendLog = (res: Response, log: Paged<LogEntry>): void => void res.json({ ok: true, total: log.total, page: log.page, pageSize: log.pageSize, entries: entries(log) });
+  const sendLog = (res: Response, log: Paged<LogEntry>, withWords = false): void => void res.json({ ok: true, total: log.total, page: log.page, pageSize: log.pageSize, entries: entries(log, withWords) });
 
   router.get('/brain/memories/:id/log', run(async (req, res) => {
     const me = await named(req);
@@ -395,15 +408,58 @@ export function mountMemoryAdminRoutes(d: MemoryAdminDeps): void {
 
   // ---- a project's memories and log -------------------------------------------------------------------------------------------------------------------------------------------------------
 
+  /**
+   * The words of an Admin's search of a project's memories (#1587), or none: the words as typed with their spaces made one, at most SEARCH_MAX characters, with no control character and nothing that looks like a
+   * secret, because the project's maintainers are shown them. A word that begins with `#` names a tag, the others are the words searched for.
+   */
+  const searchOf = (raw: unknown): { text: string; words: string; tags: string[] } | null => {
+    if (raw === undefined) return null;
+    if (typeof raw !== 'string') throw new Refusal(400, 'invalid', 'q is text');
+    if ([...raw].some(isControl)) throw new Refusal(400, 'invalid', 'q holds a control character');
+    const text = raw.replace(/\s+/g, ' ').trim();
+    if (text === '') return null;
+    if ([...text].length > SEARCH_MAX) throw new Refusal(400, 'invalid', `q is at most ${SEARCH_MAX} characters`);
+    const found = secretPatternNames(text);
+    if (found.length > 0) throw new Refusal(422, 'secret-found', `What you searched for looks like it holds a secret (${found.join(', ')}). The project's maintainers are shown it: search for other words.`);
+    const parts = text.split(' ');
+    // A memory's tags are stored in lower case, so `#Ops` names the tag `ops`.
+    const tags = parts.filter((w) => w.length > 1 && w.length <= 61 && w.startsWith('#')).map((w) => w.slice(1).toLowerCase());
+    if (tags.length > SEARCH_TAGS_MAX) throw new Refusal(400, 'invalid', `q names at most ${SEARCH_TAGS_MAX} tags`);
+    return { text, words: parts.filter((w) => !(w.length > 1 && w.length <= 61 && w.startsWith('#'))).join(' '), tags };
+  };
+
   router.get('/brain/projects/:id/memories', run(async (req, res) => {
     const me = await named(req);
     const project = await projectOf(req.params.id);
-    const sort = typeof req.query.sort === 'string' ? req.query.sort : 'changed';
+    const searching = searchOf(req.query.q);
+    const sort = typeof req.query.sort === 'string' && searching === null ? req.query.sort : 'changed';
     const audience = await brain.memoryReads.audience(me, { kind: 'project', project });
     if (!(PROJECT_SORTS as readonly string[]).includes(sort) || (!audience.quiet && (sort === 'weight' || sort === 'used'))) throw new Refusal(400, 'invalid', `sort must be one of: ${(audience.quiet ? PROJECT_SORTS : PERSON_SORTS.filter((s) => s !== 'state')).join(', ')}`);
     if (req.query.type !== undefined && !['user', 'feedback', 'project', 'reference'].includes(String(req.query.type))) throw new Refusal(400, 'invalid', 'type is user, feedback, project or reference');
     if (req.query.tag !== undefined && (typeof req.query.tag !== 'string' || req.query.tag.length > 60)) throw new Refusal(400, 'invalid', 'tag is one tag');
-    confirmed(req, audience, `Opening ${project.name}’s memories`);
+    confirmed(req, audience, searching === null ? `Opening ${project.name}’s memories` : `Searching ${project.name}’s memories`);
+    if (searching !== null) {
+      // The words are told to the maintainers (in the console and in `podium-reporter`) and left in the project's memory log and the Admin log before anything is searched (#1587). A member Admin acts as a maintainer: no notice, the same lines.
+      await recorded(() => brain.projectReads.note(me, project.id, { kind: 'search', query: searching.text }));
+      const reader = { personId: me.personId, projectId: null, memberOf: [project.id], console: true };
+      const request: SearchRequest = { query: searching.words, kind: 'project', limit: PAGE_MAX, ...(searching.tags.length > 0 ? { tags: searching.tags } : {}), ...(req.query.type === undefined ? {} : { type: req.query.type as ListedMemory['type'] }) };
+      let found: SearchPage;
+      try {
+        found = await brain.adminMemorySearch({ personId: me.personId }, project.id, reader, request, searching.text);
+      } catch (err) {
+        if (err instanceof IndexingError) throw new Refusal(503, 'indexing', err.message);
+        throw err;
+      }
+      const items = found.items;
+      return void res.json({
+        ok: true, project, total: items.length, page: 1, pageSize: items.length, sort: 'relevance', member: audience.quiet, search: { q: searching.text, more: found.more },
+        rows: items.map((m) => ({
+          id: m.id, type: m.type, state: m.state, name: m.name, description: m.description, tags: m.tags, updatedAt: m.updatedAt, checkedAt: m.checkedAt, writtenByName: m.writtenBy.name,
+          ...(audience.quiet ? { weight: round2(m.weight) } : {}),
+        })),
+        told: toldWords(audience),
+      });
+    }
     await recorded(() => brain.projectReads.note(me, project.id, { kind: 'memories' }));
     const { page, size } = pageOf(req);
     // The Admin reads as a member of this one project: the access rules of SPEC 13.3 give the project memories of that project and nothing of anyone's own.
@@ -433,7 +489,7 @@ export function mountMemoryAdminRoutes(d: MemoryAdminDeps): void {
     await recorded(() => brain.projectReads.note(me, project.id, { kind: 'log' }));
     await brain.flush();
     const { page, size } = pageOf(req);
-    sendLog(res, await brain.brainFor({ personId: me.personId }).projectLog(project.id, { page, pageSize: size }));
+    sendLog(res, await brain.brainFor({ personId: me.personId }).projectLog(project.id, { page, pageSize: size }), audience.quiet);
   }));
 
   // An Admin's open read of a project's memories or log pings this every 15 seconds, naming what is open, so the maintainers keep seeing that it is being read (#1433). It records nothing new.

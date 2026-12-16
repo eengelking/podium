@@ -6,7 +6,7 @@ const MEMORY = `id, kind, owner_id, project_id, type, state, version_id, written
   trashed_at, trashed_by, trashed_by_name, trashed_from, deleted_at, deleted_by, deleted_by_name, delete_reason, rev, last_change, versions_checked_at, checked_at, checked_by, checked_by_name, pinned_at, trash_reason,
   source_message, source_thread, source_at, source_removed_at, pin_message, share_thread`;
 const VERSION = 'id, memory_id, parent_id, parent2_id, author_kind, author_id, author_name, asked_by, approved_by, t, hash, type, name, description, body';
-const LOG_COLUMNS = 't, act, memory_id, owner_id, project_id, person_id, agent_id, agent_name, session_id, loaded';
+const LOG_COLUMNS = 't, act, memory_id, owner_id, project_id, person_id, agent_id, agent_name, session_id, loaded, query_text';
 const VOTE = 'memory_id, person_id, vote_id, agent_id, reason, amount, t';
 const WEIGHT_SETTINGS_KEY = 'brain_weight';
 const LIMITS_SETTINGS_KEY = 'brain_limits';
@@ -219,7 +219,7 @@ export function pgBrainDb(db: PgDb): BrainCoreDb {
       );
     },
     insertLogRow: async (e) =>
-      void (await run(`INSERT INTO brain_log (${LOG_COLUMNS}) VALUES (${marks(10)})`, [e.t, e.act, e.memory_id, e.owner_id, e.project_id, e.person_id, e.agent_id, e.agent_name, e.session_id, e.loaded])),
+      void (await run(`INSERT INTO brain_log (${LOG_COLUMNS}) VALUES (${marks(11)})`, [e.t, e.act, e.memory_id, e.owner_id, e.project_id, e.person_id, e.agent_id, e.agent_name, e.session_id, e.loaded, e.query_text])),
     logRows: (f, limit, offset) => db.all<DbLog>(`SELECT seq, ${LOG_COLUMNS} FROM brain_log WHERE ${f.by} = ? ORDER BY t DESC, seq DESC LIMIT ? OFFSET ?`, [f.value, limit, offset]),
     countLogRows: async (f) => Number((await db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM brain_log WHERE ${f.by} = ?`, [f.value]))?.n ?? 0),
     deleteLogOf: (memoryId) => run('DELETE FROM brain_log WHERE memory_id = ?', [memoryId]),

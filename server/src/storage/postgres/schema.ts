@@ -1360,6 +1360,13 @@ CREATE TABLE brain_import_asks (
 );
 `),
   },
+  {
+    version: 65,
+    // An Admin's search of a project's memories keeps the words searched for (#1587, SPEC 13.3 and 13.13, DECISIONS 82): `brain_log.query_text`, NULL for every entry that exists. See SQLite migration 90.
+    sql: typed(`
+ALTER TABLE brain_log ADD COLUMN query_text TXT;
+`),
+  },
 ];
 
 export const ACTIVITY_STEPS: Step[] = [

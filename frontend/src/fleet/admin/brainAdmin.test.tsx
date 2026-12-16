@@ -76,13 +76,21 @@ function server(o: Opts = {}) {
       need(path, o.member);
       return { ok: true, total: 2, page: 1, pageSize: 25, entries: [{ id: 1, t: NOW, act: "open", memoryId: "p1", personId: 7, agentName: "claude", loadedCount: null }, { id: 2, t: NOW - 1e6, act: "weird", memoryId: "p1", personId: null, agentName: null, loadedCount: null }] };
     }
+    if (url === "/brain/projects/3/memories" && path.includes("q=boom")) {
+      need(path, o.member);
+      throw new AdminError(422, "What you searched for looks like it holds a secret.", undefined, { ok: false, code: "secret-found" });
+    }
+    if (url === "/brain/projects/3/memories" && path.includes("q=")) {
+      need(path, o.member);
+      return { ok: true, project: { id: 3, name: "podium" }, total: 1, page: 1, pageSize: 1, sort: "relevance", member: o.member ?? false, search: { q: "deploy", more: path.includes("q=many") }, rows: [{ id: "p9", type: "project", state: "active", name: "release train", description: "how deploys ship", tags: ["ops"], updatedAt: NOW - 1e6, checkedAt: null, writtenByName: "Sam", ...(o.member ? { weight: 2.5 } : {}) }], told: o.member ? { names: [], more: 0 } : { names: ["Ed", "Kim"], more: 0 } };
+    }
     if (url === "/brain/projects/3/memories") {
       need(path, o.member);
-      return { ok: true, project: { id: 3, name: "podium" }, total: 1, page: 1, pageSize: 25, sort: "changed", member: o.member ?? false, rows: [{ ...row("p1"), project: undefined, writtenByName: "Sam", ...(o.member ? { weight: 4.25, lastUsed: NOW } : {}) }], told: o.member ? { names: [], more: 0 } : { names: ["Ed", "Kim"], more: 0 } };
+      return { ok: true, project: { id: 3, name: "podium" }, total: 1, page: 1, pageSize: 25, sort: "changed", member: o.member ?? false, rows: [{ ...row("p1"), project: undefined, writtenByName: "Sam", ...(o.member ? { weight: 4.25, lastUsed: NOW } : {}) }], told: o.told ?? (o.member ? { names: [], more: 0 } : { names: ["Ed", "Kim"], more: 0 }) };
     }
     if (url === "/brain/projects/3/log") {
       need(path, o.member);
-      return { ok: true, total: 3, page: 1, pageSize: 25, entries: [{ id: 1, t: NOW, act: "open", memoryId: "p1", personId: 7, agentName: "claude", loadedCount: null }, { id: 2, t: NOW, act: "session-load", memoryId: null, personId: 7, agentName: null, loadedCount: 4 }, { id: 3, t: NOW, act: "search", memoryId: null, personId: null, agentName: null, loadedCount: null }] };
+      return { ok: true, total: 3, page: 1, pageSize: 25, entries: [{ id: 1, t: NOW, act: "open", memoryId: "p1", personId: 7, agentName: "claude", loadedCount: null }, { id: 2, t: NOW, act: "session-load", memoryId: null, personId: 7, agentName: null, loadedCount: 4 }, { id: 3, t: NOW, act: "search", memoryId: null, personId: null, agentName: null, loadedCount: null }, { id: 4, t: NOW, act: "search", memoryId: null, personId: 7, agentName: null, loadedCount: 2, ...(o.member ? { query: "deploy keys" } : {}) }] };
     }
     throw new Error(`unhandled ${method} ${path}`);
   }) as unknown as AdminApi;
@@ -460,7 +468,7 @@ describe("a project's memories and log", () => {
     const s = server();
     mount(s);
     const dialog = await screen.findByRole("alertdialog", { name: "Read podium's memories?" });
-    expect(within(dialog).getByText(/Ed and Kim are told that you read its memories\./)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Ed and Kim are told that you read its memories, and the words you search them for\./)).toBeInTheDocument();
     await yes();
     const t = await screen.findByRole("table", { name: "Memories of podium" });
     expect(within(t).queryByRole("columnheader", { name: "Weight" })).toBeNull();
@@ -477,10 +485,56 @@ describe("a project's memories and log", () => {
     await waitFor(() => expect(s.calls[s.calls.length - 1]).toContain("pageSize=50"));
   });
 
+  it("searches the project's memories only when asked, ranked and in no page, and says who sees the words (#1587)", async () => {
+    const s = server();
+    mount(s);
+    await yes();
+    await screen.findByRole("table", { name: "Memories of podium" });
+    expect(screen.getByTestId("project-memories-search-hint")).toHaveTextContent("Ed and Kim see what you search for, in the console and in their session. It stays in the project's log and the Admin log.");
+    // Typing asks for nothing; Search does, once, with the words and the type, and the table is the ranked one.
+    const calls = s.calls.length;
+    fireEvent.change(screen.getByLabelText("Search"), { target: { value: "  deploy   #ops " } });
+    expect(s.calls).toHaveLength(calls);
+    fireEvent.click(screen.getByTestId("project-memories-search-go"));
+    const t = await screen.findByRole("table", { name: "Memories of podium" });
+    await waitFor(() => expect(within(t).getByText("release train")).toBeInTheDocument());
+    expect(s.calls[s.calls.length - 1]).toBe("GET /brain/projects/3/memories?q=deploy%20%23ops&confirm=1");
+    expect([...(screen.getByLabelText("Sort by") as HTMLSelectElement).options].map((o) => o.value)).toEqual(["relevance:desc"]);
+    expect(screen.queryByLabelText("Rows per page")).toBeNull();
+    // A refusal is said where the search was made, and the last answer stays.
+    fireEvent.change(screen.getByLabelText("Search"), { target: { value: "boom" } });
+    fireEvent.click(screen.getByTestId("project-memories-search-go"));
+    expect(await screen.findByTestId("project-memories-search-error")).toHaveTextContent("looks like it holds a secret");
+    // Blank words are the list again.
+    fireEvent.change(screen.getByLabelText("Search"), { target: { value: "   " } });
+    fireEvent.click(screen.getByTestId("project-memories-search-go"));
+    await waitFor(() => expect(s.calls[s.calls.length - 1]).toContain("sort=changed"));
+    expect(screen.getByLabelText("Rows per page")).toBeInTheDocument();
+  });
+
+  it("says that nobody is told of a search when no one else is on the project (#1587)", async () => {
+    mount(server({ told: { names: [], more: 0 } }));
+    await yes();
+    await screen.findByRole("table", { name: "Memories of podium" });
+    expect(screen.getByTestId("project-memories-search-hint")).toHaveTextContent("Nobody else is on this project to tell. It stays in the project's log and the Admin log.");
+  });
+
+  it("says a member's search tells nobody, and that the best matches are shown when there are more (#1587)", async () => {
+    const s = server({ member: true });
+    mount(s);
+    await screen.findByRole("table", { name: "Memories of podium" });
+    expect(screen.getByTestId("project-memories-search-hint")).toHaveTextContent("A search is in the project's memory log and the Admin log. Nobody is told.");
+    fireEvent.change(screen.getByLabelText("Search"), { target: { value: "many" } });
+    fireEvent.click(screen.getByTestId("project-memories-search-go"));
+    expect(await screen.findByTestId("project-memories-search-more")).toHaveTextContent("Showing the best matches");
+    expect(screen.getByText("2.5")).toBeInTheDocument();
+    expect(s.calls.every((c) => !c.includes("confirm=1"))).toBe(true);
+  });
+
   it("says no maintainer was found to tell, and when there is no one else to tell", async () => {
     const s = server({ confirm: confirmBody({ who: { names: ["Ed"], more: 2 }, empty: true }) });
     mount(s);
-    expect(await screen.findByText(/Ed and 2 more \(no maintainer, so its members and the other Admins\) are told that you read its memories\./)).toBeInTheDocument();
+    expect(await screen.findByText(/Ed and 2 more \(no maintainer, so its members and the other Admins\) are told that you read its memories, and the words you search them for\./)).toBeInTheDocument();
     cleanup();
     const alone = server({ confirm: confirmBody({ who: { names: [], more: 0 } }) });
     mount(alone);
@@ -646,8 +700,11 @@ describe("a project's memories and log", () => {
     expect(within(t).getByText("claude")).toBeInTheDocument();
     expect(within(t).getByText("p1")).toBeInTheDocument();
     expect(within(t).getByText("4 memories")).toBeInTheDocument();
+    // An Admin who is not a member sees that a search was made and not what for (#1587).
+    expect(within(t).getByText("2 memories")).toBeInTheDocument();
+    expect(within(t).queryByText(/deploy keys/)).toBeNull();
     expect(within(t).getByText("Loaded a session with")).toBeInTheDocument();
-    expect(within(t).getByText("In the console")).toBeInTheDocument();
+    expect(within(t).getAllByText("In the console").length).toBeGreaterThan(0);
     expect(within(t).getByText("Podium")).toBeInTheDocument();
     expect(screen.getByTestId("read-banner")).toHaveTextContent("Reading podium's memory log as an Admin who is not a member.");
     fireEvent.change(screen.getByLabelText("Rows per page"), { target: { value: "50" } });
@@ -662,7 +719,9 @@ describe("a project's memories and log", () => {
     const k = keepAliveTimers();
     const s = server({ member: true });
     mount(s, "log");
-    await screen.findByRole("table", { name: "Log of podium" });
+    const log = await screen.findByRole("table", { name: "Log of podium" });
+    // A member Admin acts as a maintainer and reads the words of a search.
+    expect(within(log).getByText("“deploy keys”: 2 memories")).toBeInTheDocument();
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(screen.queryByTestId("read-banner")).toBeNull();
     await k.fire();

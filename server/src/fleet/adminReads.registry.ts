@@ -200,6 +200,12 @@ export const ADMIN_READS: AdminReadEntry[] = [
     'admin/adminMemories.test.ts',
     "tells a person, in the console and in their reporter session, when an Admin lists their memories, and records it before answering",
   ]),
+  // An Admin's search of a project's memories (#1587, DECISIONS 82): the words searched for are shown to the project's maintainers (console and `podium-reporter`, never the model), kept in the project's memory log and in the Admin log
+  // of the Admin who searched, and nowhere else. An Admin who is a member acts as a maintainer: no notice, the same lines. An Admin who is not a member searches only after the confirmation that names who is told.
+  told({ call: 'adminMemorySearch', files: ['admin/adminMemories.ts'], what: "the names, descriptions and tags of a project's memories that hold the words an Admin searched for, ranked by the brain's index (#1587); the project's maintainers are told what was searched for, or none when the Admin is a member, and the read is confirmed first", covers: ['searchProjectForAdmin'] }, 'projectReads.note', [
+    'admin/adminMemories.test.ts',
+    'tells the maintainers what an Admin who is not a member searched a project for, and logs it for a member',
+  ]),
   told({ call: 'adminMemoryOpen', files: ['admin/adminMemories.ts'], what: "one memory's body and resources and its versions (who and when, no text), of a person (the person is told) or of a project (its maintainers are told unless the Admin is a member), after a confirmation (#1403)" }, 'memoryReads.readPersonal', [
     'admin/adminMemories.test.ts',
     'tells a person when an Admin opens one of their memories, and the maintainers when an Admin who is not a member opens a project memory',

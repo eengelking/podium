@@ -4,7 +4,7 @@
 import { referencesOf } from './brainReferences.js';
 import { pageIn } from './projectRows.js';
 import {
-  BRAIN_LIMIT_RANGES, CONFLICT_KEEP_DAYS, SYNC_ENTRIES_MAX, SYNC_FOLDER_MAX, SYNC_HARNESS_MAX, SYNC_UPLOAD_KEEP_DAYS, TRASH_REASON_MAX, DECISION_REASON_MAX, DECISION_REASON_MIN, PROJECT_NOTICE_OWED_MAX, PROJECT_NOTICE_SHOWN_MS, REQUEST_REASON_MAX, brainLimitError, BrainError, DAY_MS, LOG_LOADED_MAX, MEMORY_ACTS, QUERY_KEEP_DAYS, byCodeUnit, QUERY_TEXT_MAX, REQUEST_KEEP_DAYS, VERSIONS_KEEP_RECENT, VERSION_KEEP_DAYS, actorRef, checkedContent, cleanText, contentHash, limitsOf, mayRead, randomId, trashEndsAt, uploadStub,
+  BRAIN_LIMIT_RANGES, CONFLICT_KEEP_DAYS, SYNC_ENTRIES_MAX, SYNC_FOLDER_MAX, SYNC_HARNESS_MAX, SYNC_UPLOAD_KEEP_DAYS, TRASH_REASON_MAX, DECISION_REASON_MAX, DECISION_REASON_MIN, PROJECT_NOTICE_OWED_MAX, PROJECT_NOTICE_SHOWN_MS, REQUEST_REASON_MAX, brainLimitError, BrainError, DAY_MS, LOG_LOADED_MAX, LOG_QUERY_MAX, MEMORY_ACTS, QUERY_KEEP_DAYS, byCodeUnit, QUERY_TEXT_MAX, REQUEST_KEEP_DAYS, VERSIONS_KEEP_RECENT, VERSION_KEEP_DAYS, actorRef, checkedContent, cleanText, contentHash, limitsOf, mayRead, randomId, trashEndsAt, uploadStub,
   type BrainActor, type BrainActorKind, type ChatSource, type BrainContent, type BrainDeleteReason, type BrainEdge, type BrainKind, type BrainLimits, type BrainReferenceKind,
   type BrainLimitsResult, type ConflictResolution, type ConflictRow, type MirrorFolder, type MirrorRow, type BrainRequest, type BrainRequestAction, type BrainRequestState, type BrainState, type BrainSweep, type BrainType, type IndexedMemory, type ListedMemory, type LogEntry, type MemoryAct, type MemoryFilter, type MemoryRow, type MemorySummary, type MemoryView, type NewLogEntry, type NewMemory,
   type SaveMemory, type SyncSetItem, type SyncUpload, type SyncFolderRow, type SyncIndexSize, type MergeNotice, type SweepOptions, type VersionRow, type BrainContentIn, type BrainReader, type DecidedRequest, type FlagResult, type NewRequest, type ProjectAct, type ProjectNoticeIn, type RequestQuery,
@@ -161,6 +161,8 @@ export interface DbLog {
   agent_name: string | null;
   session_id: string | null;
   loaded: string | null;
+  /** The words an Admin searched a project's memories for, on that `search` entry only (#1587). */
+  query_text: string | null;
 }
 /** How many sessions `dropMissingShown` looks at in one batch. */
 const SHOWN_BATCH = 100;
@@ -427,6 +429,7 @@ const OUTCOME_STATES = ['approved', 'rejected', 'stale'];
 const logEntryOf = (r: DbLog): LogEntry => ({
   id: Number(r.seq), t: Number(r.t), act: r.act as MemoryAct, memoryId: r.memory_id, ownerId: r.owner_id, projectId: r.project_id, personId: r.person_id, agentId: r.agent_id, agentName: r.agent_name,
   sessionId: r.session_id, loaded: r.loaded === null ? null : (JSON.parse(r.loaded) as string[]),
+  ...(r.query_text === null || r.query_text === undefined ? {} : { query: r.query_text }),
 });
 
 /** A name in the log is for display and is cut here, so a long one is not a way to store text. */
@@ -438,9 +441,10 @@ function logRowOf(e: NewLogEntry): Omit<DbLog, 'seq'> {
   if (!Number.isSafeInteger(e.t)) throw new BrainError('invalid', 'A log entry has a time that is a whole number');
   if ((e.act === 'session-load' || e.act === 'search') !== (e.loaded !== null)) throw new BrainError('invalid', 'Only a session-load or search entry lists the memories loaded or returned, and it always does');
   if (e.loaded !== null && (e.loaded.length > LOG_LOADED_MAX || e.loaded.some((id) => typeof id !== 'string' || id === ''))) throw new BrainError('invalid', `A session-load or search entry lists at most ${LOG_LOADED_MAX} memory ids`);
+  if (e.query !== undefined && (e.act !== 'search' || e.ownerId !== null)) throw new BrainError('invalid', 'Only a search of a project that no person owns has the words that were searched for');
   return {
     t: e.t, act: e.act, memory_id: e.memoryId, owner_id: e.ownerId, project_id: e.projectId, person_id: e.personId, agent_id: e.agentId, agent_name: e.agentName === null ? null : e.agentName.slice(0, LOG_NAME_MAX),
-    session_id: e.sessionId, loaded: e.loaded === null ? null : JSON.stringify(e.loaded),
+    session_id: e.sessionId, loaded: e.loaded === null ? null : JSON.stringify(e.loaded), query_text: e.query === undefined ? null : e.query.slice(0, LOG_QUERY_MAX),
   };
 }
 

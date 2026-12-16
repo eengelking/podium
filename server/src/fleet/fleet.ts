@@ -23,6 +23,7 @@ import { BrainSessionState } from '../brain/sessionState.js';
 import { BrainWeights } from '../brain/brainWeights.js';
 import { BrainSync } from './brainSync.js';
 import { BrainSearch, type SearchPage, type SearchRequest } from '../brain/brainSearch.js';
+import { queryWords, showsWord } from '../brain/adminSearch.js';
 import type { BrainReader, NewShown } from '../storage/brainRows.js';
 import { MemoryLog, auditedBrain, type AuditedBrain, type Toucher } from '../brain/memoryLog.js';
 import { CredentialReplacements } from './credentialReplacements.js';
@@ -420,6 +421,7 @@ export class Fleet {
       projectReads: this.projectReads,
       brainFor: (who) => this.brainFor(who),
       adminMemoryList: (who, reader, q, page, weightOf) => this.brainFor(who).listReadable(reader, q, page, weightOf),
+      adminMemorySearch: (who, projectId, reader, req, typed) => this.searchProjectForAdmin(who, projectId, reader, req, typed),
       adminMemoryOpen: async (who, id) => {
         const b = this.brainFor(who);
         const view = await b.memoryView(id);
@@ -557,6 +559,19 @@ export class Fleet {
       }
     }
     return page;
+  }
+
+  /**
+   * An Admin's search of a project's memories (#1587, DECISIONS 82), through the same index and ranking as `searchBrain`. A memory is shown only for a word its name, description or tags hold (`showsWord`), and the one
+   * `search` entry in the project's memory log counts what the Admin was shown. The entry has no owner, so no person's own log holds it, and `typed` is what the Admin typed, the one words the log keeps. A search that is
+   * refused (the index is building) touched nothing and leaves none.
+   */
+  async searchProjectForAdmin(who: Toucher, projectId: number, reader: BrainReader, req: SearchRequest, typed: string): Promise<SearchPage> {
+    const page = await this.brainSearch.search(reader, req);
+    const words = queryWords(req.query);
+    const items = words.length === 0 ? page.items : page.items.filter((m) => showsWord(m, words));
+    this.brainFor(who).searched({ sessionId: null, ownerId: null, projectId, returned: items.map((i) => i.id), shown: [], now: this.now(), query: typed });
+    return { ...page, items };
   }
 
   /** Resolves when every message asked for so far has been sent, and the memory log's entries written. */

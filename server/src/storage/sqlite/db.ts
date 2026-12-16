@@ -1739,6 +1739,12 @@ CREATE TABLE brain_import_asks (
   reporter_key TEXT PRIMARY KEY, person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE, asked_at INTEGER NOT NULL
 );`,
   },
+  {
+    version: 90,
+    // An Admin's search of a project's memories keeps the words searched for (#1587, SPEC 13.3 and 13.13, DECISIONS 82): `brain_log.query_text` is NULL for every entry that exists, which was written with no words, so no row is rewritten and no upgrade case is needed. It is set on the one `search` entry of an Admin's search of a project, which has no `owner_id`, so no person's own log holds it, and it is at most 200 characters, cut by the store. The same step is PostgreSQL step 64 and MariaDB step 64.
+    sql: `
+ALTER TABLE brain_log ADD COLUMN query_text TEXT;`,
+  },
 ];
 const storedCost: CostOf = (r) => r.cost_usd;
 

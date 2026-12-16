@@ -1,11 +1,12 @@
 // An Admin who is not a member of a project reads its memories, its log, or a session that was shown them (#1433, SPEC 13.13, DECISIONS 82): the read is recorded before anything is answered and the project's maintainers are
-// told (with none, its members and the other Admins). An Admin who is a member is a maintainer: the read is logged and no one is told. Never any text. The time is injected.
+// told (with none, its members and the other Admins). An Admin who is a member is a maintainer: the read is logged and no one is told. Never a memory's text; the one words a read holds are an Admin's search of a
+// project's memories (#1587): the maintainers, and the Admin log, are told what was searched for. The time is injected.
 import type { AdminReads, ReadSubject } from './chatAdminReads.js';
 import { readSubject } from './chatAdminReads.js';
 import type { ChatViewer } from './chatTypes.js';
 import { MAX_PAGE_SIZE } from '../storage/rows.js';
 import type { Storage } from '../storage/types.js';
-import { parseProjectThread, projectPhrase, readerWho, projectThread, type ProjectSessionRead, type ProjectWhat, type ProjectWords } from './projectReadWords.js';
+import { SEARCH_LOG_KIND, fitSearch, parseProjectThread, projectPhrase, readerWho, projectThread, type ProjectSessionRead, type ProjectWhat, type ProjectWords } from './projectReadWords.js';
 
 /** An Admin who is a member reads with no notice, and the Admin log says it at most this often for one Admin and one read. */
 const LOGGED_EVERY_MS = 30 * 60_000;
@@ -28,6 +29,9 @@ export interface ProjectReadDeps {
   /** The Admin log line of a read; its text holds the Admin, the project and what, never any content. */
   log: (kind: string, detail: string, actor: string) => Promise<void>;
 }
+
+/** The Admin log's kind of a read. A search has its own, because its line holds the words searched for, which only the Admin who searched reads in the log (`redactSearchLog`, #1587). */
+const logKind = (what: ProjectWhat): string => (what.kind === 'search' ? SEARCH_LOG_KIND : 'project_memory_read');
 
 export class ProjectReads {
   private readonly logged = new Map<string, number>();
@@ -99,8 +103,10 @@ export class ProjectReads {
    * An Admin reads `what` of a project. Records it first and tells the maintainers when the Admin is not a member of the project; a member is a maintainer, so the read is only logged. A read that cannot be
    * recorded is not made: this rejects. `ping` keeps an open read live. Returns whether anyone is told.
    */
-  async note(viewer: ChatViewer, projectId: number, what: ProjectWhat, ping = false): Promise<{ told: boolean }> {
+  async note(viewer: ChatViewer, projectId: number, read: ProjectWhat, ping = false): Promise<{ told: boolean }> {
     if (!viewer.admin) return { told: false };
+    // The words of a search are noted as the notice and its thread hold them, so the notice, the thread it is read again from and the Admin log all say the same.
+    const what: ProjectWhat = read.kind === 'search' ? { kind: 'search', query: fitSearch(read.query) } : read;
     const words = await this.wordsOf(projectId, what, true);
     if (!words) return { told: false };
     // The admin secret is no person and so is never a member: it is told like any Admin who is not one (#1406).
@@ -113,7 +119,7 @@ export class ProjectReads {
     const subject = readSubject('pmem', thread, projectPhrase(what, words, true), { ids: who.people });
     const got = await this.d.reads.noteProject(viewer, subject, ping);
     if (got.changed) this.d.changed();
-    if (got.started && !ping) await this.d.log('project_memory_read', `${viewer.actor} ${projectPhrase(what, words, false)}, not being a member${who.empty ? ' (it has no maintainer, so its members and the other Admins are told)' : ''}`, viewer.actor);
+    if (got.started && !ping) await this.d.log(logKind(what), `${viewer.actor} ${projectPhrase(what, words, false)}, not being a member${who.empty ? ' (it has no maintainer, so its members and the other Admins are told)' : ''}`, viewer.actor);
     return { told: who.people.length > 0 };
   }
 
@@ -126,7 +132,7 @@ export class ProjectReads {
     this.logged.delete(key);
     if (this.logged.size >= MAX_LOGGED) this.logged.delete(this.logged.keys().next().value as string);
     this.logged.set(key, now);
-    await this.d.log('project_memory_read', `${viewer.actor} ${projectPhrase(what, words, false)}, as a maintainer`, viewer.actor);
+    await this.d.log(logKind(what), `${viewer.actor} ${projectPhrase(what, words, false)}, as a maintainer`, viewer.actor);
   }
 
   /**

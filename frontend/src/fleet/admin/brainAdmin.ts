@@ -59,7 +59,8 @@ export interface ListedMemory {
   name: string;
   description: string;
   tags: string[];
-  createdAt: number;
+  /** Not in a search result, which gives what the table shows. */
+  createdAt?: number;
   updatedAt: number;
   checkedAt: number | null;
   project?: { id: number; name: string } | null;
@@ -95,6 +96,8 @@ export interface ProjectMemories {
   member: boolean;
   rows: ListedMemory[];
   told: { names: string[]; more: number };
+  /** Present for a search (#1587): the words, and whether the best 50 are not all of what the index found. The rows are then ranked, in no page. */
+  search?: { q: string; more: boolean };
 }
 
 interface MemoryResource {
@@ -163,6 +166,8 @@ interface BrainLogEntry {
   personId: number | null;
   agentName: string | null;
   loadedCount: number | null;
+  /** The words an Admin searched a project's memories for, only to a maintainer (a member Admin is one): another Admin sees that a search was made and not what for (#1587). */
+  query?: string;
 }
 export interface BrainLog {
   total: number;
