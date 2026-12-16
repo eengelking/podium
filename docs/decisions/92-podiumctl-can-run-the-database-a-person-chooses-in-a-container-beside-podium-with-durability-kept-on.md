@@ -10,7 +10,7 @@ order: 92
 
 # 92. podiumctl can run the database a person chooses, in a container beside Podium, with durability kept on (#1624)
 
-*Decided with the maintainer on 2026-12-15, from the design for #1624 (`docs/design-1624-podiumctl-database.md` and the board `mockup/podium-align-podiumctl.html`), with its 13 questions answered. It amends [DECISIONS 8](08-podman-one-image-one-volume.md), which says nothing runs beside the server, and keeps [DECISIONS 9](09-podiumctl-has-two-modes-and-no-dependencies.md) and [DECISIONS 10](10-the-token-is-generated-on-first-start-and-secrets.md).*
+*Decided with the maintainer on 2026-12-15, from the design for #1624 (the board `mockup/podium-align-podiumctl.html`), with its 13 questions answered. What the build measured and proved is under [What was measured](#what-was-measured). It amends [DECISIONS 8](08-podman-one-image-one-volume.md), which says nothing runs beside the server, and keeps [DECISIONS 9](09-podiumctl-has-two-modes-and-no-dependencies.md) and [DECISIONS 10](10-the-token-is-generated-on-first-start-and-secrets.md).*
 
 ## Context
 
@@ -36,6 +36,7 @@ The maintainer's view in #1624: a person deploying Podium should be able to choo
     **Amended 2026-12-15:** the answer first added back five (`CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `SETUID`, `SETGID`). The measurement took each of the five away in turn, on a new named volume, for the first start and a restart, on both images, under rootless Podman: both images need only `DAC_OVERRIDE`, `SETUID` and `SETGID`, so the maintainer chose those three.
 12. **Start order.** The database starts first. `podiumctl` enforces it, and under Podman the server container also names the database container as a requirement (`--requires`), the engine's equivalent of Compose's `depends_on`. Docker has none for a single container. Separately, the server checks that its database is reachable before it starts, for a database `podiumctl` runs and for one the person runs.
 13. **The password files** are mode 0640, inside a folder of mode 0700. The maintainer first answered 0600 inside a 0700 folder, and changed it to 0640 later on 2026-12-15. The server's container runs as the user `node` with every capability dropped, so it may not be able to read a 0600 file the person owns. A file of mode 0640 can be read through its group, and the 0700 folder still keeps other people on the machine out. That works only if the container's user is in the file's group. The first work package proves, under rootless Podman and under Docker, how each reader gets read access: the database images' entrypoints, the server as `node`, and the user the backup client runs as under `exec` (through the file's group or `--group-add`, for example). If no way works, the work stops and the maintainer is asked. The mode is never loosened further, to 0644 or anything else, without the maintainer.
+    **Proved 2026-12-15** under rootless Podman, with no change to the mode: the way each reader gets in is under [The password files](#the-password-files).
 
 The rest of the design stands as approved: a network `podium-net` in container mode with no published database port, named volumes for the data (never a tmpfs), a non-superuser role `podium` that owns the database, a superuser password kept apart for administration, `podiumctl`'s own `backup` and `restore` for a managed database (a dump taken and loaded by `podiumctl`, the database's version recorded, a dump of the old data taken before a restore), and new names that share nothing with the live install or the test scripts.
 
@@ -66,6 +67,39 @@ The rest of the design stands as approved: a network `podium-net` in container m
 - **A server change in this issue**: the password file and the check at start, in the storage layer, on both PostgreSQL and MariaDB.
 - **Moving between kinds still loses the data** until #1635. People and their certificates must be made again and every reporter config reissued, although the CA stays.
 - **The tuned settings may turn out to be few or none.** #1624's Done line then says the database was measured against defaults, with the numbers, and not that it is faster.
+- **Left out on purpose:** rotating the database password (until a later issue wants it, a person backs up, runs `rm --purge`, starts again and restores), a memory limit on the database's container (none, as the server has none), and reading the admin secret from a file (item 4 covers the database password only).
+
+## What was measured
+
+The build measured the settings and proved the capabilities and the password files on 2026-12-15, on a Mac in rootless Podman 6.1 (a libkrun VM of 6 CPUs and 16 GiB), with `postgres:17.12-alpine` and `mariadb:11.4.13` on named volumes. Two facts of the code limit what any setting can do. Each report waits for one log flush, which no safe setting removes. And both adapters run their transactions one at a time through a gate per pool (#1007), so no more than two commits are ever in flight, and a group-commit setting such as `commit_delay` cannot pay.
+
+### The settings
+
+- **Method.** `scripts/podium-perf-storage.mjs --reports 600 --serial 200 --states 20 --runs 3` against two containers of the same image, one with the image's defaults and one with the candidates, run A, B, A, B, A, B, so each side has 9 runs. It timed report p50, p95 and p99 one at a time and eight at a time, the snapshot p50, and the start-up time: from the server's start until the database had no active statement for 3 s, because on a grown database every report waits behind the retention run that starts with the server. The load average was 4 to 9, as the machine was in use.
+- **The spread rule.** A setting is kept when its median lies outside the other side's whole range (the lowest to the highest of its 9 runs). `max_connections` and PostgreSQL's `--shm-size` are kept for memory and reliability, not speed (item 5).
+- **The grown database.** An 8-minute soak of the simulator's large fleet (`scripts/podium-sim.ts`, 50 sessions of 20 agents) gave each table's growth rate. The tables were then filled by copying its rows with new ids, to a week at the default retention: 162,669 sessions, 4.1 M agents, about 9 M events and 3.65 M samples, 11 GB on PostgreSQL and about 15.6 GB on MariaDB. Each copy carries the soak's opening burst of 50 new sessions, so sessions, agents and agent texts are about 1.6 times what a steady week holds, and a real week is nearer 6 GB on PostgreSQL. The perf script used it through `--database <url>`, which never drops the database.
+- **The result.** Each setting tried, its default, the value tried and its numbers are in [SERVER.md](../SERVER.md#using-postgresql), under "Recommended settings" for PostgreSQL and for MariaDB, and are not repeated here. On the empty database neither bundle moved a figure outside the spread (PostgreSQL report p99 28.6 and 28.0 ms and snapshot p50 13.1 and 14.5 ms, defaults first). On the grown PostgreSQL database only `random_page_cost=1.1` made a difference, and it made the start-up run slower. On the grown MariaDB database report latency could not be timed: the start-up retention run was still going after 849 s with the defaults and 837 s with the bundle (one run a side), and the first report gave up after 5 minutes. That run, and a snapshot p50 of 221 to 416 ms on the grown PostgreSQL database, above the 250 ms yardstick of [Performance](../PERFORMANCE.md), are #1640.
+
+### The capabilities
+
+Each of the five capabilities of the first answer to item 11 was taken away in turn, on a new named volume, for a first start and then a restart, on both images. `CHOWN` and `FOWNER` are not used on a volume the engine owns. Without `SETUID` or `SETGID` the entrypoint cannot switch to `postgres` or `mysql` ("failed switching ... operation not permitted"). Without `DAC_OVERRIDE` PostgreSQL's first start fails (`find: /var/lib/postgresql/data: Permission denied`), and MariaDB's first start works but its restart does not, because the entrypoint's root steps cannot read `/var/lib/mysql/mysql`. With no capability at all neither image starts.
+
+### The password files
+
+Proved with the files 0640 in a 0700 folder on the Podman VM's own disk, with SELinux enforcing. The person's uid and group are `root` and group 0 inside every container.
+
+- **Each file is mounted on its own**, read-only and relabelled: `-v <folder>/<file>:/run/secrets/<file>:ro,z`. Mounting the 0700 folder instead shuts out every user but `root`, and without `:z` SELinux refuses every reader.
+- **The database images** read `POSTGRES_PASSWORD_FILE`, `MARIADB_ROOT_PASSWORD_FILE` and `MARIADB_PASSWORD_FILE` as `root` before they drop to their own user, so they need nothing more. A login from another container on the network worked with the right password and failed with a wrong one, and `podman inspect` showed no password in either container's environment.
+- **The server** runs as `node` (uid 1000) with every capability dropped, and reads its file through the group with `--group-add 0`. Without it the server stops at start with `PODIUM_DB_PASSWORD_FILE: the file /run/secrets/... cannot be read (EACCES)`. With a wrong password in the file it stops in under 2 s. Group 0 inside the container is the person's own group outside it, so this gives `node` nothing the person had not already given.
+- **MariaDB's backup client** under `podman exec` reads its 0640 option file (`--defaults-extra-file=/run/secrets/<file>.cnf`) as exec's default user, `root`. `podman exec --user mysql` cannot read it, so `backup` keeps the default user.
+- **A folder shared from the Mac** (under `$HOME`) shows every file as owned by whoever reads it, so every reader can read it whatever the mode, and the same mounts work there.
+
+### What was not tested
+
+- **Docker**, which was not installed on the machine. Under rootful Docker a file keeps the person's own uid and group, so `podiumctl` adds that group with `--group-add` in place of 0 (`managedServerArgs` in `bin/podiumctl`). That, the capabilities and the settings are untested under Docker.
+- **Rootless Podman on a Linux host** outside a VM, expected to map users the same way.
+- **The self-hosted Linux runner**, whose slow disk (about 5.5 ms per synced write, #1621) is where a flush costs most.
+- **The WAL's size** with `max_wal_size` and `wal_compression`, and the query plan that `random_page_cost` changes.
 
 <!-- nav:start -->
 ---

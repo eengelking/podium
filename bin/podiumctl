@@ -24,7 +24,7 @@ const RESERVED_INSTANCES = ['data', 'net', 'postgres', 'mariadb', 'test', 'e2e']
 export const DB_IMAGES = { postgres: 'docker.io/library/postgres:17.12-alpine', mariadb: 'docker.io/library/mariadb:11.4.13' };
 /**
  * The settings a managed database runs with: only what measured a gain, or is kept for memory or reliability (#1624, measured against the
- * image's defaults; docs/design-1624-podiumctl-database.md). None is for speed. Durability settings are never in this list. docs/SERVER.md's
+ * image's defaults; DECISIONS 92, "What was measured"). None is for speed. Durability settings are never in this list. docs/SERVER.md's
  * "Recommended settings" show the same values, and a test holds the two equal. `container: true` is an engine option, not a server one.
  */
 export const DB_SETTINGS = {
