@@ -88,17 +88,15 @@ export function sqliteChatPinDb(db: DatabaseSync, lock: AsyncLock): ChatPinDb {
         : lock.run(() => (db.prepare(`SELECT message_id FROM chat_pins WHERE message_id IN (${marks(ids.length)}) ORDER BY message_id`).all(...ids) as unknown as { message_id: string }[]).map((r) => r.message_id)),
     newest: (thread, limit, offset) => lock.run(() => db.prepare(`SELECT ${PIN_COLS} FROM chat_pins WHERE thread = ? ORDER BY pinned_at DESC, seq DESC LIMIT ? OFFSET ?`).all(thread, limit, offset) as unknown as DbPin[]),
     countThread: (thread) => lock.run(() => Number((db.prepare('SELECT COUNT(*) AS n FROM chat_pins WHERE thread = ?').get(thread) as { n: number }).n)),
-    deleteThread: (thread) => run('DELETE FROM chat_pins WHERE thread = ?', thread),
     pinOfRequest: (requestId) => lock.run(() => db.prepare(`SELECT ${PIN_COLS} FROM chat_pins WHERE request_id = ? ORDER BY seq LIMIT 1`).get(requestId) as unknown as DbPin | undefined),
     setLink: (messageId, memoryId, requestId) => run('UPDATE chat_pins SET memory_id = ?, request_id = ? WHERE message_id = ?', memoryId, requestId, messageId),
     pinsBy: (personId, limit) => lock.run(() => db.prepare(`SELECT ${PIN_COLS} FROM chat_pins WHERE pinned_by_id = ? ORDER BY pinned_at, seq LIMIT ?`).all(personId, limit) as unknown as DbPin[]),
     pinnerRows: (limit) =>
       lock.run(() => db.prepare(`SELECT p.pinned_by_id AS pinned_by_id, COUNT(*) AS n, (SELECT q.pinned_by_name FROM chat_pins q WHERE q.pinned_by_id = p.pinned_by_id ORDER BY q.pinned_at DESC, q.seq DESC LIMIT 1) AS name FROM chat_pins p WHERE p.pinned_by_id IS NOT NULL GROUP BY p.pinned_by_id ORDER BY p.pinned_by_id IS NULL, p.pinned_by_id LIMIT ?`).all(limit) as unknown as { pinned_by_id: number; name: string; n: number }[]),
-    setPinner: (ids, id, name) => run(`UPDATE chat_pins SET pinned_by_id = ?, pinned_by_name = ? WHERE message_id IN (${marks(ids.length)})`, id, name, ...ids),
+    setPinner: (ids, id, name) => run(`UPDATE chat_pins SET pinned_by_id = ?, pinned_by_name = ?, shared = 0 WHERE message_id IN (${marks(ids.length)})`, id, name, ...ids),
     upsertUnpin: async (messageId, at) =>
       void (await run('INSERT INTO chat_unpins (message_id, unpinned_at) VALUES (?, ?) ON CONFLICT(message_id) DO UPDATE SET unpinned_at = excluded.unpinned_at', messageId, at)),
     // order-insensitive: the store reads the rows into a map by message id.
-    unpinRows: (ids) => lock.run(() => db.prepare(`SELECT message_id, unpinned_at FROM chat_unpins WHERE message_id IN (${marks(ids.length)})`).all(...ids) as unknown as { message_id: string; unpinned_at: number }[]),
     deleteUnpinsBefore: (olderThan) => run('DELETE FROM chat_unpins WHERE unpinned_at < ?', olderThan),
     releaseRows: (limit) =>
       lock.run(() => db.prepare('SELECT message_id, thread, memory_id, request_id, pinned_by_id, pinned_by_name FROM chat_pin_releases ORDER BY message_id LIMIT ?').all(limit) as unknown as DbPinRelease[]),

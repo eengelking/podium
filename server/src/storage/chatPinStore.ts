@@ -53,7 +53,6 @@ export interface ChatPinDb {
   pinnedOf(messageIds: readonly string[]): Promise<string[]>;
   newest(thread: string, limit: number, offset: number): Promise<DbPin[]>;
   countThread(thread: string): Promise<number>;
-  deleteThread(thread: string): Promise<number>;
   /** The pin that waits on a request. */
   pinOfRequest(requestId: string): Promise<DbPin | undefined>;
   /** Sets the memory and the request of a pin; how many rows it changed. */
@@ -62,12 +61,10 @@ export interface ChatPinDb {
   pinsBy(personId: number, limit: number): Promise<DbPin[]>;
   /** Each person with a pin, by id: the name of their newest pin and how many. */
   pinnerRows(limit: number): Promise<{ pinned_by_id: number; name: string; n: number }[]>;
-  /** Moves these pins to another person; how many. */
+  /** Moves these pins to another person, no longer shared (the share was the first pinner's); how many. */
   setPinner(messageIds: readonly string[], id: number | null, name: string): Promise<number>;
   /** Records (or moves on) when a message was unpinned. */
   upsertUnpin(messageId: string, at: number): Promise<void>;
-  /** When these messages were last unpinned, in no promised order. */
-  unpinRows(messageIds: readonly string[]): Promise<{ message_id: string; unpinned_at: number }[]>;
   deleteUnpinsBefore(olderThan: number): Promise<number>;
   /** The releases, by message id. */
   releaseRows(limit: number): Promise<DbPinRelease[]>;
@@ -220,12 +217,6 @@ export function chatPinStoreOver(db: ChatPinDb): ChatPinsApi {
         return n;
       });
     },
-    async unpinnedOf(messageIds) {
-      const asked = [...new Set(messageIds)];
-      const at = new Map<string, number>();
-      for (const part of chunksOf(asked)) for (const r of await db.unpinRows(part)) at.set(r.message_id, Number(r.unpinned_at));
-      return asked.flatMap((id) => (at.has(id) ? [{ messageId: id, at: at.get(id)! }] : []));
-    },
     async tell(t) {
       checkTime(t.at);
       checkKey('thread', t.thread);
@@ -269,7 +260,6 @@ export function chatPinStoreOver(db: ChatPinDb): ChatPinsApi {
       const total = await db.countThread(thread);
       return { rows: (await db.newest(thread, limitOf(page.limit), offset)).map(toPin), total };
     },
-    removeThread: (thread) => db.deleteThread(thread),
     async noticesOwed(personId, threads, since) {
       checkTime(since);
       // The threads go in batches, so a statement binds a bounded number of values; the first batch (or an empty one) also reads the notices that name the person.

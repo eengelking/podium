@@ -77,13 +77,6 @@ export function chatPinCases(o: Openers): void {
       expect(await rec('purge notices (none older)', p.purgeNotices(T0 + 100))).toBe(0);
       expect(await rec('purge notices', p.purgeNotices(T0 + 101))).toBe(2);
       expect(await rec('owed after the purge', p.noticesOwed(EVE.id, ['public'], T0))).toEqual([]);
-
-      // A thread's pins go together, with no notice.
-      await p.pin('group:11', 'grp_a', ED, T0);
-      await p.pin('group:11', 'grp_b', ED, T0 + 1);
-      await p.pin('group:12', 'grp_c', EVE, T0);
-      expect(await rec('remove a thread\'s pins', p.removeThread('group:11'))).toBe(2);
-      expect(ids(await rec('the other thread keeps its pin', p.forThread('group:12', 10)))).toEqual(['grp_c']);
     });
     expect(t.get('pin with no thread')).toEqual({ threw: 'A pin needs a thread' });
     expect(t.get('pin at a time that is not whole')).toEqual({ threw: 'A time must be a whole number' });

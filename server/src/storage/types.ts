@@ -1025,10 +1025,8 @@ export interface ChatPinsApi {
   heldBy(personId: number): Promise<ChatPin[]>;
   /** Everyone who has placed a pin that stands (#1515): their id, the name on their newest pin and how many they hold, by id, at most 1000. The Admin finds the pins of people who left in it. */
   pinners(): Promise<{ personId: number; name: string; pins: number }[]>;
-  /** Moves these pins to another person (an Admin's assignment of a departed person's pins, #1515). Returns how many moved. */
+  /** Moves these pins to another person (an Admin's assignment of a departed person's pins, #1515), no longer shared: the share was the first pinner's, and the conversation's members stop reading the memory. Returns how many moved. */
   reassign(messageIds: readonly string[], to: ChatPinActor): Promise<number>;
-  /** When each of these messages was last unpinned (#1515), for the line a conversation shows; a message never unpinned is left out. In the order asked. */
-  unpinnedOf(messageIds: readonly string[]): Promise<{ messageId: string; at: number }[]>;
   /** Writes one notice for each person named, in one transaction (#1515). Returns their ids. */
   tell(t: ChatPinTell): Promise<number[]>;
   /**
@@ -1046,8 +1044,6 @@ export interface ChatPinsApi {
   forThread(thread: string, limit: number): Promise<ChatPin[]>;
   /** One page of a thread's pins in the same order, with how many it has. `limit` is held to 1 to 100 and `offset` to 0 or more. */
   pageFor(thread: string, page: { offset: number; limit: number }): Promise<{ rows: ChatPin[]; total: number }>;
-  /** Removes every pin of a thread, with no notice. Returns how many. */
-  removeThread(thread: string): Promise<number>;
   /**
    * The notices the person has not acknowledged, written at `since` or later, newest first (time, then id), at most 200: those of the threads given (the ones the person can read now, which the server works out)
    * and those that name the person, never one the person removed themself.

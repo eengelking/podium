@@ -50,6 +50,8 @@ export function pinMemoryCases(o: Openers): void {
       expect(await rec('move none', p.reassign([], EVE))).toBe(0);
       expect(await rec('Ed holds none', p.heldBy(ED.id))).toEqual([]);
       expect(ids(await rec('Eve\'s pins', p.heldBy(EVE.id)))).toEqual(['pub_m3', 'pub_m2', 'cnv_m1']);
+      // A moved pin is no longer shared: the share was the first pinner's, and the person given it decides again.
+      expect(await rec('a moved pin is not shared', p.get('cnv_m1'))).toMatchObject({ pinnedById: EVE.id, pinnedByName: 'Eve', memoryId: MEM_A, shared: false });
       expect(await rec('who holds pins, after', p.pinners())).toEqual([{ personId: EVE.id, name: 'Eve', pins: 3 }]);
       // A notice that names its people: each is told whatever they read, and a reader of the thread who is not named is not.
       expect(await rec('tell two', p.tell({ kind: 'assigned', thread: 'public:ops', messageId: 'pub_m2', by: ROOT, byAdmin: true, personIds: [EVE.id, ED.id, EVE.id], at: T0 + 10 }))).toEqual([1, 2]);
@@ -63,10 +65,8 @@ export function pinMemoryCases(o: Openers): void {
       await rec('pin again', p.pin('public', 'pub_m3', EVE, T0 + 21));
       await rec('unpin later', p.unpin('pub_m3', { by: ROOT, byAdmin: true, personId: EVE.id, at: T0 + 30 }));
       await rec('unpin with no time', p.unpin('cnv_m1'));
-      expect(await rec('when unpinned', p.unpinnedOf(['cnv_m1', 'pub_m3', 'pub_m3']))).toEqual([{ messageId: 'pub_m3', at: T0 + 30 }]);
       expect(await rec('purge unpins (none older)', p.purgeUnpins(T0 + 30))).toBe(0);
       expect(await rec('purge unpins', p.purgeUnpins(T0 + 31))).toBe(1);
-      expect(await rec('when unpinned, after', p.unpinnedOf(['pub_m3']))).toEqual([]);
       expect(await rec('no releases', p.releases(10))).toEqual([]);
       expect(await rec('clear no releases', p.clearReleases(['pub_m3']))).toBe(0);
     });
