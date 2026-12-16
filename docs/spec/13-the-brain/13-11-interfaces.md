@@ -145,6 +145,7 @@ The `code` of a refusal, with its status:
 | `not-yours` | 403 | A change to a personal memory another member pinned and shared in a conversation: only its owner changes it (#1515) |
 | `choose-project` | 400 | A pin in General, a public channel or a group channel with no project and no Just me (#1515) |
 | `choose-memory` | 409 | An unpin, with no choice, of a memory that holds more than the message: keep or delete (#1515) |
+| `cannot-read`, `revoked` | 409 | An Admin's assignment of a departed person's pins to someone who does not read every conversation they are in, or whose access is revoked (#1515) |
 | `no-person` | 403 | The session has no person behind it |
 | `reporter-too-old`, `server-too-old` | 403 | The reporter is outside the three-version window, below it or above it |
 | `not-found` | 404 | No such memory, or one the reader may not read; also no such group or archived channel (Admin groups and channels, #1487, #1511); no such message to pin in that conversation, and no such pin notice of the person's to acknowledge (#1036) |

@@ -53,7 +53,8 @@ memory cannot be made from (a secret in it, a limit, no text) is not pinned, wit
 
 - **What it holds.** The name is the message's first line cut to 120 characters, the description its first 300, and the body the
   whole text. The type is `reference`, and `user` for a Global one. The memory records the message's id, its conversation and when
-  it was pinned as its chat source.
+  it was pinned as its chat source. A pin's chip names what it holds: a personal or a shared memory, or the project of a project
+  memory or of the request it waits on, by name (a project's name is not private content, 13.3).
 - **Where it lands.** In My group, a Direct Message with one's own agents, or a conversation with no one else's people or agents,
   it is the pinner's personal memory, in the project of the pinner's own session that wrote the message, else Global. In a
   conversation that holds another person, or an agent of another person, it is the pinner's personal memory too, and the
@@ -62,7 +63,9 @@ memory cannot be made from (a secret in it, a limit, no text) is not pinned, wit
   project, whose maintainers get a request to add it, or Just me. A maintainer's own pin is applied at once.
 - **While it is pinned.** The message cannot be deleted or swept by retention, and the memory cannot be trashed (`pinned`), or
   purged with its person: a pinned memory of a deleted person waits until an Admin gives the person's pins to another person or
-  unpins them. A memory found to hold a secret is still purged.
+  unpins them. An Admin finds the person among everyone, and gives the pins only to someone who reads every conversation they are
+  in. Every Admin and the person given them are told, in the console and in `podium-reporter`, never any text. A memory found to
+  hold a secret is still purged.
 - **Unpin.** Only the pinner or an Admin unpins. The pinner chooses: keep the memory and remove the pin, or delete both (the memory
   goes to Recently deleted for 30 days). A memory that holds nothing besides its first version's text (one version, no resource,
   link or reference) is deleted at once with no question. A pinner who does not maintain the project keeps a project memory, and may

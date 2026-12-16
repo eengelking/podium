@@ -123,7 +123,7 @@ A sender holds at most 20 open offers, and a recipient can block a sender. The t
 | A person's memory queries | Refused | `owner-only` |
 | Offers, conflicts, import lists, mirror state, directory rules, votes and their reasons | Refused | `owner-only` |
 | A person's counts | Reads | not content |
-| The pins of a person who left, and their assignment to another person | Lists them with counts and gives them away; the person given them is told; logged | not content |
+| The pins of a person who left, and their assignment to another person | Lists them with counts, searches everyone for who may take them, and gives them away; every Admin and the person given them are told; logged | not content |
 
 - **An Admin has no search or tag filter over another person's memories,** and sorts that list only by a date or by state
   ([DECISIONS 83](../../decisions/83-the-brains-console-as-settled-with-the-mockups.md)).
