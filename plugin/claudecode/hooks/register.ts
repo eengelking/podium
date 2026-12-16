@@ -78,6 +78,7 @@ import { OfflineSessions } from '../../core/brainOffline.ts';
 import { hostOfflineFs } from './offlineFs.ts';
 import { MemoryMode, type MemoryHost } from './memoryMode.ts';
 import { findMemoryFolder } from './memoryFolder.ts';
+import { importListing } from './memoryImport.ts';
 import { SyncSession, tookSave, type SyncPlace, type SyncSessionHost } from './syncSession.ts';
 import { hostSyncFs, syncHostIO, type SyncEngineSubset } from './syncHost.ts';
 import { hostSyncState } from './syncState.ts';
@@ -2269,6 +2270,14 @@ function memoryHost(): MemoryHost {
     notify: (text) => rt?.engine.tell(text),
     changed: () => rt?.engine.status(),
     invalidate: () => rt?.engine.invalidate(),
+    // The person asked for this machine's memory files to be listed once (#1411): the folder of the session is read and the list is uploaded for them to approve.
+    listFiles: () =>
+      importListing({
+        sessionId: () => rt?.state.id ?? null,
+        place: async () => (rt ? rt.engine.place() : null),
+        call: (method, path, body, waitMs) => (rt ? rt.engine.call(method, path, body, waitMs) : Promise.resolve('unreachable')),
+        notify: (text) => rt?.engine.tell(text),
+      }),
     now: nowMs,
   };
 }
@@ -2288,7 +2297,8 @@ async function syncPlace($: Engine): Promise<SyncPlace | null> {
   const configDir = await attempt(() => $.env.get('CLAUDE_CONFIG_DIR'), undefined);
   const root = await findMemoryFolder(io, { configDir, home, cwd: r.state.cwd ?? r.state.projectRoot ?? '', projectRoot: r.state.projectRoot ?? r.state.cwd ?? '' });
   if (!root) return null;
-  return { root, fs: hostSyncFs(io, () => random().toString(36).slice(2, 10)), state: hostSyncState({ io, dir: `${shared}/brain`, harness: 'claudecode', now: nowMs, random, sleep: (ms) => $.clock.sleep(ms) }) };
+  const name = (r.state.projectRoot ?? r.state.cwd ?? '').split('/').filter(Boolean).pop();
+  return { root, ...(name ? { label: `The ${name} memory folder` } : {}), fs: hostSyncFs(io, () => random().toString(36).slice(2, 10)), state: hostSyncState({ io, dir: `${shared}/brain`, harness: 'claudecode', now: nowMs, random, sleep: (ms) => $.clock.sleep(ms) }) };
 }
 
 /** What `SyncSession` needs of this reporter: the session, a report, one call to Podium, the memory folder with its files and state, a clock, and a way to tell the person. */

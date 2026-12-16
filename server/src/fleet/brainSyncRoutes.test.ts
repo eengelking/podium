@@ -1,6 +1,6 @@
 // The reporter's routes of a sync of the brain with memory files (#1408, SPEC 13.5 and 13.11): the plan, a version, a push, a conflict, the list of a dry run and the confirm, with who is refused, what the memory log keeps
 // and that one person never reaches another's mirrors, uploads or conflicts. The plan's rows are in `brain/syncPlan.test.ts`.
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import express from 'express';
 import request from 'supertest';
 import { openSqliteStorage } from '../storage/sqlite/index.js';
@@ -547,5 +547,283 @@ describe('the sync direction of a reporter, in My reporters', () => {
     const w = await setup();
     await w.storage.brainAccess.setSyncDirection(w.dana.person.id, w.edKey, 'both', NOW + 1);
     expect((await w.ed_.plan('s1', w.plan())).body).toMatchObject({ ok: false, code: 'brain-off' });
+  });
+});
+
+describe('the console\'s folders, a merge notice and the ask to list memory files (#1411)', () => {
+  const API = '/api/fleet/respond/brain/sync';
+  const listed = async (w: World, who = w.edIn) => (await who.get(`${API}/folders`)).body.folders as { folderId: string; label: string; state: string; files: number; projectName: string | null; named: boolean; includeGlobal: boolean; pinnedOnly: boolean; index: { all: { files: number; bytes: number }; pinned: { files: number; bytes: number } }; relinkTo: { folderId: string }[]; lastSynced: number | null; machine: string }[];
+  const choose = (w: World, body: object) => w.edIn.put(`${API}/folders`).set(H).send({ reporterKey: w.edKey, ...FOLDER, ...body });
+
+  it('lists a folder once a plan named it and applies what the person chose, at the next plan, over what the reporter says', async () => {
+    const w = await setup();
+    const a = await w.mine(w.ed.person.id, w.alpha.id, 'tabs');
+    const g = await w.mine(w.ed.person.id, null, 'habit', { type: 'user' });
+    await w.storage.brain.pinMemory(a.id, true, NOW);
+    expect(await listed(w)).toEqual([]);
+    const first = await w.ed_.plan('s1', w.plan({ folder: { ...OK_FOLDER, label: 'The alpha memory folder' } }));
+    expect(first.body.settings).toEqual({ includeGlobal: false, pinnedOnly: false, projectId: w.alpha.id });
+    const [f] = await listed(w);
+    expect(f).toMatchObject({ machine: 'ed-mbp', label: 'The alpha memory folder', files: 2, state: 'ok', projectName: 'alpha', named: false, includeGlobal: false, pinnedOnly: false, lastSynced: null, relinkTo: [] });
+    expect(f!.index).toEqual({ all: { files: 1, bytes: expect.any(Number) }, pinned: { files: 1, bytes: expect.any(Number) } });
+    const ids = async (over: object = {}) => ((await w.ed_.plan('s1', w.plan({ folder: OK_FOLDER, ...over }))).body.entries as { memoryId: string }[]).map((e) => e.memoryId).sort();
+    expect(await ids()).toEqual([a.id]);
+    // The reporter says Include Global is off, and the person says it is on: theirs stands, and the reporter is told.
+    expect((await choose(w, { includeGlobal: true })).body).toEqual({ ok: true, projectId: null, includeGlobal: true, pinnedOnly: false });
+    const second = await w.ed_.plan('s1', w.plan());
+    expect(second.body.settings).toMatchObject({ includeGlobal: true });
+    expect(await ids()).toEqual([a.id, g.id].sort());
+    // Pinned only leaves the memories nobody pinned out of the set.
+    await choose(w, { pinnedOnly: true });
+    expect(await ids()).toEqual([a.id]);
+    expect((await listed(w))[0]).toMatchObject({ includeGlobal: true, pinnedOnly: true });
+    // A folder with no project that the session has none for syncs what the person named, and says so when there is none.
+    const noProject = await w.ed_.plan('s3', w.plan({ ...FOLDER, folderId: 'folder-3' }));
+    expect(noProject.body).toMatchObject({ ok: false, code: 'no-project' });
+    expect((await listed(w)).find((x) => x.folderId === 'folder-3')).toMatchObject({ state: 'noproject', projectName: null });
+    const named = await w.edIn.put(`${API}/folders`).set(H).send({ reporterKey: w.edKey, harness: 'claude-code', folderId: 'folder-3', projectId: w.alpha.id });
+    expect(named.body).toMatchObject({ ok: true, projectId: w.alpha.id });
+    expect((await w.ed_.plan('s3', w.plan({ ...FOLDER, folderId: 'folder-3' }))).body).toMatchObject({ ok: true, settings: { projectId: w.alpha.id } });
+    expect((await listed(w)).find((x) => x.folderId === 'folder-3')).toMatchObject({ named: true, projectName: 'alpha', state: 'ok' });
+  });
+
+  it('shows a folder waiting for its first sync or a paused one, with the time it last synced', async () => {
+    const w = await setup();
+    const m = await synced(w);
+    await w.ed_.plan('s1', w.plan());
+    expect((await listed(w))[0]).toMatchObject({ state: 'ok', lastSynced: NOW });
+    const up = await w.ed_.upload('s1', { ...FOLDER, kind: 'import', label: 'Named at the upload', files: [{ name: 'a.md', memoryId: m.id }] });
+    expect((await listed(w))[0]).toMatchObject({ state: 'first', label: 'Named at the upload' });
+    await w.storage.brain.deleteSyncUpload(up.body.id as string);
+    await w.ed_.upload('s1', { ...FOLDER, kind: 'pause', files: [{ name: 'a.md', memoryId: m.id }] });
+    expect((await listed(w))[0]).toMatchObject({ state: 'paused' });
+  });
+
+  it('refuses a bad choice, a project the person is not in, another person\'s folder and reporter, and the admin secret', async () => {
+    const w = await setup();
+    await w.ed_.plan('s1', w.plan());
+    for (const body of [{}, { includeGlobal: 'yes' }, { pinnedOnly: 1 }, { projectId: 'x' }, { projectId: 0 }]) expect((await choose(w, body)).body).toMatchObject({ code: 'invalid' });
+    const other = await w.storage.projects.create('elsewhere', NOW);
+    expect((await choose(w, { projectId: other.id })).body).toMatchObject({ code: 'not-a-member' });
+    expect((await w.edIn.put(`${API}/folders`).set(H).send({ reporterKey: w.edKey, harness: 'bad harness', folderId: 'f' })).body).toMatchObject({ code: 'invalid' });
+    expect((await w.edIn.put(`${API}/folders`).set(H).send({ reporterKey: w.edKey, ...FOLDER, folderId: 'nope', includeGlobal: true })).status).toBe(404);
+    const danas = await (async () => { const a = request.agent(w.app); await a.post('/api/fleet/respond/sign-in').set(H).send({ name: 'Dana', token: w.dana.token }); return a; })();
+    expect((await danas.put(`${API}/folders`).set(H).send({ reporterKey: w.edKey, ...FOLDER, includeGlobal: true })).status).toBe(404);
+    expect(await listed(w, danas)).toEqual([]);
+    expect((await danas.post(`${API}/folders/relink`).set(H).send({ reporterKey: w.edKey, ...FOLDER, to: 'folder-2' })).status).toBe(404);
+    const secret = request.agent(w.app);
+    await secret.post('/api/fleet/respond/sign-in').set(H).send({ name: 'Admin', token: SECRET });
+    for (const [m, p] of [['get', '/folders'], ['put', '/folders'], ['post', '/folders/relink'], ['get', '/merges'], ['post', '/merges/seen'], ['put', '/import-ask']] as const) {
+      const r = await secret[m](`${API}${p}`).set(H).send({});
+      expect([r.status, r.body.code]).toEqual([403, 'admin-read-needs-notice']);
+    }
+    expect((await request(w.app).get(`${API}/folders`)).status).toBe(401);
+  });
+
+  it('marks a folder that is gone, offers the folders that are there to re-link it to, and hands its state to the new one before anything is planned', async () => {
+    const w = await setup();
+    const m = await synced(w);
+    const NEW = { ...FOLDER, folderId: 'folder-2' };
+    await w.ed_.plan('s1', w.plan({ folder: { ...OK_FOLDER, label: 'Where it was' } }));
+    // The reporter works in a new place now (a new folder id), and says the old one is gone.
+    const there = await w.ed_.plan('s1', w.plan({ ...NEW, folder: { ...OK_FOLDER, label: 'Where it is', missing: ['folder-1', 'unknown'] } }));
+    expect(there.body).toMatchObject({ ok: true });
+    const [now, moved] = await listed(w);
+    expect(moved).toMatchObject({ folderId: 'folder-1', state: 'moved', relinkTo: [{ folderId: 'folder-2' }] });
+    expect(now).toMatchObject({ folderId: 'folder-2', state: 'ok', relinkTo: [] });
+    const relink = await w.edIn.post(`${API}/folders/relink`).set(H).send({ reporterKey: w.edKey, ...FOLDER, to: 'folder-2' });
+    expect(relink.body).toEqual({ ok: true, folderId: 'folder-2' });
+    expect((await listed(w)).map((f) => f.folderId)).toEqual(['folder-2']);
+    expect((await w.storage.brain.mirrorsOf({ reporterKey: w.edKey, ...NEW }, NOW)).map((r) => r.memoryId)).toEqual([m.id]);
+    // The new folder is told to take the old one's state first, and plans nothing.
+    const adopt = await w.ed_.plan('s1', w.plan({ ...NEW }));
+    expect(adopt.body).toMatchObject({ ok: true, adopt: 'folder-1', entries: [], status: 'ok' });
+    const after = await w.ed_.plan('s1', w.plan({ ...NEW, adopted: 'folder-1', entries: [{ memoryId: m.id, baseVersion: m.versionId, hash: await w.hashOf(m) }] }));
+    expect(after.body.adopt).toBeUndefined();
+    expect(after.body.entries).toEqual([expect.objectContaining({ outcome: 'nothing', memoryId: m.id })]);
+    // A re-link to a folder that is not there, or to itself, is refused.
+    expect((await w.edIn.post(`${API}/folders/relink`).set(H).send({ reporterKey: w.edKey, ...NEW, to: 'folder-2' })).body).toMatchObject({ code: 'invalid' });
+    expect((await w.edIn.post(`${API}/folders/relink`).set(H).send({ reporterKey: w.edKey, ...NEW, to: 'bad id' })).body).toMatchObject({ code: 'invalid' });
+  });
+
+  it('keeps a notice on a memory a sync merged by itself until its person looks at it, and says nothing of one a person settled', async () => {
+    const w = await setup();
+    const m = await synced(w);
+    const server = (await w.storage.brain.saveMemory(m.id, { version: m.versionId!, content: content('tabs', { body: 'server side' }), author: AGENT }, NOW + 1)).memory;
+    const merges = async (who = w.edIn) => (await who.get(`${API}/merges`)).body.merges as { memoryId: string; versionId: string }[];
+    expect(await merges()).toEqual([]);
+    // A plain push makes no notice.
+    const plain = await w.ed_.push('s1', { memoryId: m.id, version: server.versionId, record: record('tabs', { body: 'plain' }) });
+    expect(await merges()).toEqual([]);
+    const merged = await w.ed_.push('s1', { memoryId: m.id, version: plain.body.version, mergedFrom: m.versionId, record: record('tabs', { body: 'merged body' }) });
+    expect(await merges()).toEqual([{ memoryId: m.id, versionId: merged.body.version, createdAt: NOW }]);
+    const danas = request.agent(w.app);
+    await danas.post('/api/fleet/respond/sign-in').set(H).send({ name: 'Dana', token: w.dana.token });
+    expect(await merges(danas)).toEqual([]);
+    expect((await danas.post(`${API}/merges/seen`).set(H).send({ memoryId: m.id })).status).toBe(404);
+    expect((await w.edIn.post(`${API}/merges/seen`).set(H).send({ memoryId: 'x' })).status).toBe(404);
+    expect((await w.edIn.post(`${API}/merges/seen`).set(H).send({ memoryId: m.id })).body).toEqual({ ok: true, cleared: true });
+    expect(await merges()).toEqual([]);
+    expect((await w.edIn.post(`${API}/merges/seen`).set(H).send({ memoryId: m.id })).body).toEqual({ ok: true, cleared: false });
+  });
+
+  it('lets a machine in memory mode list its memory files once, when its person asked, and makes what the person approves as their own memories', async () => {
+    const w = await setup({ mode: 'memory', direction: 'off' });
+    const ask = (body: object, who = w.edIn) => who.put(`${API}/import-ask`).set(H).send(body);
+    const load = () => request(w.app).get(`/api/fleet/sessions/s1/brain/load`).set('X-Podium-Token', w.ed.token);
+    const files = [{ name: 'prefer-tabs.md', content: record('prefer tabs', { type: 'user' }) }, { name: 'a-project-note.md', content: record('project note', { type: 'project' }) }, { name: 'aws.md', scan: 'aws-key', content: record('aws') }];
+    // Nobody asked: the reporter cannot upload in memory mode, and the load says nothing of an import.
+    expect((await w.ed_.upload('s1', { ...FOLDER, kind: 'import', files })).body).toMatchObject({ code: 'brain-off' });
+    expect((await load()).body.importAsked).toBeUndefined();
+    expect((await ask({ reporterKey: w.edKey, ask: 'yes' })).body).toMatchObject({ code: 'invalid' });
+    expect((await ask({ reporterKey: w.danaKey, ask: true })).status).toBe(404);
+    expect((await w.edIn.get('/api/fleet/respond/brain/access')).body.reporters.find((r: { key: string }) => r.key === w.edKey).importAsked).toBe(false);
+    expect((await ask({ reporterKey: w.edKey, ask: true })).body).toEqual({ ok: true, asked: true });
+    expect((await w.edIn.get('/api/fleet/respond/brain/access')).body.reporters.find((r: { key: string }) => r.key === w.edKey).importAsked).toBe(true);
+    expect((await load()).body.importAsked).toBe(true);
+    // Only a list of an import, from the asked reporter, in memory mode.
+    expect((await w.ed_.upload('s1', { ...FOLDER, kind: 'pause', files })).body).toMatchObject({ code: 'brain-off' });
+    const up = await w.ed_.upload('s1', { ...FOLDER, kind: 'import', label: 'The alpha memory folder', files });
+    expect(up.status).toBe(201);
+    // The ask ends with the list, and the plan stays refused: no sync runs in memory mode.
+    expect((await load()).body.importAsked).toBeUndefined();
+    expect((await w.ed_.plan('s1', w.plan())).body).toMatchObject({ code: 'brain-off' });
+    expect((await w.ed_.upload('s1', { ...FOLDER, kind: 'import', files })).body).toMatchObject({ code: 'brain-off' });
+    // The person approves two files and a secret one cannot be: the memories are made in the folder's project (Global for a user memory with none), and the local files are not touched.
+    expect((await w.edIn.get(`${API}/imports`)).body.uploads.map((u: { memoryMode: boolean }) => u.memoryMode)).toEqual([true]);
+    const approved = await w.edIn.post(`${API}/imports/${up.body.id}/approve`).set(H).send({ all: true });
+    expect(approved.body).toEqual({ ok: true, approved: 2, made: 2, skipped: 0, duplicates: 0, notGlobal: 0 });
+    const mine = async () => (await w.storage.brain.listMemories({ ownerId: w.ed.person.id, kind: 'personal' })).rows;
+    expect((await mine()).map((m) => [m.type, m.projectId]).sort()).toEqual([['project', w.alpha.id], ['user', w.alpha.id]]);
+    expect(await w.storage.brain.syncUpload(up.body.id as string)).toBeUndefined();
+    // A session with no project makes Global memories, which are of type user or feedback: a project memory is skipped and counted.
+    await ask({ reporterKey: w.edKey, ask: true });
+    const global = await w.ed_.upload('s3', { ...FOLDER, folderId: 'folder-3', kind: 'import', files: files.slice(0, 2) });
+    expect((await w.edIn.post(`${API}/imports/${global.body.id}/approve`).set(H).send({ positions: [0, 1] })).body).toEqual({ ok: true, approved: 2, made: 1, skipped: 1, duplicates: 0, notGlobal: 1 });
+    expect((await mine()).filter((m) => m.projectId === null).map((m) => m.type)).toEqual(['user']);
+    // Asking again and taking it back.
+    await ask({ reporterKey: w.edKey, ask: true });
+    expect((await ask({ reporterKey: w.edKey, ask: false })).body).toEqual({ ok: true, asked: false });
+    expect(await w.storage.brain.importAskOf(w.edKey)).toBeUndefined();
+  });
+
+  it('does not ask a machine that is not in memory mode', async () => {
+    const w = await setup();
+    expect((await w.edIn.put(`${API}/import-ask`).set(H).send({ reporterKey: w.edKey, ask: true })).body).toMatchObject({ code: 'brain-off' });
+  });
+});
+
+describe('what a review of the console\'s sync found (#1411)', () => {
+  const API = '/api/fleet/respond/brain/sync';
+  const folderRows = async (w: World) => (await w.edIn.get(`${API}/folders`)).body.folders as { folderId: string; label: string; files: number; projectName: string | null }[];
+
+  it('keeps the name, the file count and the project a plan gave a folder when its first-sync list sends no label', async () => {
+    const w = await setup();
+    await w.ed_.plan('s1', w.plan({ folder: { ...OK_FOLDER, managedFiles: 7, label: 'The alpha memory folder' } }));
+    await w.ed_.upload('s1', { ...FOLDER, kind: 'import', files: [{ name: 'a.md', content: record('a') }] });
+    expect(await folderRows(w)).toMatchObject([{ folderId: 'folder-1', label: 'The alpha memory folder', files: 7, projectName: 'alpha' }]);
+    // A list of a folder no plan named yet is named by its label, or by the words for a folder without one.
+    await w.ed_.upload('s1', { ...FOLDER, folderId: 'folder-2', kind: 'import', files: [{ name: 'a.md', content: record('a') }] });
+    await w.ed_.upload('s1', { ...FOLDER, folderId: 'folder-3', kind: 'import', label: 'Named by its list', files: [{ name: 'a.md', content: record('a') }, { name: 'b.md', content: record('b') }] });
+    const rows = await folderRows(w);
+    expect(rows.find((r) => r.folderId === 'folder-2')).toMatchObject({ label: 'A memory folder', files: 1 });
+    expect(rows.find((r) => r.folderId === 'folder-3')).toMatchObject({ label: 'Named by its list', files: 2 });
+  });
+
+  it('ends the ask when a machine in memory mode sends an empty import list, and stores nothing', async () => {
+    const w = await setup({ mode: 'memory', direction: 'off' });
+    const load = () => request(w.app).get('/api/fleet/sessions/s1/brain/load').set('X-Podium-Token', w.ed.token);
+    // Without an ask the same call is refused as any other.
+    expect((await w.ed_.upload('s1', { ...FOLDER, kind: 'import', files: [] })).body).toMatchObject({ code: 'brain-off' });
+    await w.storage.brain.askImport(w.ed.person.id, w.edKey, NOW);
+    expect((await load()).body.importAsked).toBe(true);
+    const ended = await w.ed_.upload('s1', { ...FOLDER, kind: 'import', files: [] });
+    expect(ended.status).toBe(201);
+    expect(ended.body).toMatchObject({ ok: true, id: '', files: 0 });
+    expect(await w.storage.brain.importAskOf(w.edKey)).toBeUndefined();
+    expect(await w.storage.brain.syncUploadsOf(w.ed.person.id)).toEqual([]);
+    expect((await load()).body.importAsked).toBeUndefined();
+  });
+
+  it('lets a machine upload an import list past a refusal only in memory mode, and never because an ask is open in another mode', async () => {
+    const w = await setup({ direction: 'off' });
+    await w.storage.brain.askImport(w.ed.person.id, w.edKey, NOW);
+    expect((await w.ed_.upload('s1', { ...FOLDER, kind: 'import', files: [{ name: 'a.md', content: record('a') }] })).body).toMatchObject({ ok: false, code: 'brain-off' });
+    expect(await w.storage.brain.syncUploadsOf(w.ed.person.id)).toEqual([]);
+  });
+
+  it('does not make a second copy of a file whose memory the person has already in the project, and says how many it left out', async () => {
+    const w = await setup({ mode: 'memory', direction: 'off' });
+    await w.mine(w.ed.person.id, w.alpha.id, 'tabs');
+    await w.storage.brain.askImport(w.ed.person.id, w.edKey, NOW);
+    const up = await w.ed_.upload('s1', { ...FOLDER, kind: 'import', files: [{ name: 'tabs.md', content: record('tabs') }, { name: 'new.md', content: record('new one') }] });
+    const approved = await w.edIn.post(`${API}/imports/${up.body.id}/approve`).set(H).send({ all: true });
+    expect(approved.body).toEqual({ ok: true, approved: 2, made: 1, skipped: 1, duplicates: 1, notGlobal: 0 });
+    const names = (await w.storage.brain.listMemories({ ownerId: w.ed.person.id, kind: 'personal' })).rows.length;
+    expect(names).toBe(2);
+  });
+
+  it('works out the size of the index once for each project and Include Global a request asks for', async () => {
+    const w = await setup();
+    await w.ed_.plan('s1', w.plan({ folder: { ...OK_FOLDER, label: 'One' } }));
+    await w.ed_.plan('s1', w.plan({ folder: { ...OK_FOLDER, label: 'Two' }, folderId: 'folder-2' }));
+    await w.ed_.plan('s1', w.plan({ folder: { ...OK_FOLDER, label: 'Three' }, folderId: 'folder-3' }));
+    await w.edIn.put(`${API}/folders`).set(H).send({ reporterKey: w.edKey, ...FOLDER, folderId: 'folder-3', includeGlobal: true });
+    const spy = vi.spyOn(w.storage.brain, 'syncIndexSize');
+    const rows = (await w.edIn.get(`${API}/folders`)).body.folders;
+    expect(rows).toHaveLength(3);
+    expect(spy).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('what a live test of the sync console found (#1411)', () => {
+  const API = '/api/fleet/respond/brain/sync';
+  const NOPROJECT = { ...FOLDER, folderId: 'folder-3' };
+
+  it('makes a new memory in the project the person chose for its folder, where the session has none, and keeps the session\'s project for a push that names no folder', async () => {
+    const w = await setup();
+    // s3 is Ed's session in no project: the plan stops there until the person names one for the folder.
+    expect((await w.ed_.plan('s3', w.plan({ ...NOPROJECT }))).body).toMatchObject({ ok: false, code: 'no-project' });
+    expect((await w.edIn.put(`${API}/folders`).set(H).send({ reporterKey: w.edKey, ...NOPROJECT, projectId: w.alpha.id })).status).toBe(200);
+    expect((await w.ed_.push('s3', { memoryId: null, record: record('old reporter') })).body).toMatchObject({ ok: false, code: 'no-project' });
+    const made = await w.ed_.push('s3', { memoryId: null, ...NOPROJECT, record: record('new in alpha') });
+    expect(made.status).toBe(201);
+    expect((await w.storage.brain.memoryView(made.body.memoryId))!.projectId).toBe(w.alpha.id);
+    // The session's own project stands when the person named none, and a folder that is not theirs is not found.
+    await w.ed_.plan('s1', w.plan({ ...FOLDER, folderId: 'folder-9' }));
+    const own = await w.ed_.push('s1', { memoryId: null, ...FOLDER, folderId: 'folder-9', record: record('in the session project') });
+    expect((await w.storage.brain.memoryView(own.body.memoryId))!.projectId).toBe(w.alpha.id);
+    expect((await w.storage.brain.memoryView((await w.dana_.push('d1', { memoryId: null, ...NOPROJECT, record: record('danas two') })).body.memoryId))!.projectId).toBe(w.alpha.id);
+    // Both names or none.
+    expect((await w.ed_.push('s3', { memoryId: null, harness: 'claude-code', record: record('half') })).body).toMatchObject({ code: 'invalid' });
+  });
+
+  it('makes a Global memory when the push says so, of type user or feedback only, with the folder named', async () => {
+    const w = await setup();
+    const user = await w.ed_.push('s3', { memoryId: null, global: true, ...NOPROJECT, record: record('a habit', { type: 'user' }) });
+    expect(user.status).toBe(201);
+    expect((await w.storage.brain.memoryView(user.body.memoryId))!.projectId).toBeNull();
+    expect((await w.ed_.push('s3', { memoryId: null, global: true, ...NOPROJECT, record: record('a ref', { type: 'reference' }) })).body).toMatchObject({ code: 'invalid' });
+  });
+
+  it('stores nothing for an empty import list, and so does not make the folder wait for its first sync', async () => {
+    const w = await setup();
+    await w.ed_.plan('s1', w.plan());
+    const empty = await w.ed_.upload('s1', { ...FOLDER, kind: 'import', files: [] });
+    expect(empty.status).toBe(201);
+    expect(empty.body).toMatchObject({ ok: true, id: '', files: 0 });
+    expect(await w.storage.brain.syncUploadsOf(w.ed.person.id)).toEqual([]);
+    expect(((await w.edIn.get(`${API}/folders`)).body.folders as { state: string }[]).map((f) => f.state)).toEqual(['ok']);
+    // A paused list of nothing is still stored as the reporter sent it.
+    await w.ed_.upload('s1', { ...FOLDER, kind: 'pause', files: [] });
+    expect(await w.storage.brain.syncUploadsOf(w.ed.person.id)).toHaveLength(1);
+  });
+
+  it('says why a file was left out of a memory-mode import: a Global memory is of type user or feedback', async () => {
+    const w = await setup({ mode: 'memory', direction: 'off' });
+    await w.storage.brain.askImport(w.ed.person.id, w.edKey, NOW);
+    const up = await w.ed_.upload('s3', { ...NOPROJECT, kind: 'import', files: [{ name: 'a.md', content: record('a note', { type: 'reference' }) }, { name: 'b.md', content: record('a habit', { type: 'user' }) }] });
+    const approved = await w.edIn.post(`${API}/imports/${up.body.id}/approve`).set(H).send({ all: true });
+    expect(approved.body).toEqual({ ok: true, approved: 2, made: 1, skipped: 1, duplicates: 0, notGlobal: 1 });
   });
 });

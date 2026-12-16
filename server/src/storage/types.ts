@@ -21,7 +21,7 @@ import type {
 } from './rows.js';
 import type { PeerLimits } from './settings.js';
 import type {
-  BrainActor, BrainEdge, ChatSource, BrainLimits, BrainLimitsResult, BrainReader, BrainRequest, BrainSweep, ConflictChoice, ConflictRow, MirrorEntryIn, MirrorFolder, MirrorRow, NewConflict, NewSyncUpload, SyncSetItem, SyncUpload, DecidedRequest, FlagResult, NewRequest, ProjectAct, RequestQuery, IndexedMemory, IndexPage, ListedMemory, LogEntry, MemoryFilter, MemoryRow, MemorySummary, MemoryView, NewLogEntry, NewMemory, NewShown, ProjectNoticeIn, ProjectNoticeRow, ReadableList, SaveMemory, StoredMemoryQuery, SweepOptions, TagCount, VersionRow,
+  BrainActor, BrainEdge, ChatSource, ImportAsk, MergeNotice, SyncFolderChange, SyncFolderNote, SyncFolderRow, SyncIndexSize, BrainLimits, BrainLimitsResult, BrainReader, BrainRequest, BrainSweep, ConflictChoice, ConflictRow, MirrorEntryIn, MirrorFolder, MirrorRow, NewConflict, NewSyncUpload, SyncSetItem, SyncUpload, DecidedRequest, FlagResult, NewRequest, ProjectAct, RequestQuery, IndexedMemory, IndexPage, ListedMemory, LogEntry, MemoryFilter, MemoryRow, MemorySummary, MemoryView, NewLogEntry, NewMemory, NewShown, ProjectNoticeIn, ProjectNoticeRow, ReadableList, SaveMemory, StoredMemoryQuery, SweepOptions, TagCount, VersionRow,
 } from './brainRows.js';
 import type {
   DirectoryRuleRow, MAINTAINER_SORTS, MemberProject, PROJECT_GROUP_SORTS, PROJECT_SORTS, ProjectChangeRow, ProjectDetail, ProjectGroupRow, MaintainAsk, ProjectListRow, ProjectMaintainerRow, ProjectPick,
@@ -1690,7 +1690,7 @@ export interface BrainStore {
    * The memories a folder mirrors (SPEC 13.5): the owner's own active and flagged personal memories of `projectId` (none for no project) and, when `includeGlobal`, their Global ones, each with its current version's name and hash.
    * Never a project memory. By memory id.
    */
-  syncSet(ownerId: number, projectId: number | null, includeGlobal: boolean): Promise<SyncSetItem[]>;
+  syncSet(ownerId: number, projectId: number | null, includeGlobal: boolean, pinnedOnly?: boolean): Promise<SyncSetItem[]>;
   /** The memory a version belongs to, or undefined when there is no such version. It reads no text. */
   memoryOfVersion(versionId: string): Promise<string | undefined>;
   /** The id of the newest change, which each reply of the brain carries so that a mirror can say the last one it saw (SPEC 13.5); null when there is none. */
@@ -1711,6 +1711,8 @@ export interface BrainStore {
   /** Stores a first or a paused sync's upload, each file's text cleaned of controls and hashed. It is the person's own data: purged 7 days after it was made, and by a purge for an exposed secret. Rejects with `invalid` or `over-limit`. */
   saveSyncUpload(input: NewSyncUpload, now: number, limits?: Partial<BrainLimits>): Promise<{ id: string; items: number }>;
   syncUpload(id: string): Promise<SyncUpload | undefined>;
+  /** The uploads a person has waiting (#1411), oldest first, each with its files and their text. It is the person's own data, so only the sync service reads it, for the person. */
+  syncUploadsOf(personId: number): Promise<SyncUpload[]>;
   /** Approves the files at these positions of an upload, or all. Resolves with how many were newly approved; `not-found` for an upload that is not there. */
   approveSyncUpload(id: string, positions: number[] | 'all'): Promise<number>;
   /** Removes an upload once a sync has carried it out. True when it was there. */
@@ -1723,6 +1725,40 @@ export interface BrainStore {
   openConflict(input: NewConflict, now: number, limits?: Partial<BrainLimits>): Promise<{ conflict: ConflictRow; made: boolean }>;
   /** The conflicts of a memory, open and resolved, oldest first. */
   conflictsOf(memoryId: string): Promise<ConflictRow[]>;
+  /** The open conflicts of the active and flagged memories a person owns (#1411), oldest first, each with the name of the memory's current version. A conflict holds no text. */
+  openConflictsOf(ownerId: number): Promise<(ConflictRow & { name: string })[]>;
+  /**
+   * Notes a folder a reporter planned a sync for (#1411): a new row, or its label, file count, presence, resolved project and time, which leaves the person's choices alone. The reporter's other folders of the same
+   * harness that it says are gone (`missing`) are marked not present, and `adopted` ends a re-link whose state the reporter has taken over. Resolves with the row.
+   */
+  noteSyncFolder(folder: MirrorFolder, personId: number, note: SyncFolderNote, now: number): Promise<SyncFolderRow>;
+  /** The folders a person's reporters planned a sync for, by label then folder id. */
+  syncFoldersOf(personId: number): Promise<SyncFolderRow[]>;
+  /** One folder, or undefined. */
+  syncFolder(folder: MirrorFolder): Promise<SyncFolderRow | undefined>;
+  /** Sets the person's choices for a folder: the project they name (null clears it), Include Global memories and Pinned only. `not-found` for a folder that is not there or is another person's, `invalid` for a project that is not a whole id. */
+  setSyncFolder(personId: number, folder: MirrorFolder, change: SyncFolderChange, now: number): Promise<SyncFolderRow>;
+  /**
+   * Re-links a folder that moved (#1411, SPEC 13.5): the mirrors, conflicts and uploads of folder `from` go to folder `to`, which takes `from`'s choices and is told to take over its state (`adoptFrom`); `from` is gone.
+   * Both are folders of the person's own reporter and harness. `invalid` when they are the same, `not-found` when either is not there or is another person's, and `invalid` when `to` has mirrors of its own already.
+   */
+  relinkSyncFolder(personId: number, reporterKey: string, harness: string, from: string, to: string, now: number): Promise<SyncFolderRow>;
+  /** How large the index of a folder with this project and Include Global would be (#1411): every memory of its set, and the pinned ones. */
+  syncIndexSize(ownerId: number, projectId: number | null, includeGlobal: boolean): Promise<SyncIndexSize>;
+  /** Marks a memory whose current version a sync merged by itself, until its person looks at it. A newer note replaces the older. */
+  noteMergeNotice(memoryId: string, versionId: string, now: number): Promise<void>;
+  /** The notices of the memories a person owns whose current version is still the merged one, oldest first. */
+  mergeNoticesOf(ownerId: number): Promise<MergeNotice[]>;
+  /** The person looked at a memory's merge: ends its notice. True when there was one. `not-found` for a memory that is not theirs. */
+  clearMergeNotice(ownerId: number, memoryId: string): Promise<boolean>;
+  /** The person asks a reporter to list its memory files once (memory mode's first import, #1411). Asking again keeps the ask and renews its time. */
+  askImport(personId: number, reporterKey: string, now: number): Promise<ImportAsk>;
+  /** The ask on a reporter, if there is one. */
+  importAskOf(reporterKey: string): Promise<ImportAsk | undefined>;
+  /** The asks on a person's reporters, by reporter key. */
+  importAsksOf(personId: number): Promise<ImportAsk[]>;
+  /** Ends an ask: the reporter listed its files, or the person took it back. True when there was one. */
+  clearImportAsk(reporterKey: string): Promise<boolean>;
   /**
    * Resolves an open conflict with either side as it is or a text: a new version whose parents are the memory's current version and the stored local side, which becomes the memory's version. The conflicted mirror's
    * base then becomes the stored local side, so its next sync is a fast-forward. Rejects with `not-found`, or `invalid` for a conflict that is already resolved.

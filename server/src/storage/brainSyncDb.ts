@@ -24,6 +24,25 @@ export interface DbConflict extends DbFolder {
   resolved_version: string | null;
 }
 
+/** A memory folder a reporter planned a sync for, with its person's choices for it (#1411). Booleans are 0 and 1. `settings_at` is when the person last chose, and null while they never did. */
+export interface DbSyncFolder extends DbFolder {
+  person_id: number;
+  label: string;
+  files: number;
+  present: number;
+  seen_project_id: number | null;
+  project_id: number | null;
+  include_global: number;
+  pinned_only: number;
+  settings_at: number | null;
+  adopt_from: string | null;
+  seen_at: number;
+}
+/** A memory whose current version a sync merged by itself, which its person has not looked at (#1411). */
+export interface DbMergeNotice { memory_id: string; version_id: string; created_at: number }
+/** A reporter whose person asked it to list its memory files once (#1411). */
+export interface DbImportAsk { reporter_key: string; person_id: number; asked_at: number }
+
 export interface BrainSyncDb {
   /** The id of the newest change, and undefined when there is none. */
   latestChangeId(): Promise<string | undefined>;
@@ -50,6 +69,8 @@ export interface BrainSyncDb {
   insertUploadRow(u: DbUpload): Promise<void>;
   insertUploadItemRow(i: DbUploadItem): Promise<void>;
   uploadRow(id: string): Promise<DbUpload | undefined>;
+  /** The uploads a person has, oldest first, then by id. */
+  uploadRowsOfPerson(personId: number): Promise<DbUpload[]>;
   /** The files of an upload, by position. */
   uploadItemRows(uploadId: string): Promise<DbUploadItem[]>;
   /** Marks these positions of an upload approved. Resolves with how many were marked. */
@@ -77,8 +98,31 @@ export interface BrainSyncDb {
   openConflictRow(f: DbFolder, memoryId: string): Promise<DbConflict | undefined>;
   /** The open conflicts of a folder, by memory id. */
   openConflictRowsOfFolder(f: DbFolder): Promise<DbConflict[]>;
+  /** The open conflicts of the active and flagged memories a person owns, oldest first, then by id. */
+  openConflictRowsOfOwner(ownerId: number): Promise<DbConflict[]>;
   /** The resolved conflicts resolved before the time, oldest first, then by id. */
   resolvedConflictIdsBefore(before: number, limit: number): Promise<string[]>;
   deleteConflictRows(ids: string[]): Promise<void>;
   deleteConflictsOf(memoryId: string): Promise<number>;
+  syncFolderRow(f: DbFolder): Promise<DbSyncFolder | undefined>;
+  insertSyncFolderRow(r: DbSyncFolder): Promise<void>;
+  /** Writes every column of the row but its key. */
+  updateSyncFolderRow(r: DbSyncFolder): Promise<void>;
+  /** The folders a person has, by label, then folder id. */
+  syncFolderRowsOfPerson(personId: number): Promise<DbSyncFolder[]>;
+  deleteSyncFolderRow(f: DbFolder): Promise<void>;
+  /** Moves the mirrors, conflicts and uploads of a folder to another folder id of the same reporter and harness. */
+  moveFolderRows(f: DbFolder, toFolderId: string): Promise<void>;
+  mergeNoticeRow(memoryId: string): Promise<DbMergeNotice | undefined>;
+  insertMergeNoticeRow(r: DbMergeNotice): Promise<void>;
+  updateMergeNoticeRow(r: DbMergeNotice): Promise<void>;
+  deleteMergeNoticeRow(memoryId: string): Promise<boolean>;
+  /** The notices of the active and flagged memories a person owns, oldest first, then by memory id. */
+  mergeNoticeRowsOfOwner(ownerId: number): Promise<DbMergeNotice[]>;
+  importAskRow(reporterKey: string): Promise<DbImportAsk | undefined>;
+  insertImportAskRow(r: DbImportAsk): Promise<void>;
+  updateImportAskRow(r: DbImportAsk): Promise<void>;
+  deleteImportAskRow(reporterKey: string): Promise<boolean>;
+  /** The asks of a person's reporters, by reporter key. */
+  importAskRowsOfPerson(personId: number): Promise<DbImportAsk[]>;
 }

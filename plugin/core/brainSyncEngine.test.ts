@@ -130,6 +130,16 @@ class FakeState implements SyncStateStore {
     this.interleave = null;
     this.value = change(this.value && structuredClone(this.value));
   }
+  /** The state of another folder this one can take over (#1411), and the ids it was asked to take over. */
+  adoptable: SyncFolderState | null = null;
+  adopted: string[] = [];
+  async adopt(folderId: string, from: string): Promise<boolean> {
+    this.adopted.push(from);
+    if (!this.adoptable) return false;
+    this.value = { ...structuredClone(this.adoptable), folderId, path: this.value?.path ?? this.adoptable.path };
+    this.adoptable = null;
+    return true;
+  }
   async lock(): Promise<(() => Promise<void>) | null> {
     if (this.held) return null;
     this.held = true;
@@ -160,6 +170,8 @@ class FakeServer {
   calls: { method: string; route: string; body: unknown }[] = [];
   direction: 'pull' | 'both' = 'both';
   script: Partial<SyncPlanAnswer> | null = null;
+  /** What the person chose for the folder, which every plan answers when it is set (#1411). */
+  settings: SyncPlanAnswer['settings'] | undefined;
   refuse: Record<string, { status: number; code: string }> = {};
   /** Runs before the route is answered. */
   before: ((route: string) => Promise<void> | void) | null = null;
@@ -258,7 +270,7 @@ class FakeServer {
     const up = req.upload ? this.uploads.get(req.upload) : undefined;
     const upload = up ? { approved: up.approved ? up.files.length : 0, total: up.files.length } : null;
     const answer = (entries: SyncPlanEntry[], over: Partial<SyncPlanAnswer> = {}): SyncPlanAnswer => ({
-      ok: true, status: entries.some((e) => e.held) ? 'paused' : 'ok', direction: this.direction, change: this.change, pause: null, notices: this.forgetChange ? ['restore'] : [], entries, upload, ...over,
+      ok: true, status: entries.some((e) => e.held) ? 'paused' : 'ok', direction: this.direction, change: this.change, pause: null, notices: this.forgetChange ? ['restore'] : [], entries, upload, ...(this.settings ? { settings: this.settings } : {}), ...over,
     });
     if (this.script) return answer(this.script.entries ?? [], this.script);
     const first = req.entries.length === 0 && this.mirrors.size === 0;
@@ -793,6 +805,37 @@ describe('the rules for one memory', () => {
     s.fs.put('fresh.md', fileOf(rec({ name: 'Fresh', type: 'user' })));
     await s.run();
     expect(s.server.routes('/push')[0]!.body).toMatchObject({ memoryId: null, global: true });
+  });
+
+  test('a new file names its folder in the push, so that the server uses the project the person chose for it (#1411)', async () => {
+    const s = setup();
+    s.server.settings = { includeGlobal: false, pinnedOnly: false, projectId: 7 };
+    await synced(s);
+    s.fs.put('fresh.md', fileOf(rec({ name: 'Fresh', type: 'user' })));
+    await s.run();
+    expect(s.server.routes('/push')[0]!.body).toMatchObject({ memoryId: null, harness: 'toy', folderId: 'f1' });
+    expect(s.server.routes('/push')[0]!.body).not.toHaveProperty('global');
+  });
+
+  test('a new file of a folder the person gave no project, with Include Global on, is pushed as a Global memory (#1411)', async () => {
+    const s = setup();
+    s.server.settings = { includeGlobal: true, pinnedOnly: false, projectId: null };
+    await synced(s);
+    s.fs.put('fresh.md', fileOf(rec({ name: 'Fresh', type: 'user' })));
+    await s.run();
+    expect(s.server.routes('/push')[0]!.body).toMatchObject({ memoryId: null, global: true, harness: 'toy', folderId: 'f1' });
+  });
+
+  test('a push from a server that sends no settings does not say Global, and a merge or an edit names no folder', async () => {
+    const s = setup();
+    const id = await synced(s);
+    await s.server.edit(id, rec({ body: 'server side' }));
+    s.fs.put('tabs.md', fileOf(rec({ body: 'local side' }), 'K1'));
+    s.fs.put('fresh.md', fileOf(rec({ name: 'Fresh', type: 'user' })));
+    await s.run();
+    const pushes = s.server.routes('/push').map((c) => c.body as Record<string, unknown>);
+    expect(pushes.find((b) => b.memoryId === null)).not.toHaveProperty('global');
+    expect(pushes.filter((b) => b.memoryId !== null).every((b) => b.folderId === undefined)).toBe(true);
   });
 
   test('a file with no memory from a server that wrote one of the same name is not merged: the plan decides, and a new memory is a push', async () => {
@@ -1372,5 +1415,58 @@ describe('the words of a report', () => {
       expect(syncReport({ ...sum, ran: true, reason: 'version-mismatch' })).toContain('Synced');
       expect(syncReport({ ...sum, ran: false, reason: 'version-mismatch' })).toContain('again and again');
     });
+  });
+});
+
+describe('what the console settles for a folder (#1411)', () => {
+  test('sends what the folder is called and which of its other folders are gone, and keeps what the person chose for Include Global', async () => {
+    const s = setup({ label: 'The toy memory folder', missing: ['f0', 'f9'] });
+    s.server.script = { settings: { includeGlobal: true, pinnedOnly: false, projectId: 7 } };
+    const sum = await s.run();
+    expect(sum.ran).toBe(true);
+    expect((s.server.routes('/plan')[0]!.body as SyncPlanRequest).folder).toEqual({ exists: true, readable: true, managedFiles: 0, label: 'The toy memory folder', missing: ['f0', 'f9'] });
+    expect(s.state.value?.includeGlobal).toBe(true);
+    // A folder with no label and none gone says neither.
+    const bare = setup();
+    await bare.run();
+    expect((bare.server.routes('/plan')[0]!.body as SyncPlanRequest).folder).toEqual({ exists: true, readable: true, managedFiles: 0 });
+    expect((bare.server.routes('/plan')[0]!.body as SyncPlanRequest).adopted).toBeUndefined();
+  });
+
+  test('takes over the state of a folder the person re-linked, plans nothing until it did, and names it in the plan that follows', async () => {
+    const s = setup();
+    const old: SyncFolderState = { folderId: 'f0', path: '/old', includeGlobal: true, entries: [{ memoryId: 'm1', baseVersion: 'v1', fileName: 'tabs.md', hash: 'h', resources: [], syncedAt: 1 }], released: [], lastChange: 'c0', pending: null };
+    s.state.adoptable = old;
+    s.server.script = { adopt: 'f0', settings: { includeGlobal: true, pinnedOnly: false, projectId: 1 } };
+    s.server.before = (route) => {
+      if (route === '/plan' && s.server.routes('/plan').length === 2) s.server.script = null;
+    };
+    const sum = await s.run();
+    expect(s.state.adopted).toEqual(['f0']);
+    expect(s.server.routes('/plan').map((c) => (c.body as SyncPlanRequest).adopted)).toEqual([undefined, 'f0']);
+    expect(sum.ran).toBe(true);
+    expect(s.state.value).toMatchObject({ folderId: 'f1', path: ROOT, includeGlobal: true, lastChange: expect.any(String) });
+    expect(s.fs.writes).toEqual([]);
+  });
+
+  test('names the folder in the next plan even when there is no state of it on this machine, so that the server ends the re-link and the folder starts as a first sync', async () => {
+    const gone = setup();
+    gone.server.script = { adopt: 'f0' };
+    gone.server.before = (route) => {
+      if (route === '/plan' && gone.server.routes('/plan').length === 2) gone.server.script = null;
+    };
+    const sum = await gone.run();
+    expect(gone.state.adopted).toEqual(['f0']);
+    expect(gone.server.routes('/plan').map((c) => (c.body as SyncPlanRequest).adopted)).toEqual([undefined, 'f0']);
+    expect(sum).toMatchObject({ ran: true, reason: null });
+    expect(gone.fs.writes).toEqual([]);
+  });
+
+  test('stops, once and loudly, when the server asks for the same folder again after it was named', async () => {
+    const again = setup();
+    again.state.adoptable = { folderId: 'f0', path: '/old', includeGlobal: false, entries: [], released: [], lastChange: null, pending: null };
+    again.server.script = { adopt: 'f0' };
+    expect(await again.run()).toMatchObject({ ran: false, reason: 'adopt' });
+    expect(again.server.routes('/plan').length).toBe(2);
   });
 });

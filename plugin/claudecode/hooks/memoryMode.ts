@@ -20,6 +20,8 @@ export interface MemoryHost extends MemorySessionHost {
   personThere(): Promise<boolean>;
   /** A notice for the person only; it never goes to the model. */
   notify(text: string): void;
+  /** Lists the memory files of this session's folder for the person to approve, once (#1411, SPEC 13.12): the person asked for it in the console and Podium said so in the load. Resolves when it is done. It never writes a file. */
+  listFiles(): Promise<void>;
   /** The engine answers `prompt.section` and `prompt.context` again (`$.ui.invalidate`): their answers stand for the session until it does. */
   invalidate(): void;
 }
@@ -27,6 +29,8 @@ export interface MemoryHost extends MemorySessionHost {
 export class MemoryMode extends MemorySession<MemoryHost> {
   private toldResume = false;
   private toldOff = false;
+  /** The memory files were listed for this session (or asked to be): once for a session, and a new context (`/compact`, `/clear`) does not list again. An ask the listing could not end (the server was not reached) waits for the next session. */
+  private listed = false;
   /** Core's section or context was answered as it was while the brain was meant to be the memory (the load was late or failed): the next prompt carries the load, and a load that lands makes the engine ask again. */
   private skipped = false;
   /** Native memory was seen on: core gave the section a text, or the instruction files held one of kind `memory`. */
@@ -41,6 +45,11 @@ export class MemoryMode extends MemorySession<MemoryHost> {
   /** The engine keeps the answers it was given while this load was missing: ask again, so Claude Code's memory is hidden and the block is in the context. */
   protected override landed(out: LoadOutcome): void {
     if (out.kind === 'memory' && this.skipped) this.host.invalidate();
+    // The person asked, in the console, for this machine's memory files to be listed once: it is done in the background, once for the session, and the person is told what it did (SPEC 13.12, #1411).
+    if (out.kind === 'memory' && out.importAsked && !this.listed) {
+      this.listed = true;
+      void this.host.listFiles().catch(() => undefined);
+    }
   }
 
   /**

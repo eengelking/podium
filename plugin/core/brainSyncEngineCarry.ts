@@ -129,7 +129,14 @@ async function doMerge(c: Ctx, acc: Acc, e: SyncPlanEntry, entry: SyncEntryState
 async function doImport(c: Ctx, acc: Acc, local: LocalMemory): Promise<void> {
   const rec = vet(c, acc, local.fileName, null, local, null);
   if (!rec) return;
-  const ans = await send<SyncPushAnswer>(c, 'POST', '/push', { memoryId: null, ...(c.io.importsAreGlobal ? { global: true } : {}), record: rec });
+  const ans = await send<SyncPushAnswer>(c, 'POST', '/push', {
+    memoryId: null,
+    // A folder the person gave no project, which synced because Include Global is on, makes Global memories (of type user or feedback, which the server holds it to); a folder with a project says which folder, so that the server uses the project chosen for it (#1411).
+    ...(c.io.importsAreGlobal || c.plan?.settings?.projectId === null ? { global: true } : {}),
+    harness: c.io.harness,
+    folderId: c.io.folderId,
+    record: rec,
+  });
   await pushed(c, acc, ans.memoryId, ans.version, local);
   bump(c, 'imported');
 }

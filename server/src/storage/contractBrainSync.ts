@@ -3,12 +3,13 @@
 // runs on every adapter on its own (`onEachAdapter`).
 import { expect } from 'vitest';
 import { onEachAdapter, type Openers } from './contractSame.js';
-import { DAY_MS, SYNC_ENTRIES_MAX, contentHash, type BrainActor, type BrainContentIn, type MemoryView, type MirrorFolder } from './brainRows.js';
+import { DAY_MS, SYNC_ENTRIES_MAX, contentHash, type BrainActor, type BrainContentIn, type MemoryView, type MirrorFolder, type SyncFolderNote } from './brainRows.js';
 import type { Storage } from './types.js';
 
 const T0 = 1_800_000_000_000;
 const AGENT: BrainActor = { kind: 'agent', id: '7', name: 'worker' };
 const ED: BrainActor = { kind: 'person', id: '1', name: 'ed' };
+const GONE = '00000000-0000-4000-8000-000000000000';
 const FOLDER: MirrorFolder = { reporterKey: 'laptop', harness: 'claude-code', folderId: 'folder-1' };
 
 const person = async (s: Storage, name: string) => (await s.people.createPerson(name, [], T0)).person;
@@ -388,7 +389,7 @@ export function brainSyncCases(o: Openers): void {
     await s.brain.createMemory({ kind: 'project', projectId: shop.id, content: text({ name: 'Project one', type: 'project' }), author: AGENT }, T0);
     await s.brain.createMemory({ kind: 'personal', ownerId: dana.id, projectId: shop.id, content: text({ name: 'Danas' }), author: AGENT }, T0);
     const hashOf = async (m: MemoryView): Promise<string> => (await s.brain.memoryVersion(m.versionId!))!.hash;
-    expect(await s.brain.syncSet(ed.id, shop.id, false)).toEqual([{ memoryId: inShop.id, versionId: inShop.versionId, hash: await hashOf(inShop), name: 'In shop', state: 'active', projectId: shop.id }]);
+    expect(await s.brain.syncSet(ed.id, shop.id, false)).toEqual([{ memoryId: inShop.id, versionId: inShop.versionId, hash: await hashOf(inShop), name: 'In shop', state: 'active', projectId: shop.id, pinned: false }]);
     const withGlobal = await s.brain.syncSet(ed.id, shop.id, true);
     expect(withGlobal.map((i) => i.name).sort((x, y) => x.localeCompare(y))).toEqual(['Global one', 'In shop']);
     expect(withGlobal.find((i) => i.memoryId === global.id)).toMatchObject({ projectId: null, versionId: global.versionId });
@@ -405,5 +406,177 @@ export function brainSyncCases(o: Openers): void {
     await expect(s.brain.syncSet(ed.id, 0, false)).rejects.toMatchObject({ code: 'invalid' });
     expect(await s.brain.memoryOfVersion(inShop.versionId!)).toBe(inShop.id);
     expect(await s.brain.memoryOfVersion('00000000-0000-4000-8000-000000000000')).toBeUndefined();
+  });
+
+  onEachAdapter(o, 'a person lists their own waiting uploads, oldest first with their files, and no one else\'s (#1411)', async (s) => {
+    const ed = await person(s, 'ed');
+    const dana = await person(s, 'dana');
+    expect(await s.brain.syncUploadsOf(ed.id)).toEqual([]);
+    const first = await s.brain.saveSyncUpload({ ...FOLDER, personId: ed.id, kind: 'import', items: [{ name: 'a.md', scan: 'aws-key', content: text() }, { name: 'b.md', content: text({ name: 'Second' }) }] }, T0);
+    const second = await s.brain.saveSyncUpload({ ...FOLDER, folderId: 'folder-2', personId: ed.id, kind: 'pause', items: [{ name: 'c.md', content: text({ name: 'Third' }) }] }, T0 + 1);
+    await s.brain.saveSyncUpload({ ...FOLDER, personId: dana.id, kind: 'import', items: [{ name: 'd.md', content: text({ name: 'Fourth' }) }] }, T0 + 2);
+    await s.brain.approveSyncUpload(first.id, [1]);
+    const mine = await s.brain.syncUploadsOf(ed.id);
+    expect(mine.map((u) => [u.id, u.kind, u.folderId, u.createdAt, u.personId])).toEqual([[first.id, 'import', 'folder-1', T0, ed.id], [second.id, 'pause', 'folder-2', T0 + 1, ed.id]]);
+    expect(mine[0]!.items.map((i) => [i.pos, i.name, i.scan, i.approved])).toEqual([[0, 'a.md', 'aws-key', false], [1, 'b.md', null, true]]);
+    expect(mine[0]!.items[1]!.content).toMatchObject({ name: 'Second', body: 'Use tabs.' });
+    expect((await s.brain.syncUploadsOf(dana.id)).map((u) => u.items[0]!.name)).toEqual(['d.md']);
+    await s.brain.deleteSyncUpload(first.id);
+    expect((await s.brain.syncUploadsOf(ed.id)).map((u) => u.id)).toEqual([second.id]);
+    await expect(s.brain.syncUploadsOf(0)).rejects.toMatchObject({ code: 'invalid' });
+  });
+
+  onEachAdapter(o, 'a folder a reporter planned a sync for is kept with its label and the person\'s choices, which a later plan leaves alone, and a folder the reporter says is gone is marked so (#1411)', async (s) => {
+    const ed = await person(s, 'ed');
+    const dana = await person(s, 'dana');
+    const shop = await s.projects.create('shop', T0);
+    const note = (over: Partial<SyncFolderNote> = {}): SyncFolderNote => ({ label: 'The shop memory folder', files: 4, present: true, projectId: null, missing: [], ...over });
+    expect(await s.brain.syncFoldersOf(ed.id)).toEqual([]);
+    expect(await s.brain.syncFolder(FOLDER)).toBeUndefined();
+    const first = await s.brain.noteSyncFolder(FOLDER, ed.id, note({ projectId: shop.id }), T0);
+    expect(first).toEqual({ ...FOLDER, personId: ed.id, label: 'The shop memory folder', files: 4, present: true, seenProjectId: shop.id, projectId: null, includeGlobal: false, pinnedOnly: false, settingsAt: null, adoptFrom: null, seenAt: T0 });
+    // The person's choices are theirs: a plan again changes only what the reporter saw.
+    const set = await s.brain.setSyncFolder(ed.id, FOLDER, { projectId: shop.id, includeGlobal: true, pinnedOnly: true }, T0 + 1);
+    expect(set).toMatchObject({ projectId: shop.id, includeGlobal: true, pinnedOnly: true, settingsAt: T0 + 1 });
+    const again = await s.brain.noteSyncFolder(FOLDER, ed.id, note({ label: 'Renamed', files: 5 }), T0 + 2);
+    expect(again).toMatchObject({ label: 'Renamed', files: 5, seenProjectId: null, projectId: shop.id, includeGlobal: true, pinnedOnly: true, settingsAt: T0 + 1, seenAt: T0 + 2 });
+    expect(await s.brain.setSyncFolder(ed.id, FOLDER, { pinnedOnly: false }, T0 + 3)).toMatchObject({ projectId: shop.id, includeGlobal: true, pinnedOnly: false });
+    expect(await s.brain.setSyncFolder(ed.id, FOLDER, { projectId: null }, T0 + 4)).toMatchObject({ projectId: null });
+    // A folder that is another person's, or not there, is not found; the project is a whole id.
+    await refused(s.brain.setSyncFolder(dana.id, FOLDER, { includeGlobal: true }, T0), 'not-found');
+    await refused(s.brain.setSyncFolder(ed.id, { ...FOLDER, folderId: 'nope' }, { includeGlobal: true }, T0), 'not-found');
+    await refused(s.brain.setSyncFolder(ed.id, FOLDER, { projectId: 0 }, T0), 'invalid');
+    // The other folders of the harness the reporter says are gone are marked, only the person's own and only once.
+    const other: MirrorFolder = { ...FOLDER, folderId: 'folder-2' };
+    await s.brain.noteSyncFolder(other, ed.id, note({ label: 'Another' }), T0 + 5);
+    await s.brain.noteSyncFolder(FOLDER, ed.id, note({ missing: ['folder-2', 'folder-1', 'unknown'] }), T0 + 6);
+    expect((await s.brain.syncFolder(other))!.present).toBe(false);
+    expect((await s.brain.syncFolder(FOLDER))!.present).toBe(true);
+    expect((await s.brain.syncFoldersOf(ed.id)).map((f) => [f.folderId, f.label])).toEqual([['folder-2', 'Another'], ['folder-1', 'The shop memory folder']]);
+    expect(await s.brain.syncFoldersOf(dana.id)).toEqual([]);
+    // A folder row that another person's reporter key had is not theirs once the reporter belongs to someone else.
+    const taken = await s.brain.noteSyncFolder(FOLDER, dana.id, note({ label: 'Danas' }), T0 + 7);
+    expect(taken).toMatchObject({ personId: dana.id, label: 'Danas', includeGlobal: false, settingsAt: null });
+    expect(await s.brain.syncFoldersOf(ed.id)).toHaveLength(1);
+    await refused(s.brain.noteSyncFolder(FOLDER, ed.id, note({ files: -1 }), T0), 'invalid');
+    await refused(s.brain.noteSyncFolder(FOLDER, ed.id, note({ projectId: 0 }), T0), 'invalid');
+    expect((await s.brain.noteSyncFolder(FOLDER, ed.id, note({ label: '   ' }), T0 + 8)).label).toBe('A memory folder');
+  });
+
+  onEachAdapter(o, 'a folder that moved is re-linked: its mirrors, conflicts, uploads and choices go to the new folder, which is told to take over the old one\'s state until it says it did (#1411)', async (s) => {
+    const ed = await person(s, 'ed');
+    const dana = await person(s, 'dana');
+    const note: SyncFolderNote = { label: 'The shop memory folder', files: 2, present: true, projectId: null, missing: [] };
+    const old = FOLDER;
+    const fresh: MirrorFolder = { ...FOLDER, folderId: 'folder-2' };
+    await s.brain.noteSyncFolder(old, ed.id, note, T0);
+    await s.brain.noteSyncFolder(fresh, ed.id, { ...note, label: 'The shop-new memory folder' }, T0);
+    await s.brain.setSyncFolder(ed.id, old, { includeGlobal: true, pinnedOnly: true }, T0 + 1);
+    const m = await personal(s, ed.id);
+    await s.brain.setMirrors(old, [{ memoryId: m.id, baseVersion: m.versionId! }], ed.id, T0);
+    const up = await s.brain.saveSyncUpload({ ...old, personId: ed.id, kind: 'import', items: [{ name: 'a.md', content: text() }] }, T0);
+    await refused(s.brain.relinkSyncFolder(ed.id, old.reporterKey, old.harness, 'folder-1', 'folder-1', T0), 'invalid');
+    await refused(s.brain.relinkSyncFolder(dana.id, old.reporterKey, old.harness, 'folder-1', 'folder-2', T0), 'not-found');
+    await refused(s.brain.relinkSyncFolder(ed.id, old.reporterKey, old.harness, 'folder-1', 'nope', T0), 'not-found');
+    const moved = await s.brain.relinkSyncFolder(ed.id, old.reporterKey, old.harness, 'folder-1', 'folder-2', T0 + 2);
+    expect(moved).toMatchObject({ folderId: 'folder-2', includeGlobal: true, pinnedOnly: true, settingsAt: T0 + 1, adoptFrom: 'folder-1', label: 'The shop-new memory folder' });
+    expect(await s.brain.syncFolder(old)).toBeUndefined();
+    expect((await s.brain.mirrorsOf(fresh, T0 + 3)).map((r) => r.memoryId)).toEqual([m.id]);
+    expect(await s.brain.mirrorsOf(old, T0 + 3)).toEqual([]);
+    expect(await s.brain.syncUpload(up.id)).toMatchObject({ folderId: 'folder-2' });
+    // The reporter taking the state over ends it, and only for the folder it names.
+    expect((await s.brain.noteSyncFolder(fresh, ed.id, { ...note, adopted: 'other' }, T0 + 4)).adoptFrom).toBe('folder-1');
+    expect((await s.brain.noteSyncFolder(fresh, ed.id, { ...note, adopted: 'folder-1' }, T0 + 5)).adoptFrom).toBeNull();
+    // A folder that syncs already cannot take another's place.
+    await s.brain.noteSyncFolder(old, ed.id, note, T0 + 6);
+    await refused(s.brain.relinkSyncFolder(ed.id, old.reporterKey, old.harness, 'folder-1', 'folder-2', T0 + 7), 'invalid');
+  });
+
+  onEachAdapter(o, 'a folder set to Pinned only mirrors the memories its owner pinned, and the size of its index is counted for every memory and for the pinned ones (#1411)', async (s) => {
+    const ed = await person(s, 'ed');
+    const shop = await s.projects.create('shop', T0);
+    const make = (name: string, projectId: number | null) => s.brain.createMemory({ kind: 'personal', ownerId: ed.id, projectId, content: text({ name, description: 'About it' }), author: AGENT }, T0);
+    const a = await make('First', shop.id);
+    const b = await make('Second', shop.id);
+    const g = await make('Global one', null);
+    await s.brain.pinMemory(b.id, true, T0 + 1);
+    await s.brain.pinMemory(g.id, true, T0 + 1);
+    const byId = (x: [string, boolean], y: [string, boolean]): number => x[0].localeCompare(y[0]);
+    expect((await s.brain.syncSet(ed.id, shop.id, false)).map((i): [string, boolean] => [i.memoryId, i.pinned]).sort(byId)).toEqual(([[a.id, false], [b.id, true]] as [string, boolean][]).sort(byId));
+    expect((await s.brain.syncSet(ed.id, shop.id, false, true)).map((i) => i.memoryId)).toEqual([b.id]);
+    expect((await s.brain.syncSet(ed.id, shop.id, true, true)).map((i) => i.memoryId).sort((x, y) => x.localeCompare(y))).toEqual([b.id, g.id].sort((x, y) => x.localeCompare(y)));
+    expect(await s.brain.syncSet(ed.id, shop.id, false, false)).toHaveLength(2);
+    // `- [First](First.md) - About it` and a newline is 31 bytes, `Second` 33 and `Global one` 41.
+    expect(await s.brain.syncIndexSize(ed.id, shop.id, false)).toEqual({ all: { files: 2, bytes: 31 + 33 }, pinned: { files: 1, bytes: 33 } });
+    expect(await s.brain.syncIndexSize(ed.id, shop.id, true)).toEqual({ all: { files: 3, bytes: 31 + 33 + 41 }, pinned: { files: 2, bytes: 33 + 41 } });
+    expect(await s.brain.syncIndexSize(ed.id, null, false)).toEqual({ all: { files: 0, bytes: 0 }, pinned: { files: 0, bytes: 0 } });
+    await expect(s.brain.syncIndexSize(0, null, false)).rejects.toMatchObject({ code: 'invalid' });
+  });
+
+  onEachAdapter(o, 'a merge a sync made by itself leaves a notice until its person looks at it or the memory moves on, and only its owner clears it (#1411)', async (s) => {
+    const ed = await person(s, 'ed');
+    const dana = await person(s, 'dana');
+    const m = await personal(s, ed.id);
+    const saved = await edit(s, m, 'Merged body.', T0 + 1);
+    expect(await s.brain.mergeNoticesOf(ed.id)).toEqual([]);
+    await s.brain.noteMergeNotice(m.id, saved.versionId!, T0 + 2);
+    await s.brain.noteMergeNotice(m.id, saved.versionId!, T0 + 3);
+    expect(await s.brain.mergeNoticesOf(ed.id)).toEqual([{ memoryId: m.id, versionId: saved.versionId, createdAt: T0 + 3 }]);
+    expect(await s.brain.mergeNoticesOf(dana.id)).toEqual([]);
+    // A newer version carries no notice about the older, and a memory in the trash has none.
+    const next = await edit(s, saved, 'Another body.', T0 + 4);
+    expect(await s.brain.mergeNoticesOf(ed.id)).toEqual([]);
+    await s.brain.noteMergeNotice(m.id, next.versionId!, T0 + 5);
+    expect(await s.brain.mergeNoticesOf(ed.id)).toHaveLength(1);
+    await refused(s.brain.clearMergeNotice(dana.id, m.id), 'not-found');
+    await refused(s.brain.clearMergeNotice(ed.id, GONE), 'not-found');
+    expect(await s.brain.clearMergeNotice(ed.id, m.id)).toBe(true);
+    expect(await s.brain.clearMergeNotice(ed.id, m.id)).toBe(false);
+    await s.brain.noteMergeNotice(m.id, next.versionId!, T0 + 6);
+    await s.brain.trashMemory(m.id, ED, T0 + 7);
+    expect(await s.brain.mergeNoticesOf(ed.id)).toEqual([]);
+  });
+
+  onEachAdapter(o, 'a person asks a reporter to list its memory files once, asking again renews the ask, and it ends when the reporter did or the person took it back (#1411)', async (s) => {
+    const ed = await person(s, 'ed');
+    const dana = await person(s, 'dana');
+    expect(await s.brain.importAskOf('laptop')).toBeUndefined();
+    expect(await s.brain.askImport(ed.id, 'laptop', T0)).toEqual({ reporterKey: 'laptop', personId: ed.id, askedAt: T0 });
+    expect(await s.brain.askImport(ed.id, 'laptop', T0 + 1)).toEqual({ reporterKey: 'laptop', personId: ed.id, askedAt: T0 + 1 });
+    await s.brain.askImport(ed.id, 'desk', T0 + 2);
+    await s.brain.askImport(dana.id, 'danas', T0 + 3);
+    expect(await s.brain.importAskOf('laptop')).toEqual({ reporterKey: 'laptop', personId: ed.id, askedAt: T0 + 1 });
+    expect((await s.brain.importAsksOf(ed.id)).map((a) => a.reporterKey)).toEqual(['desk', 'laptop']);
+    expect(await s.brain.clearImportAsk('laptop')).toBe(true);
+    expect(await s.brain.clearImportAsk('laptop')).toBe(false);
+    expect(await s.brain.importAskOf('laptop')).toBeUndefined();
+    expect((await s.brain.importAsksOf(dana.id)).map((a) => a.reporterKey)).toEqual(['danas']);
+    await expect(s.brain.askImport(0, 'laptop', T0)).rejects.toMatchObject({ code: 'invalid' });
+    await expect(s.brain.askImport(ed.id, '', T0)).rejects.toMatchObject({ code: 'invalid' });
+  });
+
+  onEachAdapter(o, 'a person lists the open conflicts of their own active memories, oldest first, and a settled one, a trashed memory and another person\'s are left out (#1411)', async (s) => {
+    const ed = await person(s, 'ed');
+    const dana = await person(s, 'dana');
+    expect(await s.brain.openConflictsOf(ed.id)).toEqual([]);
+    const a = await personal(s, ed.id);
+    const b = await personal(s, ed.id, { name: 'Second' });
+    const c = await personal(s, ed.id, { name: 'Third' });
+    const d = await personal(s, dana.id, { name: 'Danas' });
+    const open = async (m: MemoryView, owner: number, at: number) => {
+      await s.brain.setMirrors(FOLDER, [{ memoryId: m.id, baseVersion: m.versionId! }], owner, at);
+      await edit(s, m, 'Server side.', at + 1);
+      return (await s.brain.openConflict({ ...FOLDER, memoryId: m.id, ownerId: owner, baseVersion: m.versionId!, content: text({ name: m.current!.content.name, body: 'Local side.' }), author: AGENT }, at + 2)).conflict;
+    };
+    const ca = await open(a, ed.id, T0);
+    const cb = await open(b, ed.id, T0 + 10);
+    const cc2 = await open(c, ed.id, T0 + 20);
+    await open(d, dana.id, T0 + 30);
+    expect((await s.brain.openConflictsOf(ed.id)).map((x) => [x.id, x.name])).toEqual([[ca.id, 'Prefer tabs'], [cb.id, 'Prefer tabs'], [cc2.id, 'Prefer tabs']]);
+    await s.brain.resolveConflict(ca.id, 'server', ED, T0 + 40);
+    await s.brain.trashMemory(c.id, ED, T0 + 41);
+    expect((await s.brain.openConflictsOf(ed.id)).map((x) => x.id)).toEqual([cb.id]);
+    expect((await s.brain.openConflictsOf(dana.id)).length).toBe(1);
+    await expect(s.brain.openConflictsOf(0)).rejects.toMatchObject({ code: 'invalid' });
   });
 }

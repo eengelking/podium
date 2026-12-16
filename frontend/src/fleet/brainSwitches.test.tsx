@@ -4,14 +4,14 @@ import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } 
 import { useState } from "react";
 import { BrainAdminOff, BrainCell, BrainIntro, BrainReporters, MemoriesDialog, brainFacts, memoryModeWords, useBrainAccess, whyNot, type BrainTab } from "./BrainSwitches";
 import { MEMORY_MODE_LIMITS } from "../../../plugin/core/protocol";
-import type { BrainAccess, BrainReporter, BrainSwitchesApi } from "./respondApi";
+import type { BrainAccess, BrainReporter, BrainSwitchesApi, SyncApi, SyncFolder } from "./respondApi";
 
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
 });
 
-const laptop: BrainReporter = { key: "m1", machine: "laptop", os: "macOS", version: "1.8.0", option: "memory", mode: "sync", on: false, access: "read", effective: "off", canWrite: false };
+const laptop: BrainReporter = { key: "m1", machine: "laptop", os: "macOS", version: "1.8.0", option: "memory", mode: "sync", on: false, access: "read", syncDirection: "off", importAsked: false, effective: "off", canWrite: false };
 
 function api(initial: BrainAccess, fail = false) {
   let data = initial;
@@ -41,6 +41,18 @@ function api(initial: BrainAccess, fail = false) {
       put(key, turnOn ? { access, on: true } : { access });
       return { ok: true as const, mode: data.reporters.find((r) => r.key === key)!.mode, on: true, access };
     }),
+    importAsk: vi.fn(async (key, ask) => {
+      calls.push(`import ${key} ${ask}`);
+      if (fail) throw new Error("The server said no");
+      put(key, { importAsked: ask });
+      return { ok: true as const, asked: ask };
+    }),
+    setSyncDirection: vi.fn(async (key, syncDirection) => {
+      calls.push(`sync ${key} ${syncDirection}`);
+      if (fail) throw new Error("The server said no");
+      put(key, { syncDirection });
+      return { ok: true as const, syncDirection };
+    }),
     setAgent: vi.fn(async (key, projectId, allow) => {
       calls.push(`agent ${key} ${projectId} ${allow}`);
       data = { ...data, agents: allow ? [...data.agents, { reporterKey: key, projectId }] : data.agents.filter((g) => !(g.reporterKey === key && g.projectId === projectId)) };
@@ -52,7 +64,7 @@ function api(initial: BrainAccess, fail = false) {
 const base: BrainAccess = { on: true, reporters: [laptop], projects: [], agents: [], others: [] };
 
 /** The table and the window, as My reporters holds them. */
-function Page({ a, adminOn = true, sessions = [], tab, rev = 0 }: { a: BrainSwitchesApi; rev?: number; adminOn?: boolean; sessions?: { harness?: string; machine?: { id: string } }[]; tab?: BrainTab }) {
+function Page({ a, adminOn = true, sessions = [], tab, rev = 0, sync }: { a: BrainSwitchesApi; rev?: number; adminOn?: boolean; sessions?: { harness?: string; machine?: { id: string } }[]; tab?: BrainTab; sync?: SyncApi }) {
   const state = useBrainAccess(a, true, adminOn, rev);
   const [open, setOpen] = useState<{ key: string; el: HTMLElement | null; tab?: BrainTab } | null>(tab ? { key: "m1", el: null, tab } : null);
   return (
@@ -60,7 +72,7 @@ function Page({ a, adminOn = true, sessions = [], tab, rev = 0 }: { a: BrainSwit
       <BrainAdminOff data={state.data} />
       <BrainIntro data={state.data} />
       <BrainReporters state={state} adminOn={adminOn} onOpen={(key, el) => setOpen({ key, el })} onGo={(key, t, el) => setOpen({ key, el, tab: t })} />
-      {open && <MemoriesDialog reporterKey={open.key} state={state} adminOn={adminOn} sessions={sessions} opener={open.el} tab={open.tab} onClose={() => setOpen(null)} />}
+      {open && <MemoriesDialog reporterKey={open.key} state={state} adminOn={adminOn} sessions={sessions} opener={open.el} tab={open.tab} {...(sync ? { sync } : {})} onClose={() => setOpen(null)} />}
     </>
   );
 }
@@ -201,7 +213,7 @@ describe("the Memories window", () => {
     const x = api(base);
     render(<Page a={x.a} />);
     const dlg = await openWindow();
-    expect(within(dlg).getByRole("button", { name: "Off", pressed: true })).toBeInTheDocument();
+    expect(within(within(dlg).getByRole("group", { name: "Brain on laptop" })).getByRole("button", { name: "Off", pressed: true })).toBeInTheDocument();
     // Mode waits for Brain, and the mode the person has chosen is still shown.
     expect(within(dlg).getByRole("group", { name: "Mode on laptop" }).querySelectorAll("button:disabled")).toHaveLength(2);
     expect(within(dlg).getByRole("button", { name: "Sync", pressed: true })).toBeInTheDocument();
@@ -214,7 +226,7 @@ describe("the Memories window", () => {
     await waitFor(() => expect(screen.getByTestId("brain-cell")).toHaveTextContent("Memory"));
     expect(screen.queryByTestId("brain-intro")).toBeNull();
     expect(within(dlg).getByRole("status")).toHaveTextContent("Mode on laptop: Memory.");
-    fireEvent.click(within(dlg).getByRole("button", { name: "Off" }));
+    fireEvent.click(within(within(dlg).getByRole("group", { name: "Brain on laptop" })).getByRole("button", { name: "Off" }));
     await waitFor(() => expect(x.calls).toContain("on m1 false"));
     // Off keeps Memory, and the reason sits under the control as a block.
     await waitFor(() => expect(within(dlg).getByRole("button", { name: "Memory", pressed: true })).toBeDisabled());
@@ -320,6 +332,141 @@ describe("the Memories window", () => {
     await waitFor(() => expect(within(brain).getByRole("button", { name: "Off", pressed: true })).toBeInTheDocument());
     fireEvent.click(within(brain).getByRole("button", { name: "Read and write" }));
     await waitFor(() => expect(x.calls).toContain("access m1 readwrite true"));
+  });
+  it("asks before it turns the sync of memory folders on, says what is written and that the harness may load it, and answers Esc and Cancel with no change (#1411)", async () => {
+    const x = api({ ...base, reporters: [{ ...laptop, on: true, effective: "sync" }] });
+    render(<Page a={x.a} />);
+    const dlg = await openWindow();
+    const row = within(dlg).getByRole("group", { name: "Sync its memory folders, on laptop" });
+    expect(within(row).getAllByRole("button").map((b) => b.textContent)).toEqual(["Off", "Pull", "Both ways"]);
+    expect(within(row).getByRole("button", { name: "Off", pressed: true })).toBeInTheDocument();
+    expect(dlg).toHaveTextContent("No memory file is read or written.");
+    fireEvent.click(within(row).getByRole("button", { name: "Pull" }));
+    const ask = within(dlg).getByTestId("sync-ask");
+    expect(ask).toHaveTextContent("Sync laptop's memory folders from the brain?");
+    expect(ask).toHaveTextContent("where the harness may load them into every session. It never uploads a file. The first sync of each folder waits for you in Import.");
+    expect(x.calls).toEqual([]);
+    // The safe answer has the focus when the question opens.
+    expect(within(ask).getByRole("button", { name: "Cancel" })).toHaveFocus();
+    // Esc answers the question and leaves the window open.
+    fireEvent.keyDown(ask, { key: "Escape" });
+    expect(within(dlg).queryByTestId("sync-ask")).toBeNull();
+    expect(screen.getByRole("dialog", { name: /Memories on laptop/ })).toBeInTheDocument();
+    fireEvent.click(within(row).getByRole("button", { name: "Both ways" }));
+    expect(within(dlg).getByTestId("sync-ask")).toHaveTextContent("Sync laptop's memory folders both ways?");
+    expect(within(dlg).getByTestId("sync-ask")).toHaveTextContent("a sync that would delete a lot stops in Paused syncs");
+    fireEvent.click(within(dlg).getByRole("button", { name: "Cancel" }));
+    expect(x.calls).toEqual([]);
+    fireEvent.click(within(row).getByRole("button", { name: "Both ways" }));
+    fireEvent.click(within(dlg).getByRole("button", { name: "Turn it on" }));
+    await waitFor(() => expect(x.calls).toEqual(["sync m1 both"]));
+    await waitFor(() => expect(within(row).getByRole("button", { name: "Both ways", pressed: true })).toBeInTheDocument());
+    expect(dlg).toHaveTextContent("the folders' own changes and deletes are uploaded");
+    expect(within(dlg).getByRole("status")).toHaveTextContent("Sync: both ways.");
+    // Off needs no question, and says that files already there stay.
+    fireEvent.click(within(row).getByRole("button", { name: "Off" }));
+    await waitFor(() => expect(x.calls).toContain("sync m1 off"));
+    expect(within(dlg).getByRole("status")).toHaveTextContent("Its folders stop syncing. Files already there stay.");
+  });
+  it("keeps the sync row still while the brain is off or in Memory mode, and offers no folder sync on OpenCode alone (#1411)", async () => {
+    const off = api(base);
+    const { unmount } = render(<Page a={off.a} />);
+    let dlg = await openWindow();
+    let row = within(dlg).getByRole("group", { name: "Sync its memory folders, on laptop" });
+    expect(within(row).getAllByRole("button").every((b) => (b as HTMLButtonElement).disabled)).toBe(true);
+    unmount();
+    const mem = api({ ...base, reporters: [{ ...laptop, on: true, mode: "memory", syncDirection: "both", effective: "memory" }] });
+    const second = render(<Page a={mem.a} />);
+    dlg = await openWindow();
+    row = within(dlg).getByRole("group", { name: "Sync its memory folders, on laptop" });
+    expect(within(row).getByRole("button", { name: "Off", pressed: true })).toBeInTheDocument();
+    expect(dlg).toHaveTextContent("Memory mode does not sync.");
+    second.unmount();
+    const oc = api({ ...base, reporters: [{ ...laptop, on: true, effective: "sync" }] });
+    render(<Page a={oc.a} sessions={[{ harness: "opencode", machine: { id: "m1" } }]} />);
+    dlg = await openWindow();
+    row = within(dlg).getByRole("group", { name: "Sync its memory folders, on laptop" });
+    expect((within(row).getByRole("button", { name: "Pull" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(dlg).toHaveTextContent("OpenCode has no memory folder.");
+  });
+  const syncApiOf = (rows: Partial<SyncFolder>[]) =>
+    ({
+      folders: vi.fn(async () => ({ ok: true as const, projects: [{ id: 3, name: "podium" }], folders: rows.map((o, i) => ({ reporterKey: "m1", machine: "laptop", harness: "claude-code", folderId: `f${i}`, label: `The folder ${i}`, files: 3, state: "ok", projectId: 3, projectName: "podium", named: false, includeGlobal: false, pinnedOnly: false, lastSynced: null, index: { all: { files: 3, bytes: 900 }, pinned: { files: 0, bytes: 0 } }, relinkTo: [], ...o })) })),
+      setFolder: vi.fn(async () => ({ ok: true as const })),
+      relink: vi.fn(async () => ({ ok: true as const, folderId: "f1" })),
+    }) as unknown as SyncApi;
+  const memory = { ...base, reporters: [{ ...laptop, on: true, option: "memory", mode: "memory", effective: "memory", access: "readwrite" } as BrainReporter] };
+  it("lists the machine's folders in the Folders tab once its sync is on, and says it is off when the direction is", async () => {
+    const sync = syncApiOf([{}, {}]);
+    const on = render(<Page a={api({ ...base, reporters: [{ ...laptop, on: true, syncDirection: "both", effective: "sync" }] }).a} sync={sync} sessions={[{ harness: "claude-code", machine: { id: "m1" } }]} />);
+    fireEvent.click(within(await openWindow()).getByRole("tab", { name: "Folders" }));
+    expect(await screen.findByTestId("folders")).toBeInTheDocument();
+    expect(sync.folders).toHaveBeenCalled();
+    on.unmount();
+    render(<Page a={api({ ...base, reporters: [{ ...laptop, on: true, syncDirection: "off", effective: "sync" }] }).a} sync={sync} />);
+    fireEvent.click(within(await openWindow()).getByRole("tab", { name: "Folders" }));
+    expect(screen.getByRole("dialog")).toHaveTextContent("Sync its memory folders is Off on the Settings tab, so no memory file is read or written.");
+  });
+  it("answers Esc to a question in the Folders tab before it closes the window", async () => {
+    const sync = syncApiOf([{ state: "moved" }]);
+    render(<Page a={api({ ...base, reporters: [{ ...laptop, on: true, syncDirection: "pull", effective: "sync" }] }).a} sync={sync} />);
+    const dlg = await openWindow();
+    fireEvent.click(within(dlg).getByRole("tab", { name: "Folders" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Re-link…" }));
+    expect(screen.getByTestId("relink-ask")).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByTestId("relink-ask")).toBeNull());
+    expect(screen.getByRole("dialog", { name: /Memories on laptop/ })).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: /Memories on laptop/ })).toBeNull());
+  });
+  it("offers the one-time import of the machine's memory files in memory mode, asks first, and waits for the machine's next session (#1411)", async () => {
+    const x = api(memory);
+    render(<Page a={x.a} sessions={[{ harness: "claude-code", machine: { id: "m1" } }]} />);
+    const dlg = await openWindow();
+    // Settings says what is left to do, and opens the tab that has it.
+    expect(within(dlg).getByTestId("memory-left-to-do")).toHaveTextContent("Turn the harness's own memory off on the machine. Bring its memory files in once, if you want them.");
+    fireEvent.click(within(dlg).getByRole("button", { name: "Open Harness memory" }));
+    const offer = await screen.findByTestId("import-offer");
+    expect(offer).toHaveTextContent("Bring this machine's memory files into the brain?");
+    expect(offer).toHaveTextContent("nothing goes up until you approve. The files stay where they are.");
+    fireEvent.click(within(offer).getByRole("button", { name: "Import once…" }));
+    expect(screen.getByTestId("import-offer")).toHaveTextContent("Import laptop's memory files once?");
+    expect(screen.getByTestId("import-offer")).toHaveTextContent("Nothing is written to the machine.");
+    expect(within(screen.getByTestId("import-offer")).getByRole("button", { name: "Cancel" })).toHaveFocus();
+    fireEvent.click(within(screen.getByTestId("import-offer")).getByRole("button", { name: "Cancel" }));
+    expect(x.calls).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Import once…" }));
+    fireEvent.click(screen.getByRole("button", { name: "List the files" }));
+    await waitFor(() => expect(x.calls).toContain("import m1 true"));
+    const asked = await screen.findByTestId("import-asked");
+    expect(asked).toHaveTextContent("The machine will list its memory files");
+    expect(screen.getByRole("dialog")).toHaveTextContent("Asked laptop to list its memory files.");
+    fireEvent.click(within(asked).getByRole("button", { name: "Take the ask back" }));
+    await waitFor(() => expect(x.calls).toContain("import m1 false"));
+    expect(await screen.findByTestId("import-offer")).toBeInTheDocument();
+    // Settings says the ask is waiting while it is.
+    fireEvent.click(screen.getByRole("button", { name: "Not now" }));
+    expect(screen.getByRole("dialog")).toHaveTextContent("Skipped. You can bring this machine's memory files in later from here.");
+  });
+  it("keeps the import offer off until Brain is Read and write, and says OpenCode has no memory files to bring in", async () => {
+    const read = render(<Page a={api({ ...memory, reporters: [{ ...memory.reporters[0]!, access: "read" }] }).a} sessions={[{ harness: "claude-code", machine: { id: "m1" } }]} />);
+    fireEvent.click(within(await openWindow()).getByRole("tab", { name: "Harness memory" }));
+    const offer = await screen.findByTestId("import-offer");
+    expect(within(offer).getByRole("button", { name: "Import once…" })).toBeDisabled();
+    expect(offer).toHaveTextContent("Needs Brain: Read and write.");
+    read.unmount();
+    render(<Page a={api(memory).a} sessions={[{ harness: "opencode", machine: { id: "m1" } }]} />);
+    fireEvent.click(within(await openWindow()).getByRole("tab", { name: "Harness memory" }));
+    expect(await screen.findByText("OpenCode has no memory files, so there is nothing on this machine to bring in.")).toBeInTheDocument();
+    expect(screen.queryByTestId("import-offer")).toBeNull();
+    fireEvent.click(screen.getByRole("tab", { name: "Settings" }));
+    expect(screen.queryByTestId("memory-left-to-do")).toBeNull();
+  });
+  it("says in Settings that the ask is waiting", async () => {
+    render(<Page a={api({ ...memory, reporters: [{ ...memory.reporters[0]!, importAsked: true }] }).a} sessions={[{ harness: "claude-code", machine: { id: "m1" } }]} />);
+    await openWindow();
+    expect(await screen.findByTestId("memory-left-to-do")).toHaveTextContent("You asked it to list its memory files, which show in My memories > Import after its next session.");
   });
   it("shows the Maintainer tab's switches only for Read and write (#1401)", async () => {
     const reporter = { ...laptop, on: true, mode: "sync" as const, effective: "sync" as const };

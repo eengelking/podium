@@ -242,3 +242,36 @@ function failingMv(inner: FakeHost) {
   const io = inner.io()
   return { ...io, run: async (argv: string[]) => (argv[0] === 'mv' && argv[3]?.endsWith('.tmp') ? null : io.run(argv)) }
 }
+
+// A folder that moved is a new id; the person re-links it in the console (#1411, SPEC 13.5), and the new folder takes over the old one's state.
+describe('a folder that was re-linked', () => {
+  test('lists the other folders of the file with their paths, so the engine can say which are gone', async () => {
+    const w = world()
+    const state = w.make()
+    const a = await state.folderIdFor('/a/memory')
+    const b = await state.folderIdFor('/b/memory')
+    expect(await state.others(a)).toEqual([{ folderId: b, path: '/b/memory' }])
+    expect(await state.others('nope')).toHaveLength(2)
+  })
+
+  test('takes over the entries, the released files and the last change of the old folder, keeps its own path and forgets the old one', async () => {
+    const w = world()
+    const state = w.make()
+    const old = await state.folderIdFor('/old/memory')
+    const now = await state.folderIdFor('/new/memory')
+    await state.update(old, () => ({ ...folder(old, '/old/memory', 2), includeGlobal: true, lastChange: 'c9', released: [{ memoryId: 'r1', fileName: 'r.md' }] }))
+    expect(await state.adopt(now, old)).toBe(true)
+    expect(await state.read(now)).toMatchObject({ folderId: now, path: '/new/memory', includeGlobal: true, lastChange: 'c9', released: [{ memoryId: 'r1', fileName: 'r.md' }] })
+    expect((await state.read(now))!.entries.map((e) => e.memoryId)).toEqual(['m0', 'm1'])
+    expect(await state.read(old)).toBeNull()
+    // Another session reading the file sees the same, and there is nothing left to take.
+    expect(await w.make().adopt(now, old)).toBe(false)
+    expect(await state.adopt(now, now)).toBe(false)
+  })
+
+  test('refuses an id that is not a folder id', async () => {
+    const state = world().make()
+    await expect(state.adopt('bad id', 'f1')).rejects.toThrow('not a folder id')
+    await expect(state.adopt('f1', 'bad id')).rejects.toThrow('not a folder id')
+  })
+})

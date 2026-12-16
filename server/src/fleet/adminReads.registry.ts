@@ -137,7 +137,7 @@ export const ADMIN_READS: AdminReadEntry[] = [
     'fleet/refusedRoute.test.ts',
     'refuses no sign-in and the admin secret, which has no reporters of its own, and shows a person only their own',
   ]),
-  ownerOnly({ call: 'memoryView', files: ['fleet/brainMemoryRoutes.ts', 'fleet/brainConsoleRoutes.ts'], what: "a memory's body or a resource's content, for the agent of its owner or of a member of its project; an Admin who is neither is told it is not found, and the admin secret is refused (#1398)" }, [
+  ownerOnly({ call: 'memoryView', files: ['fleet/brainMemoryRoutes.ts', 'fleet/brainConsoleRoutes.ts', 'fleet/brainSyncConsoleRoutes.ts'], what: "a memory's body or a resource's content, for the agent of its owner or of a member of its project; an Admin who is neither is told it is not found, and the admin secret is refused (#1398)" }, [
     'fleet/brainMemoryRoutes.test.ts',
     "answers an Admin who is neither the owner nor a member as for no memory, and refuses the admin secret",
   ]),
@@ -153,7 +153,7 @@ export const ADMIN_READS: AdminReadEntry[] = [
     'fleet/brainConsoleRoutes.test.ts',
     'refuses a bad filter, a project the person is not a member of, an Admin who is not a member, the admin secret and no sign-in',
   ]),
-  ownerOnly({ call: 'memoryVersion', files: ['fleet/brainConsoleRoutes.ts'], what: "one version's text of a memory the person may read (#1402), under the same rules" }, [
+  ownerOnly({ call: 'memoryVersion', files: ['fleet/brainConsoleRoutes.ts', 'fleet/brainSyncConsoleRoutes.ts'], what: "one version's text of a memory the person may read (#1402), under the same rules" }, [
     'fleet/brainConsoleRoutes.test.ts',
     'refuses a bad filter, a project the person is not a member of, an Admin who is not a member, the admin secret and no sign-in',
   ]),
@@ -181,6 +181,15 @@ export const ADMIN_READS: AdminReadEntry[] = [
   ownerOnly({ call: 'sync.uploadList', files: ['fleet/brainSyncRoutes.ts'], covers: ['saveSyncUpload', 'syncUpload'], what: "the list of a first or a paused sync with each file's text, the person's own data, answered no text (#1408)" }, [
     'fleet/brainSyncRoutes.test.ts',
     "answers an Admin and another person as for no session on every route: nobody reads a person's files, versions, uploads or conflicts but their own reporter",
+  ]),
+  // The same on the console (#1411): the person's own waiting uploads and open conflicts, by their own id. The admin secret has no person and is refused, and an Admin who is a person gets only their own.
+  ownerOnly({ call: 'brainSync.imports', files: ['fleet/brainSyncConsoleRoutes.ts', 'fleet/brainSyncFolderRoutes.ts'], covers: ['syncUploadsOf'], what: "the person's own waiting first or paused sync lists: each file's name, scan result, type, title, description and size, with no body (#1411); another person's is not found and the admin secret is refused" }, [
+    'fleet/brainSyncConsoleRoutes.test.ts',
+    'refuses the admin secret and a call with no sign-in, and shows an Admin who is a person only their own',
+  ]),
+  ownerOnly({ call: 'openConflictsOf', files: ['fleet/brainSyncConsoleRoutes.ts'], what: "the open conflicts of the person's own active memories, ids only; their texts are read through `memoryVersion` and `memoryView` under the same rule (#1411)" }, [
+    'fleet/brainSyncConsoleRoutes.test.ts',
+    "answers another person's conflict, a settled one, one that is not there and a bad id as not found, and puts no memory in the other person's log",
   ]),
   ownerOnly({ call: 'sync.confirm', files: ['fleet/brainSyncRoutes.ts'], what: "what a reporter did, answered the counts and the ids and no text (#1408)" }, [
     'fleet/brainSyncRoutes.test.ts',

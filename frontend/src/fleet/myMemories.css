@@ -152,3 +152,33 @@
 .adminv .mm-wrapb { white-space: normal; height: auto; }
 .adminv .mm-count { margin-left: 6px; }
 .adminv .mm-menu-host { position: relative; display: inline-block; }
+
+/* The sync of memory files (#1411, mockup/podium-my-memories.html): the first sync, a paused one and a conflict. The mockup's rules, with its tokens. */
+.adminv .mm-gap0 { margin-bottom: 12px; }
+.adminv .mm-pad { padding: 12px 16px; }
+.adminv .mm-flabel { font-size: 12px; color: var(--ink2); font-weight: 500; }
+.adminv .ptab tr.mm-blocked td { color: var(--muted); }
+.adminv .mm-sides { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.adminv .mm-cside { border: 1px solid var(--border); border-radius: 6px; min-width: 0; background: var(--surface); }
+.adminv .mm-sideh { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 10px; border-bottom: 1px solid var(--grid); }
+.adminv .mm-sidet { padding: 8px 10px; font: 12px/1.6 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); }
+.adminv .ptab tr.mm-cur td { background: var(--sel); }
+.adminv .mm-card { display: grid; }
+.adminv .mm-card + .mm-card { margin-top: 16px; }
+.adminv .mm-what { margin: 0; color: var(--ink); }
+.adminv .mm-decide { display: grid; gap: 10px; padding: 12px 16px; border-top: 1px solid var(--border); background: var(--raised); }
+.adminv .mm-steps { display: grid; gap: 24px; }
+.adminv .mm-plist { border-top: 1px solid var(--grid); }
+.adminv .mm-tl { font-size: 12px; color: var(--ink2); }
+.adminv .mm-tv { font-size: 24px; font-weight: 600; letter-spacing: -0.02em; color: var(--ink); font-variant-numeric: tabular-nums; line-height: 1.2; }
+.adminv .mm-stats { display: flex; gap: 8px 24px; flex-wrap: wrap; }
+.adminv .mm-stat { display: inline-flex; align-items: baseline; gap: 8px; text-align: left; padding: 2px 4px; border-radius: 6px; }
+.adminv .mm-stat .mm-tl { font-size: 13px; color: var(--ink2); }
+.adminv .mm-stat.mm-stat-bad .mm-tv { color: var(--crit-text); }
+.adminv .mm-cside .f { padding: 8px 10px; display: grid; gap: 2px; }
+.adminv .mm-cside pre.mm-text { margin: 0; padding: 0; font: 12px/1.6 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); }
+.adminv .mm-savebar { align-items: center; }
+@media (max-width: 720px) { .adminv .mm-sides { grid-template-columns: minmax(0, 1fr); } }
+.adminv .mm-card .mm-stats { padding: 12px 16px; }
+@media (min-width: 721px) { .adminv .mm-imp td.mm-c { white-space: nowrap; } }
+.adminv .mm-differs { margin-left: 8px; }
