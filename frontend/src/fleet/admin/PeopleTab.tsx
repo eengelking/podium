@@ -374,7 +374,7 @@ export function PeopleTab(
           )}
         </Panel>
       </Section>
-      <DepartedPins people={rows.filter((r) => r.revokedAt === null).map((r) => ({ id: r.id, name: r.name }))} />
+      <DepartedPins />
       {open?.kind === "groups" && <PersonGroupsDialog api={api} person={open.person} onClose={closeList} onLocked={props.onLocked} onRemovedSelf={props.onRemovedSelf} onChanged={list.reload} />}
       {open?.kind === "machines" && <MachinesDialog api={api} person={open.person} onClose={closeList} onLocked={props.onLocked} />}
       {doomed && (

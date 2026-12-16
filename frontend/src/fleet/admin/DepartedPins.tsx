@@ -1,15 +1,23 @@
 // Admin > People, the pins of people who left (#1515, mockup/podium-align-chat.html section 12, "Assign a departed person's pins"): a person deleted, or no longer able to read a conversation they pinned in, may
-// still hold pins, and each pin keeps its memory locked. An Admin gives them to another person, who is told; the Admin log has who, whose, to whom and how many. Counts only: no message or memory text is shown.
+// still hold pins, and each pin keeps its memory locked. An Admin gives them to another person, found by name among everyone (not only the page of people in view); a person who cannot read where the pins are is
+// listed off, with the reason. Every Admin and the person given them are told; the Admin log has who, whose, to whom and how many. Counts and names only: no message or memory text is shown.
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { chatApi, type DepartedPinner } from "../chatData";
+import { chatApi, type DepartedPinner, type PinRecipient } from "../chatData";
 import { Modal } from "../components/Modal";
-import { RespondError } from "../respondApi";
+import { call, RespondError } from "../respondApi";
+import type { AdminApi } from "./adminApi";
 import { Panel, Section } from "./Page";
+import { SearchPick } from "./SearchPick";
 
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
-/** The section, shown only when someone left with pins standing. `people` are the people an Admin may give the pins to. */
-export function DepartedPins(p: { people: { id: number; name: string }[]; api?: Pick<typeof chatApi, "departedPinners" | "assignPins"> }) {
+type Api = Pick<typeof chatApi, "departedPinners" | "assignPins" | "pinRecipientsPath">;
+
+/** The search-to-pick list reads Chat's own routes: the path it is given is already whole. */
+const chatPick: AdminApi = (method, path, body) => call(method, path, body);
+
+/** The section, shown only when someone left with pins standing. */
+export function DepartedPins(p: { api?: Api; pick?: AdminApi }) {
   const api = p.api ?? chatApi;
   const [rows, setRows] = useState<DepartedPinner[]>([]);
   const [open, setOpen] = useState<DepartedPinner | null>(null);
@@ -62,7 +70,8 @@ export function DepartedPins(p: { people: { id: number; name: string }[]; api?: 
       {open && (
         <AssignPinsDialog
           from={open}
-          people={p.people.filter((x) => x.id !== open.personId)}
+          path={api.pinRecipientsPath(open.personId)}
+          pick={p.pick ?? chatPick}
           assign={api.assignPins}
           onClose={() => setOpen(null)}
           onDone={(words) => {
@@ -76,22 +85,27 @@ export function DepartedPins(p: { people: { id: number; name: string }[]; api?: 
   );
 }
 
-/** Choose who takes a departed person's pins. A pin and its memory move together; the person who takes them is told. */
-function AssignPinsDialog(p: { from: DepartedPinner; people: { id: number; name: string }[]; assign: (from: number, to: number) => Promise<{ ok: true; pins: number; memories: number }>; onClose: () => void; onDone: (said: string) => void }) {
+/** Choose who takes a departed person's pins, by searching everyone. A pin and its memory move together; every Admin and the person who takes them are told. */
+function AssignPinsDialog(p: {
+  from: DepartedPinner;
+  path: string;
+  pick: AdminApi;
+  assign: (from: number, to: number) => Promise<{ ok: true; pins: number; memories: number }>;
+  onClose: () => void;
+  onDone: (said: string) => void;
+}) {
   const titleId = useId();
-  const fieldId = useId();
-  const [to, setTo] = useState("");
+  const [person, setPerson] = useState<PinRecipient | null>(null);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const cancel = useRef<HTMLButtonElement>(null);
-  const person = p.people.find((x) => String(x.id) === to);
   const go = async () => {
     if (!person || busy) return;
     setBusy(true);
     setErr("");
     try {
       const out = await p.assign(p.from.personId, person.id);
-      p.onDone(`Gave ${plural(out.pins, "pin", "pins")} and ${plural(out.memories, "memory", "memories")} of ${p.from.name} to ${person.name}. ${person.name} was told.`);
+      p.onDone(`Gave ${plural(out.pins, "pin", "pins")} and ${plural(out.memories, "memory", "memories")} of ${p.from.name} to ${person.name}. ${person.name} and every Admin were told.`);
     } catch (e) {
       setErr(e instanceof RespondError && e.status < 500 ? e.message : "Could not assign the pins. Nothing moved. Try again.");
     } finally {
@@ -102,18 +116,30 @@ function AssignPinsDialog(p: { from: DepartedPinner; people: { id: number; name:
     <Modal titleId={titleId} title={`Assign ${p.from.name}'s pins`} onClose={p.onClose} className="sm" wrapClass="adminv" initialFocus={cancel}>
       <div className="sbody">
         <p>
-          {p.from.name} holds {plural(p.from.pins, "pin", "pins")}, with {plural(p.from.memories, "memory", "memories")}. Choose who takes them. A pin and its memory move together, and they are told. No message
-          text is shown here.
+          {p.from.name} holds {plural(p.from.pins, "pin", "pins")}, with {plural(p.from.memories, "memory", "memories")}. Choose who takes them. A pin and its memory move together. No message text is shown here.
         </p>
-        <label htmlFor={fieldId}>Assign to</label>
-        <select className="field" id={fieldId} value={to} onChange={(e) => setTo(e.target.value)} data-testid="admin-departed-pins-to">
-          <option value="">Choose a person</option>
-          {p.people.map((x) => (
-            <option key={x.id} value={x.id}>
-              {x.name}
-            </option>
-          ))}
-        </select>
+        <div data-testid="admin-departed-pins-to">
+          <SearchPick<PinRecipient>
+            api={p.pick}
+            id={`${titleId}-to`}
+            label="Assign to"
+            one="person"
+            many="people"
+            path={p.path}
+            option={(r) => ({ key: r.id, name: r.name, sub: r.canRead ? "Reads where these pins are" : "", off: r.canRead ? "" : "Cannot read a conversation these pins are in" })}
+            onPick={(r) => {
+              setPerson(r);
+              setErr("");
+            }}
+            // The list says a failed search itself, in its own place.
+            onError={() => undefined}
+          />
+        </div>
+        {person && (
+          <p className="hint" data-testid="admin-departed-pins-chosen">
+            To <b>{person.name}</b>.
+          </p>
+        )}
         {err && (
           <p className="err" role="alert">
             {err}
@@ -127,6 +153,7 @@ function AssignPinsDialog(p: { from: DepartedPinner; people: { id: number; name:
         <button ref={cancel} type="button" className="btn" onClick={p.onClose}>
           Cancel
         </button>
+        <span className="hint">Every Admin and the person you choose are told, in the console and in podium-reporter.</span>
       </div>
     </Modal>
   );

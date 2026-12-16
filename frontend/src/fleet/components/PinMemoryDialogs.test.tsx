@@ -6,6 +6,7 @@ import { PinMemoryChip } from "./ChatPins";
 import { DepartedPins } from "../admin/DepartedPins";
 import { memoriesApi, RespondError } from "../respondApi";
 import type { PinMemoryInfo } from "../chatData";
+import type { AdminApi } from "../admin/adminApi";
 
 afterEach(() => {
   cleanup();
@@ -38,6 +39,13 @@ describe("where a pin asks (#1515)", () => {
     expect(container).toHaveTextContent("Shared memory");
     rerender(<PinMemoryChip state="request" />);
     expect(container).toHaveTextContent("Waiting for a project's maintainers");
+    // The project by name, as the accepted board draws it (#1515).
+    rerender(<PinMemoryChip state="request" project="garden-api" />);
+    expect(container).toHaveTextContent("Waiting for garden-api's maintainers");
+    rerender(<PinMemoryChip state="memory" project="garden-api" />);
+    expect(container).toHaveTextContent("garden-api memory");
+    rerender(<PinMemoryChip state="memory" project={null} />);
+    expect(container).toHaveTextContent("Personal memory");
     rerender(<PinMemoryChip state={null} />);
     expect(container).toBeEmptyDOMElement();
   });
@@ -114,39 +122,65 @@ describe("the unpin question (#1515)", () => {
 });
 
 describe("Admin > People, the pins of people who left (#1515)", () => {
+  const PATH = (from: number) => `/chat/admin/pins/departed/${from}/recipients`;
+  /** The search-to-pick list, as the server answers it: Ines reads where the pins are, Priya does not. */
+  const picks = () => vi.fn(async () => ({ total: 2, rows: [{ id: 2, name: "Ines", canRead: true }, { id: 3, name: "Priya", canRead: false }] })) as unknown as AdminApi & ReturnType<typeof vi.fn>;
   it("shows nothing when nobody left with pins", async () => {
-    const { container } = render(<DepartedPins people={[]} api={{ departedPinners: vi.fn(async () => ({ ok: true as const, people: [] })), assignPins: vi.fn() }} />);
+    const { container } = render(<DepartedPins api={{ departedPinners: vi.fn(async () => ({ ok: true as const, people: [] })), assignPins: vi.fn(), pinRecipientsPath: PATH }} />);
     await flush();
     expect(container).toBeEmptyDOMElement();
   });
 
-  it("lists them with counts only, and assigns their pins to the person chosen", async () => {
+  it("lists them with counts only, searches everyone for who takes them, lists one who cannot read where they are off, and assigns to the person chosen", async () => {
     let people = [{ personId: 7, name: "Boris", why: "deleted" as const, pins: 3, memories: 2 }];
     const assignPins = vi.fn(async () => ((people = []), { ok: true as const, pins: 3, memories: 2 }));
-    render(<DepartedPins people={[{ id: 2, name: "Ines" }]} api={{ departedPinners: vi.fn(async () => ({ ok: true as const, people })), assignPins }} />);
+    const pick = picks();
+    render(<DepartedPins api={{ departedPinners: vi.fn(async () => ({ ok: true as const, people })), assignPins, pinRecipientsPath: PATH }} pick={pick} />);
     await flush();
     expect(screen.getByTestId("admin-departed-pins")).toHaveTextContent("BorisDeleted3 pins, with 2 memories");
     fireEvent.click(screen.getByRole("button", { name: "Assign…" }));
     fireEvent.click(screen.getByTestId("admin-departed-pins-assign"));
     expect(assignPins).not.toHaveBeenCalled();
-    fireEvent.change(screen.getByTestId("admin-departed-pins-to"), { target: { value: "2" } });
+    fireEvent.change(screen.getByRole("combobox", { name: "Assign to" }), { target: { value: "i" } });
+    await flush();
+    // The search reads everyone, by the departed person's id, not the page of people in view.
+    expect(pick).toHaveBeenLastCalledWith("GET", "/chat/admin/pins/departed/7/recipients?q=i");
+    const off = screen.getByRole("option", { name: /Priya/ });
+    expect(off).toHaveAttribute("aria-disabled", "true");
+    expect(off).toHaveTextContent("Cannot read a conversation these pins are in");
+    fireEvent.click(off);
+    expect(screen.queryByTestId("admin-departed-pins-chosen")).toBeNull();
+    fireEvent.click(screen.getByRole("option", { name: /Ines/ }));
+    expect(screen.getByTestId("admin-departed-pins-chosen")).toHaveTextContent("To Ines.");
     fireEvent.click(screen.getByTestId("admin-departed-pins-assign"));
     await flush();
     expect(assignPins).toHaveBeenCalledWith(7, 2);
-    expect(screen.getByRole("status")).toHaveTextContent("Gave 3 pins and 2 memories of Boris to Ines. Ines was told.");
+    expect(screen.getByRole("status")).toHaveTextContent("Gave 3 pins and 2 memories of Boris to Ines. Ines and every Admin were told.");
   });
 
-  it("keeps the dialog open with the server's words when the assignment is refused", async () => {
+  it("keeps the dialog open with the server's words when the assignment is refused, and says when the search fails", async () => {
     const assignPins = vi.fn(async () => {
-      throw new RespondError(404, { error: "This person has no pins left to give." });
+      throw new RespondError(409, { error: "Ines cannot read every conversation these pins are in. Choose someone who can." });
     });
-    render(<DepartedPins people={[{ id: 2, name: "Ines" }]} api={{ departedPinners: vi.fn(async () => ({ ok: true as const, people: [{ personId: 7, name: "Boris", why: "left" as const, pins: 1, memories: 1 }] })), assignPins }} />);
+    render(<DepartedPins api={{ departedPinners: vi.fn(async () => ({ ok: true as const, people: [{ personId: 7, name: "Boris", why: "left" as const, pins: 1, memories: 1 }] })), assignPins, pinRecipientsPath: PATH }} pick={picks()} />);
     await flush();
     expect(screen.getByTestId("admin-departed-pins")).toHaveTextContent("Can no longer read where they pinned");
     fireEvent.click(screen.getByRole("button", { name: "Assign…" }));
-    fireEvent.change(screen.getByTestId("admin-departed-pins-to"), { target: { value: "2" } });
+    fireEvent.change(screen.getByRole("combobox", { name: "Assign to" }), { target: { value: "Ines" } });
+    await flush();
+    fireEvent.click(screen.getByRole("option", { name: /Ines/ }));
     fireEvent.click(screen.getByTestId("admin-departed-pins-assign"));
     await flush();
-    expect(screen.getByRole("alert")).toHaveTextContent("This person has no pins left to give.");
+    expect(screen.getByRole("alert")).toHaveTextContent("Ines cannot read every conversation these pins are in.");
+    cleanup();
+    const broken = vi.fn(async () => {
+      throw new RespondError(403, { error: "Only an Admin sees who may take the pins of a person who left." });
+    }) as unknown as AdminApi;
+    render(<DepartedPins api={{ departedPinners: vi.fn(async () => ({ ok: true as const, people: [{ personId: 7, name: "Boris", why: "left" as const, pins: 1, memories: 1 }] })), assignPins, pinRecipientsPath: PATH }} pick={broken} />);
+    await flush();
+    fireEvent.click(screen.getByRole("button", { name: "Assign…" }));
+    fireEvent.change(screen.getByRole("combobox", { name: "Assign to" }), { target: { value: "x" } });
+    await flush();
+    expect(screen.getByRole("alert")).toHaveTextContent("Could not search");
   });
 });

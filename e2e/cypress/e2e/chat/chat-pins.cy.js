@@ -54,7 +54,7 @@ describe('chat: pins in General', () => {
     msg(FIRST).find('[data-testid=chat-pinned-by]').should('not.exist');
     cy.tid('chat-pin-project').select('Just me');
     cy.tid('chat-pin-send').should('have.text', 'Pin as my memory').click();
-    msg(FIRST).find('[data-testid=chat-pinned-by]').should('contain.text', 'Pinned by Ed').find('[data-testid=chat-pin-memory]').should('have.text', 'Memory');
+    msg(FIRST).find('[data-testid=chat-pinned-by]').should('contain.text', 'Pinned by Ed').find('[data-testid=chat-pin-memory]').should('have.text', 'Personal memory');
     msg(SECOND).find('[data-testid=chat-pinned-by]').should('not.exist');
     cy.tid('chat-pin-strip').should('have.attr', 'aria-label', 'Pinned in General').and('contain.text', 'Showing 1 of 1').and('contain.text', FIRST);
     cy.tid('chat-pin-strip').contains('button', 'Show all 1').should('exist');

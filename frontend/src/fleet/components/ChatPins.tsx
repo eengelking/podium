@@ -46,15 +46,19 @@ export function pinnedOf(v: unknown): { author: string; text: string } | null {
   return null;
 }
 
-/** The words of what a pin holds (#1515), for the chip beside a pinned message and a pinned row. */
-const MEMORY_WORDS: Record<Exclude<PinMemoryState, null>, string> = { memory: "Memory", shared: "Shared memory", request: "Waiting for a project's maintainers" };
+/** The words of what a pin holds (#1515), for the chip beside a pinned message and a pinned row: the project by name where there is one, as the accepted board draws it. */
+function memoryWords(state: Exclude<PinMemoryState, null>, project: string | null | undefined): string {
+  if (state === "shared") return "Shared memory";
+  if (state === "request") return project ? `Waiting for ${project}'s maintainers` : "Waiting for a project's maintainers";
+  return project ? `${project} memory` : "Personal memory";
+}
 
 /** The chip that says what a pin holds (#1515): a memory, one the conversation's members read, or a request a project's maintainers decide. Nothing for a pin from before #1515. */
-export function PinMemoryChip({ state }: { state: PinMemoryState | undefined }) {
+export function PinMemoryChip({ state, project }: { state: PinMemoryState | undefined; project?: string | null }) {
   if (!state) return null;
   return (
     <span className="chip" data-testid="chat-pin-memory">
-      {MEMORY_WORDS[state]}
+      {memoryWords(state, project)}
     </span>
   );
 }
@@ -65,7 +69,7 @@ export function PinBy({ pin }: { pin: PinMark }) {
     <span className="pn-by" data-testid="chat-pinned-by" title={`Pinned ${onDay(pin.at)}`}>
       <ChPin />
       <span>Pinned by {pin.byName}</span>
-      <PinMemoryChip state={pin.memory} />
+      <PinMemoryChip state={pin.memory} project={pin.project} />
     </span>
   );
 }
@@ -291,7 +295,7 @@ export function ChatPinStrip(p: { label: string; items: PinItem<unknown>[]; tota
             <span className="t">
               <RowText it={it} />
               <span>
-                {metaOf(it)} <PinMemoryChip state={it.memory} />
+                {metaOf(it)} <PinMemoryChip state={it.memory} project={it.project} />
               </span>
             </span>
             <UnpinButton it={it} me={p.me} busy={p.busy === it.messageId} onUnpin={p.onUnpin} onBlocked={p.onBlocked} />
@@ -337,7 +341,7 @@ export function ChatPinnedView(p: { api: ChatApi; place: PinPlace; rev: number; 
                 <span className="ch-mem-t pn-row">
                   <RowText it={it} />
                   <span>
-                    {metaOf(it)} <PinMemoryChip state={it.memory} />
+                    {metaOf(it)} <PinMemoryChip state={it.memory} project={it.project} />
                   </span>
                 </span>
                 <UnpinButton it={it} me={p.me} busy={p.busy === it.messageId} onUnpin={p.onUnpin} onBlocked={p.onBlocked} />

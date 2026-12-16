@@ -19,6 +19,13 @@ export interface ProjectInfo {
   maintainer: boolean;
 }
 
+/** The Source cell (#1515): where a memory made from a pin came from, by place and never by message; "Chat removed" once its conversation went; a quiet word for a memory saved another way. */
+function sourceOf(m: MemoryListRow) {
+  if (!m.source) return <span className="muted">Saved directly</span>;
+  if (m.source.removedAt !== null) return <span className="badge off">Chat removed</span>;
+  return `${m.heldByPin ? "Pinned" : "Was pinned"} in ${m.sourceWhere ?? "a chat"}`;
+}
+
 const TYPES = ["user", "feedback", "project", "reference"] as const;
 const SORTS = [
   ["changed", "Changed"],
@@ -216,6 +223,7 @@ export function MemoryListPage({ api, access, requests, target, admin, rev, acce
               <table className="ptab mm-list mm-fixed" aria-label={`Memories in ${name}`} data-testid="memory-list">
                 <colgroup>
                   <col />
+                  <col className="mm-w190" />
                   <col className="mm-w90" />
                   <col className="mm-w130" />
                   <col className="mm-w100" />
@@ -226,6 +234,7 @@ export function MemoryListPage({ api, access, requests, target, admin, rev, acce
                 <thead>
                   <tr>
                     <th scope="col">Memory</th>
+                    <th scope="col">Source</th>
                     <th scope="col">Type</th>
                     <th scope="col">Scope</th>
                     <th scope="col">State</th>
@@ -252,12 +261,6 @@ export function MemoryListPage({ api, access, requests, target, admin, rev, acce
                             {m.kind === "project" && <span className="hint mm-by">by {m.writtenByName}</span>}
                           </span>
                           <span className="mm-desc">{m.description}</span>
-                          {m.source && (
-                            // Where a memory made from a pin came from (#1515): the place, never the message.
-                            <span className="hint" data-testid="memory-source">
-                              {m.source.removedAt !== null ? <span className="chip">Chat removed</span> : `${m.heldByPin ? "Pinned" : "Was pinned"} in ${m.sourceWhere ?? "a chat"}`}
-                            </span>
-                          )}
                           {m.tags.length > 0 && (
                             <span className="mm-rowtags">
                               {m.tags.map((t) => (
@@ -268,6 +271,10 @@ export function MemoryListPage({ api, access, requests, target, admin, rev, acce
                             </span>
                           )}
                         </div>
+                      </td>
+                      <td className="mm-c" data-l="Source" data-testid="memory-source">
+                        {/* Where a memory made from a pin came from (#1515, the board's Source column): the place, never the message. */}
+                        {sourceOf(m)}
                       </td>
                       <td className="mm-c" data-l="Type">
                         {m.type}

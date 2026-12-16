@@ -416,6 +416,7 @@ function fakeChat(w: Fake = world()) {
     }),
     departedPinners: vi.fn(async () => ({ ok: true as const, people: [] })),
     assignPins: vi.fn(async (_from: number, _to: number) => ({ ok: true as const, pins: 0, memories: 0 })),
+    pinRecipientsPath: (from: number) => `/api/fleet/respond/chat/admin/pins/departed/${from}/recipients`,
     pins: vi.fn(async (place: string, page: number, size: number, _owner?: string | null) => {
       const all = pinItems(w, place);
       return { ok: true as const, items: all.slice((page - 1) * size, page * size), total: all.length, page, size };

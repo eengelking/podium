@@ -168,6 +168,14 @@ describe("a project's list", () => {
     fireEvent.change(screen.getByLabelText("Sort by"), { target: { value: "weight" } });
     await waitFor(() => expect(api.list).toHaveBeenLastCalledWith(expect.objectContaining({ project: 3, type: "user", kind: "project", sort: "weight" })), { timeout: 3000 });
   });
+  it("says in a Source column where a memory made from a pin came from, by place and never by message (#1515)", async () => {
+    const pinned = (id: string, removedAt: number | null, heldByPin: boolean) => row({ id, source: { messageId: `m-${id}`, thread: "public:general", at: NOW - DAY, removedAt }, heldByPin, shared: false, sourceWhere: "General" });
+    const list = vi.fn(async () => ({ ok: true, total: 4, page: 1, pageSize: 50, sort: "changed", rows: [pinned("a1", null, true), pinned("a2", null, false), pinned("a3", NOW, false), row({ id: "a4" })] }));
+    show("#/me/memories/project/3", fakeApi({ list }));
+    const table = await screen.findByTestId("memory-list");
+    expect(within(table).getByRole("columnheader", { name: "Source" })).toBeInTheDocument();
+    expect(within(table).getAllByTestId("memory-source").map((c) => c.textContent)).toEqual(["Pinned in General", "Was pinned in General", "Chat removed", "Saved directly"]);
+  });
   it("filters by a tag a row's chip names, and clears the filters", async () => {
     const { api } = show("#/me/memories/project/3");
     fireEvent.click((await screen.findAllByRole("button", { name: "style" }))[0]!);
