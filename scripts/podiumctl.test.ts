@@ -14,6 +14,7 @@ import { versionLabel } from "../plugin/core/versionLabel.ts";
 import {
   bootUnitStale, credentialCounts, credentialLine, firstPersonHint, buildId, changeContexts, configHeaders, dbLabel, isNetworkDb, parseContexts, serializeContexts, containerRunArgs, ENGINES, gitBuild, buildFile, nightlyBuild, launchdPlist, maskConfig, OWN_KEYS, RETIRED_KEYS, parseArgs, parseEnvFile, PASSTHROUGH, resolveConfig, serializeEnv, serverEnv, sqliteFile, standaloneDataDir, stableNodePath, systemdUnit, tlsStorageWarning, tlsRefusal, containerStartVerdict, backupData, dataFiles, dataRunArgs, dataTarget, releaseCheck, restoreData, versionLabel as podiumctlLabel, objectNames, checkoutLabels, readCheckout,
   DB_IMAGES, DB_SETTINGS, DB_LABEL, dbRunArgs, managedServerArgs, managedUrl, scramVerifier, pgRoleSql,
+  dumpLooksLike, lastLine, imageMajor, pgVersionArgs,
 // @ts-expect-error bin/podiumctl has no extension, so tsc cannot find it; vitest loads it as ESM
 } from "../bin/podiumctl";
 
@@ -2366,19 +2367,64 @@ describe("podiumctl runs the database a person chooses (#1624, SPEC 4, \"A datab
    * A stand-in podman with state: a container, volume or network exists while a file for it does, and its content is its
    * dev.podium.podiumctl label. A database container runs once made (unless `dbExits`); the server's container is made exited, so a
    * start ends right after the server's `run` without waiting. Every call is written down with its environment and its standard input.
+   * A volume's files are a folder in `vol/`: the server's data (what the Podium image's data helper, run for real here, reads and
+   * writes), and a database's `db` (its whole content as text) and `PG_VERSION`. In a database container, the dump tools print a header
+   * and that content, a load replaces it (and fails on a dump that holds BROKEN), and the drop statements empty it.
    */
-  function dbEngine(s: Sandbox, opts: { dbExits?: boolean } = {}) {
+  function dbEngine(s: Sandbox, opts: { dbExits?: boolean; dumpFails?: boolean; resetFails?: boolean } = {}) {
     const J = JSON.stringify;
     const state = path.join(s.root, "state");
-    fs.mkdirSync(state, { recursive: true });
+    const vols = path.join(state, "vol");
+    const app = path.join(s.root, "image-app");
+    fs.mkdirSync(vols, { recursive: true });
+    put(path.join(app, "package.json"), JSON.stringify({ version: VERSION }));
     fs.writeFileSync(path.join(s.bin, "podman"), `#!${process.execPath}
 const fs = require('fs');
 const path = require('path');
+const { spawnSync } = require('child_process');
 const argv = process.argv.slice(2);
 const at = (n) => path.join(${J(state)}, n.split('/').join('_'));
-const stdin = argv[0] === 'exec' && argv[1] === '-i' ? fs.readFileSync(0, 'utf8') : '';
+const vol = (n) => { const d = path.join(${J(vols)}, n); fs.mkdirSync(d, { recursive: true }); return d; };
+const stdin = argv[0] === 'exec' && argv[1] === '-i' ? fs.readFileSync(0, 'latin1') : '';
 fs.appendFileSync(${J(path.join(s.root, "calls"))}, JSON.stringify({ argv, env: process.env, stdin }) + '\\n');
 const [a, b] = argv;
+if (a === 'run' && argv.includes('--rm')) {
+  if (argv.includes('--entrypoint')) {
+    const f = path.join(vol(argv.find((x) => x.endsWith(':/var/lib/postgresql/data:ro')).split(':')[0]), 'PG_VERSION');
+    if (!fs.existsSync(f)) { process.stderr.write('cat: no such file'); process.exit(1); }
+    process.stdout.write(fs.readFileSync(f, 'utf8'));
+    process.exit(0);
+  }
+  const img = argv.findIndex((x) => x.startsWith('localhost/podium'));
+  const [, e, script, op, arg] = argv.slice(img + 1);
+  const data = vol(argv.find((x) => x.endsWith(':/data')).split(':')[0]);
+  const tls = argv.find((x) => x.includes(':/data/tls'));
+  const mapped = arg.split('"/data/tls').join('"' + (tls ? tls.split(':')[0] : path.join(data, 'tls'))).split('"/data').join('"' + data).split('"/app/server').join('"' + ${J(app)});
+  process.exit(spawnSync(${J(process.execPath)}, [e, script, op, mapped], { stdio: 'inherit', env: {} }).status ?? 1);
+}
+if (a === 'exec') {
+  let k = 1;
+  while (argv[k].startsWith('-')) k++;
+  const name = argv[k];
+  const [tool, ...rest] = argv.slice(k + 1);
+  if (!fs.existsSync(at('c-' + name) + '.running')) { process.stderr.write('Error: container ' + name + ' is not running'); process.exit(125); }
+  const db = path.join(vol(name + '-data'), 'db');
+  const content = () => (fs.existsSync(db) ? fs.readFileSync(db, 'latin1') : '');
+  if (tool === 'postgres') process.stdout.write('postgres (PostgreSQL) 17.12\\n');
+  else if (tool === 'mariadbd') process.stdout.write('mariadbd  Ver 11.4.13-MariaDB-ubu2404 for debian-linux-gnu on aarch64\\n');
+  else if (tool === 'pg_dump' || tool === 'mariadb-dump') {
+    if (${!!opts.dumpFails}) { process.stderr.write(tool + ': error: the dump broke\\n'); process.exit(1); }
+    process.stdout.write((tool === 'pg_dump' ? 'PGDMP\\n' : '/*M!999999\\\\- enable the sandbox mode */\\n-- MariaDB dump 10.19\\n') + content());
+  } else if (stdin.includes('DROP DATABASE')) {
+    if (${!!opts.resetFails}) { process.stderr.write('ERROR: cannot drop the database\\n'); process.exit(1); }
+    fs.writeFileSync(db, '');
+  } else if (tool === 'pg_restore' || (tool === 'mariadb' && rest.at(-1) === 'podium' && argv[1] === '-i')) {
+    if (stdin.includes('BROKEN')) { process.stderr.write('pg_restore: error: could not execute query\\nERROR:  syntax error at or near "BROKEN"\\n'); process.exit(1); }
+    fs.writeFileSync(db, stdin.split('\\n').filter((l) => !/^(PGDMP|-- MariaDB dump|\\/\\*M!)/.test(l)).join('\\n'));
+  }
+  process.exit(0);
+}
+if (a === 'start') { fs.writeFileSync(at('c-' + b) + '.running', ''); process.exit(0); }
 const label = () => { const l = argv.find((x, k) => argv[k - 1] === '--label' && x.startsWith('dev.podium.podiumctl=')); return l ? l.split('=')[1] : ''; };
 const kinds = { container: 'c-', volume: 'v-', network: 'n-' };
 if (kinds[a] && b === 'inspect') {
@@ -2405,7 +2451,14 @@ else if (a === 'logs') process.stdout.write('a line of the database log\\n');
     };
     const calls = (): Call[] => (fs.existsSync(path.join(s.root, "calls")) ? fs.readFileSync(path.join(s.root, "calls"), "utf8").trim().split("\n").map((l) => JSON.parse(l) as Call) : []);
     const reset = () => fs.rmSync(path.join(s.root, "calls"), { force: true });
-    return { object, calls, reset, exists: (type: string, name: string) => fs.existsSync(path.join(state, `${type}-${name}`)) };
+    /** A file in a volume: read it (null when it is not there), or write it. */
+    const inVolume = (volume: string, file: string, value?: string) => {
+      const f = path.join(vols, volume, file);
+      if (value === undefined) return fs.existsSync(f) ? fs.readFileSync(f, "latin1") : null;
+      put(f, value);
+      return value;
+    };
+    return { object, calls, reset, inVolume, exists: (type: string, name: string) => fs.existsSync(path.join(state, `${type}-${name}`)) };
   }
   const find = (calls: Call[], pred: (a: string[]) => boolean) => calls.findIndex((c) => pred(c.argv));
   const isRun = (name: string) => (a: string[]) => a[0] === "run" && a[a.indexOf("--name") + 1] === name;
@@ -2762,6 +2815,395 @@ else if (a === 'logs') process.stdout.write('a line of the database log\\n');
   it("--help describes the setting, the names and what was not tested", () => sandbox((s) => {
     const help = s.run(["--help"]).stdout;
     for (const text of ["PODIUMCTL_DB ", "PODIUMCTL_DB_PORT", "--db sqlite|postgres|mariadb", "--db for the log", "--db opens psql", "podium-net", "untested", "postgres:17.12-alpine", "mariadb:11.4.13", "0640"]) expect(help, text).toContain(text);
+  }));
+
+  // ---------- backup, restore, upgrade and a change of kind (#1624, SPEC 13.9 and SPEC 4) ----------
+
+  const RECORD = (kind: string, label: string) => JSON.stringify({ version: VERSION, build: null, database: { kind, label } });
+  const PG_DUMP = ["exec", "podium-t1-postgres", "pg_dump", "--format=custom", "--no-owner", "--no-privileges", "-U", "postgres", "podium"];
+  const PG_RESET = ["exec", "-i", "podium-t1-postgres", "psql", "-v", "ON_ERROR_STOP=1", "-q", "-U", "postgres", "-d", "postgres"];
+  const PG_LOAD = ["exec", "-i", "podium-t1-postgres", "pg_restore", "--exit-on-error", "--no-owner", "--no-privileges", "--role=podium", "-U", "postgres", "-d", "podium"];
+  const same = (want: string[]) => (a: string[]) => a.join("\u0000") === want.join("\u0000");
+  const preRestore = (home: string) => fs.readdirSync(home).filter((n) => n.startsWith("pre-restore-")).map((n) => path.join(home, n));
+  /** A backup whose dump is replaced by `body`, with the manifest's hash made to match, so only the load can find it wrong. */
+  const replaceDump = (dir: string, body: string) => {
+    put(path.join(dir, "database.dump"), body);
+    editManifest(dir, (m) => { m.files.find((f) => f.name === "database.dump")!.sha256 = createHash("sha256").update(body).digest("hex"); });
+  };
+
+  /** A container-mode install of the instance t1, started once on a managed database, whose server has run on it and is stopped. */
+  function ranOnce(s: Sandbox, e: ReturnType<typeof dbEngine>, kind = "postgres") {
+    s.run(["start"], INSTANCE);
+    e.inVolume("podium-t1-data", "server-version.json", RECORD(kind, `podium-t1-${kind}:${kind === "postgres" ? 5432 : 3306}/podium`));
+    e.inVolume(`podium-t1-${kind}-data`, "db", "people: ada");
+    put(path.join(s.home, "tls", "ca.key"), "key v1");
+    e.reset();
+  }
+
+  it("backs up a managed PostgreSQL with pg_dump inside its container, as postgres on its socket, into a format 2 manifest", () => sandbox((s) => {
+    const e = dbEngine(s);
+    ranOnce(s, e);
+    const dir = path.join(s.root, "backup");
+    const b = s.run(["backup", dir], INSTANCE);
+    expect(b.stderr).toBe("");
+    expect(b.status).toBe(0);
+    expect(b.stdout).toContain("(the postgres database podiumctl runs, PostgreSQL 17.12, dumped with pg_dump)");
+    expect(files(dir)).toEqual(["database.dump", "manifest.json", "tls/ca.key"]);
+    expect(text(path.join(dir, "database.dump"))).toBe("PGDMP\npeople: ada");
+    for (const f of ["database.dump", "manifest.json"]) expect(mode(path.join(dir, f))).toBe(0o600);
+    expect(mode(dir)).toBe(0o700);
+    const m = manifestOf(dir) as ReturnType<typeof manifestOf> & { database: { managed: boolean; server: string; image: string } };
+    expect(m.format).toBe(2);
+    // The label is the one the server recorded, which podiumctl does not compare: it depends on the mode and the port.
+    expect(m.database).toEqual({ kind: "postgres", label: "podium-t1-postgres:5432/podium", managed: true, server: "17.12", image: DB_IMAGES.postgres });
+    expect(m.files.find((f) => f.name === "database.dump")!.sha256).toBe(createHash("sha256").update("PGDMP\npeople: ada").digest("hex"));
+    const calls = e.calls();
+    // The dump goes straight to the file: an exec with no -i, so nothing is sent to it, and nothing to start or stop (it was running).
+    expect(calls.filter((c) => c.argv[0] === "exec").map((c) => c.argv)).toEqual([["exec", "podium-t1-postgres", "postgres", "--version"], PG_DUMP]);
+    expect(find(calls, (a) => a[0] === "stop" || a[0] === "start")).toBe(-1);
+    noPassword(s.home, calls, [b.stdout, b.stderr, fs.readFileSync(path.join(dir, "manifest.json"), "utf8")]);
+    expect(b.stdout).not.toContain("cannot tell");
+  }, managed("postgres")));
+
+  it("restores a managed database after keeping a dump of what is there, and needs --yes to replace it", () => sandbox((s) => {
+    const e = dbEngine(s);
+    ranOnce(s, e);
+    const dir = path.join(s.root, "backup");
+    expect(s.run(["backup", dir], INSTANCE).status).toBe(0);
+    e.inVolume("podium-t1-postgres-data", "db", "people: ada, bob");
+    put(path.join(s.home, "tls", "ca.key"), "key later");
+
+    const no = s.run(["restore", dir], INSTANCE);
+    expect(no.status).toBe(1);
+    expect(no.stderr).toContain("this replaces the postgres database podiumctl runs (the volume podium-t1-postgres-data) and 1 files. Run it again with --yes");
+    expect(e.inVolume("podium-t1-postgres-data", "db")).toBe("people: ada, bob");
+
+    e.reset();
+    const r = s.run(["restore", dir, "--yes"], INSTANCE);
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+    expect(e.inVolume("podium-t1-postgres-data", "db")).toBe("people: ada");
+    expect(text(path.join(s.home, "tls", "ca.key"))).toBe("key v1");
+    // The record of the replaced data is moved aside, so the next start writes the restored one's.
+    expect(e.inVolume("podium-t1-data", "server-version.json")).toBeNull();
+    const [kept] = preRestore(s.home);
+    expect(text(path.join(kept, "database.dump"))).toBe("PGDMP\npeople: ada, bob");
+    expect(mode(kept)).toBe(0o700);
+    expect(mode(path.join(kept, "database.dump"))).toBe(0o600);
+    expect(r.stdout).toContain(`Restored the postgres database podiumctl runs from ${dir}`);
+    expect(r.stdout).toContain("from PostgreSQL 17.12");
+    expect(r.stdout).toContain(`The database that was there is kept as a dump in ${kept}`);
+    expect(r.stdout).toContain("Start the server with: podiumctl start");
+    // In order: the dump of what is there, then the drop and the new database (on standard input), then the load.
+    const calls = e.calls();
+    const order = [find(calls, same(PG_DUMP)), find(calls, same(PG_RESET)), find(calls, same(PG_LOAD))];
+    expect(order.every((i) => i >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    expect(calls[order[1]].stdin).toBe("DROP DATABASE IF EXISTS podium WITH (FORCE);\nCREATE DATABASE podium OWNER podium;\n");
+    expect(calls[order[2]].stdin).toBe("PGDMP\npeople: ada");
+    noPassword(s.home, calls, [r.stdout, r.stderr]);
+  }, managed("postgres")));
+
+  it("puts the database that was there back when the load fails, and names the folder when that fails too", () => sandbox((s) => {
+    const e = dbEngine(s);
+    ranOnce(s, e);
+    const dir = path.join(s.root, "backup");
+    expect(s.run(["backup", dir], INSTANCE).status).toBe(0);
+    replaceDump(dir, "PGDMP\nBROKEN");
+    e.inVolume("podium-t1-postgres-data", "db", "people: ada, bob");
+    put(path.join(s.home, "tls", "ca.key"), "key later");
+    const r = s.run(["restore", dir, "--yes"], INSTANCE);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('loading the backup into the postgres database failed: ERROR:  syntax error at or near "BROKEN". The database that was there is put back');
+    expect(r.stderr).not.toContain("    at ");
+    expect(e.inVolume("podium-t1-postgres-data", "db")).toBe("people: ada, bob");
+    // Nothing else was replaced: the TLS folder and the record are as they were, and no staging is left.
+    expect(text(path.join(s.home, "tls", "ca.key"))).toBe("key later");
+    expect(e.inVolume("podium-t1-data", "server-version.json")).not.toBeNull();
+    expect(fs.readdirSync(path.join(s.home, "tls")).filter((n) => n.startsWith("."))).toEqual([]);
+    expect(e.calls().filter((c) => same(PG_LOAD)(c.argv)).map((c) => c.stdin)).toEqual(["PGDMP\nBROKEN", "PGDMP\npeople: ada, bob"]);
+  }, managed("postgres")));
+
+  it("stops, naming the kept dump, when the database cannot be dropped and so cannot be put back", () => sandbox((s) => {
+    const e = dbEngine(s, { resetFails: true });
+    ranOnce(s, e);
+    const dir = path.join(s.root, "backup");
+    expect(s.run(["backup", dir], INSTANCE).status).toBe(0);
+    const r = s.run(["restore", dir, "--yes"], INSTANCE);
+    expect(r.status).toBe(1);
+    const [kept] = preRestore(s.home);
+    expect(r.stderr).toContain(`and putting back the database that was there failed too (ERROR: cannot drop the database). Its dump is kept in ${kept}: load it with pg_restore before you start the server`);
+    expect(text(path.join(kept, "database.dump"))).toBe("PGDMP\npeople: ada");
+  }, managed("postgres")));
+
+  it("leaves no backup and changes nothing when the database's dump tool fails", () => sandbox((s) => {
+    const e = dbEngine(s, { dumpFails: true });
+    ranOnce(s, e);
+    const dir = path.join(s.root, "backup");
+    const b = s.run(["backup", dir], INSTANCE);
+    expect(b.status).toBe(1);
+    expect(b.stderr).toContain("pg_dump in podium-t1-postgres failed: pg_dump: error: the dump broke");
+    expect(fs.existsSync(dir)).toBe(false);
+    // A restore that cannot keep a dump of what is there replaces nothing.
+    const good = path.join(s.root, "good");
+    put(path.join(good, "database.dump"), "PGDMP\nolder");
+    put(path.join(good, "manifest.json"), JSON.stringify({ format: 2, version: VERSION, build: null, database: { kind: "postgres", label: "x", managed: true, server: "17.12", image: DB_IMAGES.postgres }, takenAt: "2026-12-15T00:00:00.000Z", files: [{ name: "database.dump", size: 11, sha256: createHash("sha256").update("PGDMP\nolder").digest("hex") }] }));
+    const r = s.run(["restore", good, "--yes"], INSTANCE);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("could not keep a dump of the postgres database that is there now (pg_dump: error: the dump broke), so nothing was replaced");
+    expect(e.inVolume("podium-t1-postgres-data", "db")).toBe("people: ada");
+    expect(find(e.calls(), same(PG_RESET))).toBe(-1);
+    expect(preRestore(s.home)).toEqual([]);
+  }, managed("postgres")));
+
+  it("starts a stopped database for a backup and stops it again, and makes it again when its container is gone", () => sandbox((s) => {
+    const e = dbEngine(s);
+    ranOnce(s, e);
+    expect(s.run(["stop"], INSTANCE).status).toBe(0);
+    e.reset();
+    const b = s.run(["backup", path.join(s.root, "b1")], INSTANCE);
+    expect(b.stderr).toBe("");
+    expect(b.stdout).toContain("Started the postgres database (podium-t1-postgres) for this; it is stopped again after.");
+    let calls = e.calls();
+    expect(find(calls, (a) => a.join(" ") === "start podium-t1-postgres")).toBeLessThan(find(calls, same(PG_DUMP)));
+    expect(find(calls, same(PG_DUMP))).toBeLessThan(find(calls, (a) => a.join(" ") === "stop -t 30 podium-t1-postgres"));
+    expect(e.exists("c", "podium-t1-postgres.running")).toBe(false);
+
+    fs.rmSync(path.join(s.root, "state", "c-podium-t1-postgres"));
+    e.reset();
+    expect(s.run(["backup", path.join(s.root, "b2")], INSTANCE).status).toBe(0);
+    calls = e.calls();
+    expect(find(calls, isRun("podium-t1-postgres"))).toBeLessThan(find(calls, same(PG_DUMP)));
+    expect(find(calls, (a) => a.join(" ") === "stop -t 30 podium-t1-postgres")).toBeGreaterThan(find(calls, same(PG_DUMP)));
+  }, managed("postgres")));
+
+  it("refuses, before anything changes, a dump of another kind, another PostgreSQL major version, or a file that is no dump", () => sandbox((s) => {
+    const e = dbEngine(s);
+    ranOnce(s, e);
+    const dir = path.join(s.root, "backup");
+    expect(s.run(["backup", dir], INSTANCE).status).toBe(0);
+    const refused = (text_: string) => {
+      e.reset();
+      const r = s.run(["restore", dir, "--yes"], INSTANCE);
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain(text_);
+      expect(e.calls().filter((c) => c.argv[0] === "exec" || c.argv[0] === "start")).toEqual([]);
+      expect(e.inVolume("podium-t1-postgres-data", "db")).toBe("people: ada");
+    };
+    editManifest(dir, (m) => { m.database.kind = "mariadb"; });
+    refused("this is a backup of a mariadb database, and podiumctl runs a postgres database");
+    editManifest(dir, (m) => { m.database.kind = "postgres"; (m.database as { server?: string }).server = "16.4"; });
+    refused(`this backup is of PostgreSQL 16.4, and podiumctl runs PostgreSQL 17 (postgres:17.12-alpine). A dump is restored into the same major version only.`);
+    editManifest(dir, (m) => { (m.database as { server?: string }).server = "17.12"; });
+    replaceDump(dir, "-- MariaDB dump 10.19\nnot ours");
+    refused("database.dump is not a postgres dump podiumctl can load (a pg_dump custom-format file, which starts with PGDMP)");
+    // A format 2 manifest that does not say it is a managed backup is a format this podiumctl does not read.
+    editManifest(dir, (m) => { delete (m.database as { managed?: boolean }).managed; });
+    expect(s.run(["restore", dir, "--yes"], INSTANCE).stderr).toContain("this backup is format 2, which this podiumctl does not read");
+  }, managed("postgres")));
+
+  it("refuses --dump, a record of another kind and a missing volume for a backup of a managed database; a label it does not compare", () => sandbox((s) => {
+    const e = dbEngine(s);
+    ranOnce(s, e);
+    put(path.join(s.root, "my.dump"), "PGDMP");
+    const dir = path.join(s.root, "b");
+    expect(s.run(["backup", dir, "--dump", path.join(s.root, "my.dump")], INSTANCE).stderr).toContain("--dump is for a database you run yourself. podiumctl dumps the postgres database it runs itself");
+    e.inVolume("podium-t1-data", "server-version.json", RECORD("sqlite", "/data/podium.sqlite"));
+    expect(s.run(["backup", dir], INSTANCE).stderr).toContain("was written for the sqlite database /data/podium.sqlite, and podiumctl runs a postgres database. Start the server once");
+    // What a standalone server would have recorded: another host and port, the same database.
+    e.inVolume("podium-t1-data", "server-version.json", RECORD("postgres", "127.0.0.1:5999/podium"));
+    expect(s.run(["backup", dir], INSTANCE).status).toBe(0);
+    expect(manifestOf(dir).database.label).toBe("127.0.0.1:5999/podium");
+    fs.rmSync(path.join(s.root, "state", "v-podium-t1-postgres-data"));
+    const r = s.run(["backup", path.join(s.root, "c")], INSTANCE);
+    expect(r.stderr).toContain("there is no volume podium-t1-postgres-data for the postgres database podiumctl runs, so there is nothing to back up");
+    // PODIUMCTL_DB beside PODIUM_DB is refused here too, as for start.
+    s.config(`${managed("postgres")}\nPODIUM_DB=postgres://u:pw@db.lan/podium`);
+    expect(s.run(["backup", dir], INSTANCE).stderr).toContain("never both");
+  }, managed("postgres")));
+
+  it("backs up and restores a managed MariaDB in standalone mode with mariadb-dump and mariadb, through the client option file", () => sandbox((s) => {
+    const e = dbEngine(s);
+    put(path.join(s.root, "repo", "server", "dist", "index.js"), "process.exit(1);\n");
+    put(path.join(s.root, "repo", "frontend", "dist", "index.html"), "<p>app</p>");
+    s.run(["start"], INSTANCE);
+    put(path.join(s.home, "data", "server-version.json"), RECORD("mariadb", "127.0.0.1:3306/podium"));
+    put(path.join(s.home, "data", "tls", "ca.key"), "key v1");
+    e.inVolume("podium-t1-mariadb-data", "db", "people: ada");
+    e.reset();
+    const dir = path.join(s.root, "backup");
+    const b = s.run(["backup", dir], INSTANCE);
+    expect(b.stderr).toBe("");
+    expect(b.stdout).toContain("MariaDB 11.4.13, dumped with mariadb-dump");
+    expect(text(path.join(dir, "database.dump"))).toBe("/*M!999999\\- enable the sandbox mode */\n-- MariaDB dump 10.19\npeople: ada");
+    expect((manifestOf(dir).database as { server?: string }).server).toBe("11.4.13");
+    const cnf = "--defaults-extra-file=/run/secrets/mariadb-client.cnf";
+    expect(e.calls().some((c) => same(["exec", "podium-t1-mariadb", "mariadb-dump", cnf, "--single-transaction", "--routines", "--triggers", "podium"])(c.argv))).toBe(true);
+    e.inVolume("podium-t1-mariadb-data", "db", "people: ada, bob");
+    e.reset();
+    const r = s.run(["restore", dir, "--yes"], INSTANCE);
+    expect(r.stderr).toBe("");
+    expect(e.inVolume("podium-t1-mariadb-data", "db")).toBe("people: ada");
+    const calls = e.calls();
+    const reset = calls.find((c) => same(["exec", "-i", "podium-t1-mariadb", "mariadb", cnf])(c.argv))!;
+    expect(reset.stdin).toBe("DROP DATABASE IF EXISTS podium;\nCREATE DATABASE podium CHARACTER SET utf8mb4 COLLATE utf8mb4_nopad_bin;\n");
+    expect(calls.some((c) => same(["exec", "-i", "podium-t1-mariadb", "mariadb", cnf, "podium"])(c.argv))).toBe(true);
+    expect(text(path.join(preRestore(s.home)[0], "database.dump"))).toContain("people: ada, bob");
+    noPassword(s.home, calls, [b.stdout, r.stdout, r.stderr]);
+  }, managed("mariadb", "standalone")));
+
+  it("restores into a managed database a dump of the same kind taken from a database the person ran (format 1), and says it cannot tell its age", () => sandbox((s) => {
+    const e = dbEngine(s);
+    put(path.join(s.home, "data", "server-version.json"), RECORD("postgres", "db.lan:5432/podium"));
+    put(path.join(s.root, "mine.dump"), "PGDMP\nfrom my own server");
+    s.config("PODIUMCTL_MODE=standalone\nPODIUM_DB=postgres://podium:hunter2@db.lan:5432/podium");
+    const dir = path.join(s.root, "backup");
+    expect(s.run(["backup", dir, "--dump", path.join(s.root, "mine.dump")]).stderr).toBe("");
+    expect(manifestOf(dir).format).toBe(1);
+    s.config(managed("postgres", "standalone"));
+    e.object("c", "podium-postgres", "postgres", true);
+    e.object("v", "podium-postgres-data", "postgres");
+    const r = s.run(["restore", dir, "--yes"]);
+    expect(r.stderr).toBe("");
+    expect(e.inVolume("podium-postgres-data", "db")).toBe("from my own server");
+    expect(r.stdout).toContain("This dump was not taken by podiumctl, so it cannot tell when or from what version it was taken.");
+    expect(r.stdout).not.toContain("from PostgreSQL");
+  }));
+
+  it("refuses to start on a PostgreSQL volume of another major version, before it makes anything", () => sandbox((s) => {
+    const e = dbEngine(s);
+    e.object("v", "podium-t1-postgres-data", "postgres");
+    e.inVolume("podium-t1-postgres-data", "PG_VERSION", "16\n");
+    const r = s.run(["start"], INSTANCE);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("the volume podium-t1-postgres-data holds a PostgreSQL 16 database, and podiumctl runs PostgreSQL 17 (postgres:17.12-alpine)");
+    expect(r.stderr).toContain("Nothing was started.");
+    const calls = e.calls();
+    expect(calls.find((c) => c.argv.includes("--entrypoint"))!.argv).toEqual(pgVersionArgs({ volume: "podium-t1-postgres-data", labels: ["--label", "dev.podium.issue=1624", "--label", "dev.podium.branch=none", "--label", `dev.podium.worktree=${path.join(s.root, "repo")}`] }));
+    expect(find(calls, (a) => a[0] === "network" && a[1] === "create")).toBe(-1);
+    expect(find(calls, (a) => a[0] === "volume" && a[1] === "create")).toBe(-1);
+    expect(find(calls, isRun("podium-t1-postgres"))).toBe(-1);
+    expect(fs.existsSync(path.join(s.home, "db"))).toBe(false);
+    // The same major (a patch release) starts on the volume as it is; MariaDB's volume is never read this way.
+    e.inVolume("podium-t1-postgres-data", "PG_VERSION", "17\n");
+    e.reset();
+    s.run(["start"], INSTANCE);
+    expect(find(e.calls(), isRun("podium-t1-postgres"))).toBeGreaterThanOrEqual(0);
+    expect(pgVersionArgs({ volume: "v" })).toEqual(["run", "--rm", "--log-driver", "none", "--network", "none", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--user", "postgres", "-v", "v:/var/lib/postgresql/data:ro", "--entrypoint", "cat", DB_IMAGES.postgres, "/var/lib/postgresql/data/PG_VERSION"]);
+    expect(imageMajor("postgres")).toBe("17");
+    expect(imageMajor("mariadb")).toBe("11");
+  }, managed("postgres")));
+
+  describe("a change of kind (SPEC 4, \"The setting\")", () => {
+    it("refuses SQLite to PostgreSQL on an install whose server ran on SQLite, unless --new-database, which starts it empty", () => sandbox((s) => {
+      const e = dbEngine(s);
+      put(path.join(s.root, "repo", "server", "dist", "index.js"), "process.exit(1);\n");
+      put(path.join(s.root, "repo", "frontend", "dist", "index.html"), "<p>app</p>");
+      const sqlite = path.join(s.home, "data", "podium.sqlite");
+      put(path.join(s.home, "data", "server-version.json"), RECORD("sqlite", sqlite));
+      for (const args of [["start"], ["run"]]) {
+        const r = s.run(args);
+        expect(r.status, args[0]).toBe(1);
+        expect(r.stderr).toContain("PODIUMCTL_DB is postgres, and the server last ran on the sqlite database, which holds data. podiumctl does not move data from one kind of database to another (#1635)");
+        expect(r.stderr).toContain(`To start postgres without that data, and keep it in ${sqlite}, run this again with --new-database`);
+        expect(r.stderr).toContain("podiumctl config set PODIUMCTL_DB=sqlite. Nothing was started.");
+        expect(find(e.calls(), (a) => a[0] === "run")).toBe(-1);
+        expect(fs.existsSync(path.join(s.home, "db"))).toBe(false);
+      }
+      const r = s.run(["start", "--new-database"]);
+      expect(r.stdout).toContain("--new-database: postgres starts without the sqlite data, empty. Left behind: every person, certificate, conversation and memory");
+      expect(r.stdout).toContain(`The sqlite data is kept in ${sqlite}, and comes back if PODIUMCTL_DB is set back to sqlite.`);
+      expect(find(e.calls(), isRun("podium-postgres"))).toBeGreaterThanOrEqual(0);
+      // The same kind as the record, or no record at all, starts with nothing said.
+      put(path.join(s.home, "data", "server-version.json"), RECORD("postgres", "127.0.0.1:5432/podium"));
+      expect(s.run(["start"]).stdout).not.toContain("--new-database");
+    }, managed("postgres", "standalone")));
+
+    it("names the old volume, refuses a restart before it stops the server, and says when the new kind has a volume of its own", () => sandbox((s) => {
+      const e = dbEngine(s);
+      ranOnce(s, e);
+      s.config(managed("mariadb"));
+      e.object("c", "podium-t1", "", true);
+      const r = s.run(["restart"], INSTANCE);
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain("PODIUMCTL_DB is mariadb, and the server last ran on the postgres database");
+      expect(r.stderr).toContain("keep it in the volume podium-t1-postgres-data");
+      expect(find(e.calls(), (a) => a[0] === "stop")).toBe(-1);
+      expect(e.exists("c", "podium-t1.running")).toBe(true);
+      fs.rmSync(path.join(s.root, "state", "c-podium-t1.running"));
+
+      const n = s.run(["start", "--new-database"], INSTANCE);
+      expect(n.stdout).toContain("--new-database: mariadb starts without the postgres data, empty.");
+      expect(n.stdout).toContain("The postgres data is kept in the volume podium-t1-postgres-data, and comes back if PODIUMCTL_DB is set back to postgres.");
+      expect(e.exists("v", "podium-t1-postgres-data")).toBe(true);
+      // Back to PostgreSQL after the server ran on MariaDB: its volume, with what it held, is used again.
+      e.inVolume("podium-t1-data", "server-version.json", RECORD("mariadb", "podium-t1-mariadb:3306/podium"));
+      s.config(managed("postgres"));
+      const back = s.run(["restart", "--new-database"], INSTANCE);
+      expect(back.stdout).toContain("--new-database: postgres starts without the mariadb data, on its volume podium-t1-postgres-data, which holds what it held when the server last ran on postgres.");
+      expect(e.inVolume("podium-t1-postgres-data", "db")).toBe("people: ada");
+      // rm --purge removes the volume of each kind podiumctl ran here, not only the one set now.
+      expect(e.exists("v", "podium-t1-mariadb-data")).toBe(true);
+      const rm = s.run(["rm", "--purge", "--yes"], INSTANCE);
+      expect(rm.stdout).toContain("Volume podium-t1-postgres-data removed.");
+      expect(rm.stdout).toContain("Volume podium-t1-mariadb-data removed.");
+      expect(e.exists("v", "podium-t1-postgres-data")).toBe(false);
+      expect(e.exists("v", "podium-t1-mariadb-data")).toBe(false);
+    }, managed("postgres")));
+
+    it("asks a SQLite install only when a database podiumctl ran is there, and names the SQLite file in the volume", () => sandbox((s) => {
+      const e = dbEngine(s);
+      ranOnce(s, e);
+      s.config("PODIUMCTL_MODE=container\nPODIUMCTL_ENGINE=podman");
+      const r = s.run(["start"], INSTANCE);
+      expect(r.stderr).toContain("PODIUMCTL_DB is sqlite, and the server last ran on the postgres database");
+      e.inVolume("podium-t1-data", "server-version.json", RECORD("sqlite", "/data/podium.sqlite"));
+      s.config(managed("postgres"));
+      expect(s.run(["start"], INSTANCE).stderr).toContain("keep it in /data/podium.sqlite in the volume podium-t1-data");
+      // With no password folder, a SQLite install reads no record and runs nothing it did not before.
+      fs.rmSync(path.join(s.home, "db"), { recursive: true });
+      s.config("PODIUMCTL_MODE=container\nPODIUMCTL_ENGINE=podman");
+      e.reset();
+      s.run(["start"], INSTANCE);
+      expect(e.calls().filter((c) => c.argv.includes("--rm"))).toEqual([]);
+    }, managed("postgres")));
+
+    it("rm --purge on an install set back to SQLite still removes the database podiumctl ran for it", () => sandbox((s) => {
+      const e = dbEngine(s);
+      ranOnce(s, e);
+      s.config("PODIUMCTL_MODE=container\nPODIUMCTL_ENGINE=podman");
+      const rm = s.run(["rm", "--purge", "--yes"], INSTANCE);
+      expect(rm.stdout).toContain("Volume podium-t1-postgres-data removed.");
+      expect(e.exists("v", "podium-t1-postgres-data")).toBe(false);
+      expect(fs.existsSync(path.join(s.home, "db"))).toBe(false);
+    }, managed("postgres")));
+
+    it("takes --new-database only where a start happens", () => sandbox((s) => {
+      for (const cmd of ["status", "backup", "config", "stop"]) {
+        const r = s.run([cmd, "--new-database"]);
+        expect(r.status, cmd).toBe(1);
+        expect(r.stderr).toContain("--new-database is for start, restart and run");
+      }
+    }));
+  });
+
+  it("knows a dump by its first bytes, and tells a tool's last line", () => {
+    expect(dumpLooksLike("postgres", Buffer.from("PGDMP\u0001\u000f"))).toBe(true);
+    expect(dumpLooksLike("postgres", Buffer.from("-- MariaDB dump"))).toBe(false);
+    expect(dumpLooksLike("mariadb", Buffer.from("-- MariaDB dump 10.19  Distrib 11.4.13-MariaDB\n"))).toBe(true);
+    expect(dumpLooksLike("mariadb", Buffer.from("/*M!999999\\- enable the sandbox mode */\n-- MariaDB dump 10.19\n"))).toBe(true);
+    expect(dumpLooksLike("mariadb", Buffer.from("PGDMP"))).toBe(false);
+    expect(dumpLooksLike("mariadb", Buffer.from("a\nb\nc\n-- MariaDB dump"))).toBe(false);
+    expect(lastLine("first\nERROR: the last one\n\n")).toBe("ERROR: the last one");
+    expect(lastLine("")).toBe("no message");
+    // What a real failed MariaDB load printed under rootless Podman: the engine's own line comes last.
+    expect(lastLine("ERROR 1064 (42000) at line 201: You have an error in your SQL syntax\nError: read unixpacket @->/proc/self/fd/15/attach: read: connection reset by peer\n")).toBe("ERROR 1064 (42000) at line 201: You have an error in your SQL syntax");
+    expect(lastLine(undefined)).toBe("no message");
+  });
+
+  it("--help says how a managed database is backed up and restored, and what --new-database does", () => sandbox((s) => {
+    const help = s.run(["--help"]).stdout;
+    for (const text_ of ["needs no --dump", "pre-restore-<time>", "same major version only", "--new-database", "#1635", "is refused"]) expect(help, text_).toContain(text_);
   }));
 });
 

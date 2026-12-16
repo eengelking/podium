@@ -636,6 +636,23 @@ database the server last started with. The server writes it and a backup reads i
 
 A restore made with a database's own tools, or by copying files by hand, is not checked.
 
+**A database `podiumctl` runs** (`PODIUMCTL_DB=postgres` or `mariadb`) needs no `--dump`. `podiumctl backup DIR` dumps it with
+the database's own tool inside its container (`pg_dump` as `postgres` on the container's socket, `mariadb-dump` through the
+client option file in `~/.podium/db/`), so no password is on a command line or in the output. If the database is stopped it is
+started for the dump and stopped again after. The manifest is format 2: it also records that the database was run by `podiumctl`,
+the database server's version and its image. `podiumctl restore DIR --yes` checks the dump is of the same kind (and, for
+PostgreSQL, the same major version), keeps a dump of the database that is there now in `~/.podium/pre-restore-<time>/`, then
+drops and makes the database again and loads the backup (`pg_restore`, `mariadb`). If the load fails, it puts the kept dump back
+and says so with the tool's own error; nothing else is replaced. A backup taken with `--dump` from a database of the same kind
+that you ran yourself restores into a managed one the same way, without a version check. A format 1 backup still restores.
+
+Each `start` recreates the database's container on its volume, so a new pinned patch release reaches the install at the next
+start (MariaDB upgrades its own tables). `start` refuses a PostgreSQL volume of another major version. Changing `PODIUMCTL_DB` to
+another kind on an install whose server ran on the old one is refused unless `start` gets `--new-database`: the new kind starts
+without that data, the old data stays where it is (the SQLite file or the old volume) and comes back if the setting is changed
+back. Nothing is moved between kinds; that is #1635. `rm --purge --yes` deletes the volume of every kind `podiumctl` ran for the
+install, the old one included.
+
 ## What it costs to run
 
 The more sessions and agents report, the more Podium needs. Every agent adds data that the server stores and

@@ -87,7 +87,7 @@ One container per install, running the database the person chose, beside the Pod
 | Container | `podium-postgres` | `podium-mariadb` |
 | Data | the named volume `podium-postgres-data` at `/var/lib/postgresql/data` | the named volume `podium-mariadb-data` at `/var/lib/mysql` |
 | Database and user | database `podium`, owned by the role `podium`, which is not a superuser | database `podium` in `utf8mb4`, user `podium` with every privilege on that database only |
-| Ready when | `pg_isready -h 127.0.0.1 -U podium` answers | `healthcheck.sh --connect --innodb_initialized` passes |
+| Ready when | `pg_isready -h 127.0.0.1 -U postgres` answers (as `postgres`, which always exists; `podium` does not until `podiumctl` makes it) | `healthcheck.sh --connect --innodb_initialized` passes |
 
 The readiness commands are the ones `scripts/db-adapters.mjs` already uses. The data is always on a named volume, never a
 tmpfs: the tmpfs from #1621 is for test containers only, and the registry's comment says so.
@@ -105,17 +105,16 @@ volume is owned correctly by the engine. The cost: under Podman on a Mac the vol
 gotcha page covers it.
 
 **Hardening.** The database container runs with `--security-opt no-new-privileges` and `--cap-drop ALL`, then adds back only
-what the image's entrypoint needs to set up its data folder and drop to its own user (`CHOWN`, `DAC_OVERRIDE`, `FOWNER`,
-`SETUID`, `SETGID`). The set is confirmed in the measurement work package on a real container of each kind (question 11); if
-an image needs more, which and why goes to the maintainer before it is added.
+what the image's entrypoint needs to set up its data folder and drop to its own user (`DAC_OVERRIDE`, `SETUID`, `SETGID`). The
+draft added back five (`CHOWN` and `FOWNER` as well); the measurement below found three enough, and the maintainer chose the
+three (question 11, amended). If an image needs more, which and why goes to the maintainer before it is added.
 **Measured (work package 3):** each of the five was taken away in turn, on a new named volume, and the container started for
 the first time and then restarted, under rootless Podman. Both images need only `DAC_OVERRIDE`, `SETUID` and `SETGID`; neither
 needs anything beyond the five. `CHOWN` and `FOWNER` are not used on a named volume the engine owns. Without `SETUID` or
 `SETGID` the entrypoint cannot switch to `postgres` or `mysql` ("failed switching ... operation not permitted"). Without
 `DAC_OVERRIDE` PostgreSQL's first start fails (`find: /var/lib/postgresql/data: Permission denied`), and MariaDB's first start
 works but its restart does not (the entrypoint's root steps cannot read `/var/lib/mysql/mysql`). With no capability at all
-neither starts. Keeping `CHOWN` and `FOWNER` costs little and covers a volume made by another engine or an older image; dropping
-them is the maintainer's call. Docker was not tested (not installed on the machine).
+neither starts. The maintainer dropped `CHOWN` and `FOWNER` on 2026-12-15. Docker was not tested (not installed on the machine).
 
 **Restart policy.** `--restart unless-stopped`, as the server has. After a reboot under Docker the engine may start the server
 before the database is ready. The server then waits for its database at start ([Start order](#start-order)) instead of exiting,
@@ -193,11 +192,13 @@ the data folder and takes longer than a restart); start the server as today. A d
   `MARIADB_ROOT_PASSWORD_FILE`. The file is mounted read-only at `/run/secrets/`, so the password is not in the container's
   environment and `podman inspect podium-postgres` does not show it.
 - **The PostgreSQL role.** The image's `POSTGRES_USER` is a superuser, and a superuser can run programs inside the database
-  container (`COPY ... TO PROGRAM`). So the image's superuser stays `postgres`, reached only on the container's own socket, and
-  an init script that `podiumctl` writes into `~/.podium/db/` and mounts read-only at `/docker-entrypoint-initdb.d/` makes the
-  role `podium`, with `CREATEDB` off and no superuser, and the database `podium` it owns. The script sends PostgreSQL the
-  password's SCRAM-SHA-256 verifier, which `podiumctl` computes with `node:crypto`, never the password itself. If the statement
-  fails and PostgreSQL logs it, the log holds the verifier and not the password.
+  container (`COPY ... TO PROGRAM`). So the image's superuser stays `postgres`, reached only on the container's own socket.
+  At every start, once the database is ready, `podiumctl` sends SQL to `psql` on its standard input (`exec -i`), as `postgres`
+  on that socket, that makes the role `podium`, with `CREATEDB` off and no superuser, and the database `podium` it owns. The SQL
+  holds the password's SCRAM-SHA-256 verifier, which `podiumctl` computes with `node:crypto`, never the password itself. If the
+  statement fails and PostgreSQL logs it, the log holds the verifier and not the password. It is not an init script mounted at
+  `/docker-entrypoint-initdb.d/`: the image runs those as `postgres`, who cannot read a 0640 file of the person's group, and only
+  on a first start, so the role's password would not follow its file.
 - **Given to the server as a file** (question 4, built in #1624). The `PODIUM_DB` URL holds the user and no password, and a new
   server setting names the password file (`PODIUM_DB_PASSWORD_FILE`, the name the implementation kept). In
   container mode the file is mounted read-only into the server's container; in standalone mode the server reads it in
@@ -455,7 +456,7 @@ e2e scripts use names that begin `podium-test-` and `podium-e2e-`. The new names
 | MariaDB container | `podium-mariadb` |
 | MariaDB volume | `podium-mariadb-data` |
 | Network (container mode) | `podium-net` |
-| Password files and init script | `~/.podium/db/` (under `PODIUMCTL_HOME` when it is set) |
+| Password files | `~/.podium/db/` (under `PODIUMCTL_HOME` when it is set) |
 | Label on all of the above | `dev.podium.podiumctl=<kind>` |
 
 `scripts/podman-sweep.mjs` already leaves alone any object without its issue and worktree labels, and these never carry them.
@@ -598,7 +599,8 @@ records them all.
 10. **Which port does the database publish in standalone mode?** **Answer:** the kind's usual port when it is free, otherwise a
     free one, and saved.
 11. **How is the database container hardened?** **Answer:** drop every capability, add back five, and confirm the set in the
-    measurement work.
+    measurement work. **Amended:** the measurement found three enough, and the maintainer chose `DAC_OVERRIDE`, `SETUID` and
+    `SETGID` ([Hardening](#the-container)).
 12. **In what order do the database and the server start?** **Answer:** the database first. `podiumctl` enforces it, with a
     `depends_on` equivalent where the engine has one (Podman's `--requires`), and the server checks that its database is
     reachable before it starts, for a database `podiumctl` runs and for one the person runs ([Start order](#start-order)).

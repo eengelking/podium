@@ -204,8 +204,8 @@ applies to every PostgreSQL and MariaDB database, managed or not.
 - The data is on a named volume, never a tmpfs. The database is `podium`, owned by the user `podium`. On PostgreSQL that role is
   not a superuser and cannot create databases; on MariaDB the user has every privilege on `podium` and none elsewhere. The
   image's superuser (`postgres`, or MariaDB's `root`) is kept for administration and Podium never connects as it.
-- The container runs with `--security-opt no-new-privileges` and `--cap-drop ALL`, and adds back `CHOWN`, `DAC_OVERRIDE`,
-  `FOWNER`, `SETUID` and `SETGID` only.
+- The container runs with `--security-opt no-new-privileges` and `--cap-drop ALL`, and adds back `DAC_OVERRIDE`, `SETUID` and
+  `SETGID` only.
 - Settings that speed the database up ship only when their gain was measured against the image's defaults; `max_connections` and
   `--shm-size` may ship for memory and reliability. `fsync`, `synchronous_commit`, `full_page_writes`,
   `innodb_flush_log_at_trx_commit=1` and the doublewrite buffer are never turned off. The settings are one list in `podiumctl`,
@@ -223,7 +223,7 @@ applies to every PostgreSQL and MariaDB database, managed or not.
 | Containers | `podium-postgres`, `podium-mariadb` |
 | Volumes | `podium-postgres-data`, `podium-mariadb-data` |
 | Network (container mode) | `podium-net` |
-| Password files and init script | `~/.podium/db/` (under `PODIUMCTL_HOME` when it is set) |
+| Password files | `~/.podium/db/` (under `PODIUMCTL_HOME` when it is set) |
 | Label on each of the above | `dev.podium.podiumctl=<kind>` |
 
 - `podiumctl` never removes or replaces a container or volume with one of these names that does not carry its label. A container
@@ -244,8 +244,9 @@ applies to every PostgreSQL and MariaDB database, managed or not.
 - No password is ever on a command line, in a log, or in anything `podiumctl` prints. A test runs every command against a
   stand-in engine and fails if a password, or a URL holding one, appears in an argument or in the output.
 - The database container reads its passwords from the files, mounted read-only (`POSTGRES_PASSWORD_FILE`,
-  `MARIADB_PASSWORD_FILE`, `MARIADB_ROOT_PASSWORD_FILE`), so they are not in its environment. PostgreSQL's role `podium` is made by
-  an init script that holds the password's SCRAM-SHA-256 verifier, never the password.
+  `MARIADB_PASSWORD_FILE`, `MARIADB_ROOT_PASSWORD_FILE`), so they are not in its environment. PostgreSQL's role `podium` is made at
+  every start by SQL that `podiumctl` sends to `psql` on its standard input, as `postgres` on the container's own socket. The
+  SQL holds the password's SCRAM-SHA-256 verifier, never the password.
 - The server gets a `PODIUM_DB` URL with no password in it, and reads the password from its file through the server's
   password-file setting, `PODIUM_DB_PASSWORD_FILE` ([7.2](07-server/07-02-database.md#reaching-the-database-at-start-1624)). In container mode the file is mounted
   read-only into the server's container. The URL is built at each start and never written to `config.env`.
