@@ -1853,6 +1853,18 @@ else if (a === 'volume' && b === 'rm') fs.rmSync(${J(path.join(s.root, "volume")
     expect(r.status).toBe(0);
   }));
 
+  it("refuses an instance with no PODIUMCTL_HOME of its own, so it can never read or purge the install's config and passwords", () => sandbox((s) => {
+    standIn(s);
+    for (const cmd of [["status"], ["rm", "--purge", "--yes"]]) {
+      const r = s.run(cmd, { PODIUMCTL_INSTANCE: "t1", PODIUMCTL_HOME: "" });
+      expect(r.status, cmd.join(" ")).toBe(1);
+      expect(r.stderr).toContain("PODIUMCTL_INSTANCE needs its own PODIUMCTL_HOME");
+      expect(r.stderr).toContain("Nothing was done");
+    }
+    expect(fs.existsSync(path.join(s.root, "calls"))).toBe(false);
+    expect(fs.existsSync(path.join(s.home, "config.env"))).toBe(true);
+  }, container));
+
   it("refuses enable and disable, whose boot unit belongs to the install, and writes no unit", () => sandbox((s) => {
     for (const cmd of ["enable", "disable"]) {
       const r = s.run([cmd], { PODIUMCTL_INSTANCE: "t1" });

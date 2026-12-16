@@ -627,6 +627,9 @@ function instanceFrom(env) {
   if (name === undefined) return null;
   if (!/^[a-z0-9]{1,20}$/.test(name)) fail(`PODIUMCTL_INSTANCE must be 1 to 20 lower-case letters and digits, not ${JSON.stringify(name)}. Nothing was done.`);
   if (RESERVED_INSTANCES.includes(name)) fail(`PODIUMCTL_INSTANCE cannot be "${name}": none of ${RESERVED_INSTANCES.join(', ')} may be used, because each would make a name the install or a test script uses. Nothing was done.`);
+  // Only the engine objects are renamed. Config, the password folder and the TLS folder live under the home, so a run with no home of its
+  // own would read, and `rm --purge` would delete, the real install's.
+  if (!env.PODIUMCTL_HOME) fail(`PODIUMCTL_INSTANCE needs its own PODIUMCTL_HOME: the instance renames the engine's objects, and the config, password files and certificates would otherwise be the install's own (${path.join(os.homedir(), '.podium')}). Nothing was done.`);
   return name;
 }
 
@@ -959,7 +962,8 @@ function refuseKindChange(cfg, flags) {
     fail(`PODIUMCTL_DB is ${target}, and the server last ran on the ${last.kind} database, which holds data. podiumctl does not move data from one kind of database to another (#1635), so ${target} would start without it: ${lost}. To start ${target} without that data, and keep it in ${kept}, run this again with --new-database. To go on with the ${last.kind} data, set it back: podiumctl config set PODIUMCTL_DB=${last.kind}. Nothing was started.`);
   }
   const newVolume = volumeOf(target);
-  say(`--new-database: ${target} starts without the ${last.kind} data${newVolume ? `, on its volume ${newVolume}, which holds what it held when the server last ran on ${target}` : ', empty'}. Left behind: ${lost}.`);
+  const left = newVolume ? `what the ${last.kind} database holds, which comes back with it` : lost;
+  say(`--new-database: ${target} starts without the ${last.kind} data${newVolume ? `, on its volume ${newVolume}, which holds what it held when the server last ran on ${target}` : ', empty'}. Left behind: ${left}.`);
   say(`The ${last.kind} data is kept in ${kept}, and comes back if PODIUMCTL_DB is set back to ${last.kind}.`);
 }
 
