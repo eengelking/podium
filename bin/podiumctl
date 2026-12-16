@@ -873,7 +873,8 @@ function ensureDbSecrets(kind) {
   makePrivateDir(dir);
   const keep = (file, content) => {
     const p = path.join(dir, file);
-    if (!fs.existsSync(p)) fs.writeFileSync(p, content(), { flag: 'wx', mode: 0o640 });
+    // Created in one step (`wx` fails if it exists), never checked for first, so nothing can be swapped in between.
+    try { fs.writeFileSync(p, content(), { flag: 'wx', mode: 0o640 }); } catch (e) { if (e.code !== 'EEXIST') throw e; }
     fs.chmodSync(p, 0o640);
   };
   const made = () => randomBytes(24).toString('hex');

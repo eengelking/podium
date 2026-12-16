@@ -74,7 +74,7 @@ jobs:
       postgres:
         image: postgres:17
         env:
-          POSTGRES_HOST_AUTH_METHOD: trust # a throwaway service for one job, reachable only from the runner; no password
+          POSTGRES_PASSWORD: ci${{ github.run_id }}${{ github.run_attempt }}
         ports:
           - 5432:5432
         options: >-
@@ -86,7 +86,7 @@ jobs:
       mariadb:
         image: mariadb:11.4
         env:
-          MARIADB_ALLOW_EMPTY_ROOT_PASSWORD: "1" # the same: a throwaway service for one job; no password
+          MARIADB_ROOT_PASSWORD: ci${{ github.run_id }}${{ github.run_attempt }}
           MARIADB_DATABASE: podium_test
         ports:
           - 3306:3306
@@ -97,8 +97,8 @@ jobs:
           --health-retries 24
           --tmpfs /var/lib/mysql:rw,size=1g
     env:
-      PODIUM_TEST_PG: postgres://postgres@localhost:5432/postgres
-      PODIUM_TEST_MARIADB: mariadb://root@127.0.0.1:3306/podium_test
+      PODIUM_TEST_PG: postgres://postgres:ci${{ github.run_id }}${{ github.run_attempt }}@localhost:5432/postgres
+      PODIUM_TEST_MARIADB: mariadb://root:ci${{ github.run_id }}${{ github.run_attempt }}@127.0.0.1:3306/podium_test
     steps:
       - uses: actions/checkout@v7
 
