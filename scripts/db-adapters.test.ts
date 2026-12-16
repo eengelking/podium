@@ -52,12 +52,18 @@ describe("the database table", () => {
     expect([...list].sort()).toEqual(kinds("e2e").sort());
   });
 
-  it("has a CI job for each test server that runs the version the table names, and sets no condition on it", () => {
+  // The runners cannot reach a service container's published port, so the jobs start each database with scripts/ci-in-containers.sh, which reads the
+  // image, the variable and the URL from the table: a job names only the kind, and there is no image or variable here to compare.
+  const forkSafeRunner = /^\s*runs-on: \$\{\{ github\.event\.pull_request\.head\.repo\.fork && 'ubuntu-latest' \|\| fromJSON\('\["self-hosted","Linux","X64"\]'\) \}\}$/m;
+
+  it("has a CI job for each test server that starts it with scripts/ci-in-containers.sh, on the runners a fork's code stays off, and sets no condition on it", () => {
     const all = jobs(workflow("ci.yml"));
     for (const a of servers) {
-      const job = Object.entries(all).find(([, text]) => text.includes(`${a.testVar}:`));
-      expect(job, `no job in ci.yml sets ${a.testVar}`).toBeTruthy();
-      expect(job![1], `${job![0]} must run ${a.kind} ${tag(a.test!.image)}`).toContain(`image: ${a.kind}:${tag(a.test!.image)}\n`);
+      const job = Object.entries(all).find(([, text]) => text.includes(`scripts/ci-in-containers.sh --kinds ${a.kind} --`));
+      expect(job, `no job in ci.yml starts ${a.kind} with scripts/ci-in-containers.sh`).toBeTruthy();
+      expect(job![1], `${job![0]} must use the fork-safe runs-on`).toMatch(forkSafeRunner);
+      expect(job![1], `${job![0]} has no service container: a published port is not reachable from the runners`).not.toMatch(/^\s*services:/m);
+      expect(job![1], `${job![0]} must not name a test server URL: the script makes it`).not.toContain(`${a.testVar}:`);
       expect(job![1], `${job![0]} must run one version, not a matrix`).not.toMatch(/matrix/);
       expect(job![1], `${job![0]} must leave out only the kinds that have their own job`).toMatch(new RegExp(`PODIUM_TEST_ONLY: sqlite,${a.kind}\\n`));
     }
@@ -65,10 +71,10 @@ describe("the database table", () => {
 
   it("gives Sonar's coverage run every test server, so a line no adapter's test reaches is not counted as covered", () => {
     const coverage = jobs(workflow("sonar.yml")).coverage ?? "";
-    for (const a of servers) {
-      expect(coverage, `sonar.yml's coverage job must set ${a.testVar}`).toContain(`${a.testVar}:`);
-      expect(coverage, `sonar.yml's coverage job must run ${a.kind} ${tag(a.test!.image)}`).toContain(`image: ${a.kind}:${tag(a.test!.image)}\n`);
-    }
+    const started = /scripts\/ci-in-containers\.sh --kinds "([^"]*)" --/.exec(coverage)?.[1]?.split(" ") ?? [];
+    expect([...started].sort(), "sonar.yml's coverage job must start every kind that has a test server").toEqual(servers.map((a) => a.kind).sort());
+    expect(coverage, "the coverage job must use the fork-safe runs-on").toMatch(forkSafeRunner);
+    expect(coverage, "the coverage job has no service container: a published port is not reachable from the runners").not.toMatch(/^\s*services:/m);
     expect(coverage).not.toMatch(/PODIUM_TEST_ONLY/);
   });
 
