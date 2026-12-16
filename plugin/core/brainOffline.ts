@@ -147,7 +147,7 @@ export interface OfflineDeps {
   call: OfflineCall;
   /** A change that could not be applied when it was sent, kept for the person. The harness shows it as a callout the model never sees. */
   onConflict?: (c: Conflict) => void;
-  /** Hands on the notes of what a session was shown from the copy. True when taken, and then they are dropped. Absent until the server has a record to take them (#1406). */
+  /** Hands on the notes of what a session was shown from the copy. True when taken, and then they are dropped. Absent, it posts them to `brain/shown` itself (#1406). */
   sendShown?: (records: Shown[]) => Promise<boolean>;
 }
 
@@ -626,13 +626,27 @@ export function createBrainOffline(deps: OfflineDeps): BrainOffline {
     }
   }
 
+  /**
+   * Hands the notes to Podium (#1406): the ids and the project of what a session was shown from the copy, never any text. Resolves with the ids of the notes to keep, or null when none was taken. A 200 takes them all
+   * but the ones Podium names in `kept`, which are for a session it does not hold yet and are sent again; a 400 says the notes are not ones Podium reads and would be refused again, so they are dropped; any other
+   * answer, and no answer, keeps them all for the next contact. Podium takes only the person's own sessions and projects, and lets go of the rest, so a note is never lost for a session that has not reported yet.
+   */
+  const sendToPodium = async (records: Shown[]): Promise<Set<string> | null> => {
+    const out = await deps.call('POST', `${base}/shown`, { notes: records.map((r) => ({ id: r.id, session: r.session, at: r.at, projectId: r.projectId, ids: r.ids })) });
+    if (out === 'unreachable' || out === 'unanswered' || unreached(out)) return null;
+    if (out.status === 400) return new Set();
+    if (out.status !== 200) return null;
+    const kept = parse(out).kept;
+    return new Set(Array.isArray(kept) ? kept.filter((k): k is string => typeof k === 'string') : []);
+  };
+  const send = deps.sendShown ? async (records: Shown[]): Promise<Set<string> | null> => ((await deps.sendShown!(records)) ? new Set<string>() : null) : sendToPodium;
+
   async function sendShown(): Promise<void> {
-    if (!deps.sendShown) return;
     const records = (await locked(loadOutbox)).shown;
     if (!records.length) return;
-    const taken = await deps.sendShown(records).catch(() => false);
-    if (!taken) return;
-    const sent = new Set(records.map((r) => r.id));
+    const kept = await send(records).catch(() => null);
+    if (!kept) return;
+    const sent = new Set(records.filter((r) => !kept.has(r.id)).map((r) => r.id));
     await locked(async () => {
       const ob = await loadOutbox();
       ob.shown = ob.shown.filter((r) => !sent.has(r.id));

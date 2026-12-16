@@ -21,6 +21,7 @@ import { secretPatternNames } from './secretPatterns.js';
 import { mountBrainMemoryRoutes } from './brainMemoryRoutes.js';
 import { mountBrainConsoleRoutes } from './brainConsoleRoutes.js';
 import { mountBrainLoadRoute } from './brainLoadRoute.js';
+import { mountBrainShownRoute } from './brainShownRoute.js';
 import { mountBrainSyncRoutes } from './brainSyncRoutes.js';
 import { BrainRequests, agentActorOf, consoleActorOf, type Actor } from './brainRequests.js';
 import { mountAgentRequestRoutes, mountConsoleRequestRoutes } from './brainRequestRoutes.js';
@@ -254,6 +255,8 @@ export function mountBrainRoutes(router: Router, d: PeerDeps): void {
 
   // The session-start load of `memory` mode (#1430) is behind it too.
   mountBrainLoadRoute(router, d, reader);
+  // What a session was shown from the reporter's offline copy is sent here when Podium is back (#1406, #1432).
+  mountBrainShownRoute(router, d, reader);
   // The routes of a sync of the brain with a harness's memory files (#1408) are behind it too, with a rate of their own: a sync is the reporter's traffic and not a model's tool calls.
   mountBrainSyncRoutes(router, d, reader);
   // The routes that read, save, delete and check a memory (#1398) are behind the same gate.

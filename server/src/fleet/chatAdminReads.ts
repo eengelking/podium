@@ -133,6 +133,11 @@ export class AdminReads {
   resolveProject: (thread: string) => Promise<ReadSubject | null> = async () => null;
   /** Set by the fleet (#1433): called after an Admin's read of a person's session is recorded, to tell the maintainers of the projects that session was shown memories of. A failure is the caller's. */
   onSessionRead: ((viewer: ChatViewer, kind: SessionReadKind | 'replay', session: { id: string; name: string; owner: string | null; owner_id: number | null }) => Promise<void>) | null = null;
+  /**
+   * Set by the fleet (#1406): called after an Admin's read of the messages of these sessions is recorded (a conversation between a person's orchestrators, or a Chat conversation with agents), to tell the
+   * maintainers of the projects those sessions were shown memories of. `ping` keeps a read the Admin already has. A failure is the caller's, so the read is not made.
+   */
+  onConversationRead: ((viewer: ChatViewer, sessionIds: readonly string[], ping: boolean) => Promise<void>) | null = null;
   /** Replaced by the Chat service: whom a group channel's read tells, from its members now. Used only for a reading no `note` has set in this process (after a restart); a `note` records the members at the time of the read (#1490). */
   resolveChannel: (id: number) => Promise<ReadSubject | null> = async () => null;
 
@@ -197,6 +202,15 @@ export class AdminReads {
   }
 
   /**
+   * `note` for a conversation whose messages are read (#1406): a conversation between a person's orchestrators, or a Chat conversation with agents. `sessionIds` are the sessions in it, whose projects' maintainers are
+   * told as well, once the people are. A person's end (`person:<id>`) is no session and has no record.
+   */
+  async noteConversation(viewer: ChatViewer, s: ReadSubject, sessionIds: readonly string[], ping = false): Promise<void> {
+    await this.note(viewer, s, ping);
+    await this.onConversationRead?.(viewer, sessionIds, ping);
+  }
+
+  /**
    * An Admin who is not a member of a project read its memories, its log, or a session that was shown them (#1433): recorded first, on the project's own thread, owed to `s.people` (the maintainers, or with none the
    * members and the other Admins). Never any text. Returns whether the read began (or came back after a lapse), so the route can wake the consoles. A `ping` only keeps a read the Admin already has, and records nothing new.
    */
@@ -244,7 +258,12 @@ export class AdminReads {
    */
   async noteReplay(viewer: ChatViewer, session: { id: string; name: string; owner: string | null; owner_id: number | null }): Promise<boolean> {
     // Whose a session is, is its owner's id (#1284): one with none (the admin secret's, or whose person was deleted) has no person to tell.
-    if (!viewer.admin || session.owner === null || session.owner_id === null || session.owner_id === viewer.personId) return false;
+    if (!viewer.admin || (session.owner_id !== null && session.owner_id === viewer.personId)) return false;
+    // A session with no owner, or whose person was deleted, has no one to tell, but the maintainers of the projects it was shown memories of are told all the same (#1406).
+    if (session.owner === null || session.owner_id === null) {
+      await this.onSessionRead?.(viewer, 'replay', session);
+      return false;
+    }
     const subject = readSubject('replay', replayThread(session.id), replayPhrase(session.name), { names: [session.owner], ids: [session.owner_id] });
     await this.store.touch(subject.thread, viewer.actor, viewer.personId, SESSION_GAP_MS, subject.people);
     this.changed();
@@ -470,8 +489,13 @@ export class AdminReads {
    */
   async noteSession(viewer: ChatViewer, kind: SessionReadKind, session: { id: string; name: string; owner: string | null; owner_id: number | null }, loop?: string, serving = false): Promise<{ told: boolean; changed: boolean; logDue: boolean }> {
     const none = { told: false, changed: false, logDue: false };
-    if (!viewer.admin || session.owner === null || session.owner_id === null || session.owner_id === viewer.personId) return none;
+    if (!viewer.admin || (session.owner_id !== null && session.owner_id === viewer.personId)) return none;
     if (readNeedsLoop(kind) && !(loop && LOOP_ID.test(loop))) throw new Error(`a ${kind} read needs a loop id`);
+    // A session with no owner, or whose person was deleted, has no one to tell, but the maintainers of the projects it was shown memories of are told all the same (#1406). Nothing else is recorded for it.
+    if (session.owner === null || session.owner_id === null) {
+      await this.onSessionRead?.(viewer, kind, session);
+      return none;
+    }
     const s = sessionSubject(kind, { id: session.id, name: session.name, owner: session.owner }, loop);
     const got = await this.store.touch(s.thread, viewer.actor, viewer.personId, SESSION_GAP_MS, [session.owner_id]);
     this.changed();

@@ -23,7 +23,7 @@ import { BrainSessionState } from '../brain/sessionState.js';
 import { BrainWeights } from '../brain/brainWeights.js';
 import { BrainSync } from './brainSync.js';
 import { BrainSearch, type SearchPage, type SearchRequest } from '../brain/brainSearch.js';
-import type { BrainReader } from '../storage/brainRows.js';
+import type { BrainReader, NewShown } from '../storage/brainRows.js';
 import { MemoryLog, auditedBrain, type AuditedBrain, type Toucher } from '../brain/memoryLog.js';
 import { CredentialReplacements } from './credentialReplacements.js';
 import { GroupNotices } from './groupNotices.js';
@@ -391,7 +391,13 @@ export class Fleet {
     const reads = this.chat.adminReads;
     this.projectReads = new ProjectReads({
       storage,
-      shown: (sessionId) => storage.brain.projectsShown(sessionId),
+      shown: async (sessionId) => {
+        // What was shown a moment ago may not be written yet: write it first, and refuse the read when it cannot be, so that no read goes by on a record that is missing an entry (#1406).
+        await this.memoryLog.flush();
+        // Entries of it that were dropped unwritten leave a record that may be missing a memory, so the read is refused until the session is deleted.
+        if (this.memoryLog.pendingShown(sessionId) > 0 || this.memoryLog.shownIncomplete(sessionId)) throw new Error('what this session was shown could not be written, so it cannot be checked');
+        return storage.brain.projectsShown(sessionId);
+      },
       reads,
       now,
       changed: () => this.accessNoticesChanged(),
@@ -516,6 +522,11 @@ export class Fleet {
     return this.enqueue(async () => this.hub.add(sink, [await this.settled(() => this.snapshotMessage())])).then((id) => id ?? null);
   }
 
+  /** The reporter's offline copy served a session these project memories (#1406, #1432): noted in the record of what the session was shown, written a moment later. */
+  noteShown(entry: NewShown): void {
+    this.memoryLog.noteShown(entry);
+  }
+
   /**
    * The brain's store for a route (#1427): each call that returns a memory's text or changes a memory writes its entry in the memory log for `who`. A route never reaches the raw store, and
    * `brainGuard.test.ts` fails one that does, so a new route cannot touch a memory and leave none.
@@ -535,7 +546,7 @@ export class Fleet {
     const now = this.now();
     const ids = page.items.map((i) => i.id);
     const brain = this.brainFor(who);
-    brain.searched({ sessionId: session.id, ownerId: session.ownerId, projectId: reader.projectId, returned: ids, now });
+    brain.searched({ sessionId: session.id, ownerId: session.ownerId, projectId: reader.projectId, returned: ids, shown: page.items.flatMap((i) => (i.kind === 'project' && i.projectId !== null ? [{ id: i.id, projectId: i.projectId }] : [])), now });
     // What an agent asked for is kept for its person (#1428, SPEC 13.13): the Memory tab of the session's Activity window reads it, and no one else does. A later page of one (a cursor) is the same search, and one that is the server's own (the check for a look-alike on a save) or the
     // console's (no session) is not an agent's. A failure to keep it is logged with no text and does not fail a search that was answered.
     if (o.keep === true && session.id !== null && req.cursor === undefined) {
@@ -1214,6 +1225,7 @@ export class Fleet {
     // Its recording goes with it, in chunks after this returns; a failure is logged.
     this.recordings.removeSession(id).catch((err: Error) => this.logger.error('recording.delete_failed', `podium: could not remove the recording of session ${id}: ${err.message}`, { session_id: id, reason: err.message }));
     this.brain.forget(id);
+    this.memoryLog.forgetShown(id);
     this.brainSessions.forget(id);
     this.diffs.drop(id);
     this.respond.dropSession(id);
@@ -1428,6 +1440,10 @@ export class Fleet {
     });
     this.recordings.dropMissingSessions(exists).catch((err: Error) => {
       this.logger.error('retention.recording_failed', `podium: could not remove the recordings of expired sessions: ${err.message}`, { reason: err.message });
+    });
+    // What a session was shown lasts as long as anything of it an Admin could read (SPEC 13.9, #1406): the memory log's own sweep leaves it, and it goes here, with the session's activity and recordings, once the main database no longer holds the session.
+    this.storage.brain.dropMissingShown(exists, this.now()).catch((err: Error) => {
+      this.logger.error('retention.shown_failed', `podium: could not remove the record of what expired sessions were shown: ${err.message}`, { reason: err.message });
     });
     const peers = await this.peers.retain();
     await this.chatSafely('retention', () => this.chat.maintain());

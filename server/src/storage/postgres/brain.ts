@@ -217,6 +217,11 @@ export function pgBrainDb(db: PgDb): BrainCoreDb {
     deleteLogOf: (memoryId) => run('DELETE FROM brain_log WHERE memory_id = ?', [memoryId]),
     logSeqsBefore: (act, before, limit) => db.all<{ seq: number; t: number }>('SELECT seq, t FROM brain_log WHERE act = ? AND t < ? ORDER BY t, seq LIMIT ?', [act, before, limit]),
     deleteLogRows: async (seqs) => void (await run(`DELETE FROM brain_log WHERE seq IN (${marks(seqs.length)})`, seqs)),
+    insertShownRow: async (r) => void (await run('INSERT INTO brain_shown (session_id, memory_id, project_id, t) VALUES (?, ?, ?, ?) ON CONFLICT (session_id, project_id, memory_id) DO NOTHING', [r.session_id, r.memory_id, r.project_id, r.t])),
+    shownCountRows: (sessionId) => db.all<{ project_id: number; n: number }>('SELECT project_id, COUNT(*) AS n FROM brain_shown WHERE session_id = ? GROUP BY project_id ORDER BY project_id', [sessionId]),
+    shownSessionsBefore: async (before, after, limit) =>
+      idList(await db.all<{ id: string }>('SELECT session_id AS id FROM brain_shown WHERE session_id > ? GROUP BY session_id HAVING MAX(t) < ? ORDER BY session_id LIMIT ?', [after, before, limit])),
+    deleteShownOf: (sessionId) => run('DELETE FROM brain_shown WHERE session_id = ?', [sessionId]),
     weightSettingsRow: async () => (await db.get<{ value: string }>('SELECT value FROM settings WHERE key = ?', [WEIGHT_SETTINGS_KEY]))?.value,
     saveWeightSettingsRow: async (json) => void (await run('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value', [WEIGHT_SETTINGS_KEY, json])),
     brainLimitsRow: async () => (await db.get<{ value: string }>('SELECT value FROM settings WHERE key = ?', [LIMITS_SETTINGS_KEY]))?.value,

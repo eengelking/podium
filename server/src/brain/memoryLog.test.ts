@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { openSqliteStorage } from '../storage/sqlite/index.js';
-import { BrainError, type BrainActor, type BrainContentIn, type LogEntry, type MemoryAct, type NewLogEntry } from '../storage/brainRows.js';
+import { BrainError, type BrainActor, type BrainContentIn, type LogEntry, type MemoryAct, type NewLogEntry, type NewShown } from '../storage/brainRows.js';
 import type { BrainStore, Storage } from '../storage/types.js';
 import { BRAIN_METHODS, MemoryLog, auditedBrain, type AuditedBrain, type Of, type Toucher } from './memoryLog.js';
 import type { Logger } from '../logging/logger.js';
@@ -33,6 +33,7 @@ describe('the write path', () => {
   const fake = (fail?: () => Error | null) => {
     const calls: NewLogEntry[][] = [];
     const store = {
+      recordShown: async () => 0,
       appendLog: async (entries: NewLogEntry[]) => {
         const err = fail?.();
         if (err) throw err;
@@ -109,7 +110,7 @@ describe('the write path', () => {
 
 it('keeps its five second wait after a failed write: notes of a full batch do not try again each time (code review)', async () => {
     const tries: number[] = [];
-    const store = { appendLog: async (e: NewLogEntry[]) => (tries.push(e.length), Promise.reject(new Error('down'))) };
+    const store = { recordShown: async () => 0, appendLog: async (e: NewLogEntry[]) => (tries.push(e.length), Promise.reject(new Error('down'))) };
     const log = new MemoryLog(store, logger().out, () => T0, { delayMs: 10, batch: 2 });
     log.note(entry({ memoryId: 'a' }));
     log.note(entry({ memoryId: 'b' }));
@@ -127,7 +128,7 @@ it('keeps its five second wait after a failed write: notes of a full batch do no
   it('survives a write that rejects with something that is not an Error, so a later flush still resolves and writes', async () => {
     let fail = true;
     const calls: NewLogEntry[][] = [];
-    const store = { appendLog: async (e: NewLogEntry[]) => { if (fail) throw undefined; calls.push(e); return e.length; } };
+    const store = { recordShown: async () => 0, appendLog: async (e: NewLogEntry[]) => { if (fail) throw undefined; calls.push(e); return e.length; } };
     const { out, lines } = logger();
     const log = new MemoryLog(store, out, () => T0, { delayMs: 10_000 });
     log.note(entry({ memoryId: 'a' }));
@@ -141,7 +142,7 @@ it('keeps its five second wait after a failed write: notes of a full batch do no
 
   it('drops a batch after five failed attempts so one bad entry cannot block the rest, and says so', async () => {
     const calls: string[][] = [];
-    const store = { appendLog: async (e: NewLogEntry[]) => { if (e.some((x) => x.memoryId === 'bad')) throw new Error('constraint'); calls.push(e.map((x) => x.memoryId!)); return e.length; } };
+    const store = { recordShown: async () => 0, appendLog: async (e: NewLogEntry[]) => { if (e.some((x) => x.memoryId === 'bad')) throw new Error('constraint'); calls.push(e.map((x) => x.memoryId!)); return e.length; } };
     const { out, lines } = logger();
     const log = new MemoryLog(store, out, () => T0, { delayMs: 10, batch: 1 });
     log.note(entry({ memoryId: 'bad' }));
@@ -160,6 +161,142 @@ it('keeps its five second wait after a failed write: notes of a full batch do no
     log.note(entry({ memoryId: 'a' }));
     log.stop();
     expect(calls.map((c) => c.map((e) => e.memoryId))).toEqual([['a']]);
+  });
+
+  describe('what a session was shown (#1406)', () => {
+    const shown = (sessionId: string, id: string): NewShown => ({ sessionId, t: T0, items: [{ id, projectId: 4 }] });
+    const shownStore = (fail?: () => Error | null) => {
+      const calls: NewShown[][] = [];
+      return {
+        calls,
+        store: {
+          appendLog: async (e: NewLogEntry[]) => e.length,
+          recordShown: async (e: NewShown[]) => {
+            const err = fail?.();
+            if (err) throw err;
+            calls.push(e);
+            return e.length;
+          },
+        },
+      };
+    };
+
+    it('is noted at once, counted for its session, and written with the log by a flush; an entry naming nothing is not held', async () => {
+      const { calls, store } = shownStore();
+      const log = new MemoryLog(store, logger().out, () => T0, { delayMs: 100 });
+      log.noteShown({ sessionId: 's1', t: T0, items: [] });
+      expect(log.pendingShown('s1')).toBe(0);
+      log.noteShown(shown('s1', 'a'));
+      log.noteShown(shown('s2', 'b'));
+      expect([log.pendingShown('s1'), log.pendingShown('s2'), log.pendingShown('s3')]).toEqual([1, 1, 0]);
+      expect(calls).toEqual([]);
+      await log.flush();
+      expect(calls).toEqual([[shown('s1', 'a'), shown('s2', 'b')]]);
+      expect(log.pendingShown('s1')).toBe(0);
+      log.noteShown(shown('s1', 'c'));
+      await vi.advanceTimersByTimeAsync(101);
+      expect(calls).toHaveLength(2);
+      log.stop();
+    });
+
+    it('is kept and tried again when the database refuses it, and is dropped after five tries or when the store says it is invalid, with a line each', async () => {
+      let err: Error | null = new Error('down');
+      const { calls, store } = shownStore(() => err);
+      const { out, lines } = logger();
+      const log = new MemoryLog(store, out, () => T0, { delayMs: 10 });
+      log.noteShown(shown('s1', 'a'));
+      await log.flush();
+      expect(log.pendingShown('s1')).toBe(1);
+      expect(lines.map((l) => l.event)).toEqual(['brain.shown_failed']);
+      err = null;
+      await vi.advanceTimersByTimeAsync(5_001);
+      expect(calls).toEqual([[shown('s1', 'a')]]);
+      expect(log.pendingShown('s1')).toBe(0);
+      err = new BrainError('invalid', 'bad');
+      log.noteShown(shown('s1', 'b'));
+      await log.flush();
+      expect(lines.at(-1)!.event).toBe('brain.shown_refused');
+      expect(log.pendingShown('s1')).toBe(0);
+      err = new Error('down');
+      log.noteShown(shown('s1', 'c'));
+      for (let i = 0; i < 6; i++) await vi.advanceTimersByTimeAsync(5_000);
+      expect(lines.filter((l) => l.event === 'brain.shown_failed')).toHaveLength(5);
+      expect(lines.at(-1)).toEqual({ event: 'brain.shown_dropped', fields: { dropped: 1, attempts: 5 } });
+      expect(log.pendingShown('s1')).toBe(0);
+      log.stop();
+    });
+
+    it('retries a batch the store refuses one entry at a time and drops only the entry it refuses, which leaves no session incomplete', async () => {
+      const calls: NewShown[][] = [];
+      const store = {
+        appendLog: async (e: NewLogEntry[]) => e.length,
+        recordShown: async (e: NewShown[]) => {
+          if (e.some((x) => x.items.some((i) => i.id === 'bad'))) throw new BrainError('invalid', 'bad');
+          calls.push(e);
+          return e.length;
+        },
+      };
+      const { out, lines } = logger();
+      const log = new MemoryLog(store, out, () => T0, { delayMs: 10_000 });
+      log.noteShown(shown('s1', 'a'));
+      log.noteShown(shown('s1', 'bad'));
+      log.noteShown(shown('s2', 'c'));
+      await log.flush();
+      expect(calls).toEqual([[shown('s1', 'a')], [shown('s2', 'c')]]);
+      expect(lines.filter((l) => l.event === 'brain.shown_refused')).toEqual([{ event: 'brain.shown_refused', fields: { dropped: 1 } }]);
+      expect([log.pendingShown('s1'), log.shownIncomplete('s1'), log.shownIncomplete('s2')]).toEqual([0, false, false]);
+      log.stop();
+    });
+
+    it('marks a session incomplete when entries of it were dropped for any other reason, until it is forgotten, so a read of it keeps being refused', async () => {
+      const { store } = shownStore(() => new Error('down'));
+      const log = new MemoryLog(store, logger().out, () => T0, { delayMs: 10 });
+      log.noteShown(shown('s1', 'a'));
+      for (let i = 0; i < 7; i++) await vi.advanceTimersByTimeAsync(5_000);
+      expect(log.pendingShown('s1')).toBe(0);
+      expect(log.shownIncomplete('s1')).toBe(true);
+      expect(log.shownIncomplete('s2')).toBe(false);
+      log.forgetShown('s1');
+      expect(log.shownIncomplete('s1')).toBe(false);
+      // Entries dropped for want of room mark their sessions too.
+      const full = new MemoryLog(shownStore(() => new Error('down')).store, logger().out, () => T0, { delayMs: 10_000, batch: 2, maxHeld: 3 });
+      for (const [s, id] of [['s1', 'a'], ['s2', 'b'], ['s3', 'c'], ['s4', 'd']] as const) full.noteShown(shown(s, id));
+      expect([full.shownIncomplete('s1'), full.shownIncomplete('s2'), full.shownIncomplete('s4')]).toEqual([true, false, false]);
+      full.stop();
+      log.stop();
+    });
+
+    it('holds at most so many entries while the database is down, drops the oldest and says so', () => {
+      const { store } = shownStore(() => new Error('down'));
+      const { out, lines } = logger();
+      const log = new MemoryLog(store, out, () => T0, { delayMs: 10_000, batch: 2, maxHeld: 3 });
+      for (const id of ['a', 'b', 'c', 'd']) log.noteShown(shown('s1', id));
+      expect(log.pendingShown('s1')).toBe(3);
+      expect(lines.filter((l) => l.event === 'brain.shown_dropped')).toEqual([{ event: 'brain.shown_dropped', fields: { dropped: 1 } }]);
+      log.stop();
+    });
+
+    it('an agent opening a project memory is shown it, a personal memory is not, and a load and a search record only the project memories they name', async () => {
+      const storage = openSqliteStorage(':memory:', T0);
+      const log = new MemoryLog(storage.brain, logger().out, () => T0 + 5, { delayMs: 10_000 });
+      const crew = await storage.people.createGroup('crew', T0);
+      const ed = await storage.people.createPerson('ed', [crew.id], T0);
+      const shop = await storage.projects.create('shop', T0);
+      const a = auditedBrain(storage.brain, log, { personId: ed.person.id, agent: { id: '7', name: 'worker' }, sessionId: 'sess-1' });
+      const mine = await a.createMemory({ kind: 'personal', ownerId: ed.person.id, projectId: null, content: { type: 'feedback', name: 'n', description: 'd', body: 'b', tags: [], resources: [] }, author: { kind: 'agent', id: '7', name: 'worker' } }, T0);
+      const shared = await a.createMemory({ kind: 'project', projectId: shop.id, content: { type: 'project', name: 'n', description: 'd', body: 'b', tags: [], resources: [] }, author: { kind: 'agent', id: '7', name: 'worker' } }, T0);
+      await a.memoryView(mine.id);
+      await a.memoryView(shared.id);
+      a.searched({ sessionId: null, ownerId: ed.person.id, projectId: shop.id, returned: [shared.id], shown: [{ id: shared.id, projectId: shop.id }], now: T0 });
+      expect(log.pendingShown('sess-1')).toBe(1);
+      a.sessionLoaded({ sessionId: 'sess-2', ownerId: ed.person.id, projectId: shop.id, loaded: [shared.id], shown: [{ id: shared.id, projectId: shop.id }], now: T0 });
+      a.searched({ sessionId: 'sess-3', ownerId: ed.person.id, projectId: shop.id, returned: [shared.id, mine.id], shown: [{ id: shared.id, projectId: shop.id }], now: T0 });
+      await log.flush();
+      expect(await storage.brain.projectsShown('sess-1')).toEqual([{ projectId: shop.id, memories: 1 }]);
+      expect(await storage.brain.projectsShown('sess-2')).toEqual([{ projectId: shop.id, memories: 1 }]);
+      expect(await storage.brain.projectsShown('sess-3')).toEqual([{ projectId: shop.id, memories: 1 }]);
+      log.stop();
+    });
   });
 
   it('holds at most so many entries while the database is down, drops the oldest and says so', async () => {
@@ -297,7 +434,7 @@ describe('the audited store', () => {
   it('a session load is one entry for the session with the ids and the person whose session it was', async () => {
     const f = await fixture();
     const m = await f.shared();
-    f.a.sessionLoaded({ sessionId: 'sess-1', ownerId: f.ed, projectId: f.project, loaded: [m.id, 'x'], now: T0 + 9 });
+    f.a.sessionLoaded({ sessionId: 'sess-1', ownerId: f.ed, projectId: f.project, loaded: [m.id, 'x'], shown: [{ id: m.id, projectId: f.project }], now: T0 + 9 });
     const [e, ...rest] = await f.entries();
     expect(rest).toEqual([]);
     expect(e).toMatchObject({ act: 'session-load', memoryId: null, ownerId: f.ed, projectId: f.project, personId: f.ed, sessionId: 'sess-1', agentId: '7', loaded: [m.id, 'x'], t: T0 + 9 });
@@ -305,8 +442,8 @@ describe('the audited store', () => {
 
   it('a search is one entry with the ids returned and no query, owned by the searcher and shown in the project as a count, and a search that found nothing is still one', async () => {
     const f = await fixture();
-    f.a.searched({ sessionId: 'sess-1', ownerId: f.ed, projectId: f.project, returned: ['a', 'b'], now: T0 + 3 });
-    f.a.searched({ sessionId: 'sess-1', ownerId: f.ed, projectId: f.project, returned: [], now: T0 + 4 });
+    f.a.searched({ sessionId: 'sess-1', ownerId: f.ed, projectId: f.project, returned: ['a', 'b'], shown: [], now: T0 + 3 });
+    f.a.searched({ sessionId: 'sess-1', ownerId: f.ed, projectId: f.project, returned: [], shown: [], now: T0 + 4 });
     const entries = (await f.entries()).reverse();
     expect(entries.map((e) => [e.act, e.memoryId, e.ownerId, e.projectId, e.personId, e.agentId, e.sessionId, e.loaded])).toEqual([
       ['search', null, f.ed, f.project, f.ed, '7', 'sess-1', ['a', 'b']],

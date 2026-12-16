@@ -170,6 +170,16 @@ async function build(td: TestDatabase, rows: LegacyRequest[], reporters: LegacyR
         await old.run('INSERT INTO people (name, name_lower, key_id, token_hash, group_id, created_at, revoked_at) VALUES (?, ?, ?, ?, ?, ?, ?)', [m.name, nameKey(m.name), `key${nameKey(m.name).replace(/\W/g, '')}`, '0'.repeat(64), id, m.createdAt, m.revoked ? m.createdAt + 1 : null]);
       }
     }
+    if (extras.brainLog) {
+      // The memory log is step 51 and the record of what a session was shown step 62 (#1406), which fills it from the log, so the rows go in at the schema before it.
+      await migrate(old, MAIN_MIGRATIONS, MAIN_STEPS.filter((s) => s.version <= 61));
+      for (const m of extras.brainLog.memories) {
+        await old.run("INSERT INTO brain_memories (id, kind, owner_id, project_id, type, state, written_by, written_by_name, created_at, updated_at, rev, last_change, versions_checked_at) VALUES (?, ?, ?, ?, 'project', 'active', 'agent:1', 'w', 0, 0, 1, 'c', 0)", [m.id, m.kind, m.ownerId, m.projectId]);
+      }
+      for (const r of extras.brainLog.log) {
+        await old.run('INSERT INTO brain_log (t, act, memory_id, owner_id, project_id, person_id, agent_id, agent_name, session_id, loaded) VALUES (?, ?, ?, NULL, ?, NULL, NULL, NULL, ?, ?)', [r.t, r.act, r.memoryId, r.projectId, r.sessionId, r.loaded === null ? null : JSON.stringify(r.loaded)]);
+      }
+    }
     if (extras.brainRequests?.length) {
       // The memory of the brain is older; step 59 gave a request the memory it was copied from, the other end of a link and when its outcome was seen (#1404), so the rows go in at the schema before it.
       await migrate(old, MAIN_MIGRATIONS, MAIN_STEPS.filter((s) => s.version <= 58));

@@ -59,7 +59,7 @@ export const ADMIN_READS: AdminReadEntry[] = [
     'fleet/recordingRoutes.test.ts',
     "records the Admin's replay and gives the owner a content-free callout in the session, once however far the Admin pages back",
   ]),
-  told({ call: 'messages.conversation', files: ['fleet/peerRoutes.ts', 'admin/adminRouter.ts'], what: "the messages between two of a person's orchestrators (R1, #1072); a person's Chat is refused here and read in Chat" }, 'noteConversationRead', [
+  told({ call: 'messages.conversation', files: ['fleet/peerRoutes.ts', 'admin/adminRouter.ts'], what: "the messages between two of a person's orchestrators (R1, #1072); the maintainers of the projects its sessions were shown memories of are told as well (#1406); a person's Chat is refused here and read in Chat" }, 'noteConversationRead', [
     'fleet/peerRoutes.test.ts',
     'tells the owner when an Admin reads the conversation here, and not when the owner does (#1072)',
   ]),
@@ -67,11 +67,11 @@ export const ADMIN_READS: AdminReadEntry[] = [
     'fleet/chatRoutes.test.ts',
     "tells every reporter session of the person when an Admin starts reading their group, once, and no one else's",
   ]),
-  told({ call: 'direct.thread', files: ['fleet/chatDmRoutes.ts'], what: 'a page of a Direct Message in Chat (#1034, #1051)' }, 'reads.note', [
+  told({ call: 'direct.thread', files: ['fleet/chatDmRoutes.ts'], what: 'a page of a Direct Message in Chat (#1034, #1051); the maintainers of the projects its sessions were shown memories of are told as well (#1406)' }, 'reads.noteConversation', [
     'fleet/chatRoutes.test.ts',
     "records an Admin reading a conversation between a person's two agents, for that person",
   ], 'fleet/chatDirect.ts'),
-  told({ call: 'conv.thread', files: ['fleet/chatConversationRoutes.ts'], what: 'a page of a conversation of people and agents in Chat, read by an Admin only while an agent is in it; a conversation of people alone is a 404 (#1278, DECISIONS 74)' }, 'reads.note', [
+  told({ call: 'conv.thread', files: ['fleet/chatConversationRoutes.ts'], what: 'a page of a conversation of people and agents in Chat, read by an Admin only while an agent is in it; a conversation of people alone is a 404 (#1278, DECISIONS 74); the maintainers of the projects the sessions of its agents were shown memories of are told as well (#1406)' }, 'reads.noteConversation', [
     'fleet/chatConversationRoutes.test.ts',
     "hands a person's message to their own agent, tells the people in it of an Admin who reads, and refuses another person's agent",
   ], 'fleet/chatConversations.ts'),

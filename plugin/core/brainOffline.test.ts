@@ -44,7 +44,7 @@ interface Sent {
 }
 
 /** A server that can be stopped: `answer` makes the reply to a call that gets through. */
-function world(answer: (method: string, path: string, body: unknown) => PeerCallOutcome, over: { sessionId?: string; fs?: MemFs } = {}) {
+function world(answer: (method: string, path: string, body: unknown) => PeerCallOutcome, over: { sessionId?: string; fs?: MemFs; ownSend?: boolean } = {}) {
   const fs = over.fs ?? new MemFs();
   const w = {
     fs,
@@ -63,7 +63,7 @@ function world(answer: (method: string, path: string, body: unknown) => PeerCall
   };
   const real = createBrainOffline({
     fs, dir: '/home/me/.podium', key: 'maya', sessionId: over.sessionId ?? 's1', now: () => w.t, call: raw, onConflict: (c) => void w.conflicts.push(c),
-    sendShown: async (r) => (w.sendShown ? w.sendShown(r) : false),
+    ...(over.ownSend ? {} : { sendShown: async (r: unknown[]) => (w.sendShown ? w.sendShown(r) : false) }),
   });
   // A call settles what it started in the background before the test goes on, so a run does not depend on timing.
   w.off = {
@@ -555,6 +555,68 @@ describe('the record of what was shown from the copy', () => {
     await w.off.idle();
     expect(w.shownSent).toHaveLength(1);
     expect(w.shownSent[0]).toHaveLength(2);
+    expect(await w.off.shown()).toEqual([]);
+  });
+
+  test('sends the notes to Podium itself when nothing else takes them, with the ids and the project and no text, and drops them once taken (#1406)', async () => {
+    let status = 503;
+    const w = world((method, path) => (method === 'POST' && path.endsWith('/shown') ? json(status, { ok: status === 200, taken: 2, kept: [] }) : okAnswer(method, path)), { ownSend: true });
+    await w.off.call('GET', `${BRAIN}/memories/p1`);
+    await w.off.call('POST', `${BRAIN}/search`, { query: 'x' });
+    w.down = 'unreachable';
+    await w.off.call('GET', `${BRAIN}/memories/p1`);
+    await w.off.call('POST', `${BRAIN}/search`, { query: 'deploy' });
+    w.down = false;
+    // Podium is back but cannot take them yet: they wait.
+    await w.off.call('GET', `${BRAIN}/tags`);
+    await w.off.idle();
+    expect(w.sent.filter((s) => s.path.endsWith('/shown'))).toHaveLength(1);
+    expect(await w.off.shown()).toHaveLength(2);
+    status = 200;
+    await w.off.call('GET', `${BRAIN}/tags`);
+    await w.off.idle();
+    const posts = w.sent.filter((s) => s.path.endsWith('/shown'));
+    expect(posts).toHaveLength(2);
+    expect(posts[1]!.path).toBe(`${BRAIN}/shown`);
+    expect(posts[1]!.body).toEqual({ notes: [{ id: expect.any(String), session: 's1', at: T0, projectId: 7, ids: ['p1'] }, { id: expect.any(String), session: 's1', at: T0, projectId: 7, ids: ['p1'] }] });
+    expect(JSON.stringify(posts[1]!.body)).not.toContain('deploy');
+    expect(await w.off.shown()).toEqual([]);
+    // A refusal that says the notes are not ones Podium reads would only come again, so they are dropped too.
+    w.down = 'unreachable';
+    await w.off.call('GET', `${BRAIN}/memories/p1`);
+    w.down = false;
+    status = 400;
+    await w.off.call('GET', `${BRAIN}/tags`);
+    await w.off.idle();
+    expect(await w.off.shown()).toEqual([]);
+  });
+
+  test('keeps a note Podium asks it to keep, because it does not hold that session yet, and sends it again until Podium takes it (#1406)', async () => {
+    let keep: string[] | 'first' = 'first';
+    const w = world((method, path, body) => {
+      if (!(method === 'POST' && path.endsWith('/shown'))) return okAnswer(method, path);
+      const notes = (body as { notes: { id: string }[] }).notes;
+      const kept = keep === 'first' ? [notes[0]!.id] : keep;
+      return json(200, { ok: true, taken: notes.length - kept.length, kept });
+    }, { ownSend: true });
+    await w.off.call('GET', `${BRAIN}/memories/p1`);
+    await w.off.call('POST', `${BRAIN}/search`, { query: 'x' });
+    w.down = 'unreachable';
+    await w.off.call('GET', `${BRAIN}/memories/p1`);
+    await w.off.call('POST', `${BRAIN}/search`, { query: 'deploy' });
+    w.down = false;
+    const before = await w.off.shown();
+    expect(before).toHaveLength(2);
+    await w.off.call('GET', `${BRAIN}/tags`);
+    await w.off.idle();
+    // The one Podium asked to keep stays; the other is gone.
+    expect((await w.off.shown()).map((r) => r.id)).toEqual([before[0]!.id]);
+    // It is sent again on the next contact, and let go when Podium no longer asks.
+    keep = [];
+    await w.off.call('GET', `${BRAIN}/tags`);
+    await w.off.idle();
+    const posts = w.sent.filter((s) => s.path.endsWith('/shown'));
+    expect((posts.at(-1)!.body as { notes: unknown[] }).notes).toHaveLength(1);
     expect(await w.off.shown()).toEqual([]);
   });
 
