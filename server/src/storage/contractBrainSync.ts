@@ -501,9 +501,10 @@ export function brainSyncCases(o: Openers): void {
     const g = await make('Global one', null);
     await s.brain.pinMemory(b.id, true, T0 + 1);
     await s.brain.pinMemory(g.id, true, T0 + 1);
-    expect((await s.brain.syncSet(ed.id, shop.id, false)).map((i) => [i.memoryId, i.pinned]).sort()).toEqual([[a.id, false], [b.id, true]].sort());
+    const byId = (x: [string, boolean], y: [string, boolean]): number => x[0].localeCompare(y[0]);
+    expect((await s.brain.syncSet(ed.id, shop.id, false)).map((i): [string, boolean] => [i.memoryId, i.pinned]).sort(byId)).toEqual(([[a.id, false], [b.id, true]] as [string, boolean][]).sort(byId));
     expect((await s.brain.syncSet(ed.id, shop.id, false, true)).map((i) => i.memoryId)).toEqual([b.id]);
-    expect((await s.brain.syncSet(ed.id, shop.id, true, true)).map((i) => i.memoryId).sort()).toEqual([b.id, g.id].sort());
+    expect((await s.brain.syncSet(ed.id, shop.id, true, true)).map((i) => i.memoryId).sort((x, y) => x.localeCompare(y))).toEqual([b.id, g.id].sort((x, y) => x.localeCompare(y)));
     expect(await s.brain.syncSet(ed.id, shop.id, false, false)).toHaveLength(2);
     // `- [First](First.md) - About it` and a newline is 31 bytes, `Second` 33 and `Global one` 41.
     expect(await s.brain.syncIndexSize(ed.id, shop.id, false)).toEqual({ all: { files: 2, bytes: 31 + 33 }, pinned: { files: 1, bytes: 33 } });
