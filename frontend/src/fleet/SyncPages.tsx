@@ -287,7 +287,7 @@ function ImportCard({ u, api, now, reload, folder, reloadFolder, onSaid }: { u: 
           busy={busy}
           err={err}
           onNo={() => setAsking(null)}
-          onYes={() => void run(() => api.approve(u.id, chosen.length === waiting.length ? { all: true } : { positions: chosen.map((i) => i.pos) }), (out) => `Approved ${plural(chosen.length, "file", "files")}. ${u.memoryMode ? "They are memories of yours now." : `${u.machine} uploads them at its next sync.`}${out.duplicates ? ` ${plural(out.duplicates, "file was", "files were")} already a memory of yours, so no second copy was made.` : ""}`)}
+          onYes={() => void run(() => api.approve(u.id, chosen.length === waiting.length ? { all: true } : { positions: chosen.map((i) => i.pos) }), (out) => `Approved ${plural(chosen.length, "file", "files")}. ${u.memoryMode ? "They are memories of yours now." : `${u.machine} uploads them at its next sync.`}${out.duplicates ? ` ${plural(out.duplicates, "file was", "files were")} already a memory of yours, so no second copy was made.` : ""}${out.notGlobal ? ` ${plural(out.notGlobal, "file was", "files were")} left out: a Global memory must be of type user or feedback, and this folder has no project.` : ""}`)}
         />
       )}
       {asking === "discard" && (

@@ -170,6 +170,8 @@ class FakeServer {
   calls: { method: string; route: string; body: unknown }[] = [];
   direction: 'pull' | 'both' = 'both';
   script: Partial<SyncPlanAnswer> | null = null;
+  /** What the person chose for the folder, which every plan answers when it is set (#1411). */
+  settings: SyncPlanAnswer['settings'] | undefined;
   refuse: Record<string, { status: number; code: string }> = {};
   /** Runs before the route is answered. */
   before: ((route: string) => Promise<void> | void) | null = null;
@@ -268,7 +270,7 @@ class FakeServer {
     const up = req.upload ? this.uploads.get(req.upload) : undefined;
     const upload = up ? { approved: up.approved ? up.files.length : 0, total: up.files.length } : null;
     const answer = (entries: SyncPlanEntry[], over: Partial<SyncPlanAnswer> = {}): SyncPlanAnswer => ({
-      ok: true, status: entries.some((e) => e.held) ? 'paused' : 'ok', direction: this.direction, change: this.change, pause: null, notices: this.forgetChange ? ['restore'] : [], entries, upload, ...over,
+      ok: true, status: entries.some((e) => e.held) ? 'paused' : 'ok', direction: this.direction, change: this.change, pause: null, notices: this.forgetChange ? ['restore'] : [], entries, upload, ...(this.settings ? { settings: this.settings } : {}), ...over,
     });
     if (this.script) return answer(this.script.entries ?? [], this.script);
     const first = req.entries.length === 0 && this.mirrors.size === 0;
@@ -803,6 +805,37 @@ describe('the rules for one memory', () => {
     s.fs.put('fresh.md', fileOf(rec({ name: 'Fresh', type: 'user' })));
     await s.run();
     expect(s.server.routes('/push')[0]!.body).toMatchObject({ memoryId: null, global: true });
+  });
+
+  test('a new file names its folder in the push, so that the server uses the project the person chose for it (#1411)', async () => {
+    const s = setup();
+    s.server.settings = { includeGlobal: false, pinnedOnly: false, projectId: 7 };
+    await synced(s);
+    s.fs.put('fresh.md', fileOf(rec({ name: 'Fresh', type: 'user' })));
+    await s.run();
+    expect(s.server.routes('/push')[0]!.body).toMatchObject({ memoryId: null, harness: 'toy', folderId: 'f1' });
+    expect(s.server.routes('/push')[0]!.body).not.toHaveProperty('global');
+  });
+
+  test('a new file of a folder the person gave no project, with Include Global on, is pushed as a Global memory (#1411)', async () => {
+    const s = setup();
+    s.server.settings = { includeGlobal: true, pinnedOnly: false, projectId: null };
+    await synced(s);
+    s.fs.put('fresh.md', fileOf(rec({ name: 'Fresh', type: 'user' })));
+    await s.run();
+    expect(s.server.routes('/push')[0]!.body).toMatchObject({ memoryId: null, global: true, harness: 'toy', folderId: 'f1' });
+  });
+
+  test('a push from a server that sends no settings does not say Global, and a merge or an edit names no folder', async () => {
+    const s = setup();
+    const id = await synced(s);
+    await s.server.edit(id, rec({ body: 'server side' }));
+    s.fs.put('tabs.md', fileOf(rec({ body: 'local side' }), 'K1'));
+    s.fs.put('fresh.md', fileOf(rec({ name: 'Fresh', type: 'user' })));
+    await s.run();
+    const pushes = s.server.routes('/push').map((c) => c.body as Record<string, unknown>);
+    expect(pushes.find((b) => b.memoryId === null)).not.toHaveProperty('global');
+    expect(pushes.filter((b) => b.memoryId !== null).every((b) => b.folderId === undefined)).toBe(true);
   });
 
   test('a file with no memory from a server that wrote one of the same name is not merged: the plan decides, and a new memory is a push', async () => {

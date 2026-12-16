@@ -205,6 +205,12 @@ export interface SyncPushRequest {
   version?: string;
   mergedFrom?: string;
   global?: boolean;
+  /**
+   * The folder a new memory comes from (#1411), both or neither: the server makes it in the project the person chose for that folder, and else in the session's. A push that names none (an older reporter) is made in the
+   * session's project as before. Only a push with no `memoryId` uses it.
+   */
+  harness?: string;
+  folderId?: string;
   record: SyncRecordIn;
 }
 

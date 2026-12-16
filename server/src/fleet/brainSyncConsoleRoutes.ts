@@ -100,7 +100,7 @@ export function mountBrainSyncConsoleRoutes(browser: Router, d: PeerDeps, h: Bro
       const mode = upload?.kind === 'import' ? await fleet.storage.brainAccess.modeOf(upload.reporterKey) : null;
       const made = mode !== null && mode.personId === me.id && mode.chosen === 'memory' && mode.on ? await fleet.brainSync.applyImport({ personId: me.id, author: me.author, brain: fleet.brainFor({ personId: me.id }) }, id) : null;
       void fleet.brainChanged([]);
-      res.json({ ok: true, approved, ...(made ? { made: made.made, skipped: made.skipped, duplicates: made.duplicates } : {}) });
+      res.json({ ok: true, approved, ...(made ? { made: made.made, skipped: made.skipped, duplicates: made.duplicates, notGlobal: made.notGlobal } : {}) });
     });
   }));
 

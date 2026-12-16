@@ -229,15 +229,15 @@ describe('Sync in the console', () => {
     cy.tid('import-asked').should('contain.text', 'The machine will list its memory files');
     // The machine's next session: the load says it was asked, the reporter uploads the list, and the ask ends.
     cy.asReporter('GET', `/api/fleet/sessions/${edSession}/brain/load`, undefined, 'Ed').its('body.importAsked').should('eq', true);
-    cy.asReporter('POST', `/api/fleet/sessions/${edSession}/brain/sync/uploads`, { harness: 'claude-code', folderId: 'e2e-f-9', kind: 'import', label: 'The ed memory folder', files: [{ name: 'prefer-tabs.md', content: file('prefer-tabs', 'Use tabs.', { type: 'user' }) }] }, 'Ed').its('status').should('eq', 201);
+    cy.asReporter('POST', `/api/fleet/sessions/${edSession}/brain/sync/uploads`, { harness: 'claude-code', folderId: 'e2e-f-9', kind: 'import', label: 'The ed memory folder', files: [{ name: 'prefer-tabs.md', content: file('prefer-tabs', 'Use tabs.', { type: 'user' }) }, { name: 'a-note.md', content: file('a-note', 'A note.', { type: 'reference' }) }] }, 'Ed').its('status').should('eq', 201);
     cy.asReporter('GET', `/api/fleet/sessions/${edSession}/brain/load`, undefined, 'Ed').its('body.importAsked').should('not.exist');
     cy.openConsole('#/me/memories/import');
     cy.tid('import-card').should('contain.text', 'Approving makes the memories at once.');
-    cy.contains('button', 'Approve 1…').click();
+    cy.contains('button', 'Approve 2…').click();
     cy.get('[role=alertdialog]').should('contain.text', 'a memory of yours now');
     cy.get('[role=alertdialog]').contains('button', 'Approve').click();
     // The list is carried out and leaves the page; what was said stays.
-    cy.tid('import-said').should('contain.text', 'They are memories of yours now.');
+    cy.tid('import-said').should('contain.text', 'They are memories of yours now.').and('contain.text', '1 file was left out: a Global memory must be of type user or feedback, and this folder has no project.');
     cy.request(`${brain}/memories?project=global`).its('body.rows').should((rows) => expect(rows.map((r) => r.name)).to.include('prefer-tabs'));
   });
 });

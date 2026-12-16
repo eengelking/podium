@@ -115,6 +115,15 @@ describe("Import", () => {
     expect(await screen.findByTestId("import-said")).toHaveTextContent("1 file was already a memory of yours, so no second copy was made.");
   });
 
+  it("says why a file was left out of a memory-mode import when the folder has no project", async () => {
+    const api = fakeApi({ imports: vi.fn(async () => ({ ok: true as const, uploads: [upload({ memoryMode: true })] })), approve: vi.fn(async () => ({ ok: true as const, approved: 2, made: 1, skipped: 1, duplicates: 0, notGlobal: 1 })) });
+    render(<ImportPage api={api} rev={0} now={NOW} />);
+    await screen.findByTestId("import-card");
+    fireEvent.click(screen.getByRole("button", { name: "Approve 2…" }));
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Approve" }));
+    expect(await screen.findByTestId("import-said")).toHaveTextContent("1 file was left out: a Global memory must be of type user or feedback, and this folder has no project.");
+  });
+
   it("shows a file already approved as Approved, and throws a list away only after asking", async () => {
     const api = fakeApi({ imports: vi.fn(async () => ({ ok: true as const, uploads: [upload({ items: [item(0, { approved: true }), item(1)] })] })) });
     render(<ImportPage api={api} rev={0} now={NOW} />);
