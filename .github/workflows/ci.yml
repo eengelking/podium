@@ -113,9 +113,6 @@ jobs:
     env:
       # MariaDB runs in its own job below; this one says so, and the run prints that it was NOT RUN here.
       PODIUM_TEST_ONLY: sqlite,postgres
-      # The tests run as the runner's own uid:gid, not as the image's root: on the shared rootless Podman host the root of a container is
-      # not the user that owns the checkout, so root could not write into it (EACCES on its first file).
-      CI_CONTAINER_USER: host
     steps:
       - uses: actions/checkout@v7
 
@@ -145,7 +142,6 @@ jobs:
     env:
       # PostgreSQL runs in its own job above; this one says so, and the run prints that it was NOT RUN here.
       PODIUM_TEST_ONLY: sqlite,mariadb
-      CI_CONTAINER_USER: host # as in test-postgres above
     steps:
       - uses: actions/checkout@v7
 

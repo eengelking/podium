@@ -29,8 +29,9 @@ Options:
 
 Environment:
   CONTAINER_ENGINE   docker (the default when installed) or podman.
-  CI_CONTAINER_USER  Who COMMAND runs as: "image" (the image's user, root; the default on Podman, where root is the host user, which owns a
-                     checkout made by that user but not one made by a runner container's own uid, so the CI jobs set "host"), "host" (the caller's uid:gid with HOME=/tmp; the default on Docker, so no root-owned file is left in the checkout)
+  CI_CONTAINER_USER  Who COMMAND runs as: "image" (the image's user, root; the default on Podman, where root is the host user who owns the
+                     checkout; on Podman the container also runs with --security-opt label=disable, as the runners do, or SELinux
+                     refuses its first write), "host" (the caller's uid:gid with HOME=/tmp; the default on Docker, so no root-owned file is left in the checkout)
                      or a uid:gid.
   GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT, GITHUB_JOB  Make the network's name and the database password (ci<run id><attempt>); a random
                      password and name otherwise.
@@ -91,10 +92,16 @@ runner_name="$base-run"
 # Who COMMAND runs as. Podman (even behind a docker CLI on its socket) is rootless here: root in the container is the runner's own
 # user on the host, so what it writes into the checkout stays the runner's. Real Docker runs as root on the host, so use the caller's ids.
 user_mode="${CI_CONTAINER_USER:-}"
+is_podman=0
+if [[ "$engine" == podman ]] || { ((!dry)) && "$engine" version 2>&1 | grep -qi podman; }; then is_podman=1; fi
 if [[ -z "$user_mode" ]]; then
-  if ((dry)); then user_mode=image
-  elif [[ "$engine" == podman ]] || "$engine" version 2>&1 | grep -qi podman; then user_mode=image; else user_mode=host; fi
+  if ((dry || is_podman)); then user_mode=image; else user_mode=host; fi
 fi
+# On a Podman host with SELinux enforcing, a job container is confined by default and cannot write into a checkout that a runner
+# container (which runs with its label disabled) made: it fails with EACCES on its first file, whatever user it runs as. The test
+# container is given the same label-free run as the runners, and is the only one that mounts the checkout.
+SEC_ARGS=()
+((is_podman)) && SEC_ARGS=(--security-opt label=disable)
 USER_ARGS=()
 case "$user_mode" in
   image) ;;
@@ -140,7 +147,7 @@ for n in ${EXTRA_ENV[@]+"${EXTRA_ENV[@]}"}; do env_names+=("$n"); done
 
 if ((dry)); then
   echo "network: $net"
-  echo "runner: $runner_name ($node_image) in $workdir, mounting $here, as $user_mode"
+  echo "runner: $runner_name ($node_image) in $workdir, mounting $here, as $user_mode${SEC_ARGS[*]:+, with ${SEC_ARGS[*]}}"
   for i in ${KINDS[@]+"${!KINDS[@]}"}; do
     echo "database: ${NAMES[$i]} (${KINDS[$i]}) ${DB_VARS[$i]}=$(mask "${DB_URLS[$i]}")"
     echo "  $(mask "${DB_RUN[$i]}")"
@@ -208,7 +215,7 @@ for i in ${KINDS[@]+"${!KINDS[@]}"}; do
 done
 for n in ${env_names[@]+"${env_names[@]}"}; do RUN_ENV+=(-e "$n"); done
 RUN_PID=""
-"$engine" run --name "$runner_name" --network "$net" "${PODIUM_LABELS[@]}" "${RUN_LABEL[@]}" ${USER_ARGS[@]+"${USER_ARGS[@]}"} "${RUN_ENV[@]}" \
+"$engine" run --name "$runner_name" --network "$net" "${PODIUM_LABELS[@]}" "${RUN_LABEL[@]}" ${SEC_ARGS[@]+"${SEC_ARGS[@]}"} ${USER_ARGS[@]+"${USER_ARGS[@]}"} "${RUN_ENV[@]}" \
   -v "$here:$here" -w "$workdir" "$node_image" "$@" </dev/null &
 RUN_PID=$!
 wait "$RUN_PID"

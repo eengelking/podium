@@ -28,6 +28,13 @@ describe("scripts/ci-in-containers.sh", () => {
     expect(run(["--dry-run", "--", "true"], { CI_CONTAINER_USER: "nobody" }).stderr).toContain("CI_CONTAINER_USER must be");
   });
 
+  it("runs the test container with its SELinux label disabled on Podman, which the self-hosted runners need to write into the checkout, and not on Docker", () => {
+    const podman = run(["--dry-run", "--", "true"], { CONTAINER_ENGINE: "podman" });
+    expect(podman.stdout).toMatch(/^runner: .*, with --security-opt label=disable$/m);
+    const docker = run(["--dry-run", "--", "true"], { CONTAINER_ENGINE: "docker" });
+    expect(docker.stdout).not.toContain("label=disable");
+  });
+
   it("names the network and the containers from the run, attempt and job, and makes the password from the run", () => {
     const r = run(["--dry-run", "--kinds", "postgres", "--", "npm", "test"], { GITHUB_RUN_ID: "123", GITHUB_RUN_ATTEMPT: "2", GITHUB_JOB: "test postgres" });
     expect(r.status).toBe(0);
