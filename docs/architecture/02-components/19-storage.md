@@ -482,8 +482,9 @@ step has a guard that fails when it is missing.
 | Its kind, scheme, test server variable, its test and end-to-end images (one tested version), port, readiness and reset commands | `DB_ADAPTERS` in `scripts/db-adapters.mjs`, which `scripts/db-servers.sh` and `scripts/e2e-up.sh` read | `scripts/db-adapters.test.ts` |
 | Where its NULLs sort, and whether it has `NULLS FIRST` and `NULLS LAST` | `DIALECTS` in `scripts/storage-order-parity.mjs` | The script, in `npm test` |
 | How to make and drop a throwaway database on its server | `SERVERS` in `scripts/throwaway-db.mjs` | `scripts/throwaway-db.test.ts` |
-| A job that sets its test server variable, on the version its entry names, with `PODIUM_TEST_ONLY: sqlite,<kind>` | `.github/workflows/ci.yml` | `adapters.test.ts` and `scripts/db-adapters.test.ts` |
-| Its service in the `coverage` job | `.github/workflows/sonar.yml` | `scripts/db-adapters.test.ts` |
+| A job that runs the server tests through `scripts/ci-in-containers.sh --kinds <kind>` (the script starts the database on the version its entry names and sets the test server variable) | `.github/workflows/ci.yml` | `adapters.test.ts` and `scripts/db-adapters.test.ts` |
+| Its kind in the `--kinds` list of the `coverage` job | `.github/workflows/sonar.yml` | `scripts/db-adapters.test.ts` |
+| Its service and test server variable in the `test` job, which still uses `services:` on a GitHub-hosted runner | `.github/workflows/nightly.yml` | `scripts/db-adapters.test.ts` |
 | Its kind in the `DATABASES` default and in the `case` that checks the list | `.github/workflows/e2e.yml` | `adapters.test.ts` and `scripts/db-adapters.test.ts` for the default; nothing for the `case`, which then refuses the kind at run time |
 | Its folder in `sonar.cpd.exclusions`, since it mirrors the SQLite adapter by design | `sonar-project.properties` | Nothing; SonarCloud reports it as duplicated |
 | The new CI check names, for the maintainer to add to the "Protect development and main" ruleset | The PR body | Nothing: only the maintainer edits the ruleset |

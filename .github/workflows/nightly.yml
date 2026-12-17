@@ -27,7 +27,7 @@ env:
 jobs:
   test:
     # No fork path applies: a schedule only runs on this repo (see ci.yml).
-    # A GitHub-hosted runner with a service container for each adapter's test server (#1178), the way sonar.yml's coverage job has them: the
+    # A GitHub-hosted runner with a service container for each adapter's test server (#1178): the
     # self-hosted runners are containers on a shared Podman host, where a service's published port is not reachable as localhost. `npm test`
     # fails when an adapter's test server is not configured and PODIUM_TEST_ONLY is not set here on purpose: a nightly runs every adapter
     # (scripts/db-adapters.test.ts holds this file to scripts/db-adapters.mjs, so the next adapter fails `npm test` until it is added here).
