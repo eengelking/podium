@@ -130,7 +130,7 @@ function rig(env: Record<string, string>, offline = false): Rig {
     return { status: a.status, ok: a.status < 300, text: a.text };
   };
   const memFs: OfflineFs = { read: async (p) => files.get(p) ?? null, write: async (p, t) => void files.set(p, t), remove: async (p) => void files.delete(p) };
-  const r = new Reporter({ fetch, now: () => 10_000, runIn: () => async () => ({ exitCode: 1, stdout: '' }), log: () => undefined, ...(offline ? { offline: { fs: memFs, dir: '/home/me/.podium' } } : {}) }, { ...optionsOf({}, null, { PODIUM_SERVER: 'http://podium.test', PODIUM_USER: 'Ed', ...env }), idleMs: 600_000 });
+  const r = new Reporter({ fetch, now: () => 10_000, runIn: () => async () => ({ exitCode: 1, stdout: '' }), log: () => undefined, ...(offline ? { offline: { fs: memFs, dir: '/home/me/.podium' } } : {}) }, { ...optionsOf({}, null, { PODIUM_USER: 'Ed', ...env }), serverUrl: 'http://podium.test', idleMs: 600_000 });
   r.handle(ev('session.created', { sessionID: ROOT, version: '2.2.5' }, 10_000));
   r.handle(ev('session.created', { sessionID: KID, parentID: ROOT }, 10_000));
   return Object.assign(x, { r }) as Rig;

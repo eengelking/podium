@@ -16,7 +16,7 @@ async function replay(name: StreamName): Promise<{ bodies: unknown[]; reporter: 
   const clock = { now: 0 };
   const reporter = new Reporter(
     { fetch: async (_u, init) => { bodies.push(JSON.parse(init.body!)); return { status: 200, ok: true, text: '{}' }; }, now: () => clock.now, runIn: () => async () => ({ exitCode: 1, stdout: "" }), log: () => undefined },
-    { ...optionsOf({ serverUrl: 'http://podium.test' }, null, {}), idleMs: 60_000 },
+    { ...optionsOf({}, null, {}), serverUrl: 'http://podium.test', idleMs: 60_000 },
   );
   for (const e of streamOf(name)) {
     clock.now = e.created ?? clock.now;
@@ -113,7 +113,7 @@ describe.each(STREAM_NAMES)('OpenCode fixture %s with fractions from the host (#
     const clock = { now: 0 };
     const reporter = new Reporter(
       { fetch: async (_u, init) => { bodies.push(JSON.parse(init.body!)); return { status: 200, ok: true, text: '{}' }; }, now: () => clock.now, runIn: () => async () => ({ exitCode: 1, stdout: "" }), log: () => undefined, windowOf: async () => 200_000.5 },
-      { ...optionsOf({ serverUrl: 'http://podium.test' }, null, {}), idleMs: 60_000 },
+      { ...optionsOf({}, null, {}), serverUrl: 'http://podium.test', idleMs: 60_000 },
     );
     for (const e of streamOf(name)) {
       clock.now = e.created ?? clock.now;

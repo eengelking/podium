@@ -1078,8 +1078,6 @@ Other places the warning shows:
 
 - Admin > Settings adds a caution to the Respond from Podium row when the console itself is loaded over
   `http:` from a non-loopback host.
-- The reporter mod starts its status line with `⚠ ` and toasts once per session when its `serverUrl` is
-  `http:` to a host that is not loopback. It keeps reporting.
 
 ## Request limits and validation
 

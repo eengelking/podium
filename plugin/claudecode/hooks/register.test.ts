@@ -596,12 +596,12 @@ describe('podium-reporter end to end', () => {
     expect(w.posts.length).toBe(1)
   })
 
-  test('/podium shows the dashboard URL and state; /podium name sets and keeps the name', { options: { serverUrl: 'http://127.0.0.1:5999' } }, async ($, on) => {
+  test('/podium shows the dashboard URL and state; /podium name sets and keeps the name', async ($, on) => {
     const w = world(on)
     await $.session.start({ cwd: CWD, surface: 'terminal', isInteractive: true })
     await w.clock.advance(1000)
     const info = await $.command.run(podium(''))
-    expect(info.text).toContain('Podium fleet console: https://podium.lan:4318/#/') // the address in the config file, not the serverUrl option (#683)
+    expect(info.text).toContain('Podium fleet console: https://podium.lan:4318/#/') // the address in the config file (#683)
     expect(info.text).toContain('Connection: online (3 live sessions)')
     expect(info.text).toContain('Reports sent: 1, failed: 0')
     expect(info.text).toContain('Last error: none')
@@ -1009,7 +1009,7 @@ describe('podium-reporter end to end', () => {
 
   test('PODIUM_USER names this terminal ahead of the shared options (#226), and no token header is sent (#683)', { options: { userName: 'Admin' } }, async ($, on) => {
     const w = world(on, undefined, { [tlsConfigPath('Ed')]: tlsConfigText('Ed') })
-    Object.assign(w.env, { PODIUM_USER: 'Ed', PODIUM_TOKEN: 'ed-token' })
+    Object.assign(w.env, { PODIUM_USER: 'Ed' })
     await $.session.start({ cwd: CWD, surface: null, isInteractive: false })
     await w.clock.advance(1000)
     expect(w.posts[0]!.userName).toBe('Ed')
@@ -1022,14 +1022,6 @@ describe('podium-reporter end to end', () => {
     await w.clock.advance(1000)
     expect(w.posts[0]!.userName).toBe('Dana')
     expect(w.headers[0]!['X-Podium-Token']).toBeUndefined()
-  })
-
-  test('a PODIUM_TOKEN alone in the terminal is not an identity: the shared userName option applies (#683)', { options: { userName: 'Dana' } }, async ($, on) => {
-    const w = world(on)
-    Object.assign(w.env, { PODIUM_TOKEN: 'old-token' })
-    await $.session.start({ cwd: CWD, surface: null, isInteractive: false })
-    await w.clock.advance(1000)
-    expect(w.posts[0]!.userName).toBe('Dana')
   })
 
   test('when the userName option is empty the report names the person the config file was issued to (#683)', async ($, on) => {
@@ -1935,6 +1927,17 @@ describe('podium-reporter over the TLS helper (#584)', () => {
     expect(w.statuses.at(-1)).toContain('config unreadable')
     const info = await $.command.run(podium(''))
     expect(info.text).toContain('/nowhere/mine.pem')
+  })
+
+  test('PODIUM_REPORTER_CONFIG=none uses no file, even with a config in ~/.podium, and sends nothing (#930)', async ($, on) => {
+    const { w, spawned } = helperWorld(on, { files: { [CONFIG_PATH]: configText('Dana') }, node: '/usr/local/bin/node', env: { PODIUM_REPORTER_CONFIG: 'none' } })
+    await $.session.start({ cwd: CWD, surface: 'terminal', isInteractive: true })
+    await w.clock.advance(1000)
+    expect(spawned).toEqual([])
+    expect(w.fetched).toEqual([])
+    expect(w.statuses.at(-1)).toContain('reporter config off')
+    const info = await $.command.run(podium(''))
+    expect(info.text).toContain('Podium fleet console: no server address, because there is no reporter config file')
   })
 
   describe('the home folder on Windows (#834)', () => {

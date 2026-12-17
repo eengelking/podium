@@ -54,6 +54,7 @@ The feature is in [REPLAY.md](../REPLAY.md).
 - [My session's name is the folder, and background tasks, notifications and permission answers are missing](session-name-is-the-folder-and-classic-hooks-are-skipped.md): On a Team or Enterprise login Claude Code skips the mod's classic hooks; the name now comes from claude agents, the rest still does not report.
 - [The Activity section says to turn on activityFeed, but the option is on](activity-feed-says-turn-on-the-option-but-it-is-on.md): A session reads its podium-reporter options once, when it starts; run /reload-plugins in it after turning an option on.
 - [On Windows, /podium says offline with HTTP 502 when the config file names localhost](on-windows-podium-says-offline-http-502-when-the-config-names-localhost.md): A config issued for https://localhost:4318 cannot work from another machine; edit its # server: line to an address that machine reaches.
+- [A test session reports to my real Podium server](test-session-reports-to-the-real-server.md): With no config named, a reporter takes the newest file in ~/.podium; name the test server's config or set PODIUM_REPORTER_CONFIG=none.
 
 **Reporters and machines**
 

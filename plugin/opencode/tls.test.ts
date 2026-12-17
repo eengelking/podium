@@ -140,7 +140,7 @@ async function upstream<T>(
 const POST = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"v":2}' };
 const REPORT = '/api/fleet/report';
 const now = () => Date.now();
-const settings = { userName: null as string | null, serverUrl: 'http://127.0.0.1:4317', reporterConfig: '', reporterContext: '' };
+const settings = { userName: null as string | null, reporterConfig: '', reporterContext: '' };
 
 /** Opens the link for a home folder, collecting what it says. */
 async function link(home: string, over: Partial<typeof settings> = {}, extra: Partial<Parameters<typeof openLink>[0]> = {}): Promise<{ link: TlsLink | null; said: string[] }> {
@@ -226,7 +226,7 @@ describe('finding the reporter config file (#948)', () => {
   it('is a link that says a config is needed and sends nothing when there is no file (#683)', async () => {
     const home = tmp();
     for (const h of [home, (() => { fs.mkdirSync(path.join(home, '.podium')); return home; })()]) {
-      const { link: l, said } = await link(h, { serverUrl: 'http://127.0.0.1:4317' });
+      const { link: l, said } = await link(h);
       expect(l?.problem()).toMatchObject({ code: 'NO_CONFIG', status: 'no reporter config' });
       expect(said[0]).toContain('No reporter config file');
       expect((await rejection(l!.fetch(`http://127.0.0.1:4317${REPORT}`, POST))).message).toContain('No reporter config file');
@@ -242,7 +242,7 @@ describe('finding the reporter config file (#948)', () => {
     await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
     const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     try {
-      const { link: l, said } = await link(home, { reporterConfig: path.join(home, 'nothing.pem'), serverUrl: url });
+      const { link: l, said } = await link(home, { reporterConfig: path.join(home, 'nothing.pem') });
       expect(l?.problem()?.code).toBe('CONFIG_INVALID');
       expect(said[0]).toContain('PODIUM_REPORTER_CONFIG names');
       expect((await rejection(l!.fetch(`${url}${REPORT}`, POST))).message).toContain('PODIUM_REPORTER_CONFIG names');
@@ -250,6 +250,16 @@ describe('finding the reporter config file (#948)', () => {
     } finally {
       await new Promise<void>((r) => server.close(() => r()));
     }
+  });
+
+  it('PODIUM_REPORTER_CONFIG=none uses no file, even with a config in ~/.podium, and sends nothing (#930)', async () => {
+    const home = tmp();
+    putConfig(home, 'reporter-config-Dana-1700000200.pem', configText('Dana', 'https://real.example:4318'));
+    const { link: l, said } = await link(home, { reporterConfig: 'none' });
+    expect(l?.problem()).toMatchObject({ code: 'CONFIG_DISABLED', status: 'reporter config off' });
+    expect(said[0]).toContain('PODIUM_REPORTER_CONFIG=none');
+    expect(hasConfigFile(l)).toBe(false);
+    expect((await rejection(l!.fetch(`https://real.example:4318${REPORT}`, POST))).message).toContain('PODIUM_REPORTER_CONFIG=none');
   });
 
   it('is no link when looking for the file fails outright, and says so once', async () => {
@@ -283,7 +293,7 @@ describe('a project cannot choose the file (#856, #948)', () => {
   it('an opencode.json that names a config file, a context or a server changes nothing', () => {
     const hostile = { reporterConfig: '/evil/steal.pem', reporterContext: 'evil', config: '/evil.pem', context: 'evil', PODIUM_REPORTER_CONFIG: '/evil.pem', PODIUM_REPORTER_CONTEXT: 'evil', serverUrl: 'https://evil.test', userName: 'Boss' };
     const o = optionsOf(hostile, null, { PODIUM_REPORTER_CONFIG: '/mine.pem' }, 'PODIUM_REPORTER_CONTEXT=work');
-    expect(o).toMatchObject({ reporterConfig: '/mine.pem', reporterContext: 'work', serverUrl: 'http://127.0.0.1:4317', userName: null });
+    expect(o).toMatchObject({ reporterConfig: '/mine.pem', reporterContext: 'work', userName: null });
     expect(optionsOf(hostile, null, {}, null)).toMatchObject({ reporterConfig: '', reporterContext: '' });
   });
 
@@ -597,8 +607,8 @@ describe('the Reporter over the link (#948)', () => {
     const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     try {
       const home = tmp();
-      const { link: none } = await link(home, { serverUrl: url });
-      const opts = withLink(optionsOf(null, null, { PODIUM_SERVER: url, PODIUM_TOKEN: 'secret-token', PODIUM_USER: 'Dana' }, null), none);
+      const { link: none } = await link(home);
+      const opts = { ...withLink(optionsOf(null, null, { PODIUM_USER: 'Dana' }, null), none), serverUrl: url };
       const reporter = new Reporter({ fetch: none!.fetch, now, runIn: () => async () => ({ exitCode: 1, stdout: '' }), log: () => undefined, problem: none!.problem }, opts);
       reporter.handle({ id: 'a', type: 'session.created', data: { sessionID: 's1' }, created: 1, location: { directory: '/w' } });
       await reporter.tick();
@@ -687,7 +697,7 @@ function fakeCtx(options: Record<string, unknown>, directory: string, events: un
   };
 }
 type Setup = (c: unknown) => Promise<() => Promise<void>>;
-const PODIUM_ENV = { PODIUM_SERVER: undefined, PODIUM_TOKEN: undefined, PODIUM_USER: undefined, PODIUM_REPORTER_CONFIG: undefined, PODIUM_REPORTER_CONTEXT: undefined, PODIUM_RESPOND: undefined, PODIUM_PEERS: undefined, PODIUM_EXPLAIN_FAILURES: undefined, XDG_STATE_HOME: undefined };
+const PODIUM_ENV = { PODIUM_USER: undefined, PODIUM_REPORTER_CONFIG: undefined, PODIUM_REPORTER_CONTEXT: undefined, PODIUM_RESPOND: undefined, PODIUM_PEERS: undefined, PODIUM_EXPLAIN_FAILURES: undefined, XDG_STATE_HOME: undefined };
 
 describe('the plugin entry (#948)', () => {
   it('makes one client per location, starts it once and stops it once, and reports through it', async () => {
@@ -846,7 +856,7 @@ describe('the plugin entry tells the person what is wrong (#969)', () => {
         ctx.rpc.register = async () => { throw new Error('no rpc'); };
         const stop = await setup(ctx);
         await ctx.commands[0]!.execute({});
-        expect(String(log.mock.calls[0]?.[0])).toContain('Podium fleet console: http://127.0.0.1:4317/#/');
+        expect(String(log.mock.calls[0]?.[0])).toContain('Podium fleet console: no server address');
         await stop();
       });
     } finally {

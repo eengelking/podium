@@ -146,7 +146,6 @@ const STEP_TEXT_MAX = 8000;
 type Engine = EngineInterface;
 
 interface Options {
-  serverUrl: string;
   flushIntervalMs: number;
   heartbeatMs: number;
   sessionName: string;
@@ -266,7 +265,6 @@ export function readOptions(o: Record<string, unknown>): Options {
   const s = (v: unknown, d: string) => (typeof v === 'string' ? v : d);
   const n = (v: unknown, d: number, min: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(min, v) : d);
   return {
-    serverUrl: s(o.serverUrl, 'http://127.0.0.1:4317') || 'http://127.0.0.1:4317',
     flushIntervalMs: n(o.flushIntervalMs, 1000, 200),
     heartbeatMs: n(o.heartbeatMs, 5000, 1000),
     sessionName: s(o.sessionName, ''),
@@ -1051,7 +1049,7 @@ async function attempt<T>(fn: () => Promise<T>, fallback: T): Promise<T> {
 // ---- responding: talking to the server (#206) -------------------------------------------------
 
 function serverBase(): string {
-  return trimTrailingSlashes(link?.serverUrl ?? opts.serverUrl);
+  return trimTrailingSlashes(link?.serverUrl ?? '');
 }
 
 /** The shared answering client over this hook's own fetch (Esc aborts a hook's fetches, so each call brings its own) and clock. */
@@ -1839,7 +1837,7 @@ function answerRequest($: Engine, answer: 'allow' | 'decline' | 'deliver', arg: 
 /**
  * The identity this session reports as (#226): the one it already holds (a reload re-runs register with the
  * options as they are now, which may be someone else's), else this terminal's PODIUM_USER, else the shared
- * options. Held for the rest of the session once it has a name. A PODIUM_TOKEN is not read (#683).
+ * options. Held for the rest of the session once it has a name.
  */
 async function takeIdentity($: Engine): Promise<Identity> {
   nameSource = '';
@@ -1908,10 +1906,10 @@ async function start($: Engine, e: { cwd: string; surface: string | null }): Pro
       if (found?.contextProblem) record($, 'tls', new Error(found.contextProblem.text));
       linkContext = { name: found?.found?.context ?? null, problem: found?.contextProblem?.text ?? null };
       if (found) linkHome = { home: found.env.home, from: found.env.homeFrom, note: found.homeNote };
-      if (found?.problem) link = unusableLink(found.env.config ?? '', opts.serverUrl, found.problem);
+      if (found?.problem) link = unusableLink(found.env.config ?? '', '', found.problem);
       else if (found?.found) link = await startLink($ as never, found.found, found.env, { sessionName: who.userName.trim(), nameSource, nameIsSetting, now: nowMs, log: (line) => void remember('tls', line) });
       // No config file: nothing goes out over plain HTTP any more (#683), and the link says why.
-      else link = unusableLink(found?.env.config ?? '', opts.serverUrl, NO_CONFIG_PROBLEM);
+      else link = unusableLink(found?.env.config ?? '', '', NO_CONFIG_PROBLEM);
     })().finally(() => {
       linking = null;
     });
@@ -1924,7 +1922,7 @@ async function start($: Engine, e: { cwd: string; surface: string | null }): Pro
   const nightly = rt ? rt.nightly : build ? await findNightly($) : null;
   const transport =
     rt?.transport ??
-    new Transport(fetch, { serverUrl: link?.serverUrl ?? opts.serverUrl, heartbeatMs: opts.heartbeatMs, version: VERSION, build, nightly }, (line) => remember('transport', line));
+    new Transport(fetch, { serverUrl: link?.serverUrl ?? '', heartbeatMs: opts.heartbeatMs, version: VERSION, build, nightly }, (line) => remember('transport', line));
   const offlineDir = sharedPodiumDir((await readHome($)).home);
   rt = {
     state,
@@ -2128,9 +2126,9 @@ async function podiumCommand($: Engine, args: string): Promise<string> {
     .map(([k, s]) => `${k} ${(s.totalMs / s.calls).toFixed(2)} ms avg, ${s.maxMs.toFixed(2)} max`)
     .slice(0, 8);
   return [
-    `Podium fleet console: ${serverBase()}/#/`,
+    serverBase() ? `Podium fleet console: ${serverBase()}/#/` : 'Podium fleet console: no server address, because there is no reporter config file',
     link ? `TLS: ${link.problem()?.text ?? `connected over HTTPS with the certificate in ${link.configPath}`}` : '',
-    link && linkContext.name ? `Context: ${linkContext.name} (${link.serverUrl}). Switch it for the next session with /podium context use <name>.` : '',
+    link && linkContext.name ? `Context: ${linkContext.name}${link.serverUrl ? ` (${link.serverUrl})` : ''}. Switch it for the next session with /podium context use <name>.` : '',
     linkContext.problem ? `Context problem: ${linkContext.problem}` : '',
     linkHome.home ? `Home folder: ${linkHome.home} (from ${linkHome.from})` : linkHome.note ? `Home folder: ${linkHome.note}` : '',
     `Connection: ${t.online === null ? 'not tried yet' : t.online ? 'online' : 'offline, retrying'}${t.liveSessions !== null ? ` (${t.liveSessions} live sessions)` : ''}`,

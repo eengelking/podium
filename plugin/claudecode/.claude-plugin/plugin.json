@@ -10,12 +10,6 @@
     "name": "Ed Engelking"
   },
   "userConfig": {
-    "serverUrl": {
-      "type": "string",
-      "title": "Podium server URL",
-      "description": "Not used to connect: a reporter connects to the address in its reporter config file (Admin > People makes one; put it in ~/.podium/). With no config file nothing is sent.",
-      "default": "http://127.0.0.1:4317"
-    },
     "userName": {
       "type": "string",
       "title": "Your name in Podium",

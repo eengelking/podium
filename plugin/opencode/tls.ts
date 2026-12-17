@@ -44,8 +44,8 @@ export interface TlsLink {
 }
 
 export interface LinkInputs {
-  /** The trusted settings (`optionsOf`): the name the session reports as, the configured server, and which file or context to use. */
-  options: { userName: string | null; serverUrl: string; reporterConfig: string; reporterContext: string };
+  /** The trusted settings (`optionsOf`): the name the session reports as, and which file or context to use. */
+  options: { userName: string | null; reporterConfig: string; reporterContext: string };
   env: Env;
   home: string;
   now: () => number;
@@ -123,12 +123,12 @@ export async function openLink(i: LinkInputs): Promise<TlsLink | null> {
   if (found.problem) {
     // A file that PODIUM_REPORTER_CONFIG names and that cannot be used: nothing is sent.
     say(found.problem);
-    return stoodIn(i.options.serverUrl, '', found.env.config ?? '', null, found.problem);
+    return stoodIn('', '', found.env.config ?? '', null, found.problem);
   }
   // No file: nothing goes out over plain HTTP any more (#683), and the link says what is missing.
   if (!found.found) {
     say(NO_CONFIG_PROBLEM);
-    return stoodIn(i.options.serverUrl, '', found.env.config ?? '', null, NO_CONFIG_PROBLEM);
+    return stoodIn('', '', found.env.config ?? '', null, NO_CONFIG_PROBLEM);
   }
   return makeLink(i, found.found, say);
 }

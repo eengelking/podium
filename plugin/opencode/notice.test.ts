@@ -11,7 +11,7 @@ const ev = (type: string, data: Record<string, unknown>, created: number): BusEv
 
 function reporter(reply: { status: number; text: string }, log: (l: string) => void = () => undefined) {
   const fetch: FetchLike = async () => ({ status: reply.status, ok: reply.status >= 200 && reply.status < 300, text: reply.text });
-  return new Reporter({ fetch, now: () => 5000, runIn: () => async () => ({ exitCode: 1, stdout: '' }), log }, { ...optionsOf({}, null, { PODIUM_SERVER: 'http://podium.test:4317/' }, null), idleMs: 600_000 });
+  return new Reporter({ fetch, now: () => 5000, runIn: () => async () => ({ exitCode: 1, stdout: '' }), log }, { ...optionsOf({}, null, {}), serverUrl: 'http://podium.test:4317/', idleMs: 600_000 });
 }
 
 const sign = { signIn: { configPath: null }, signedIn: true, context: null };
@@ -173,6 +173,13 @@ describe('podiumText: sign-in, messaging, context and the commands (#987)', () =
     const base = reporter({ status: 200, text: '{}' }).summary();
     const t = podiumText(base, { serverUrl: 'https://p.test:4318/', home: '/h', tls: null, version: '1', ...sign, context: 'work' });
     expect(t).toContain('Context: work (https://p.test:4318). Switch it for the next session with /podium context use <name>.');
+  });
+  it('says there is no server address, and leaves it out of the context line, when no config file was found (#930)', () => {
+    const base = reporter({ status: 200, text: '{}' }).summary();
+    const t = podiumText(base, { serverUrl: '', home: '/h', tls: null, version: '1', ...sign, context: 'work' });
+    expect(t).toContain('Podium fleet console: no server address, because there is no reporter config file');
+    expect(t).toContain('Context: work. Switch it for the next session');
+    expect(t).not.toContain('()');
   });
   it('gives the reason messaging is off, the first that holds, and says on when nothing stops it', () => {
     expect(messagingOffReason({ ...on, option: false }, true)).toContain('PODIUM_PEERS is off');

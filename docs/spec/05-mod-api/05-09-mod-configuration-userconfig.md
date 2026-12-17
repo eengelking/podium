@@ -12,7 +12,6 @@ Declare the options in `plugin.json`. The syntax is checked with `claude plugin 
 
 | Option | Type | Default | Meaning |
 |---|---|---|---|
-| `serverUrl` | string | `http://127.0.0.1:4317` | Not used to connect (#683): the address in the reporter config file is. There is no `token` option: it was removed in 1.8, and a reporter sends no `X-Podium-Token` ([DEPRECATIONS](../../DEPRECATIONS.md#reporter-tokens-over-plain-http)). The admin secret is for the default Admin and is not a reporter credential. |
 | `userName` | string | empty | The person's name as the server owner entered it (see below). |
 | `flushIntervalMs` | number | `1000` | Minimum time between reports while something changes. A report over 32 KB that only counted waits longer, up to `heartbeatMs` ([6.7](../06-reporter-protocol/06-07-reporting-cadence.md)). |
 | `heartbeatMs` | number | `5000` | Report at least this often even when nothing changed. |
@@ -119,7 +118,7 @@ A boolean option holds `true` or `false`. A value of another type, such as the t
   1. the terminal's `PODIUM_USER` environment variable;
   2. the `userName` option.
 - A session with no name holds nothing, so a name set later still applies, and a session that stays unnamed reports
-  as the person its reporter config file was issued to. A `token` option or a `PODIUM_TOKEN` variable is not read.
+  as the person its reporter config file was issued to.
 - To change who a running session reports as, start a new session.
 - A session that belongs to someone else is still refused ([7.7](../07-server/07-07-hardening.md)).
 
@@ -152,7 +151,9 @@ A person has one live certificate, so a person with several machines copies the 
   it does not know.
 - **Where it is found.** In this order (#606):
   1. `PODIUM_REPORTER_CONFIG`, if set, names the file. It is a plain environment variable read with `$.env.get`, not a
-     `userConfig` option.
+     `userConfig` option. The value `none` means no file at all (#930): nothing in `~/.podium/` is read, the
+     reporter sends nothing, and the status line says `reporter config off`. A named file is the only one tried, and one
+     that cannot be used never falls through to the steps below.
   2. The context `PODIUM_REPORTER_CONTEXT` names, if that is set, else the current context in
      `~/.podium/contexts.json` (see *Contexts* below).
   3. The newest `reporter-config-*.pem` in `~/.podium/`, by the epoch its name carries (`<epoch>` in
@@ -165,7 +166,7 @@ A person has one live certificate, so a person with several machines copies the 
   `~/.podium/` is also `podiumctl`'s home, and the names do not collide.
 - **No file.** The reporter sends nothing and says it needs a config (status `no reporter config`, #683): there is no token and no plain
   HTTP to fall back to.
-- **With a file.** `serverUrl` is the address in the file. The reporter never sends a credential over `http://`
+- **With a file.** The server is the address in the file. The reporter never sends a credential over `http://`
   when the URL was `https://`, and never falls back to HTTP unasked.
 - **Permissions.** The file holds a private key. The reporter refuses, or tightens, a file that is group- or
   world-readable, as `ssh` does, and the box that shows the file says `chmod 600`.

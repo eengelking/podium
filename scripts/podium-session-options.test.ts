@@ -25,7 +25,7 @@ describe("podium-session-options", () => {
   it("reads the manifest of the real mod", () => {
     const real = JSON.parse(readFileSync(path.join(__dirname, "../plugin/claudecode/.claude-plugin/plugin.json"), "utf8"));
     const out = buildOptions(real, []);
-    for (const k of ["respond", "peers", "activityFeed", "activityOutput", "fileDiff", "fileDiffPreload", "fullPrompts", "sessionRecording", "explainFailures", "userName", "serverUrl"]) expect(k in out).toBe(true);
+    for (const k of ["respond", "peers", "activityFeed", "activityOutput", "fileDiff", "fileDiffPreload", "fullPrompts", "sessionRecording", "explainFailures", "userName"]) expect(k in out).toBe(true);
   });
 
   it("finds the sessions that carry option fields", () => {
