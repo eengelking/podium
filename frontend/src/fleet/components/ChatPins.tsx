@@ -3,7 +3,7 @@
 // list reads again when the console's content-free `chat` signal moves (`rev`), so a pin or an unpin by anyone shows without a refresh. A message's text is only ever a
 // text node.
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { onDay, type ChatApi, type PinItem, type PinMark, type PinMemoryInfo, type PinMemoryState, type UnpinChoice, type UnpinOutcome } from "../chatData";
+import { onDay, repliesWord, type ChatApi, type PinItem, type PinMark, type PinMemoryInfo, type PinMemoryState, type UnpinChoice, type UnpinOutcome } from "../chatData";
 import { PinChooseDialog, UnpinDialog, asksForProject, unpinAsks } from "./PinMemoryDialogs";
 import { RespondError } from "../respondApi";
 import { ChPin, NOT_YOUR_PIN, type PinChoice } from "./ChatMenu";
@@ -90,10 +90,17 @@ export function PinBy({ pin }: { pin: PinMark }) {
   );
 }
 
-/** The meta line of a pinned row: its author, who pinned it and when. */
+/** How many replies a pinned message has (#1608): a pinned root with replies is a pinned thread. */
+function repliesOf(v: unknown): number {
+  const n = v && typeof v === "object" ? (v as { replyCount?: unknown }).replyCount : 0;
+  return typeof n === "number" && n > 0 ? n : 0;
+}
+
+/** The meta line of a pinned row: its author, who pinned it and when, and how many replies a pinned thread has. */
 const metaOf = (it: PinItem<unknown>): string => {
   const d = pinnedOf(it.message);
-  return `${d ? d.author : "Message no longer here"}, pinned by ${it.pinnedBy.name}, ${onDay(it.pinnedAt)}`;
+  const n = repliesOf(it.message);
+  return `${d ? d.author : "Message no longer here"}, pinned by ${it.pinnedBy.name}, ${onDay(it.pinnedAt)}${n ? `, ${repliesWord(n)}` : ""}`;
 };
 
 /** The first line of a pinned message's text, for a row that ellipsizes it; the whole text is its title. */
@@ -275,12 +282,24 @@ function UnpinButton(p: { it: PinItem<unknown>; me: PinViewer; busy: boolean; on
 }
 
 /** The text of a pinned row: the first line, the whole text as its title. A message that is gone says so. */
-function RowText({ it }: { it: PinItem<unknown> }) {
+function RowText({ it, onThread }: { it: PinItem<unknown>; onThread?: ((id: string) => void) | undefined }) {
   const d = pinnedOf(it.message);
-  return (
+  const thread = repliesOf(it.message) > 0;
+  const text = (
+    <bdi>
+      {thread ? "Thread: " : ""}
+      {d ? firstLine(d.text) || "(no text)" : "This message is no longer here."}
+    </bdi>
+  );
+  // A pinned thread opens its thread when clicked (#1608, A9): its title is the control.
+  return thread && onThread ? (
     <b title={d?.text}>
-      <bdi>{d ? firstLine(d.text) || "(no text)" : "This message is no longer here."}</bdi>
+      <button type="button" className="pn-open" data-testid="chat-pin-open-thread" aria-label={`Open the thread: ${d ? firstLine(d.text) || "(no text)" : "message"}`} onClick={() => onThread(it.messageId)}>
+        {text}
+      </button>
     </b>
+  ) : (
+    <b title={d?.text}>{text}</b>
   );
 }
 
@@ -288,7 +307,7 @@ function RowText({ it }: { it: PinItem<unknown> }) {
  * The strip at the top of a conversation (#1036, D3): its three newest pins, newest first, with how many there are and Show all, which opens the Pinned view of the right panel. A
  * conversation with no pin has no strip.
  */
-export function ChatPinStrip(p: { label: string; items: PinItem<unknown>[]; total: number; me: PinViewer; busy: string | null; controls: string; onUnpin: (id: string) => void; onBlocked: (why: string) => void; onShowAll: () => void }) {
+export function ChatPinStrip(p: { onThread?: ((id: string) => void) | undefined; label: string; items: PinItem<unknown>[]; total: number; me: PinViewer; busy: string | null; controls: string; onUnpin: (id: string) => void; onBlocked: (why: string) => void; onShowAll: () => void }) {
   if (p.total === 0 || p.items.length === 0) return null;
   return (
     <div className="pn-strip" role="region" aria-label={`Pinned in ${p.label}`} data-testid="chat-pin-strip">
@@ -309,7 +328,7 @@ export function ChatPinStrip(p: { label: string; items: PinItem<unknown>[]; tota
         {p.items.map((it) => (
           <li key={it.messageId} className="pn-it" data-testid="chat-pin-row">
             <span className="t">
-              <RowText it={it} />
+              <RowText it={it} onThread={p.onThread} />
               <span>
                 {metaOf(it)} <PinMemoryChip state={it.memory} project={it.project} people={it.people} row />
               </span>
@@ -326,7 +345,7 @@ export function ChatPinStrip(p: { label: string; items: PinItem<unknown>[]; tota
  * The Pinned view of the right panel (#1036, Q11, Q14, A15): every pin of the conversation, newest first, paged by the server. The footer is the Files, Plan and left-list footer (PageNav,
  * compact) with Rows per page on its own row. An empty list has no footer, and a list that fits in the smallest page shows its count only.
  */
-export function ChatPinnedView(p: { api: ChatApi; place: PinPlace; rev: number; me: PinViewer; busy: string | null; onUnpin: (id: string) => void; onBlocked: (why: string) => void }) {
+export function ChatPinnedView(p: { onThread?: (id: string) => void; api: ChatApi; place: PinPlace; rev: number; me: PinViewer; busy: string | null; onUnpin: (id: string) => void; onBlocked: (why: string) => void }) {
   const [at, setAt] = useState(0);
   const [size, setSize] = useState<number>(PIN_SIZE_DEFAULT);
   const sizeId = useId();
@@ -355,7 +374,7 @@ export function ChatPinnedView(p: { api: ChatApi; place: PinPlace; rev: number; 
             {items.map((it) => (
               <li key={it.messageId} className="ch-mem-row" data-testid="chat-pinned-row">
                 <span className="ch-mem-t pn-row">
-                  <RowText it={it} />
+                  <RowText it={it} onThread={p.onThread} />
                   <span>
                     {metaOf(it)} <PinMemoryChip state={it.memory} project={it.project} people={it.people} row />
                   </span>

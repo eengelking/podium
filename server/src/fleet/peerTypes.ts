@@ -332,6 +332,8 @@ export interface MessageRow {
   editedAt: number | null;
   /** When its author deleted it (#1269); null for a message that stands. A deleted message stays as a tombstone: its text is '', its place, sender, target and `authorId` are kept. */
   deletedAt: number | null;
+  /** The id of the root message this one replies to in a thread (#1608), or null for a message of the main conversation. The rows one message to two agents is stored as all carry the same value. */
+  threadOf: string | null;
 }
 
 /** What a person's edit of their own direct message says (#1269): who, the new text and when. Named, so a store interface that takes it is not itself a row of content. */
@@ -355,6 +357,20 @@ export interface MessagePage {
   older: string | null;
 }
 
+/** How many replies a root has and when the newest was written (#1608). */
+interface ReplyCount {
+  count: number;
+  lastAt: number;
+}
+
+/** The reply counts of some roots by root id; a root with no reply is absent (#1608). */
+export type ReplyCounts = Record<string, ReplyCount>;
+
+/** One page of the replies of one root of a conversation, oldest first within the page (#1608). `total` is every stored row that replies to the root. */
+export interface MessageThreadPage extends MessagePage {
+  total: number;
+}
+
 /** What the person writes in the Chat page to one of their agents (#1034). */
 export interface PersonMessageInput {
   /** The `people.id` of the agent's owner, the person writing (#1284). */
@@ -370,6 +386,8 @@ export interface PersonMessageInput {
   state?: 'queued';
   /** The `people.id` of the person writing (#1269), kept with the message so only they can change it. Absent keeps none, and nobody can change the message. */
   authorId?: number | null;
+  /** The id of the root this message replies to in a thread (#1608); the server has checked it. Absent or null is a message of the main conversation. Each row of a message to two agents is written with the same value. */
+  threadOf?: string | null;
 }
 
 /** What a person writes to another person's agent (#1034). It is held for the agent's owner unless the owner has opened a link to the person. */
@@ -383,6 +401,8 @@ export interface AcrossInput {
   text: string;
   /** The `people.id` of the person writing (#1269), kept with the message so only they can change it. Absent keeps none, and nobody can change the message. */
   authorId?: number | null;
+  /** The id of the root this message replies to in a thread (#1608); the server has checked it. Absent or null is a message of the main conversation. Each row of a message to two agents is written with the same value. */
+  threadOf?: string | null;
 }
 
 /** What podium_send answers when a message was taken. `paused` says the link is paused, so it waits for a resume too. */
@@ -530,6 +550,10 @@ export interface PeerMessagesApi {
   sendFromPerson(input: PersonMessageInput): MessageRow | Refusal;
   /** One page of the owner's conversation, the newest page first; `before` is the `older` of the page after it. A cursor that was not given out throws. */
   page(ownerId: number, a: string, b: string, opts: { before?: string | null; limit: number }): MessagePage;
+  /** The replies of one root of the owner's conversation (#1608), with the cursor of `page`; `page` never returns a reply. An empty page for a pair the owner does not own. */
+  threadPage(ownerId: number, a: string, b: string, root: string, opts: { before?: string | null; limit: number }): MessageThreadPage;
+  /** Each of these roots of the owner's conversation that has a reply, with its count and the time of its newest (#1608); empty for a pair the owner does not own. */
+  replyCounts(ownerId: number, a: string, b: string, roots: string[]): ReplyCounts;
   /**
    * A person writes to an agent of another person (#1034). Stored `approval` with a request for the agent's owner when no link is open, `ready` when one
    * is, and refused when the link was removed or is paused, when a message from this person already waits for the owner, or when the person already has

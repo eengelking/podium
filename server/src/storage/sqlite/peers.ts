@@ -58,7 +58,7 @@ export function peerStoreOver(db: DatabaseSync, lock: AsyncLock, opts: PeerStore
     rights: bound(svc.rights, lock, ['effective', 'rightsOf', 'defaults', 'limits', 'setRight', 'pauseLink', 'pauseReporter', 'personLink', 'propose', 'requestAccess', 'openRequests']),
     messages: {
       live: (sessionId) => svc.messages.live(sessionId),
-      ...bound(svc.messages, lock, ['list', 'message', 'send', 'result', 'conversations', 'conversation', 'conversationOf', 'conversationPairs', 'conversationCounts', 'sendFromPerson', 'sendAcross', 'page', 'editMessage', 'deleteMessage', 'deleteConversation', 'ownerConversations', 'hideConversation', 'showConversation', 'purgeHidden', 'notice']),
+      ...bound(svc.messages, lock, ['list', 'message', 'send', 'result', 'conversations', 'conversation', 'conversationOf', 'conversationPairs', 'conversationCounts', 'sendFromPerson', 'sendAcross', 'page', 'threadPage', 'replyCounts', 'editMessage', 'deleteMessage', 'deleteConversation', 'ownerConversations', 'hideConversation', 'showConversation', 'purgeHidden', 'notice']),
     },
     note: (sessionId, reporterKey, owner, ownerId, report) => step(() => svc.note(sessionId, reporterKey, owner, ownerId, report)),
     replyFor: (sessionId, allowed) => step(() => svc.replyFor(sessionId, allowed)),

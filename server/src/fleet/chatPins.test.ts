@@ -530,10 +530,10 @@ describe('a pin makes a memory (#1515)', () => {
     const w = await world();
     const ed: ChatViewer = { name: 'Ed', actor: 'Ed', admin: false, personId: w.ed.person.id };
     const place = { kind: 'own', thread: `group:${w.ed.person.id}` } as unknown as PinPlace<unknown>;
-    const out = await w.fleet.chat.pins.memoryService!.made(ed, place, 'm-1', { deleted: false, text: `the key is ${KEY}`, authorSession: null }, {});
+    const out = await w.fleet.chat.pins.memoryService!.made(ed, place, 'm-1', { deleted: false, text: `the key is ${KEY}`, authorSession: null, threadOf: null }, {});
     expect(out).toMatchObject({ ok: false, status: 422, reason: 'secret-found' });
     expect(JSON.stringify(out)).not.toContain(KEY);
-    expect(await w.fleet.chat.pins.memoryService!.made(ed, place, 'm-2', { deleted: false, text: '  \n ', authorSession: null }, {})).toMatchObject({ reason: 'empty' });
+    expect(await w.fleet.chat.pins.memoryService!.made(ed, place, 'm-2', { deleted: false, text: '  \n ', authorSession: null, threadOf: null }, {})).toMatchObject({ reason: 'empty' });
     expect(await memories(w.b.ed)).toEqual([]);
   });
 

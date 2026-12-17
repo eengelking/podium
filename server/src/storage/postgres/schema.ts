@@ -1367,6 +1367,22 @@ CREATE TABLE brain_import_asks (
 ALTER TABLE brain_log ADD COLUMN query_text TXT;
 `),
   },
+  {
+    version: 66,
+    // Threads (#1608): `thread_of`, the id of the root a reply belongs to, NULL for every row that exists, in the five message tables, with an index for the replies of one root. See SQLite migration 91.
+    sql: typed(`
+ALTER TABLE public_messages ADD COLUMN thread_of TXT;
+CREATE INDEX public_messages_thread ON public_messages(thread_of, created_at, seq);
+ALTER TABLE group_messages ADD COLUMN thread_of TXT;
+CREATE INDEX group_messages_thread ON group_messages(thread_of, created_at, seq);
+ALTER TABLE gchannel_messages ADD COLUMN thread_of TXT;
+CREATE INDEX gchannel_messages_thread ON gchannel_messages(thread_of, created_at, seq);
+ALTER TABLE conversation_messages ADD COLUMN thread_of TXT;
+CREATE INDEX conversation_messages_thread ON conversation_messages(thread_of, created_at, seq);
+ALTER TABLE peer_messages ADD COLUMN thread_of TXT;
+CREATE INDEX peer_messages_thread ON peer_messages(thread_of, sent_at, seq);
+`),
+  },
 ];
 
 export const ACTIVITY_STEPS: Step[] = [

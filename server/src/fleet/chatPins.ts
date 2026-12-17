@@ -9,6 +9,7 @@ import type { DecidedRequest } from '../storage/brainRows.js';
 import type { ChatPin, ChatPinLink, ChatPinNotice, ChatPinNoticeInput, ChatPinsApi } from '../storage/types.js';
 import type { AdminReads, ReadSubject } from './chatAdminReads.js';
 import type { ChatCore } from './chatCore.js';
+import { replyNotPinnable } from './chatThreads.js';
 import { fail, noConversation, type ChatScope, type ChatViewer, type Fail } from './chatTypes.js';
 
 /** The longest id a pin route may name; a message id is far shorter. */
@@ -82,6 +83,8 @@ export interface PinMessage {
   deleted: boolean;
   text: string;
   authorSession: string | null;
+  /** The root this message replies to in a thread (#1608), or null for a message of the main chat. A reply is not pinned on its own: its thread is pinned by its root. */
+  threadOf: string | null;
 }
 
 /** What an unpin did to the memory of the pin (#1515): kept, deleted (to the trash), asked the maintainers to remove, or the request it waited on withdrawn. */
@@ -223,6 +226,7 @@ export class ChatPins {
     const m = messageId.length <= MAX_ID ? await place.message(messageId) : null;
     if (!m) return fail(404, 'There is no such message in this conversation.', 'not-found');
     if (m.deleted) return fail(409, 'This message has been deleted, so it cannot be pinned.', 'deleted');
+    if (m.threadOf !== null) return replyNotPinnable();
     const there = await this.store.get(messageId);
     if (there) return { ok: true, pinned: false, pin: viewOf(there, await this.projectNames([there])) };
     const made = this.memories ? await this.memories.made(viewer, place, messageId, m, body) : null;

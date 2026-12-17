@@ -75,6 +75,12 @@ export const ChMsg = () => (
     <path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z" />
   </Ic>
 );
+/** A speech bubble with a tail on the lower left, for Open thread and the reply count (the board's `I.thread`). */
+export const ChThread = () => (
+  <Ic>
+    <path d="M2.5 3h11v7.5H7.5L4.5 13v-2.5h-2z" />
+  </Ic>
+);
 export const ChTrash = () => (
   <Ic>
     <path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5" />

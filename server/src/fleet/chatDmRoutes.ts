@@ -53,6 +53,20 @@ export function mountChatDmRoutes(browser: Router, d: ChatBrowserDeps): void {
     res.json(out);
   }));
 
+  /**
+   * The replies of one message of a Direct Message, the thread (#1608): `?before=&limit=` as the messages route takes them. `{ ok, thread, root, messages, older, total, adminReads }`. Exactly as visible as the messages
+   * route: the conversation's owner and the person who wrote read it, and an Admin who is not one of them reads it recorded before it is answered and told to its people.
+   */
+  browser.get('/chat/dm/:a/:b/messages/:id/thread', chatHandler(async (req, res) => {
+    const v = await d.viewer(req, res);
+    if (!v) return;
+    const page = pageOf(req, res);
+    if (!page) return;
+    const out = await direct().replies(v, req.params.a!, req.params.b!, req.params.id!, page);
+    if ('status' in out) return void d.refuse(req, res, out);
+    res.json(out);
+  }));
+
   /** An Admin's open conversation pings this every 15 seconds so its people keep seeing that it is being read. Answers only `ok`. */
   browser.post('/chat/dm/:a/:b/reading', chatHandler(async (req, res) => {
     const v = await d.viewer(req, res);

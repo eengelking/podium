@@ -441,7 +441,7 @@ describe('what an agent reads of an edited or a deleted message (#1269)', () => 
     expect(by(called)).not.toHaveProperty('deleted');
     expect(by(plain)).toMatchObject({ text: 'plain v2', editedAt: expect.any(Number) });
     const tomb = by(gone);
-    expect(Object.keys(tomb).sort()).toEqual(['authorKind', 'authorName', 'createdAt', 'deleted', 'deletedAt', 'id', 'replyTo']);
+    expect(Object.keys(tomb).sort()).toEqual(['authorKind', 'authorName', 'createdAt', 'deleted', 'deletedAt', 'id', 'replyTo', 'threadOf']);
     expect(tomb).toMatchObject({ id: gone, authorKind: 'person', authorName: 'Ed', replyTo: null, deleted: true, deletedAt: expect.any(Number) });
     expect(JSON.stringify(res.body)).not.toMatch(/plain v1|plain to delete/);
   });

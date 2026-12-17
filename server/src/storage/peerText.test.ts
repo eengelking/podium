@@ -55,6 +55,18 @@ describe('roundTripsUsed', () => {
   });
 });
 
+describe('shownCount and threads (#1608)', () => {
+  const m = (text: string, sentAt: number, threadOf: string | null) => ({ author: 'person' as const, text, sentAt, toSession: 'a', fromName: 'Ed', threadOf });
+  it('counts the messages of the main conversation only, so a reply is not one of them', () => {
+    expect(shownCount([m('root', 0, null), m('reply', 10_000, 'dlv_root'), m('reply too', 20_000, 'dlv_root'), m('root two', 30_000, null)])).toBe(2);
+    expect(shownCount([m('only a reply', 0, 'dlv_root')])).toBe(0);
+  });
+  it('leaves a reply out of the merge of the rows around it', () => {
+    const to = (toSession: string, text: string, sentAt: number, threadOf: string | null) => ({ ...m(text, sentAt, threadOf), toSession });
+    expect(shownCount([to('a', 'hi', 0, null), to('b', 'hi', 1, 'dlv_root'), to('c', 'hi', 2, null)])).toBe(1);
+  });
+});
+
 describe('shownCount', () => {
   const m = (author: 'agent' | 'person', text: string, sentAt: number, toSession: string, fromName = 'Ed') => ({ author, text, sentAt, toSession, fromName });
   it('counts a person message stored once per agent as one, the way the thread shows it', () => {

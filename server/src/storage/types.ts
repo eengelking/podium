@@ -1,7 +1,7 @@
 // The async storage interfaces (#313). Every method of the stores keeps its name, arguments and result, and returns a Promise.
 // Each interface is written out here and imports nothing from an adapter, so another database implements this file alone; an
 // adapter proves it does by being typed against these interfaces, and a signature that drifts is a compile error there.
-import type { AcrossInput, Actor, LinkPauser, PersonLinkOp, AccessOutcome, AnswerOutcome, ConversationSummary, EffectiveRight, LiveOrchestrator, MachineName, MessagePage, MessageRow, MessageTrail, PeerChange, PeerMessageEdit, OwnerConversation, OwnerDefaults, PersonMessageInput, PeerListResult, PeerReporterLookup, PeerRequestRow, Refusal, RightRow, RightsTrail, SendOutcome } from '../fleet/peerTypes.js';
+import type { AcrossInput, Actor, LinkPauser, PersonLinkOp, AccessOutcome, AnswerOutcome, ConversationSummary, EffectiveRight, LiveOrchestrator, MachineName, MessagePage, MessageRow, MessageThreadPage, ReplyCounts, MessageTrail, PeerChange, PeerMessageEdit, OwnerConversation, OwnerDefaults, PersonMessageInput, PeerListResult, PeerReporterLookup, PeerRequestRow, Refusal, RightRow, RightsTrail, SendOutcome } from '../fleet/peerTypes.js';
 import type { ModelPricesView, PeerAnswer, PeerLevel, PeerResult, RecordingAdminRow, RecordingBatch, RecordingGrant, RecordingLoopInfo, RecordingRow, RecordingSettings, RecordingState, RecordingView, Report, WallSettingsView } from '../fleet/protocol.js';
 import type { ActivityEntryView } from '../fleet/activity.js';
 import type { ActivityHistoryNote, ActivityHistoryPreview, ActivityHistorySettings, LastPurge, StoredActivityList, StoredDeleteBody, StoredDeleteResult, StoredFilter, StoredTotals } from '../fleet/activityHistoryTypes.js';
@@ -395,6 +395,10 @@ export interface PeerStoreApi {
     sendAcross(input: AcrossInput): Promise<MessageRow | Refusal>;
     /** One page of the owner's conversation, the newest page first. `before` is the `older` of the page after it; a page back starts strictly before it, so a deleted row cannot break it. Throws for a cursor the server did not give out. */
     page(ownerId: number, a: string, b: string, opts: { before?: string | null; limit: number }): Promise<MessagePage>;
+    /** The replies of one root of the owner's conversation (#1608), as `ChannelStoreApi.threadPage` answers for a channel, with the owner check `page` makes (an empty page for a pair the owner does not own); `page` never returns a reply. */
+    threadPage(ownerId: number, a: string, b: string, root: string, opts: { before?: string | null; limit: number }): Promise<MessageThreadPage>;
+    /** Each of these roots of the owner's conversation that has a reply, with its count and the time of its newest (#1608); an empty answer for a pair the owner does not own. */
+    replyCounts(ownerId: number, a: string, b: string, roots: string[]): Promise<ReplyCounts>;
     /** The author changes the text of one of their own direct messages and of the rows it is merged with (#1269). See `PeerMessagesApi.editMessage`; one step, so a delivery cannot split it. */
     editMessage(id: string, x: PeerMessageEdit): Promise<PeerChange>;
     /** The author deletes one of their own direct messages and the rows it is merged with (#1269): each stays as a tombstone, and one that was not yet handed over ends `dropped` (why `deleted`). See `PeerMessagesApi.deleteMessage`. */
@@ -483,6 +487,8 @@ export interface ChannelMessage {
   project: string | null;
   milestone: string | null;
   replyTo: string | null;
+  /** The id of the root message this one replies to in a thread (#1608), or null for a message of the main chat. One level only: a root has none. Unrelated to `replyTo`, which quotes another message. */
+  threadOf: string | null;
   mentions: ChannelMention[];
   /** The id of the person who wrote it (`people.id`, never reused), or null for a message an agent or a reporter wrote, for a person's message stored before ids were kept that matched nobody, and for one posted without it. The id outlives the person: a message kept after its person is deleted names nobody, so no one matches it. */
   authorId: number | null;
@@ -507,6 +513,8 @@ export interface ChannelPostInput {
   project?: string | null;
   milestone?: string | null;
   replyTo?: string | null;
+  /** The id of the root this message replies to in a thread (#1608); the server has checked that it is a main-chat message of the same channel. Omitted or null is a message of the main chat. */
+  threadOf?: string | null;
   /** The signed-in person's id, for a message a person wrote (#1269). Without it such a message is stored with no author id, and nobody can change it. Ignored for an agent's or a reporter's. */
   authorId?: number | null;
   mentions?: { sessionId: string | null; peerKey: string | null; typed: string; state?: MentionState; why?: string | null; copyId?: string | null }[];
@@ -516,6 +524,15 @@ export interface ChannelPostInput {
 export interface ChannelPage {
   messages: ChannelMessage[];
   older: string | null;
+}
+
+export type { ReplyCounts } from '../fleet/peerTypes.js';
+
+/** One page of the replies of one root, oldest first within the page. `older` is the cursor for the page before it, or null when this page starts the thread. `total` is every reply of the root, whatever page this is (#1608). */
+export interface ChannelThreadPage {
+  messages: ChannelMessage[];
+  older: string | null;
+  total: number;
 }
 
 /** Which group channel: one person's group, by `people.id` (#1284). A group belongs to the person, never to a name: a person who takes a deleted person's name has a group of their own, with none of the earlier one's messages. */
@@ -532,6 +549,13 @@ export interface ChannelStoreApi<A extends unknown[]> {
   post(...args: [...A, ChannelPostInput]): Promise<ChannelMessage>;
   /** The newest page first; `before` is the `older` of the page after it. Ordered by time then insertion number; a page back starts strictly before the cursor, so a deleted row cannot break it. Throws for a cursor the server did not give out. */
   page(...args: [...A, { before?: string | null; limit: number }]): Promise<ChannelPage>;
+  /**
+   * The replies of one root of this channel (#1608), oldest first within the page and the newest page first, with the same cursor as `page` (`older` of the page after it; a page back starts strictly before it; throws for a cursor
+   * the server did not give out). `total` is every reply of the root. `page` never returns a reply. The store does not check that `root` is a message: the server does, and an unknown root answers an empty page.
+   */
+  threadPage(...args: [...A, string, { before?: string | null; limit: number }]): Promise<ChannelThreadPage>;
+  /** For each of these roots of this channel that has a reply, its count and the time of the newest (#1608); a root with none is absent. One grouped read, so the Chat page never asks once for each message. */
+  replyCounts(...args: [...A, string[]]): Promise<ReplyCounts>;
   /** Sets the delivery state of one mention (by its place in `mentions`) and the message's `updatedAt`. Null when there is no such message in this channel or no such mention. */
   setMention(...args: [...A, string, number, { state: MentionState; why?: string | null; copyId?: string | null }]): Promise<ChannelMessage | null>;
   /** One message of this channel by id, a tombstone too (#1269); null when there is none in this scope (another channel's, another group's, or no such id). Scope-checked as `editMessage` is. */
@@ -813,6 +837,8 @@ export interface ConversationMessage {
   createdAt: number;
   updatedAt: number;
   replyTo: string | null;
+  /** The id of the root message this one replies to in a thread (#1608), or null for a message of the main conversation. */
+  threadOf: string | null;
   editedAt: number | null;
   deletedAt: number | null;
   /** When Podium handed it to an agent of the conversation, or null. A handed message can no longer be changed. */
@@ -829,6 +855,8 @@ export interface ConversationPostInput {
   authorId?: number | null;
   text: string;
   replyTo?: string | null;
+  /** The id of the root this message replies to in a thread (#1608); the server has checked it. Omitted or null is a message of the main conversation. */
+  threadOf?: string | null;
   /** Who the message is for (#1282), stored with it in the same step. Each must be a member now, and not the author; a target that is not throws. Omitted or empty keeps none. */
   targets?: ConversationTargetInput[];
 }
@@ -837,6 +865,12 @@ export interface ConversationPage {
   messages: ConversationMessage[];
   /** The cursor of the page before this one, or null when this page starts the conversation. */
   older: string | null;
+}
+
+/** One page of the replies of one root of a conversation, as `ChannelThreadPage` is for a channel (#1608). */
+export interface ConversationThreadPage extends ConversationPage {
+  /** Every reply of the root. */
+  total: number;
 }
 
 /** The result of the author changing one of their own messages. `locked`: it has been handed to an agent. `deleted`: it is already a tombstone. `pinned`: a delete of a pinned message (#1036). */
@@ -865,6 +899,10 @@ export interface ConversationsApi {
   post(id: string, input: ConversationPostInput, at: number): Promise<ConversationMessage | null>;
   /** The newest page first; `before` is the `older` of the page after it. Ordered by time then insertion number. Throws for a cursor the server did not give out. */
   page(id: string, opts: { before?: string | null; limit: number }): Promise<ConversationPage>;
+  /** The replies of one root of the conversation (#1608), as `ChannelStoreApi.threadPage` answers for a channel; `page` never returns a reply. */
+  threadPage(id: string, root: string, opts: { before?: string | null; limit: number }): Promise<ConversationThreadPage>;
+  /** Each of these roots of the conversation that has a reply, with its count and the time of its newest (#1608); a root with none is absent. */
+  replyCounts(id: string, roots: string[]): Promise<ReplyCounts>;
   getMessage(id: string, messageId: string): Promise<ConversationMessage | null>;
   /** The author changes the text of their own message; decided in one step. Not-found, not-yours (the author is `people.id`, never a name), deleted, or locked (handed to an agent). */
   editMessage(id: string, messageId: string, x: { author: number; text: string; now: number }): Promise<ConversationChange>;
@@ -1128,6 +1166,13 @@ export interface GroupChannelsApi {
    * is not live or the person is not a member, whatever the cursor: access is checked first, so a reader with no access never learns the cursor was bad. Throws for a cursor the server did not give out only for a reader who has access.
    */
   page(groupId: number, reader: number | 'admin', opts: { before?: string | null; limit: number }): Promise<GroupChannelPage | null>;
+  /**
+   * The replies of one root of the channel (#1608), as `ChannelStoreApi.threadPage` answers, with the same access check as `page`: null when the channel is not live or the person is not a member, whatever the root and the cursor.
+   * `page` never returns a reply, and a thread carries no membership lines.
+   */
+  threadPage(groupId: number, reader: number | 'admin', root: string, opts: { before?: string | null; limit: number }): Promise<ChannelThreadPage | null>;
+  /** The reply counts of these roots of the channel (#1608), with the same access check as `page`: null when the channel is not live or the person is not a member. */
+  replyCounts(groupId: number, reader: number | 'admin', roots: string[]): Promise<ReplyCounts | null>;
   /**
    * Stores a message. A person's message needs `authorId` to be a current member; an agent's (`orchestrator` or `subagent`) needs `authorRef`, its session, to have access; a reporter's is never stored here. Null when
    * there is no live channel or the author has no access.

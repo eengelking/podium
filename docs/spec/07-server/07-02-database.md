@@ -398,6 +398,17 @@ ALTER TABLE brain_memories ADD COLUMN source_removed_at INTEGER;
 ALTER TABLE brain_memories ADD COLUMN pin_message TEXT;
 ALTER TABLE brain_memories ADD COLUMN share_thread TEXT;
 CREATE INDEX brain_memories_share ON brain_memories(share_thread);
+-- 91 (#1608, PostgreSQL and MariaDB step 66): threads. `thread_of` is the id of the root message a reply belongs to, in each of the five message tables; it is NULL for every row that exists, which is a message of the main chat, so no row is rewritten. It is not `reply_to`, which quotes another message. See "Threads (#1608)" below
+ALTER TABLE public_messages ADD COLUMN thread_of TEXT;
+CREATE INDEX public_messages_thread ON public_messages(thread_of, created_at, seq);
+ALTER TABLE group_messages ADD COLUMN thread_of TEXT;
+CREATE INDEX group_messages_thread ON group_messages(thread_of, created_at, seq);
+ALTER TABLE gchannel_messages ADD COLUMN thread_of TEXT;
+CREATE INDEX gchannel_messages_thread ON gchannel_messages(thread_of, created_at, seq);
+ALTER TABLE conversation_messages ADD COLUMN thread_of TEXT;
+CREATE INDEX conversation_messages_thread ON conversation_messages(thread_of, created_at, seq);
+ALTER TABLE peer_messages ADD COLUMN thread_of TEXT;
+CREATE INDEX peer_messages_thread ON peer_messages(thread_of, sent_at, seq);
 -- 26 (#890): open requests are listed oldest first, with an insertion number as peer messages have (migration 25)
 ALTER TABLE peer_requests ADD COLUMN seq INTEGER;              -- existing rows numbered by time, then id
 CREATE INDEX peer_requests_seq ON peer_requests(created_at, seq);
@@ -682,6 +693,17 @@ A pin marks one message of any Chat audience ([DECISIONS 91](../../decisions/91-
 - **The memory a pin holds (#1515, [13.2](../13-the-brain/13-02-the-memory.md#132-a-memory-made-from-a-pin)).** `chat_pins.memory_id` is the memory the pin made, `request_id` the request it waits on (a channel pin to a project its pinner does not maintain), and `shared` whether the conversation's members read it. On the memory, `brain_memories.pin_message` is the message whose pin holds it (NULL when nothing pins it, so it may be trashed and purged again), `share_thread` the conversation whose members read it, and `source_message`, `source_thread`, `source_at` and `source_removed_at` where it came from and when its chat went. `chat_pin_notices.kind` says what a notice is about: `removed`, `released`, `request-ended` or `assigned`. A removal that drops pins holding a memory or a request first writes each to `chat_pin_releases`, in the same step; the hourly run marks each memory chat removed, tells its pinner and deletes the row.
 - **The reporter callout** for a pin an Admin removed is a stop of kind `pin_removed` on the person's `act:<id>` record (`chat_admin_reads` and `chat_admin_owed`, #1328), recorded before the pin is removed, so it is owed until they have seen it, as the other stops are.
 
+## Threads (#1608)
+
+A thread is the replies to one message of a Chat audience, the root. A reply keeps the id of its root in `thread_of` (migration 91, above), in the table of its own audience: `public_messages` (General and the public channels), `group_messages` (My group), `gchannel_messages` (a group channel), `conversation_messages` and `peer_messages` (a Direct Message). The stores in `types.ts` keep the reads of the main chat and of a thread apart.
+
+- **A reply is not on the page.** `page`, and the counts that say how many messages a chat holds (`count`, `counts`, a conversation's `messages`, a Direct Message's `messages` in its summary), read only the rows whose `thread_of` is NULL. `getMessage` returns any row, with its `threadOf`.
+- **`threadPage(root, { before, limit })`** returns the replies of one root, oldest first within the page and the newest page first, with the cursor of `page` (strictly older than it, so a removed row cannot break it; a cursor the server did not give out throws), and `total`, every reply of the root. A group channel's takes the reader as `page` does and answers null for a person who is not a member, and a Direct Message's takes the owner and the pair and answers an empty page for a pair the owner does not own.
+- **`replyCounts(roots)`** is one grouped read: for each root that has a reply, its count and the time of the newest reply. A root with none is absent.
+- **The store stores.** It does not check that `thread_of` names a message, that the root is itself a root (a thread is one level deep), or that it is in the same channel or conversation: the server checks that before it posts. `thread_of` is a different thing from `reply_to`, which quotes another message and shows as a reply row; a message may carry both.
+- **Retention.** A reply is kept by every age sweep and by **Remove all messages** while its root is pinned, and for the fresh period after its root is unpinned (a thread is pinned by its root, [Chat pins](#chat-pins-1036)); a pin on the reply itself keeps it too. A reply whose root a sweep removed is removed with it, so none is left with no root, unless the reply is pinned or was itself unpinned within the period. Deleting a root (a tombstone) keeps its replies and the thread still reads under it. Removing a channel, a conversation or a person removes the replies with the rest.
+- **A Direct Message to two agents** is stored as one row for each agent. Every row carries the same `thread_of`, and two rows merge into one message only when they are in the same thread (or both in the main conversation), so an edit or a delete reaches the rows of that message and no other.
+
 ## Group channels (#1391)
 
 A group channel is a private channel for an Admin group of two or more people ([DECISIONS 88](../../decisions/88-an-admin-group-has-a-private-channel-that-an-admin-reads-only-by-name-and-with-every-member-told.md)), and a fifth audience in Chat. It is not a row of `group_messages` (My group, one person's), not a key of `public_messages`, and not in the conversation tables of #1278 (they merge with Direct Messages, delete a conversation that has no person left and cap members at 50). It has its own tables, which do not use the `group_*` prefix, so a reader of the schema cannot mistake it for My group; #1486 gives their names and columns, in every adapter, with a `contract.ts` case.
@@ -925,7 +947,7 @@ The sweeper runs this hourly:
 - Chat (#1034): a channel message older than the Admin's `retainDays` (90 days unless the Admin sets another, #1495) is deleted from
   General, every public channel (#1035; the channel itself stays, however old), every group and every group channel (#1494; one with no members too, never an archived one, and an unarchived one only once it has been unarchived for `retainDays`; its lines from `group_changes` are never deleted), and the messages of a Direct Message hidden for longer than the longest resume window of its agents (#1113, 30 days unless
   the harness says another) are deleted, or longer than `graceHours` (24 unless set) when neither agent has a window ([7.5](07-05-lifecycle-timers.md)). A Direct Message with a live agent is still removed by the messaging rule below.
-  A pinned message is kept by the age sweeps until it is unpinned (#1036); the hidden Direct Message sweep removes a conversation whole, pins included ([Chat pins](#chat-pins-1036)). The notices of a pin removed are deleted after 7 days.
+  A pinned message is kept by the age sweeps until it is unpinned (#1036), and so are the replies of a pinned root, which a sweep removes with their root otherwise ([Threads](#threads-1608)); the hidden Direct Message sweep removes a conversation whole, pins included ([Chat pins](#chat-pins-1036)). The notices of a pin removed are deleted after 7 days.
 - Orchestrator messages on a link whose newest message is older than the Admin's period (30 days unless the Admin
   sets another) are deleted, as are the messages of a session the server no longer holds and closed requests past the
   same period. Rights and requests about a reporter that has been removed go too. Deleting a session deletes its

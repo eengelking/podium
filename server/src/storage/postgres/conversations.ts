@@ -6,9 +6,11 @@ import {
   DELIVERY_COLS, MAX_CONVERSATION_MEMBERS, MEMBER_COLS, MESSAGE_COLS, checkAuthor, checkMembers, checkNewMembers, checkTargets, firstDeliveryState, membersKey, newConversationId, newConversationMessageId, nextDeliveryState, refuseConversationChange, toConversation, toConversationMessage, toConversations,
   type DbConversation, type DbConversationMessage, type DbDelivery, type DbMember,
 } from '../conversationRows.js';
-import type { Conversation, ConversationChange, ConversationDeliveryState, ConversationMemberInput, ConversationMemberKind, ConversationMessage, ConversationPage, ConversationPostInput, ConversationsApi } from '../types.js';
+import type { Conversation, ConversationChange, ConversationDeliveryState, ConversationMemberInput, ConversationMemberKind, ConversationMessage, ConversationPage, ConversationPostInput, ConversationsApi, ConversationThreadPage, ReplyCounts } from '../types.js';
 import type { PgDb } from './conn.js';
-import { NOT_KEPT, dropPinsOf, isPinned } from './chatPins.js';
+import { chunksOf } from '../batches.js';
+import { threadPageOf, toReplyCounts, type DbReplyCount } from '../chatRows.js';
+import { NOT_KEPT, dropPinsOf, isPinned, orphanReplies, orphanWhere } from './chatPins.js';
 
 type MemberRef = { kind: ConversationMemberKind; ref: string };
 
@@ -29,7 +31,7 @@ class PgConversations {
   private async load(id: string): Promise<Conversation | null> {
     const r = await this.row(id);
     if (!r) return null;
-    const m = (await this.db.get<{ last: number | null; n: number }>('SELECT MAX(created_at) AS last, COUNT(*) AS n FROM conversation_messages WHERE conversation_id = ?', [id])) as { last: number | null; n: number };
+    const m = (await this.db.get<{ last: number | null; n: number }>('SELECT MAX(created_at) AS last, COUNT(CASE WHEN thread_of IS NULL THEN 1 END) AS n FROM conversation_messages WHERE conversation_id = ?', [id])) as { last: number | null; n: number };
     return toConversation(r, await this.membersOf(id), m.last, m.n);
   }
 
@@ -76,7 +78,7 @@ class PgConversations {
       // order-insensitive: the rows are folded into one conversation each by `toConversations`, which sorts them.
       await this.db.all<DbMember>(`SELECT ${MEMBER_COLS} FROM conversation_members WHERE conversation_id IN (${mine})`, args),
       // order-insensitive: the rows are folded into one conversation each by `toConversations`, which sorts them.
-      await this.db.all<{ conversation_id: string; last: number | null; n: number }>(`SELECT conversation_id, MAX(created_at) AS last, COUNT(*) AS n FROM conversation_messages WHERE conversation_id IN (${mine}) GROUP BY conversation_id`, args),
+      await this.db.all<{ conversation_id: string; last: number | null; n: number }>(`SELECT conversation_id, MAX(created_at) AS last, COUNT(CASE WHEN thread_of IS NULL THEN 1 END) AS n FROM conversation_messages WHERE conversation_id IN (${mine}) GROUP BY conversation_id`, args),
     );
   }
 
@@ -123,9 +125,9 @@ class PgConversations {
       const mid = newConversationMessageId(await this.scope());
       // `seq` is the next number in the table: the gate in `PgDb.tx` lets one transaction at a time reach this insert.
       await this.db.run(
-        `INSERT INTO conversation_messages (id, conversation_id, author_kind, author_ref, author_name, author_id, text, created_at, reply_to, seq)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(seq), 0) + 1 FROM conversation_messages))`,
-        [mid, id, kind, input.authorRef, input.authorName, kind === 'person' ? (input.authorId ?? null) : null, input.text, at, input.replyTo ?? null],
+        `INSERT INTO conversation_messages (id, conversation_id, author_kind, author_ref, author_name, author_id, text, created_at, reply_to, thread_of, seq)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(seq), 0) + 1 FROM conversation_messages))`,
+        [mid, id, kind, input.authorRef, input.authorName, kind === 'person' ? (input.authorId ?? null) : null, input.text, at, input.replyTo ?? null, input.threadOf ?? null],
       );
       for (const t of targets) {
         const state = firstDeliveryState(t.kind);
@@ -155,12 +157,32 @@ class PgConversations {
     const before = opts.before === undefined || opts.before === null ? null : decodeCursor(opts.before);
     const limit = pageSize(opts.limit);
     const rows = before
-      ? await this.db.all<DbConversationMessage>(`SELECT ${MESSAGE_COLS} FROM conversation_messages WHERE conversation_id = ? AND (created_at < ? OR (created_at = ? AND seq < ?)) ORDER BY created_at DESC, seq DESC LIMIT ?`, [id, before.at, before.at, before.seq, limit + 1])
-      : await this.db.all<DbConversationMessage>(`SELECT ${MESSAGE_COLS} FROM conversation_messages WHERE conversation_id = ? ORDER BY created_at DESC, seq DESC LIMIT ?`, [id, limit + 1]);
+      ? await this.db.all<DbConversationMessage>(`SELECT ${MESSAGE_COLS} FROM conversation_messages WHERE conversation_id = ? AND thread_of IS NULL AND (created_at < ? OR (created_at = ? AND seq < ?)) ORDER BY created_at DESC, seq DESC LIMIT ?`, [id, before.at, before.at, before.seq, limit + 1])
+      : await this.db.all<DbConversationMessage>(`SELECT ${MESSAGE_COLS} FROM conversation_messages WHERE conversation_id = ? AND thread_of IS NULL ORDER BY created_at DESC, seq DESC LIMIT ?`, [id, limit + 1]);
     const kept = rows.slice(0, limit).reverse();
     const oldest = kept[0];
     const deliveries = await this.deliveriesOf(kept.map((r) => r.id));
     return { messages: kept.map((r) => toConversationMessage(r, deliveries)), older: rows.length > limit && oldest ? encodeCursor(Number(oldest.created_at), Number(oldest.seq)) : null };
+  }
+
+  async threadPage(id: string, root: string, opts: { before?: string | null; limit: number }): Promise<ConversationThreadPage> {
+    const before = opts.before === undefined || opts.before === null ? null : decodeCursor(opts.before);
+    const limit = pageSize(opts.limit);
+    const rows = before
+      ? await this.db.all<DbConversationMessage>(`SELECT ${MESSAGE_COLS} FROM conversation_messages WHERE conversation_id = ? AND thread_of = ? AND (created_at < ? OR (created_at = ? AND seq < ?)) ORDER BY created_at DESC, seq DESC LIMIT ?`, [id, root, before.at, before.at, before.seq, limit + 1])
+      : await this.db.all<DbConversationMessage>(`SELECT ${MESSAGE_COLS} FROM conversation_messages WHERE conversation_id = ? AND thread_of = ? ORDER BY created_at DESC, seq DESC LIMIT ?`, [id, root, limit + 1]);
+    const total = Number(((await this.db.get<{ n: number | string | bigint }>('SELECT COUNT(*) AS n FROM conversation_messages WHERE conversation_id = ? AND thread_of = ?', [id, root])) as { n: number | string | bigint }).n);
+    const deliveries = await this.deliveriesOf(rows.slice(0, limit).map((r) => r.id));
+    return threadPageOf(rows, limit, (r) => Number(r.created_at), (r) => Number(r.seq), (r) => toConversationMessage(r, deliveries), total);
+  }
+
+  async replyCounts(id: string, roots: readonly string[]): Promise<ReplyCounts> {
+    const rows: DbReplyCount[] = [];
+    for (const part of chunksOf([...new Set(roots)])) {
+      // order-insensitive: `toReplyCounts` puts the rows into a map by root.
+      rows.push(...(await this.db.all<DbReplyCount>(`SELECT thread_of, COUNT(*) AS n, MAX(created_at) AS last FROM conversation_messages WHERE conversation_id = ? AND thread_of IN (${part.map(() => '?').join(', ')}) GROUP BY thread_of ORDER BY thread_of`, [id, ...part])));
+    }
+    return toReplyCounts(rows);
   }
 
   getMessage(id: string, messageId: string): Promise<ConversationMessage | null> {
@@ -231,7 +253,10 @@ class PgConversations {
     return this.db.tx(async () => {
       // A pinned message is kept, with its deliveries, until it is unpinned (#1036).
       await this.db.run(`DELETE FROM conversation_deliveries WHERE message_id IN (SELECT id FROM conversation_messages WHERE created_at < ? AND ${NOT_KEPT})`, [olderThan, olderThan]);
-      return this.db.run(`DELETE FROM conversation_messages WHERE created_at < ? AND ${NOT_KEPT}`, [olderThan, olderThan]);
+      const roots = await this.db.run(`DELETE FROM conversation_messages WHERE created_at < ? AND ${NOT_KEPT}`, [olderThan, olderThan]);
+      // A reply whose root went with them goes too, with its deliveries (#1608).
+      await this.db.run(`DELETE FROM conversation_deliveries WHERE message_id IN (SELECT id FROM conversation_messages WHERE ${orphanWhere('conversation_messages')})`, [olderThan]);
+      return roots + (await this.db.run(orphanReplies('conversation_messages'), [olderThan]));
     });
   }
 }
@@ -275,6 +300,8 @@ export function pgConversations(db: PgDb, scope: () => Promise<string>): Convers
     leave: (id, member, at) => c.leave(id, member, at),
     post: (id, input, at) => c.post(id, input, at),
     page: (id, o) => c.page(id, o),
+    threadPage: (id, root, o) => c.threadPage(id, root, o),
+    replyCounts: (id, roots) => c.replyCounts(id, roots),
     getMessage: (id, messageId) => c.getMessage(id, messageId),
     editMessage: (id, messageId, x) => c.editMessage(id, messageId, x),
     deleteMessage: (id, messageId, x) => c.deleteMessage(id, messageId, x),

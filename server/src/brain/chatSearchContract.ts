@@ -163,7 +163,65 @@ const scenario: Scenario = async (s: Storage, rec) => {
   search.stop();
 };
 
+/** Replies (#1608) are not on the pages of the main chat, so the index reads them through their threads: a reply written before the first search, and one written after it, are found in every audience. */
+const threadScenario: Scenario = async (s: Storage, rec) => {
+  const clock = { now: T0 };
+  const raw = s.chat({ now: () => clock.now });
+  const ed = (await s.people.createPerson('ed', [], T0)).person;
+  const eve = (await s.people.createPerson('eve', [], T0)).person;
+  const crew = await s.people.createGroup('crew', T0);
+  for (const p of [ed, eve]) await s.people.addToGroup(p.id, crew.id, T0);
+  const { peers } = await setUp(s, clock, { ed: ed.id, eve: eve.id });
+  const search = new ChatSearch({ chat: raw, direct: peers.messages, people: s.people });
+  const chat = watchChatStore(raw, search);
+  const direct = watchPeerStore(peers, search).messages;
+  const said = (text: string, over: Partial<ChannelPostInput> = {}): ChannelPostInput => ({ authorKind: 'person', authorRef: 'ed', authorName: 'ed', authorId: ed.id, text, ...over });
+  const asEd: ChatSearchReader = { personId: ed.id, admin: false };
+  const tick = (): number => (clock.now += 1000);
+  const run = async (label: string, o: Promise<ChatSearchOutcome>): Promise<unknown> => rec(label, o.then(brief));
+  const member = (p: { id: number; name: string }): ConversationMemberInput => ({ kind: 'person', ref: String(p.id), name: p.name });
+
+  tick();
+  const general = await chat.public.post('general', said('planning the release'));
+  await chat.public.post('general', said('zebra in the general thread', { threadOf: general.id }));
+  const mine = await chat.group.post({ ownerId: ed.id }, said('my group planning'));
+  await chat.group.post({ ownerId: ed.id }, said('zebra in my group thread', { threadOf: mine.id }));
+  const gch = (await chat.groupChannels.post(crew.id, said('crew planning')))!;
+  await chat.groupChannels.post(crew.id, said('zebra in the crew thread', { threadOf: gch.id }));
+  const convo = (await chat.conversations.open({ members: [member(ed), member(eve)], createdBy: ed.id }, tick())).conversation;
+  const root = (await chat.conversations.post(convo.id, { authorKind: 'person', authorRef: String(ed.id), authorName: 'ed', authorId: ed.id, text: 'conversation planning' }, tick()))!;
+  await chat.conversations.post(convo.id, { authorKind: 'person', authorRef: String(ed.id), authorName: 'ed', authorId: ed.id, text: 'zebra in the conversation thread', threadOf: root.id }, tick());
+  const dm = (await direct.sendFromPerson({ ownerId: ed.id, person: 'ed', toSession: 'sb', text: 'direct planning', authorId: ed.id })) as MessageRow;
+  await direct.sendFromPerson({ ownerId: ed.id, person: 'ed', toSession: 'sb', text: 'zebra in the direct thread', authorId: ed.id, threadOf: dm.id });
+  // The first search of each audience reads the index from the stores.
+  await run('replies found in General', search.searchPublic(asEd, { query: 'zebra' }));
+  await run('replies found in My group', search.searchMyGroup(asEd, { query: 'zebra' }));
+  await run('replies found in a group channel', search.searchGroupChannels(asEd, { query: 'zebra' }));
+  await run('replies found in a conversation', search.searchConversations(asEd, { query: 'zebra' }));
+  await run('replies found in a Direct Message', search.searchDirect(asEd, { query: 'zebra' }));
+  // A reply written once the index is held is found too, and one deleted leaves it.
+  tick();
+  const late = await chat.public.post('general', said('giraffe in the general thread', { threadOf: general.id }));
+  await run('a new reply is found', search.searchPublic(asEd, { query: 'giraffe' }));
+  await chat.public.deleteMessage('general', late.id, { author: ed.id, now: tick() });
+  await run('a deleted reply is not found', search.searchPublic(asEd, { query: 'giraffe' }));
+  await chat.public.purge(clock.now + DAY);
+  await run('a swept thread is not found', search.searchPublic(asEd, { query: 'zebra' }));
+  search.stop();
+};
+
 export function chatSearchCases(o: Openers): void {
+  it('chat search: finds a reply of a thread in every audience, whether it was written before the first search or after it (#1608)', async () => {
+    const t = await sameOnAll(o, threadScenario);
+    expect(t.get('replies found in General')).toEqual({ total: 1, texts: ['zebra in the general thread'] });
+    expect(t.get('replies found in My group')).toEqual({ total: 1, texts: ['zebra in my group thread'] });
+    expect(t.get('replies found in a group channel')).toEqual({ total: 1, texts: ['zebra in the crew thread'] });
+    expect(t.get('replies found in a conversation')).toEqual({ total: 1, texts: ['zebra in the conversation thread'] });
+    expect(t.get('replies found in a Direct Message')).toEqual({ total: 1, texts: ['zebra in the direct thread'] });
+    expect(t.get('a new reply is found')).toEqual({ total: 1, texts: ['giraffe in the general thread'] });
+    expect(t.get('a deleted reply is not found')).toEqual({ total: 0, texts: [] });
+    expect(t.get('a swept thread is not found')).toEqual({ total: 0, texts: [] });
+  });
   it('chat search: finds the same messages, in the same order, with the same totals and refusals, on every adapter, and only what the reader may read (#1036)', async () => {
     const t = await sameOnAll(o, scenario);
     const got = (label: string): unknown => t.get(label);

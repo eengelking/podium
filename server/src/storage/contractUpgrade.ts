@@ -1075,6 +1075,69 @@ export function upgradeCases(o: UpgradeOpeners): void {
       await s.close();
     }
   });
+  it('reads every message an older database holds in a channel, a group, a conversation and a direct message as one of the main chat, with no thread, and takes a reply beside them, when the database is upgraded (#1608)', async () => {
+    const CID = 'cnv_00000000_bbbbbbbbbbbbbbbbbbbbbbbb';
+    const old = (id: string, createdAt: number, seq: number, text: string, over: Partial<LegacyPublicMessage> = {}): LegacyPublicMessage => ({ id, authorKind: 'person', authorRef: 'ed', authorName: 'Ed', text, createdAt, mentionsJson: '[]', seq, ...over });
+    const wrote = (id: string, seq: number, text: string): LegacyMessage => ({ id, owner: 'ed', fromSession: 'person:ed', toSession: 'sb', text, sentAt: T0 + seq, seq, written: { author: 'person', fromName: 'Ed', state: 'ready', person: 'Ed' } });
+    const s = await o.openUpgraded([], [], [], [wrote('dlv_one', 1, 'direct one'), wrote('dlv_two', 2, 'direct two')], [], [], [
+      old('pub_00000000_a', T0, 1, 'public one'), old('pub_00000000_b', T0 + 1, 2, 'public two'),
+      old('grp_00000000_a', T0, 1, 'group one', { group: { owner: 'ed', groupId: 'g1' } }), old('grp_00000000_b', T0 + 1, 2, 'group two', { group: { owner: 'ed', groupId: 'g1' } }),
+    ], { people: ['ed'] }, {
+      conversations: [{
+        id: CID,
+        members: [{ kind: 'person', ref: '1', name: 'Ed' }, { kind: 'agent', ref: 'sess-tester', name: 'Tester' }],
+        messages: [
+          { id: 'cmg_00000000_000000000000000000000001', authorKind: 'person', authorRef: '1', authorName: 'Ed', authorId: 1, text: 'convo one', at: T0 },
+          { id: 'cmg_00000000_000000000000000000000002', authorKind: 'agent', authorRef: 'sess-tester', authorName: 'Tester', authorId: null, text: 'convo two', at: T0 + 1 },
+        ],
+      }],
+    });
+    try {
+      const chat = s.chat({ now: () => T0 + 1000 });
+      const ed = (await s.people.findByName('ed'))!.id;
+      const g = { ownerId: ed };
+      const author = { authorKind: 'person' as const, authorRef: 'ed', authorName: 'Ed', authorId: ed };
+      // Each row reads as a message of the main chat, still pages, counts and is found by id, and no thread has a reply yet.
+      const pub = await chat.public.page('general', { limit: 10 });
+      const grp = await chat.group.page(g, { limit: 10 });
+      expect(pub.messages.map((m) => [m.text, m.threadOf])).toEqual([['public one', null], ['public two', null]]);
+      expect(grp.messages.map((m) => [m.text, m.threadOf])).toEqual([['group one', null], ['group two', null]]);
+      expect([await chat.public.count('general'), await chat.group.count(g)]).toEqual([2, 2]);
+      expect((await chat.public.getMessage('general', 'pub_00000000_a'))?.threadOf).toBeNull();
+      expect(await chat.public.replyCounts('general', ['pub_00000000_a', 'pub_00000000_b'])).toEqual({});
+      expect(await chat.public.threadPage('general', 'pub_00000000_a', { limit: 10 })).toEqual({ messages: [], older: null, total: 0 });
+      const convo = await chat.conversations.page(CID, { limit: 10 });
+      expect(convo.messages.map((m) => [m.text, m.threadOf])).toEqual([['convo one', null], ['convo two', null]]);
+      expect((await chat.conversations.get(CID))?.messages).toBe(2);
+      const m = s.peers({ now: () => T0 + 100, flagOn: () => true, startedAt: T0 }).messages;
+      const direct = await m.conversation(personKeyOf(ed), 'sb');
+      expect(direct.map((x) => [x.id, x.threadOf])).toEqual([['dlv_one', null], ['dlv_two', null]]);
+      expect((await m.page(ed, personKeyOf(ed), 'sb', { limit: 10 })).messages.map((x) => x.id)).toEqual(['dlv_one', 'dlv_two']);
+      expect(await m.replyCounts(ed, personKeyOf(ed), 'sb', ['dlv_one', 'dlv_two'])).toEqual({});
+      // A reply posted after the upgrade is in the thread of an old root and not on the page, in every audience.
+      const reply = await chat.public.post('general', { ...author, text: 'public reply', threadOf: 'pub_00000000_a' });
+      expect(reply.threadOf).toBe('pub_00000000_a');
+      expect((await chat.public.page('general', { limit: 10 })).messages.map((x) => x.text)).toEqual(['public one', 'public two']);
+      expect((await chat.public.threadPage('general', 'pub_00000000_a', { limit: 10 })).messages.map((x) => x.text)).toEqual(['public reply']);
+      await chat.group.post(g, { ...author, text: 'group reply', threadOf: 'grp_00000000_a' });
+      expect((await chat.group.threadPage(g, 'grp_00000000_a', { limit: 10 })).total).toBe(1);
+      expect(await chat.group.count(g)).toBe(2);
+      await chat.conversations.post(CID, { ...author, authorRef: '1', authorId: 1, text: 'convo reply', threadOf: 'cmg_00000000_000000000000000000000001' }, T0 + 10);
+      expect((await chat.conversations.threadPage(CID, 'cmg_00000000_000000000000000000000001', { limit: 10 })).total).toBe(1);
+      expect((await chat.conversations.page(CID, { limit: 10 })).messages.map((x) => x.text)).toEqual(['convo one', 'convo two']);
+      // A group channel made after the upgrade has the column too (its table is made by an earlier step and widened by this one).
+      const crew = await s.people.createGroup('crew', T0);
+      const ann = (await s.people.createPerson('ann', [crew.id], T0 + 1)).person;
+      await s.people.createPerson('bob', [crew.id], T0 + 2);
+      const root = (await chat.groupChannels.post(crew.id, { authorKind: 'person', authorRef: 'ann', authorName: 'ann', authorId: ann.id, text: 'channel root' }))!;
+      await chat.groupChannels.post(crew.id, { authorKind: 'person', authorRef: 'ann', authorName: 'ann', authorId: ann.id, text: 'channel reply', threadOf: root.id });
+      expect(root.threadOf).toBeNull();
+      expect((await chat.groupChannels.threadPage(crew.id, ann.id, root.id, { limit: 10 }))?.total).toBe(1);
+    } finally {
+      await s.close();
+    }
+  });
+
   it('keeps the requests for a project\'s memories an older database holds, with the new fields empty, and works on them as on new ones, when the database is upgraded (#1404)', async () => {
     const proposal = JSON.stringify({ type: 'project', name: 'From before', description: 'd', body: 'an old proposal', tags: [], resources: [] });
     const row = (id: string, state: string, createdAt: number, decidedAt: number | null) => ({ id, action: 'add', memoryId: null, projectId: 7, requesterId: 5, requesterName: 'sam', baseVersion: null, contentJson: state === 'open' ? proposal : null, state, createdAt, decidedAt, decidedBy: decidedAt === null ? null : 'person:1' });

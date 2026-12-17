@@ -28,6 +28,7 @@ import {
   type MessagePage,
   type MessageRow,
   type MessageState,
+  type MessageThreadPage,
   type OwnerConversation,
   type PersonMessageInput,
   type MessageTrail,
@@ -40,8 +41,11 @@ import {
   type SendOutcome,
 } from '../../fleet/peerTypes.js';
 import { nameKey } from '../rows.js';
+import { chunksOf } from '../batches.js';
+import { threadPageOf, toReplyCounts, type DbReplyCount } from '../chatRows.js';
+import type { ReplyCounts } from '../types.js';
 import { decideChange, overLimitWords } from '../peerEdit.js';
-import { NOT_KEPT, dropPinsOf, inSavepoint, isPinned } from './chatPins.js';
+import { NOT_KEPT, dropPinsOf, inSavepoint, orphanReplies, isPinned } from './chatPins.js';
 import { countConversations, type ConversationGroupRow } from '../conversationCounts.js';
 import { headOf, linksOf, pairsOf, toSummary, type SummaryHead } from '../peerSummary.js';
 import { leftOutWhy, listingOf, mayBeLeftOut, onPersonReporter, reachedOf, rightKeys, sameOwnerOn, sortListings } from '../peerReach.js';
@@ -74,6 +78,7 @@ interface DbMessage {
   to_agent?: number | null;
   edited_at?: number | null;
   deleted_at?: number | null;
+  thread_of?: string | null;
   hidden_at?: number | null;
   seq?: number;
 }
@@ -115,6 +120,7 @@ const toRow = (r: DbMessage): MessageRow => ({
   toAgent: r.to_agent == null ? null : Number(r.to_agent),
   editedAt: r.edited_at == null ? null : Number(r.edited_at),
   deletedAt: r.deleted_at == null ? null : Number(r.deleted_at),
+  threadOf: r.thread_of ?? null,
 });
 
 /** Why a held message was let go, as its sender's notice says it. `messaging-off` tells no one, so it has no words. */
@@ -549,7 +555,7 @@ export class PeerMessages implements PeerMessagesApi {
     // A summary never carries the text, so it is not read: this backs the open Traffic read, over every owner's messages (or one owner's, which the database narrows).
     const owner = filter.ownerId ?? null;
     const all = this.rows(
-      `SELECT id, owner, owner_id, link, from_key, to_key, from_session, to_session, from_name, from_machine, to_name, to_machine, '' AS text, sent_at, state, state_at, why, approved, author, author_id, edited_at, deleted_at
+      `SELECT id, owner, owner_id, link, from_key, to_key, from_session, to_session, from_name, from_machine, to_name, to_machine, '' AS text, sent_at, state, state_at, why, approved, author, author_id, edited_at, deleted_at, thread_of
        FROM peer_messages${owner === null ? '' : ' WHERE owner_id = ?'} ORDER BY sent_at, seq`,
       ...(owner === null ? [] : [owner]),
     );
@@ -580,7 +586,8 @@ export class PeerMessages implements PeerMessagesApi {
   /** Retention of quiet links: a pinned message is kept until it is unpinned (#1036). */
   retain(cutoff: number): number {
     const r = this.stmt(`DELETE FROM peer_messages WHERE link IN (SELECT link FROM peer_messages GROUP BY link HAVING MAX(sent_at) < ?) AND ${NOT_KEPT}`).run(cutoff, cutoff);
-    return Number(r.changes);
+    // A reply whose root went with them goes too (#1608).
+    return Number(r.changes) + Number(this.stmt(orphanReplies('peer_messages')).run(cutoff).changes);
   }
 
   // ---- The Chat page (#1034) ---------------------------------------------------------------------------------------
@@ -623,9 +630,9 @@ export class PeerMessages implements PeerMessagesApi {
     const id = newId();
     const now = this.now();
     this.stmt(
-      `INSERT INTO peer_messages (id, owner, owner_id, link, from_key, to_key, from_session, to_session, from_agent, to_agent, from_name, from_machine, to_name, to_machine, text, sent_at, state, state_at, why, approved, seq, author, author_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, NULL, 0, (SELECT COALESCE(MAX(seq), 0) + 1 FROM peer_messages), 'person', ?)`,
-    ).run(id, target.owner, input.ownerId, link, fromKey, target.reporterKey, fromSession, input.toSession, input.withSession ? (this.liveDir.get(input.withSession)?.agentId ?? this.agentOf(input.withSession)) : null, target.agentId, cleanNameText(input.person).trim() || input.person, target.name, target.machine, clean, now, input.state ?? 'ready', now, input.authorId ?? null);
+      `INSERT INTO peer_messages (id, owner, owner_id, link, from_key, to_key, from_session, to_session, from_agent, to_agent, from_name, from_machine, to_name, to_machine, text, sent_at, state, state_at, why, approved, seq, author, author_id, thread_of)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, NULL, 0, (SELECT COALESCE(MAX(seq), 0) + 1 FROM peer_messages), 'person', ?, ?)`,
+    ).run(id, target.owner, input.ownerId, link, fromKey, target.reporterKey, fromSession, input.toSession, input.withSession ? (this.liveDir.get(input.withSession)?.agentId ?? this.agentOf(input.withSession)) : null, target.agentId, cleanNameText(input.person).trim() || input.person, target.name, target.machine, clean, now, input.state ?? 'ready', now, input.authorId ?? null, input.threadOf ?? null);
     return this.row(id) as MessageRow;
   }
 
@@ -660,9 +667,9 @@ export class PeerMessages implements PeerMessagesApi {
     const id = newId();
     const now = this.now();
     this.stmt(
-      `INSERT INTO peer_messages (id, owner, owner_id, link, from_key, to_key, from_session, to_session, to_agent, from_name, from_machine, to_name, to_machine, text, sent_at, state, state_at, why, approved, seq, author, author_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, NULL, 0, (SELECT COALESCE(MAX(seq), 0) + 1 FROM peer_messages), 'person', ?)`,
-    ).run(id, target.owner, target.ownerId, linkKey(personKey, target.reporterKey), personKey, target.reporterKey, personKey, input.toSession, target.agentId, cleanNameText(input.person).trim() || input.person, target.name, target.machine, clean, now, state, now, input.authorId ?? null);
+      `INSERT INTO peer_messages (id, owner, owner_id, link, from_key, to_key, from_session, to_session, to_agent, from_name, from_machine, to_name, to_machine, text, sent_at, state, state_at, why, approved, seq, author, author_id, thread_of)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, NULL, 0, (SELECT COALESCE(MAX(seq), 0) + 1 FROM peer_messages), 'person', ?, ?)`,
+    ).run(id, target.owner, target.ownerId, linkKey(personKey, target.reporterKey), personKey, target.reporterKey, personKey, input.toSession, target.agentId, cleanNameText(input.person).trim() || input.person, target.name, target.machine, clean, now, state, now, input.authorId ?? null, input.threadOf ?? null);
     if (state === 'approval') {
       this.rights.openMessageRequest({ owner: target.owner, ownerId: target.ownerId, fromKey: personKey, toKey: target.reporterKey, by: input.person, fromSession: personKey, messageId: id });
     }
@@ -676,13 +683,36 @@ export class PeerMessages implements PeerMessagesApi {
     if (!this.ownsPair(ownerId, a, b)) return { messages: [], older: null };
     const newestFirst = (
       before
-        ? this.stmt(`SELECT * FROM peer_messages WHERE (${PAIR_WHERE}) AND (sent_at < ? OR (sent_at = ? AND seq < ?)) ORDER BY sent_at DESC, seq DESC LIMIT ?`).all(a, b, b, a, before.at, before.at, before.seq, limit + 1)
-        : this.stmt(`SELECT * FROM peer_messages WHERE ${PAIR_WHERE} ORDER BY sent_at DESC, seq DESC LIMIT ?`).all(a, b, b, a, limit + 1)
+        ? this.stmt(`SELECT * FROM peer_messages WHERE (${PAIR_WHERE}) AND thread_of IS NULL AND (sent_at < ? OR (sent_at = ? AND seq < ?)) ORDER BY sent_at DESC, seq DESC LIMIT ?`).all(a, b, b, a, before.at, before.at, before.seq, limit + 1)
+        : this.stmt(`SELECT * FROM peer_messages WHERE (${PAIR_WHERE}) AND thread_of IS NULL ORDER BY sent_at DESC, seq DESC LIMIT ?`).all(a, b, b, a, limit + 1)
     ) as unknown as DbMessage[];
     // The extra row only says there is an older page; the cursor names the oldest row kept, and a page back starts strictly before it.
     const kept = newestFirst.slice(0, limit).reverse();
     const oldest = kept[0];
     return { messages: kept.map(toRow), older: newestFirst.length > limit && oldest ? encodeCursor(oldest.sent_at, oldest.seq as number) : null };
+  }
+
+  threadPage(ownerId: number, a: string, b: string, root: string, opts: { before?: string | null; limit: number }): MessageThreadPage {
+    const before = opts.before === undefined || opts.before === null ? null : decodeCursor(opts.before);
+    const limit = pageSize(opts.limit);
+    if (!this.ownsPair(ownerId, a, b)) return { messages: [], older: null, total: 0 };
+    const newestFirst = (
+      before
+        ? this.stmt(`SELECT * FROM peer_messages WHERE (${PAIR_WHERE}) AND thread_of = ? AND (sent_at < ? OR (sent_at = ? AND seq < ?)) ORDER BY sent_at DESC, seq DESC LIMIT ?`).all(a, b, b, a, root, before.at, before.at, before.seq, limit + 1)
+        : this.stmt(`SELECT * FROM peer_messages WHERE (${PAIR_WHERE}) AND thread_of = ? ORDER BY sent_at DESC, seq DESC LIMIT ?`).all(a, b, b, a, root, limit + 1)
+    ) as unknown as DbMessage[];
+    const total = Number((this.stmt(`SELECT COUNT(*) AS n FROM peer_messages WHERE (${PAIR_WHERE}) AND thread_of = ?`).get(a, b, b, a, root) as { n: number }).n);
+    return threadPageOf(newestFirst, limit, (r) => r.sent_at, (r) => r.seq as number, toRow, total);
+  }
+
+  replyCounts(ownerId: number, a: string, b: string, roots: string[]): ReplyCounts {
+    if (!this.ownsPair(ownerId, a, b)) return {};
+    const rows: DbReplyCount[] = [];
+    for (const part of chunksOf([...new Set(roots)])) {
+      // order-insensitive: `toReplyCounts` puts the rows into a map by root.
+      rows.push(...(this.db.prepare(`SELECT thread_of, COUNT(*) AS n, MAX(sent_at) AS last FROM peer_messages WHERE (${PAIR_WHERE}) AND thread_of IN (${part.map(() => '?').join(', ')}) GROUP BY thread_of ORDER BY thread_of`).all(a, b, b, a, ...part) as unknown as DbReplyCount[]));
+    }
+    return toReplyCounts(rows);
   }
 
   /** The rows an author's change would touch, or why it is refused (#1269): the one asked for and every row the thread merges with it, decided on one read, in the step the caller holds. */
@@ -727,7 +757,7 @@ export class PeerMessages implements PeerMessagesApi {
 
   conversationOf(a: string, b: string): ConversationSummary | null {
     // A summary never carries the text, so it is not read: only this pair's rows, by its two session ids.
-    const rows = this.rows(`SELECT id, owner, owner_id, link, from_key, to_key, from_session, to_session, from_name, from_machine, to_name, to_machine, '' AS text, sent_at, state, state_at, why, approved, author, author_id, edited_at, deleted_at FROM peer_messages WHERE ${PAIR_WHERE} ORDER BY sent_at, seq`, a, b, b, a);
+    const rows = this.rows(`SELECT id, owner, owner_id, link, from_key, to_key, from_session, to_session, from_name, from_machine, to_name, to_machine, '' AS text, sent_at, state, state_at, why, approved, author, author_id, edited_at, deleted_at, thread_of FROM peer_messages WHERE ${PAIR_WHERE} ORDER BY sent_at, seq`, a, b, b, a);
     return rows.length > 0 ? (this.summaries([rows]))[0]! : null;
   }
 
@@ -742,7 +772,7 @@ export class PeerMessages implements PeerMessagesApi {
     // The person is in a conversation they own, and in one they started with another person's agent (#1034): there `person:<id>` is one of its two ends. The database finds only those rows (#1309).
     const me = personKeyOf(ownerId);
     const all = this.stmt(
-      `SELECT id, owner, owner_id, link, from_key, to_key, from_session, to_session, from_name, from_machine, to_name, to_machine, '' AS text, sent_at, state, state_at, why, approved, author, author_id, edited_at, deleted_at, hidden_at
+      `SELECT id, owner, owner_id, link, from_key, to_key, from_session, to_session, from_name, from_machine, to_name, to_machine, '' AS text, sent_at, state, state_at, why, approved, author, author_id, edited_at, deleted_at, thread_of, hidden_at
        FROM peer_messages WHERE owner_id = ? OR from_session = ? OR to_session = ? ORDER BY sent_at, seq`,
     ).all(ownerId, me, me) as unknown as DbMessage[];
     const only = opts.pairs ? new Set(opts.pairs) : null;

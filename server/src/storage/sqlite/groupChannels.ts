@@ -3,13 +3,14 @@
 // `person_groups` and `people.revoked_at` each time a channel is read or written, and an archived channel is not found by anyone.
 import type { DatabaseSync, StatementSync } from 'node:sqlite';
 import { pageSize } from '../peerText.js';
-import { NOT_KEPT, isPinned } from './chatPins.js';
-import { checkAuthorKind, heldLikes, holdsHeld, mentionLike, mentionsOf, newChannelId, refuseChange, toChannelMessage, withMentionState, type DbChannelRow } from '../chatRows.js';
+import { chunksOf } from '../batches.js';
+import { NOT_KEPT, isPinned, orphanReplies } from './chatPins.js';
+import { checkAuthorKind, heldLikes, holdsHeld, mentionLike, mentionsOf, newChannelId, refuseChange, toChannelMessage, toReplyCounts, withMentionState, type DbChannelRow, type DbReplyCount } from '../chatRows.js';
 import {
-  CHANNEL_LINE_ACTIONS, GCH_COLS, NOT_FOUND, authorOf, copyLike, decodePlace, firstCopy, linesBefore, mentionedSince, mergePage, messagesBefore, toGroupChannel, toGroupChannelAgent,
+  CHANNEL_LINE_ACTIONS, GCH_COLS, NOT_FOUND, authorOf, copyLike, decodePlace, firstCopy, linesBefore, mentionedSince, mergePage, messagesBefore, threadPlacePage, toGroupChannel, toGroupChannelAgent,
   type DbChannelRowIn, type DbGroupChannel, type DbGroupChannelAgent, type DbLine, type MentionPatch,
 } from '../groupChannelRows.js';
-import type { ChannelChange, ChannelMessage, ChannelPostInput, GroupChannel, GroupChannelAgent, GroupChannelPage, GroupChannelsApi, MentionState } from '../types.js';
+import type { ChannelChange, ChannelMessage, ChannelPostInput, ChannelThreadPage, GroupChannel, GroupChannelAgent, GroupChannelPage, GroupChannelsApi, MentionState, ReplyCounts } from '../types.js';
 
 /** A current member of a live channel: a person of the group whose token is not revoked. */
 const MEMBER = `SELECT 1 AS x FROM gchannels c JOIN person_groups pg ON pg.group_id = c.id JOIN people p ON p.id = pg.person_id
@@ -116,13 +117,33 @@ export class GroupChannels {
     const limit = pageSize(opts.limit);
     const mb = messagesBefore(cursor);
     const lb = linesBefore(cursor);
-    const messages = this.stmt(`SELECT ${GCH_COLS} FROM gchannel_messages WHERE channel_id = ? AND ${mb.sql} ORDER BY created_at DESC, seq DESC LIMIT ?`).all(groupId, ...mb.args, limit + 1) as unknown as DbChannelRow[];
+    const messages = this.stmt(`SELECT ${GCH_COLS} FROM gchannel_messages WHERE channel_id = ? AND thread_of IS NULL AND ${mb.sql} ORDER BY created_at DESC, seq DESC LIMIT ?`).all(groupId, ...mb.args, limit + 1) as unknown as DbChannelRow[];
     const actions = CHANNEL_LINE_ACTIONS.map((a) => `'${a}'`).join(', ');
     const lines = this.stmt(
       `SELECT id, t, action, person_id, (SELECT p.name FROM people p WHERE p.id = group_changes.person_id) AS person_name, group_name, by_id, by_name FROM group_changes
        WHERE group_id = ? AND action IN (${actions}) AND ${lb.sql} ORDER BY t DESC, id DESC LIMIT ?`,
     ).all(groupId, ...lb.args, limit + 1) as unknown as DbLine[];
     return mergePage(messages, lines, limit, (r) => ({ kind: 'message', message: toChannelMessage(r) }));
+  }
+
+  threadPage(groupId: number, reader: number | 'admin', root: string, opts: { before?: string | null; limit: number }): ChannelThreadPage | null {
+    if (!this.live(groupId) || (reader !== 'admin' && !this.member(groupId, reader))) return null;
+    const cursor = opts.before === undefined || opts.before === null ? null : decodePlace(opts.before);
+    const limit = pageSize(opts.limit);
+    const mb = messagesBefore(cursor);
+    const rows = this.stmt(`SELECT ${GCH_COLS} FROM gchannel_messages WHERE channel_id = ? AND thread_of = ? AND ${mb.sql} ORDER BY created_at DESC, seq DESC LIMIT ?`).all(groupId, root, ...mb.args, limit + 1) as unknown as DbChannelRow[];
+    const total = Number((this.stmt('SELECT COUNT(*) AS n FROM gchannel_messages WHERE channel_id = ? AND thread_of = ?').get(groupId, root) as { n: number }).n);
+    return threadPlacePage(rows, limit, total);
+  }
+
+  replyCounts(groupId: number, reader: number | 'admin', roots: readonly string[]): ReplyCounts | null {
+    if (!this.live(groupId) || (reader !== 'admin' && !this.member(groupId, reader))) return null;
+    const rows: DbReplyCount[] = [];
+    for (const part of chunksOf([...new Set(roots)])) {
+      // order-insensitive: `toReplyCounts` puts the rows into a map by root.
+      rows.push(...(this.stmt(`SELECT thread_of, COUNT(*) AS n, MAX(created_at) AS last FROM gchannel_messages WHERE channel_id = ? AND thread_of IN (${part.map(() => '?').join(', ')}) GROUP BY thread_of ORDER BY thread_of`).all(groupId, ...part) as unknown as DbReplyCount[]));
+    }
+    return toReplyCounts(rows);
   }
 
   private byId(groupId: number, id: string): DbChannelRow | undefined {
@@ -137,9 +158,9 @@ export class GroupChannels {
     if (who.kind === 'none' || (who.kind === 'person' ? !this.member(groupId, who.personId) : !this.agentAccess(groupId, who.sessionId))) return null;
     const id = newChannelId('gch', this.scope());
     this.stmt(
-      `INSERT INTO gchannel_messages (id, channel_id, author_kind, author_ref, author_name, text, created_at, issue, project, milestone, reply_to, mentions_json, author_id, seq)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(seq), 0) + 1 FROM gchannel_messages))`,
-    ).run(id, groupId, kind, input.authorRef, input.authorName, input.text, at, input.issue ?? null, input.project ?? null, input.milestone ?? null, input.replyTo ?? null, JSON.stringify(mentions), who.kind === 'person' ? who.personId : null);
+      `INSERT INTO gchannel_messages (id, channel_id, author_kind, author_ref, author_name, text, created_at, issue, project, milestone, reply_to, thread_of, mentions_json, author_id, seq)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(seq), 0) + 1 FROM gchannel_messages))`,
+    ).run(id, groupId, kind, input.authorRef, input.authorName, input.text, at, input.issue ?? null, input.project ?? null, input.milestone ?? null, input.replyTo ?? null, input.threadOf ?? null, JSON.stringify(mentions), who.kind === 'person' ? who.personId : null);
     return toChannelMessage(this.byId(groupId, id) as DbChannelRow);
   }
 
@@ -196,12 +217,14 @@ export class GroupChannels {
 
   purge(olderThan: number): number {
     // The cutoff is given three times: for the message's time, for an unpin that started a fresh period (#1515), and for the last unarchive of its channel (#1494).
-    return Number(
+    const roots = Number(
       this.stmt(
         `DELETE FROM gchannel_messages WHERE created_at < ? AND ${NOT_KEPT}
          AND channel_id IN (SELECT id FROM gchannels WHERE archived_at IS NULL AND (unarchived_at IS NULL OR unarchived_at <= ?))`,
       ).run(olderThan, olderThan, olderThan).changes,
     );
+    // A reply whose root went with them goes too (#1608).
+    return roots + Number(this.stmt(orphanReplies('gchannel_messages')).run(olderThan).changes);
   }
 }
 
@@ -216,6 +239,8 @@ export function groupChannelsApi(channels: GroupChannels, step: <T>(fn: () => T)
     agents: (g) => step(() => channels.agents(g)),
     agentHasAccess: (g, s) => step(() => channels.agentHasAccess(g, s)),
     page: (g, r, o) => step(() => channels.page(g, r, o)),
+    threadPage: (g, r, root, o) => step(() => channels.threadPage(g, r, root, o)),
+    replyCounts: (g, r, roots) => step(() => channels.replyCounts(g, r, roots)),
     post: (g, input) => step(() => channels.post(g, input, now())),
     editMessage: (g, id, x) => step(() => channels.editMessage(g, id, x)),
     deleteMessage: (g, id, x) => step(() => channels.deleteMessage(g, id, x)),

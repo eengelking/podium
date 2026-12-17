@@ -29,6 +29,7 @@ import {
   type PeerChange,
   type PeerMessageEdit,
   type MessageState,
+  type MessageThreadPage,
   type OwnerConversation,
   type PersonMessageInput,
   type MessageTrail,
@@ -38,15 +39,17 @@ import {
   type SendOutcome,
 } from '../../fleet/peerTypes.js';
 import { nameKey } from '../rows.js';
+import { chunksOf } from '../batches.js';
+import { threadPageOf, toReplyCounts, type DbReplyCount } from '../chatRows.js';
 import { decideChange, overLimitWords } from '../peerEdit.js';
 import { countConversations, type ConversationGroupRow } from '../conversationCounts.js';
 import { headOf, linksOf, pairsOf, toSummary, type SummaryHead } from '../peerSummary.js';
 import { leftOutWhy, listingOf, mayBeLeftOut, onPersonReporter, reachedOf, rightKeys, sameOwnerOn, sortListings } from '../peerReach.js';
 import type { PeerLimits } from '../settings.js';
-import type { AsyncPeerReporterLookup } from '../types.js';
+import type { AsyncPeerReporterLookup, ReplyCounts } from '../types.js';
 import { MAX_NOTICES, REPLY_WORDS, cleanNameText, cleanPeerText, decodeCursor, encodeCursor, latestOf, pageSize, roundTripsUsed, settleName, type TripRow } from '../peerText.js';
 import type { MariaDbConn } from './conn.js';
-import { NOT_KEPT, dropPinsOf, isPinned } from './chatPins.js';
+import { NOT_KEPT, dropPinsOf, orphanReplies, isPinned } from './chatPins.js';
 
 const RATE_WINDOW_MS = 60_000;
 
@@ -75,6 +78,7 @@ interface DbMessage {
   to_agent?: number | null;
   edited_at?: number | null;
   deleted_at?: number | null;
+  thread_of?: string | null;
   hidden_at?: number | null;
   seq?: number;
 }
@@ -116,6 +120,7 @@ const toRow = (r: DbMessage): MessageRow => ({
   toAgent: r.to_agent == null ? null : Number(r.to_agent),
   editedAt: r.edited_at == null ? null : Number(r.edited_at),
   deletedAt: r.deleted_at == null ? null : Number(r.deleted_at),
+  threadOf: r.thread_of ?? null,
 });
 
 /** Why a held message was let go, as its sender's notice says it. `messaging-off` tells no one, so it has no words. */
@@ -571,7 +576,7 @@ export class MariaPeerMessages {
     // A summary never carries the text, so it is not read: this backs the open Traffic read, over every owner's messages (or one owner's, which the database narrows).
     const owner = filter.ownerId ?? null;
     const all = await this.rows(
-      `SELECT id, owner, owner_id, link, from_key, to_key, from_session, to_session, from_name, from_machine, to_name, to_machine, '' AS text, sent_at, state, state_at, why, approved, author, author_id, edited_at, deleted_at
+      `SELECT id, owner, owner_id, link, from_key, to_key, from_session, to_session, from_name, from_machine, to_name, to_machine, '' AS text, sent_at, state, state_at, why, approved, author, author_id, edited_at, deleted_at, thread_of
        FROM peer_messages${owner === null ? '' : ' WHERE owner_id = ?'} ORDER BY sent_at, seq`,
       owner === null ? [] : [owner],
     );
@@ -600,8 +605,10 @@ export class MariaPeerMessages {
   }
 
   /** Deletes messages on links whose newest message is older than `cutoff`, but a pinned one, which is kept until it is unpinned (#1036). Returns how many. */
-  retain(cutoff: number): Promise<number> {
-    return this.db.run(`DELETE FROM peer_messages WHERE link IN (SELECT link FROM (SELECT link FROM peer_messages GROUP BY link HAVING MAX(sent_at) < ?) old) AND ${NOT_KEPT}`, [cutoff, cutoff]);
+  async retain(cutoff: number): Promise<number> {
+    const quiet = await this.db.run(`DELETE FROM peer_messages WHERE link IN (SELECT link FROM (SELECT link FROM peer_messages GROUP BY link HAVING MAX(sent_at) < ?) old) AND ${NOT_KEPT}`, [cutoff, cutoff]);
+    // A reply whose root went with them goes too (#1608).
+    return quiet + (await this.db.run(orphanReplies('peer_messages'), [cutoff]));
   }
 
   // ---- The Chat page (#1034) ---------------------------------------------------------------------------------------
@@ -646,9 +653,9 @@ export class MariaPeerMessages {
     const now = this.now();
     // `seq` is the next number in the table: the gate in `MariaDbConn.tx` lets one transaction at a time reach this insert.
     await this.db.run(
-      `INSERT INTO peer_messages (id, owner, owner_id, link, from_key, to_key, from_session, to_session, from_agent, to_agent, from_name, from_machine, to_name, to_machine, text, sent_at, state, state_at, why, approved, seq, author, author_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, NULL, 0, (SELECT COALESCE(MAX(seq), 0) + 1 FROM peer_messages), 'person', ?)`,
-      [id, target.owner, input.ownerId, link, fromKey, target.reporterKey, fromSession, input.toSession, input.withSession ? (this.liveDir.get(input.withSession)?.agentId ?? (await this.agentOf(input.withSession))) : null, target.agentId, cleanNameText(input.person).trim() || input.person, target.name, target.machine, clean, now, input.state ?? 'ready', now, input.authorId ?? null],
+      `INSERT INTO peer_messages (id, owner, owner_id, link, from_key, to_key, from_session, to_session, from_agent, to_agent, from_name, from_machine, to_name, to_machine, text, sent_at, state, state_at, why, approved, seq, author, author_id, thread_of)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, NULL, 0, (SELECT COALESCE(MAX(seq), 0) + 1 FROM peer_messages), 'person', ?, ?)`,
+      [id, target.owner, input.ownerId, link, fromKey, target.reporterKey, fromSession, input.toSession, input.withSession ? (this.liveDir.get(input.withSession)?.agentId ?? (await this.agentOf(input.withSession))) : null, target.agentId, cleanNameText(input.person).trim() || input.person, target.name, target.machine, clean, now, input.state ?? 'ready', now, input.authorId ?? null, input.threadOf ?? null],
     );
     return (await this.row(id)) as MessageRow;
   }
@@ -685,9 +692,9 @@ export class MariaPeerMessages {
     const now = this.now();
     // `seq` is the next number in the table: the gate in `MariaDbConn.tx` lets one transaction at a time reach this insert.
     await this.db.run(
-      `INSERT INTO peer_messages (id, owner, owner_id, link, from_key, to_key, from_session, to_session, to_agent, from_name, from_machine, to_name, to_machine, text, sent_at, state, state_at, why, approved, seq, author, author_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, NULL, 0, (SELECT COALESCE(MAX(seq), 0) + 1 FROM peer_messages), 'person', ?)`,
-      [id, target.owner, target.ownerId, linkKey(personKey, target.reporterKey), personKey, target.reporterKey, personKey, input.toSession, target.agentId, cleanNameText(input.person).trim() || input.person, target.name, target.machine, clean, now, state, now, input.authorId ?? null],
+      `INSERT INTO peer_messages (id, owner, owner_id, link, from_key, to_key, from_session, to_session, to_agent, from_name, from_machine, to_name, to_machine, text, sent_at, state, state_at, why, approved, seq, author, author_id, thread_of)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, NULL, 0, (SELECT COALESCE(MAX(seq), 0) + 1 FROM peer_messages), 'person', ?, ?)`,
+      [id, target.owner, target.ownerId, linkKey(personKey, target.reporterKey), personKey, target.reporterKey, personKey, input.toSession, target.agentId, cleanNameText(input.person).trim() || input.person, target.name, target.machine, clean, now, state, now, input.authorId ?? null, input.threadOf ?? null],
     );
     if (state === 'approval') {
       await this.rights.openMessageRequest({ owner: target.owner, ownerId: target.ownerId, fromKey: personKey, toKey: target.reporterKey, by: input.person, fromSession: personKey, messageId: id });
@@ -701,12 +708,33 @@ export class MariaPeerMessages {
     const limit = pageSize(opts.limit);
     if (!(await this.ownsPair(ownerId, a, b))) return { messages: [], older: null };
     const newestFirst = before
-      ? await this.db.all<DbMessage>(`SELECT * FROM peer_messages WHERE (${PAIR_WHERE}) AND (sent_at < ? OR (sent_at = ? AND seq < ?)) ORDER BY sent_at DESC, seq DESC LIMIT ?`, [a, b, b, a, before.at, before.at, before.seq, limit + 1])
-      : await this.db.all<DbMessage>(`SELECT * FROM peer_messages WHERE ${PAIR_WHERE} ORDER BY sent_at DESC, seq DESC LIMIT ?`, [a, b, b, a, limit + 1]);
+      ? await this.db.all<DbMessage>(`SELECT * FROM peer_messages WHERE (${PAIR_WHERE}) AND thread_of IS NULL AND (sent_at < ? OR (sent_at = ? AND seq < ?)) ORDER BY sent_at DESC, seq DESC LIMIT ?`, [a, b, b, a, before.at, before.at, before.seq, limit + 1])
+      : await this.db.all<DbMessage>(`SELECT * FROM peer_messages WHERE (${PAIR_WHERE}) AND thread_of IS NULL ORDER BY sent_at DESC, seq DESC LIMIT ?`, [a, b, b, a, limit + 1]);
     // The extra row only says there is an older page; the cursor names the oldest row kept, and a page back starts strictly before it.
     const kept = newestFirst.slice(0, limit).reverse();
     const oldest = kept[0];
     return { messages: kept.map(toRow), older: newestFirst.length > limit && oldest ? encodeCursor(oldest.sent_at, oldest.seq as number) : null };
+  }
+
+  async threadPage(ownerId: number, a: string, b: string, root: string, opts: { before?: string | null; limit: number }): Promise<MessageThreadPage> {
+    const before = opts.before === undefined || opts.before === null ? null : decodeCursor(opts.before);
+    const limit = pageSize(opts.limit);
+    if (!(await this.ownsPair(ownerId, a, b))) return { messages: [], older: null, total: 0 };
+    const newestFirst = before
+      ? await this.db.all<DbMessage>(`SELECT * FROM peer_messages WHERE (${PAIR_WHERE}) AND thread_of = ? AND (sent_at < ? OR (sent_at = ? AND seq < ?)) ORDER BY sent_at DESC, seq DESC LIMIT ?`, [a, b, b, a, root, before.at, before.at, before.seq, limit + 1])
+      : await this.db.all<DbMessage>(`SELECT * FROM peer_messages WHERE (${PAIR_WHERE}) AND thread_of = ? ORDER BY sent_at DESC, seq DESC LIMIT ?`, [a, b, b, a, root, limit + 1]);
+    const total = Number(((await this.db.get<{ n: number | string | bigint }>(`SELECT COUNT(*) AS n FROM peer_messages WHERE (${PAIR_WHERE}) AND thread_of = ?`, [a, b, b, a, root])) as { n: number | string | bigint }).n);
+    return threadPageOf(newestFirst, limit, (r) => Number(r.sent_at), (r) => Number(r.seq), toRow, total);
+  }
+
+  async replyCounts(ownerId: number, a: string, b: string, roots: string[]): Promise<ReplyCounts> {
+    if (!(await this.ownsPair(ownerId, a, b))) return {};
+    const rows: DbReplyCount[] = [];
+    for (const part of chunksOf([...new Set(roots)])) {
+      // order-insensitive: `toReplyCounts` puts the rows into a map by root.
+      rows.push(...(await this.db.all<DbReplyCount>(`SELECT thread_of, COUNT(*) AS n, MAX(sent_at) AS last FROM peer_messages WHERE (${PAIR_WHERE}) AND thread_of IN (${part.map(() => '?').join(', ')}) GROUP BY thread_of ORDER BY thread_of`, [a, b, b, a, ...part])));
+    }
+    return toReplyCounts(rows);
   }
 
   /** The rows an author's change would touch, or why it is refused (#1269): the one asked for and every row the thread merges with it, decided on one read, inside the transaction the caller holds. */
@@ -755,7 +783,7 @@ export class MariaPeerMessages {
 
   async conversationOf(a: string, b: string): Promise<ConversationSummary | null> {
     // A summary never carries the text, so it is not read: only this pair's rows, by its two session ids.
-    const rows = await this.rows(`SELECT id, owner, owner_id, link, from_key, to_key, from_session, to_session, from_name, from_machine, to_name, to_machine, '' AS text, sent_at, state, state_at, why, approved, author, author_id, edited_at, deleted_at FROM peer_messages WHERE ${PAIR_WHERE} ORDER BY sent_at, seq`, [a, b, b, a]);
+    const rows = await this.rows(`SELECT id, owner, owner_id, link, from_key, to_key, from_session, to_session, from_name, from_machine, to_name, to_machine, '' AS text, sent_at, state, state_at, why, approved, author, author_id, edited_at, deleted_at, thread_of FROM peer_messages WHERE ${PAIR_WHERE} ORDER BY sent_at, seq`, [a, b, b, a]);
     return rows.length > 0 ? (await this.summaries([rows]))[0]! : null;
   }
 
@@ -770,7 +798,7 @@ export class MariaPeerMessages {
     // The person is in a conversation they own, and in one they started with another person's agent (#1034): there `person:<id>` is one of its two ends. The database finds only those rows (#1309).
     const me = personKeyOf(ownerId);
     const all = await this.db.all<DbMessage>(
-      `SELECT id, owner, owner_id, link, from_key, to_key, from_session, to_session, from_name, from_machine, to_name, to_machine, '' AS text, sent_at, state, state_at, why, approved, author, author_id, edited_at, deleted_at, hidden_at
+      `SELECT id, owner, owner_id, link, from_key, to_key, from_session, to_session, from_name, from_machine, to_name, to_machine, '' AS text, sent_at, state, state_at, why, approved, author, author_id, edited_at, deleted_at, thread_of, hidden_at
        FROM peer_messages WHERE owner_id = ? OR from_session = ? OR to_session = ? ORDER BY sent_at, seq`,
       [ownerId, me, me],
     );

@@ -2,14 +2,15 @@
 // membership lines of a channel are not stored here: they are read from `group_changes` and merged with the messages by time. Access is worked out from `person_groups` and `people.revoked_at` each time
 // a channel is read or written, and an archived channel is not found by anyone. Every call that reads then writes is one transaction, and the gate in `MariaDbConn.tx` takes them one at a time.
 import { pageSize } from '../peerText.js';
-import { checkAuthorKind, heldLikes, holdsHeld, mentionLike, mentionsOf, newChannelId, refuseChange, toChannelMessage, withMentionState, type DbChannelRow } from '../chatRows.js';
+import { checkAuthorKind, heldLikes, holdsHeld, mentionLike, mentionsOf, newChannelId, refuseChange, toChannelMessage, toReplyCounts, withMentionState, type DbChannelRow, type DbReplyCount } from '../chatRows.js';
 import {
-  CHANNEL_LINE_ACTIONS, GCH_COLS, NOT_FOUND, authorOf, copyLike, decodePlace, firstCopy, linesBefore, mentionedSince, mergePage, messagesBefore, toGroupChannel, toGroupChannelAgent,
+  CHANNEL_LINE_ACTIONS, GCH_COLS, NOT_FOUND, authorOf, copyLike, decodePlace, firstCopy, linesBefore, mentionedSince, mergePage, messagesBefore, threadPlacePage, toGroupChannel, toGroupChannelAgent,
   type DbChannelRowIn, type DbGroupChannel, type DbGroupChannelAgent, type DbLine, type MentionPatch,
 } from '../groupChannelRows.js';
-import type { ChannelChange, ChannelMessage, ChannelPostInput, GroupChannel, GroupChannelAgent, GroupChannelPage, GroupChannelsApi, MentionState } from '../types.js';
+import type { ChannelChange, ChannelMessage, ChannelPostInput, ChannelThreadPage, GroupChannel, GroupChannelAgent, GroupChannelPage, GroupChannelsApi, MentionState, ReplyCounts } from '../types.js';
 import { LIKE_ESCAPE, type MariaDbConn } from './conn.js';
-import { NOT_KEPT, isPinned } from './chatPins.js';
+import { NOT_KEPT, isPinned, orphanReplies } from './chatPins.js';
+import { chunksOf } from '../batches.js';
 
 /** A current member of a live channel: a person of the group whose token is not revoked. */
 const MEMBER = `SELECT 1 AS x FROM gchannels c JOIN person_groups pg ON pg.group_id = c.id JOIN people p ON p.id = pg.person_id
@@ -109,7 +110,7 @@ class MariaGroupChannels {
     const limit = pageSize(opts.limit);
     const mb = messagesBefore(cursor);
     const lb = linesBefore(cursor);
-    const messages = await this.db.all<DbChannelRow>(`SELECT ${GCH_COLS} FROM gchannel_messages WHERE channel_id = ? AND ${mb.sql} ORDER BY created_at DESC, seq DESC LIMIT ?`, [groupId, ...mb.args, limit + 1]);
+    const messages = await this.db.all<DbChannelRow>(`SELECT ${GCH_COLS} FROM gchannel_messages WHERE channel_id = ? AND thread_of IS NULL AND ${mb.sql} ORDER BY created_at DESC, seq DESC LIMIT ?`, [groupId, ...mb.args, limit + 1]);
     const actions = CHANNEL_LINE_ACTIONS.map((a) => `'${a}'`).join(', ');
     const lines = await this.db.all<DbLine>(
       `SELECT id, t, action, person_id, (SELECT p.name FROM people p WHERE p.id = group_changes.person_id) AS person_name, group_name, by_id, by_name FROM group_changes
@@ -117,6 +118,26 @@ class MariaGroupChannels {
       [groupId, ...lb.args, limit + 1],
     );
     return mergePage(messages, lines, limit, (r) => ({ kind: 'message', message: toChannelMessage(r) }));
+  }
+
+  async threadPage(groupId: number, reader: number | 'admin', root: string, opts: { before?: string | null; limit: number }): Promise<ChannelThreadPage | null> {
+    if (!(await this.live(groupId)) || (reader !== 'admin' && !(await this.member(groupId, reader)))) return null;
+    const cursor = opts.before === undefined || opts.before === null ? null : decodePlace(opts.before);
+    const limit = pageSize(opts.limit);
+    const mb = messagesBefore(cursor);
+    const rows = await this.db.all<DbChannelRow>(`SELECT ${GCH_COLS} FROM gchannel_messages WHERE channel_id = ? AND thread_of = ? AND ${mb.sql} ORDER BY created_at DESC, seq DESC LIMIT ?`, [groupId, root, ...mb.args, limit + 1]);
+    const total = Number(((await this.db.get<{ n: number | string | bigint }>('SELECT COUNT(*) AS n FROM gchannel_messages WHERE channel_id = ? AND thread_of = ?', [groupId, root])) as { n: number | string | bigint }).n);
+    return threadPlacePage(rows, limit, total);
+  }
+
+  async replyCounts(groupId: number, reader: number | 'admin', roots: readonly string[]): Promise<ReplyCounts | null> {
+    if (!(await this.live(groupId)) || (reader !== 'admin' && !(await this.member(groupId, reader)))) return null;
+    const rows: DbReplyCount[] = [];
+    for (const part of chunksOf([...new Set(roots)])) {
+      // order-insensitive: `toReplyCounts` puts the rows into a map by root.
+      rows.push(...(await this.db.all<DbReplyCount>(`SELECT thread_of, COUNT(*) AS n, MAX(created_at) AS last FROM gchannel_messages WHERE channel_id = ? AND thread_of IN (${part.map(() => '?').join(', ')}) GROUP BY thread_of ORDER BY thread_of`, [groupId, ...part])));
+    }
+    return toReplyCounts(rows);
   }
 
   private byId(groupId: number, id: string): Promise<DbChannelRow | undefined> {
@@ -134,9 +155,9 @@ class MariaGroupChannels {
       const id = newChannelId('gch', await this.scope());
       // `seq` is the next number in the table: the gate in `MariaDbConn.tx` lets one transaction at a time reach this insert.
       await this.db.run(
-        `INSERT INTO gchannel_messages (id, channel_id, author_kind, author_ref, author_name, text, created_at, issue, project, milestone, reply_to, mentions_json, author_id, seq)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(seq), 0) + 1 FROM gchannel_messages))`,
-        [id, groupId, kind, input.authorRef, input.authorName, input.text, at, input.issue ?? null, input.project ?? null, input.milestone ?? null, input.replyTo ?? null, JSON.stringify(mentions), who.kind === 'person' ? who.personId : null],
+        `INSERT INTO gchannel_messages (id, channel_id, author_kind, author_ref, author_name, text, created_at, issue, project, milestone, reply_to, thread_of, mentions_json, author_id, seq)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(seq), 0) + 1 FROM gchannel_messages))`,
+        [id, groupId, kind, input.authorRef, input.authorName, input.text, at, input.issue ?? null, input.project ?? null, input.milestone ?? null, input.replyTo ?? null, input.threadOf ?? null, JSON.stringify(mentions), who.kind === 'person' ? who.personId : null],
       );
       return toChannelMessage((await this.byId(groupId, id)) as DbChannelRow);
     });
@@ -200,13 +221,15 @@ class MariaGroupChannels {
     return firstCopy(rows, copyId);
   }
 
-  purge(olderThan: number): Promise<number> {
+  async purge(olderThan: number): Promise<number> {
     // The cutoff is given three times: for the message's time, for an unpin that started a fresh period (#1515), and for the last unarchive of its channel (#1494).
-    return this.db.run(
+    const roots = await this.db.run(
       `DELETE FROM gchannel_messages WHERE created_at < ? AND ${NOT_KEPT}
        AND channel_id IN (SELECT id FROM gchannels WHERE archived_at IS NULL AND (unarchived_at IS NULL OR unarchived_at <= ?))`,
       [olderThan, olderThan, olderThan],
     );
+    // A reply whose root went with them goes too (#1608).
+    return roots + (await this.db.run(orphanReplies('gchannel_messages'), [olderThan]));
   }
 }
 
@@ -222,6 +245,8 @@ export function mariaGroupChannels(db: MariaDbConn, scope: () => Promise<string>
     agents: (g) => c.agents(g),
     agentHasAccess: (g, s) => c.agentHasAccess(g, s),
     page: (g, r, o) => c.page(g, r, o),
+    threadPage: (g, r, root, o) => c.threadPage(g, r, root, o),
+    replyCounts: (g, r, roots) => c.replyCounts(g, r, roots),
     post: (g, input) => c.post(g, input),
     editMessage: (g, id, x) => c.editMessage(g, id, x),
     deleteMessage: (g, id, x) => c.deleteMessage(g, id, x),

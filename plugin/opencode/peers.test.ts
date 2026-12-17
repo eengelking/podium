@@ -481,6 +481,20 @@ describe('the messaging tools (#969)', () => {
     expect(text).toContain('call podium_chat_read again with channel "group" and before "cur_9"');
   });
 
+  it('marks a reply in a thread, and leaves a message with no threadOf as a main message (#1608)', async () => {
+    const x = rig();
+    await reported(x);
+    x.server.answer = () => ({ status: 200, text: JSON.stringify({ ok: true, channel: 'group', older: null, messages: [
+      { id: 'g1', authorKind: 'person', authorName: 'Ed', text: 'ship it?', createdAt: 1, threadOf: null },
+      { id: 'g2', authorKind: 'orchestrator', authorName: 'dev', text: 'yes', createdAt: 2, threadOf: 'g1' },
+      { id: 'g3', authorKind: 'person', authorName: 'Ed', text: 'old server', createdAt: 3 },
+    ] }) });
+    const text = await tool(x, 'podium_chat_read', { channel: 'My group' });
+    expect(text).toContain('    ↳ a reply in the thread on the message from "Ed"');
+    expect(text.split('\n').filter((l) => l.includes('↳'))).toHaveLength(1);
+    expect(text).toContain('"Ed" (a person):\n> old server');
+  });
+
   it('answers in the channel that called it: the route, the credential, the answer, the secret replaced (#1065)', async () => {
     const x = rig();
     await reported(x);

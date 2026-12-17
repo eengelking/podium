@@ -10,7 +10,8 @@
 import { silentLogger, type Logger } from '../logging/logger.js';
 import { GENERAL, channelOfThread, channelThread, dmThread, groupChannelOfThread, groupChannelThreadOf, groupThread, publicThread } from '../fleet/chatTypes.js';
 import type { MessageRow } from '../fleet/peerTypes.js';
-import type { ChannelMessage, ChatStoreApi, ConversationMessage, PeerStoreApi, PeopleStoreApi } from '../storage/types.js';
+import { chunksOf } from '../storage/batches.js';
+import type { ChannelMessage, ChatStoreApi, ConversationMessage, PeerStoreApi, PeopleStoreApi, ReplyCounts } from '../storage/types.js';
 import { SearchableMapChatIndex } from './chatIndex.js';
 import { chatReferences, normalIssue, normalMilestone, type ChatHit, type ChatIndex, type ChatIndexStats, type IndexedChatMessage } from './chatIndexTypes.js';
 
@@ -72,6 +73,8 @@ export interface ChatSearchItem {
   authorName: string;
   text: string;
   editedAt: number | null;
+  /** The id of the root this message replies to in a thread (#1608), or null for a message of the main chat: the console opens the thread of a reply from it. */
+  threadOf: string | null;
 }
 
 interface ChatSearchPage {
@@ -88,7 +91,7 @@ export type ChatSearchOutcome = { ok: true; page: ChatSearchPage } | { ok: false
 /** The reads the search makes of `Storage`: Chat's stores, the Direct Messages' owner list, pages and one message, and a person. */
 export interface ChatSearchStores {
   chat: ChatStoreApi;
-  direct: Pick<PeerStoreApi['messages'], 'ownerConversations' | 'page' | 'message'>;
+  direct: Pick<PeerStoreApi['messages'], 'ownerConversations' | 'page' | 'threadPage' | 'replyCounts' | 'message'>;
   people: Pick<PeopleStoreApi, 'getPerson'>;
 }
 
@@ -129,7 +132,7 @@ function channelRead(part: string, m: ChannelMessage): Read | null {
   const authorKind = m.authorKind === 'person' ? 'person' : m.authorKind === 'reporter' ? 'reporter' : 'agent';
   return {
     indexed: { id: m.id, part, rev: m.updatedAt, at: m.createdAt, author, text: m.text, ...chatReferences(m.text, { issue: m.issue, milestone: m.milestone }) },
-    item: { id: m.id, audience: audienceOf(part)!, thread: threadOfPart(part), at: m.createdAt, authorKind, author, authorName: m.authorName, text: m.text, editedAt: m.editedAt },
+    item: { id: m.id, audience: audienceOf(part)!, thread: threadOfPart(part), at: m.createdAt, authorKind, author, authorName: m.authorName, text: m.text, editedAt: m.editedAt, threadOf: m.threadOf },
   };
 }
 
@@ -139,7 +142,7 @@ function conversationRead(part: string, m: ConversationMessage): Read | null {
   const author = m.authorKind === 'person' ? (personRef !== null ? `person:${personRef}` : null) : `agent:${m.authorRef}`;
   return {
     indexed: { id: m.id, part, rev: m.updatedAt, at: m.createdAt, author, text: m.text, ...chatReferences(m.text) },
-    item: { id: m.id, audience: 'conversation', thread: threadOfPart(part), at: m.createdAt, authorKind: m.authorKind, author, authorName: m.authorName, text: m.text, editedAt: m.editedAt },
+    item: { id: m.id, audience: 'conversation', thread: threadOfPart(part), at: m.createdAt, authorKind: m.authorKind, author, authorName: m.authorName, text: m.text, editedAt: m.editedAt, threadOf: m.threadOf },
   };
 }
 
@@ -148,7 +151,7 @@ function directRead(part: string, m: MessageRow): Read | null {
   const author = m.author === 'person' ? (m.authorId !== null ? `person:${m.authorId}` : null) : `agent:${m.fromSession}`;
   return {
     indexed: { id: m.id, part, rev: Math.max(m.sentAt, m.editedAt ?? 0), at: m.sentAt, author, text: m.text, ...chatReferences(m.text) },
-    item: { id: m.id, audience: 'direct', thread: threadOfPart(part), at: m.sentAt, authorKind: m.author, author, authorName: m.fromName, text: m.text, editedAt: m.editedAt },
+    item: { id: m.id, audience: 'direct', thread: threadOfPart(part), at: m.sentAt, authorKind: m.author, author, authorName: m.fromName, text: m.text, editedAt: m.editedAt, threadOf: m.threadOf },
   };
 }
 
@@ -313,18 +316,45 @@ export class ChatSearch {
     const { chat, direct } = this.stores;
     const out: Read[] = [];
     const audience = audienceOf(part);
-    const each = async <M>(page: (before: string | null) => Promise<{ items: M[]; older: string | null } | null>, read: (m: M) => Read | null): Promise<Read[] | null> => {
-      for (let before: string | null = null; ; ) {
-        const p = await page(before);
-        if (p === null) return null;
-        for (const m of p.items) {
+    // A reply is not on the pages of the main chat (#1608), so the replies of every root are read through its thread: one grouped count for each batch of roots, then a page at a time of each thread that has some.
+    type Pager<M> = (before: string | null) => Promise<{ items: M[]; older: string | null } | null>;
+    interface Threads<M> {
+      counts: (roots: string[]) => Promise<ReplyCounts | null>;
+      page: (root: string) => Pager<M>;
+    }
+    const each = async <M extends { id: string }>(page: Pager<M>, read: (m: M) => Read | null, threads: Threads<M>): Promise<Read[] | null> => {
+      const roots: string[] = [];
+      const take = (items: M[]): void => {
+        for (const m of items) {
           const r = read(m);
           if (r) out.push(r);
         }
-        if (p.older === null) return out;
+      };
+      for (let before: string | null = null; ; ) {
+        const p = await page(before);
+        if (p === null) return null;
+        take(p.items);
+        for (const m of p.items) roots.push(m.id);
+        if (p.older === null) break;
         before = p.older;
         await turn();
       }
+      for (const batch of chunksOf(roots)) {
+        const counts = await threads.counts(batch);
+        if (counts === null) return null;
+        // order-insensitive: each thread is read whole and the index orders what it holds.
+        for (const root of Object.keys(counts)) {
+          for (let before: string | null = null; ; ) {
+            const p: Awaited<ReturnType<Pager<M>>> = await threads.page(root)(before);
+            if (p === null) return null;
+            take(p.items);
+            if (p.older === null) break;
+            before = p.older;
+            await turn();
+          }
+        }
+      }
+      return out;
     };
     if (audience === 'public') {
       const name = channelOfThread(part);
@@ -333,14 +363,26 @@ export class ChatSearch {
       return each(async (before) => {
         const p = await chat.public.page(key, { before, limit: READ_PAGE });
         return { items: p.messages, older: p.older };
-      }, (m) => channelRead(part, m));
+      }, (m) => channelRead(part, m), {
+        counts: (roots) => chat.public.replyCounts(key, roots),
+        page: (root) => async (before) => {
+          const p = await chat.public.threadPage(key, root, { before, limit: READ_PAGE });
+          return { items: p.messages, older: p.older };
+        },
+      });
     }
     if (audience === 'mygroup') {
       const ownerId = Number(part.slice('group:'.length));
       return each(async (before) => {
         const p = await chat.group.page({ ownerId }, { before, limit: READ_PAGE });
         return { items: p.messages, older: p.older };
-      }, (m) => channelRead(part, m));
+      }, (m) => channelRead(part, m), {
+        counts: (roots) => chat.group.replyCounts({ ownerId }, roots),
+        page: (root) => async (before) => {
+          const p = await chat.group.threadPage({ ownerId }, root, { before, limit: READ_PAGE });
+          return { items: p.messages, older: p.older };
+        },
+      });
     }
     if (audience === 'gchannel') {
       const id = groupChannelOfThread(part);
@@ -349,7 +391,13 @@ export class ChatSearch {
       return each(async (before) => {
         const p = await chat.groupChannels.page(id, 'admin', { before, limit: READ_PAGE });
         return p && { items: p.items.flatMap((i) => (i.kind === 'message' ? [i.message] : [])), older: p.older };
-      }, (m) => channelRead(part, m));
+      }, (m) => channelRead(part, m), {
+        counts: (roots) => chat.groupChannels.replyCounts(id, 'admin', roots),
+        page: (root) => async (before) => {
+          const p = await chat.groupChannels.threadPage(id, 'admin', root, { before, limit: READ_PAGE });
+          return p && { items: p.messages, older: p.older };
+        },
+      });
     }
     if (audience === 'conversation') {
       const id = part.slice('convo:'.length);
@@ -357,7 +405,13 @@ export class ChatSearch {
       return each(async (before) => {
         const p = await chat.conversations.page(id, { before, limit: READ_PAGE });
         return { items: p.messages, older: p.older };
-      }, (m) => conversationRead(part, m));
+      }, (m) => conversationRead(part, m), {
+        counts: (roots) => chat.conversations.replyCounts(id, roots),
+        page: (root) => async (before) => {
+          const p = await chat.conversations.threadPage(id, root, { before, limit: READ_PAGE });
+          return { items: p.messages, older: p.older };
+        },
+      });
     }
     if (audience === 'direct') {
       const at = part.lastIndexOf('@');
@@ -366,7 +420,13 @@ export class ChatSearch {
       return each(async (before) => {
         const p = await direct.page(ownerId, a, b, { before, limit: READ_PAGE });
         return { items: p.messages, older: p.older };
-      }, (m) => directRead(part, m));
+      }, (m) => directRead(part, m), {
+        counts: (roots) => direct.replyCounts(ownerId, a, b, roots),
+        page: (root) => async (before) => {
+          const p = await direct.threadPage(ownerId, a, b, root, { before, limit: READ_PAGE });
+          return { items: p.messages, older: p.older };
+        },
+      });
     }
     return null;
   }

@@ -4,7 +4,7 @@
 import { expect, it } from 'vitest';
 import { onEachAdapter, sameOnAll, sortedText, type Openers } from './contractSame.js';
 import { counted } from './statementCount.js';
-import type { Conversation, ConversationChange, ConversationMemberInput, ConversationMessage, ConversationPage } from './types.js';
+import type { Conversation, ConversationChange, ConversationMemberInput, ConversationMessage, ConversationPage, ConversationThreadPage } from './types.js';
 
 const T0 = 1_800_000_000_000;
 const ED: ConversationMemberInput = { kind: 'person', ref: '1', name: 'Ed' };
@@ -14,9 +14,11 @@ const TESTER: ConversationMemberInput = { kind: 'agent', ref: 'sess-tester', nam
 const say = (m: ConversationMemberInput, text: string, over: Record<string, unknown> = {}): { authorKind: 'person' | 'agent'; authorRef: string; authorName: string; authorId: number | null; text: string } & Record<string, unknown> => ({
   authorKind: m.kind, authorRef: m.ref, authorName: m.name, authorId: m.kind === 'person' ? Number(m.ref) : null, text, ...over,
 });
+const DAY = 86_400_000;
 const texts = (p: ConversationPage): string[] => p.messages.map((m) => m.text);
 
 export function conversationCases(o: Openers): void {
+  conversationThreadCases(o);
   it('agrees on every adapter for opening: one conversation for a set of members, in any order, and the refusals', async () => {
     const t = await sameOnAll(o, async (s, rec) => {
       const c = s.chat({ now: () => T0 }).conversations;
@@ -414,5 +416,84 @@ export function conversationCases(o: Openers): void {
     expect((await chat.group.page({ ownerId: 11 }, { limit: 50 })).messages.map((m) => m.text)).toEqual(['only in the group']);
     expect((await chat.public.page('general', { limit: 50 })).messages.map((m) => m.text)).toEqual(['only in general']);
     expect(texts(await chat.conversations.page(conversation.id, { limit: 50 }))).toEqual(['only in the conversation']);
+  });
+}
+
+function conversationThreadCases(o: Openers): void {
+  it('agrees on every adapter for threads in a conversation (#1608): a reply is not on the page or in the count, and a thread pages, counts and answers per root', async () => {
+    const t = await sameOnAll(o, async (s, rec) => {
+      const c = s.chat({ now: () => T0 }).conversations;
+      const { conversation } = await c.open({ members: [ED, MAYA, TESTER], createdBy: 1 }, T0);
+      const other = (await c.open({ members: [ED, JO], createdBy: 1 }, T0)).conversation;
+      const id = conversation.id;
+      const one = (await c.post(id, say(ED, 'root one'), T0 + 1))!;
+      const two = (await c.post(id, say(MAYA, 'root two'), T0 + 1))!;
+      const three = (await c.post(id, say(ED, 'root three, no reply'), T0 + 1))!;
+      for (const text of ['a', 'b', 'c']) await c.post(id, say(MAYA, text, { threadOf: one.id }), T0 + 5);
+      const quoting = (await c.post(id, say(TESTER, 'd, quoting root two', { threadOf: one.id, replyTo: two.id, targets: [{ kind: 'person', ref: ED.ref, name: ED.name, named: true }] }), T0 + 9))!;
+      await c.post(id, say(ED, 'e', { threadOf: two.id }), T0 + 9);
+      await rec('the reply that also quotes', c.getMessage(id, quoting.id));
+      await rec('get (counts the main conversation only, and its activity includes a reply)', c.get(id));
+      await rec('list for ed', c.listFor({ kind: 'person', ref: ED.ref }));
+      await rec('page', c.page(id, { limit: 50 }));
+      const p1 = await rec('thread page 1', c.threadPage(id, one.id, { limit: 2 }));
+      await rec('thread page 2', c.threadPage(id, one.id, { before: p1.older, limit: 2 }));
+      await rec('thread page (everything)', c.threadPage(id, one.id, { limit: 50 }));
+      await rec('thread page (a root with none)', c.threadPage(id, three.id, { limit: 50 }));
+      await rec('thread page (no such root)', c.threadPage(id, 'cmg_00000000_000000000000000000000000', { limit: 50 }));
+      await rec('thread page (a foreign cursor)', c.threadPage(id, one.id, { before: 'not-a-cursor', limit: 2 }));
+      // The counts are keyed by generated ids, which differ between runs, so what is compared is the counts in order.
+      await rec('reply counts', c.replyCounts(id, [one.id, two.id, three.id, one.id, 'cmg_00000000_000000000000000000000000']).then((r) => Object.values(r).sort((x, y) => x.count - y.count)));
+      await rec('reply counts (none asked)', c.replyCounts(id, []));
+      await rec('another conversation: thread page', c.threadPage(other.id, one.id, { limit: 10 }));
+      await rec('another conversation: reply counts', c.replyCounts(other.id, [one.id, two.id]));
+    });
+    const page = t.get('page') as ConversationPage;
+    expect(texts(page)).toEqual(['root one', 'root two', 'root three, no reply']);
+    expect(page.messages.every((m) => m.threadOf === null)).toBe(true);
+    expect(t.get('the reply that also quotes')).toMatchObject({ text: 'd, quoting root two', threadOf: '<id>', replyTo: '<id>', deliveries: [{ ref: '1' }] });
+    expect(t.get('get (counts the main conversation only, and its activity includes a reply)')).toMatchObject({ messages: 3, lastAt: T0 + 9 });
+    const p1 = t.get('thread page 1') as ConversationThreadPage;
+    expect([texts(p1), p1.total, p1.older === null]).toEqual([['c', 'd, quoting root two'], 4, false]);
+    const p2 = t.get('thread page 2') as ConversationThreadPage;
+    expect([texts(p2), p2.total, p2.older]).toEqual([['a', 'b'], 4, null]);
+    expect(texts(t.get('thread page (everything)') as ConversationThreadPage)).toEqual(['a', 'b', 'c', 'd, quoting root two']);
+    expect(t.get('thread page (a root with none)')).toEqual({ messages: [], older: null, total: 0 });
+    expect(t.get('thread page (no such root)')).toEqual({ messages: [], older: null, total: 0 });
+    expect(t.get('thread page (a foreign cursor)')).toEqual({ threw: 'The cursor is not one this server gave out.' });
+    expect(t.get('reply counts')).toEqual([{ count: 1, lastAt: T0 + 9 }, { count: 4, lastAt: T0 + 9 }]);
+    expect(t.get('reply counts (none asked)')).toEqual({});
+    expect(t.get('another conversation: thread page')).toEqual({ messages: [], older: null, total: 0 });
+    expect(t.get('another conversation: reply counts')).toEqual({});
+  });
+
+  onEachAdapter(o, 'keeps the replies of a pinned conversation root from retention, purges a reply whose root went with its deliveries, and keeps a deleted root\'s thread (#1608)', async (s) => {
+    const chat = s.chat({ now: () => T0 });
+    const c = chat.conversations;
+    const { conversation } = await c.open({ members: [ED, TESTER], createdBy: 1 }, T0);
+    const id = conversation.id;
+    const target = [{ kind: 'agent' as const, ref: TESTER.ref, name: TESTER.name, named: true }];
+    const pinned = (await c.post(id, say(ED, 'pinned root'), T0))!;
+    const oldReply = (await c.post(id, say(ED, 'old reply of the pinned root', { threadOf: pinned.id }), T0 + 1))!;
+    const gone = (await c.post(id, say(ED, 'unpinned root'), T0))!;
+    const orphan = (await c.post(id, say(ED, 'a reply newer than the sweep', { threadOf: gone.id, targets: target }), T0 + 2 * DAY))!;
+    await chat.pins.pin(`convo:${id}`, pinned.id, { id: 1, name: 'Ed' }, T0);
+    expect(await c.purge(T0 + DAY)).toBe(2);
+    expect(await c.getMessage(id, gone.id)).toBeNull();
+    expect(await c.getMessage(id, orphan.id)).toBeNull();
+    expect((await c.threadPage(id, pinned.id, { limit: 10 })).messages.map((m) => m.id)).toEqual([oldReply.id]);
+    expect((await c.get(id))?.messages).toBe(1);
+    // A deleted root stays as a tombstone, and its replies stay under it.
+    const other = (await c.post(id, say(ED, 'root to delete'), T0 + 3 * DAY))!;
+    const kept = (await c.post(id, say(ED, 'its reply', { threadOf: other.id }), T0 + 3 * DAY))!;
+    expect(await c.deleteMessage(id, other.id, { author: 1, now: T0 + 3 * DAY + 1 })).toMatchObject({ ok: true });
+    expect(await c.purge(T0 + 2 * DAY)).toBe(0);
+    expect((await c.threadPage(id, other.id, { limit: 10 })).messages.map((m) => m.id)).toEqual([kept.id]);
+    // Unpinned, the root and its reply are kept for a fresh period from the unpin.
+    await chat.pins.unpin(pinned.id, undefined, T0 + 5 * DAY);
+    expect(await c.purge(T0 + 4 * DAY)).toBe(2);
+    expect((await c.threadPage(id, pinned.id, { limit: 10 })).total).toBe(1);
+    expect(await c.purge(T0 + 6 * DAY)).toBe(2);
+    expect(await c.replyCounts(id, [pinned.id, other.id])).toEqual({});
   });
 }

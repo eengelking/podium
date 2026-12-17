@@ -5,7 +5,8 @@
 // that read is recorded before it is answered and every person in it is told (the shared `AdminReads`). A conversation of people alone answers an Admin with `404`, as it
 // answers any stranger, so nothing says whether it exists, who is in it or how many messages it has.
 import { nameKey } from '../storage/rows.js';
-import type { Conversation, ConversationMember, ConversationMemberInput, ConversationMessage, ConversationTargetInput } from '../storage/types.js';
+import type { Conversation, ConversationMember, ConversationMemberInput, ConversationMessage, ConversationTargetInput, ReplyCounts } from '../storage/types.js';
+import { checkedRoot, rootOf, threadedText } from './chatThreads.js';
 import { readSubject, type AdminReads, type ReadSubject } from './chatAdminReads.js';
 import { resolveTargets, type TargetMember } from './chatConversationTargets.js';
 import { changeRefusal, changeState, endedNotice, type ChangeWords, type ChatCore, type ChatLimits, type DeliveryOutcome } from './chatCore.js';
@@ -67,6 +68,12 @@ export interface ConversationMessageView {
   editedAt: number | null;
   deletedAt: number | null;
   replyTo: string | null;
+  /** The id of the root this message replies to in a thread (#1608), or null for a message of the main conversation. */
+  threadOf: string | null;
+  /** How many replies a message that is a root has (#1608); 0 for one with none and for a reply. */
+  replyCount: number;
+  /** When the newest reply was written (#1608); null when there is none. */
+  lastReplyAt: number | null;
   canChange: boolean;
   changeWhy: string | null;
   /**
@@ -261,7 +268,7 @@ export class ConversationChat {
     return { ok: true, members: out };
   }
 
-  private view(viewer: ChatViewer, m: ConversationMessage, pins: ReadonlyMap<string, PinMark> = new Map()): ConversationMessageView {
+  private view(viewer: ChatViewer, m: ConversationMessage, pins: ReadonlyMap<string, PinMark> = new Map(), counts: ReplyCounts = {}): ConversationMessageView {
     const mine = viewer.personId !== null && m.authorKind === 'person' && m.authorId === viewer.personId;
     const gone = m.deletedAt !== null;
     return {
@@ -272,6 +279,9 @@ export class ConversationChat {
       editedAt: m.editedAt,
       deletedAt: m.deletedAt,
       replyTo: m.replyTo,
+      threadOf: m.threadOf,
+      replyCount: counts[m.id]?.count ?? 0,
+      lastReplyAt: counts[m.id]?.lastAt ?? null,
       ...changeState(mine && !gone, m.handedAt !== null, () => HANDED_WORDS),
       deliveries: gone ? [] : m.deliveries.map((d) => ({ kind: d.kind, name: d.name, named: d.named, state: d.state })),
       pinned: pins.get(m.id) ?? null,
@@ -299,9 +309,13 @@ export class ConversationChat {
       subject: async () => this.subject(c),
       message: async (messageId) => {
         const [m] = await got([messageId]);
-        return m ? { deleted: m.deletedAt !== null, text: m.text, authorSession: m.authorKind === 'person' ? null : m.authorRef } : null;
+        return m ? { deleted: m.deletedAt !== null, text: m.text, authorSession: m.authorKind === 'person' ? null : m.authorRef, threadOf: m.threadOf } : null;
       },
-      views: async (ids, marks) => new Map((await got(ids)).map((m) => [m.id, this.view(viewer, m, marks)])),
+      views: async (ids, marks) => {
+        const ms = await got(ids);
+        const counts = await this.counts(id, ms);
+        return new Map(ms.map((m) => [m.id, this.view(viewer, m, marks, counts)]));
+      },
     };
   }
 
@@ -364,7 +378,42 @@ export class ConversationChat {
     const adminReads = await this.reads.list(thread);
     if (role === 'member' && viewer.personId !== null) await this.reads.seen(thread, viewer.personId);
     const pins = await this.pins.marks(page.messages.map((m) => m.id));
-    return { ok: true as const, conversation: this.info(viewer, c, undefined, await this.endedIn([c])), messages: page.messages.map((m) => this.view(viewer, m, pins)), older: page.older, total: c.messages, adminReads };
+    const counts = await this.counts(id, page.messages);
+    return { ok: true as const, conversation: this.info(viewer, c, undefined, await this.endedIn([c])), messages: page.messages.map((m) => this.view(viewer, m, pins, counts)), older: page.older, total: c.messages, adminReads };
+  }
+
+  /** The reply count and the newest reply's time of each of these messages that is a root with replies: one grouped read for a page (#1608). */
+  private counts(id: string, messages: ConversationMessage[]): Promise<ReplyCounts> {
+    const roots = messages.filter((m) => m.threadOf === null).map((m) => m.id);
+    return roots.length === 0 ? Promise.resolve({}) : this.store.replyCounts(id, roots);
+  }
+
+  /**
+   * The replies of one message of a conversation, the thread (#1608), for the people who read the conversation and for an Admin who may (one with an agent in it), with the same access, the same
+   * record before the answer and the same notice to its people as `thread`. A message that is not in this conversation is 404 `thread-not-found`, and a reply 400 `thread-of-reply`.
+   */
+  async replies(viewer: ChatViewer, id: string, root: string, opts: { before?: string | null; limit: number }) {
+    const c = await this.store.get(id);
+    const role = c ? this.roleOf(viewer, c) : null;
+    if (!c || !role) return noConversation();
+    const found = root.length <= 64 ? await this.store.getMessage(id, root) : null;
+    const refused = checkedRoot(found);
+    if (refused) return refused;
+    let page;
+    try {
+      page = await this.store.threadPage(id, root, { before: opts.before ?? null, limit: Math.min(MAX_LIMIT, opts.limit) });
+    } catch (err) {
+      return fail(400, (err as Error).message);
+    }
+    // An Admin's read is recorded before it is answered, and its people are told, as for a page of the conversation.
+    if (role === 'admin') await this.reads.noteConversation(viewer, this.subject(c), this.agentSessionsOf(c));
+    const thread = conversationThread(id);
+    const adminReads = await this.reads.list(thread);
+    if (role === 'member' && viewer.personId !== null) await this.reads.seen(thread, viewer.personId);
+    const all = [found as ConversationMessage, ...page.messages];
+    const pins = await this.pins.marks(all.map((m) => m.id));
+    const counts = await this.counts(id, [found as ConversationMessage]);
+    return { ok: true as const, conversation: this.info(viewer, c, undefined, await this.endedIn([c])), root: this.view(viewer, found as ConversationMessage, pins, counts), messages: page.messages.map((m) => this.view(viewer, m, pins)), older: page.older, total: page.total, adminReads };
   }
 
   /** An Admin's open conversation says it is still being read, every 15 seconds. Content-free. */
@@ -407,10 +456,18 @@ export class ConversationChat {
     const named = resolveTargets(t.text, present.map((m) => this.asTarget(m)), { kind: 'person', ref: String(viewer.personId) });
     if (!named.ok) return fail(422, named.error);
     const targets: ConversationTargetInput[] = named.targets ?? present.filter((m) => m.kind === 'agent').map((m) => ({ kind: 'agent' as const, ref: m.ref, name: m.name, named: false }));
+    // A reply names its root, a main-conversation message of this conversation (#1608); it is checked before anything is stored or handed over, and a refusal costs no rate.
+    const thread = rootOf(body);
+    if ('ok' in thread) return thread;
+    const rootMessage = thread.root === null ? null : await this.store.getMessage(id, thread.root);
+    if (thread.root !== null) {
+      const refused = checkedRoot(rootMessage);
+      if (refused) return refused;
+    }
     const fast = this.core.tooFast(`convo:${nameKey(viewer.name)}`, limits, 'convo');
     if (fast) return fast;
     const replyTo = typeof body.replyTo === 'string' && body.replyTo.length <= 80 ? body.replyTo : null;
-    const stored = await this.store.post(id, { authorKind: 'person', authorRef: String(viewer.personId), authorName: viewer.name, authorId: viewer.personId, text: t.text, replyTo, targets }, this.core.host.now());
+    const stored = await this.store.post(id, { authorKind: 'person', authorRef: String(viewer.personId), authorName: viewer.name, authorId: viewer.personId, text: t.text, replyTo, threadOf: thread.root, targets }, this.core.host.now());
     if (!stored) return noConversation();
     // Every other person in it is told there is something new: a count, never text. A person it names also has a mention.
     const namedPeople = new Set(targets.filter((x) => x.kind === 'person' && x.named).map((x) => x.ref));
@@ -426,7 +483,7 @@ export class ConversationChat {
         continue;
       }
       // The message names this conversation, so the agent answers in it with `convo:<id>` (#1299).
-      const out = this.core.deliver(m.ref, viewer.actor, m.name, t.text, 'chat', true, null, viewer.personId, id);
+      const out = this.core.deliver(m.ref, viewer.actor, m.name, threadedText(t.text, rootMessage), 'chat', true, null, viewer.personId, id);
       if (!out.ok) {
         skipped.push(`${m.name}: ${out.error}`);
         // The message is already stored and other agents may still be handed it, so a failure to record this one must not stop the loop or fail the send.
@@ -473,7 +530,11 @@ export class ConversationChat {
     let before: string | null = null;
     for (let i = 0; i < AGENT_ANSWER_PAGES; i++) {
       const got = await this.store.page(id, { limit: MAX_LIMIT, before });
-      if (got.messages.some((m) => m.authorKind === 'person' && m.deletedAt === null && m.createdAt >= since && m.deliveries.some((d) => d.kind === 'agent' && d.ref === sessionId && d.state !== 'dropped'))) return true;
+      const asks = (m: ConversationMessage): boolean => m.authorKind === 'person' && m.deletedAt === null && m.createdAt >= since && m.deliveries.some((d) => d.kind === 'agent' && d.ref === sessionId && d.state !== 'dropped');
+      if (got.messages.some(asks)) return true;
+      // A message written in a thread was handed over as one in the main conversation is (#1608), so the replies of the roots on this page that were written in the hour count too.
+      const counts = await this.counts(id, got.messages);
+      for (const root of Object.keys(counts)) if (counts[root]!.lastAt >= since && (await this.store.threadPage(id, root, { limit: MAX_LIMIT })).messages.some(asks)) return true;
       // The page is oldest first within itself; once its oldest message is outside the window, nothing older is inside it.
       if (got.older === null || (got.messages[0] !== undefined && got.messages[0].createdAt < since)) return false;
       before = got.older;

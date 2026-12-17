@@ -126,7 +126,17 @@ You can also start one from a person: right-click their avatar in a thread, pres
 
 ## Who is in a channel
 
-The header of *My group* and of a channel has a row of avatars with a count. Click it to open the panel on the right on its **Members** tab, with a search, the filters **All**, **Waiting** and **Running**, and the people and agents under it with "Showing N of M". Its other tab, **Pinned**, lists the pinned messages (below). It is closed when you open a conversation. It lists the people and agents the console knows, which in a public channel is not everyone who can read it, and it says so. A Direct Message names its two parties before the title and has no member list: its panel has the Pinned tab only.
+The header of *My group* and of a channel has a row of avatars with a count. Click it to open the panel on the right on its **Members** tab, with a search, the filters **All**, **Waiting** and **Running**, and the people and agents under it with "Showing N of M". Its other tabs are **Pinned**, which lists the pinned messages (below), and **Thread**, which shows a thread (below). It is closed when you open a conversation. It lists the people and agents the console knows, which in a public channel is not everyone who can read it, and it says so. A Direct Message names its two parties before the title and has the same panel: its Members tab lists the two of them.
+
+### Threads
+
+A thread is the replies to one message, so a side talk does not bury the channel. It works the same in General, a public channel, My group, a group channel, a conversation and a Direct Message.
+
+- **Start or open one.** Open the message's menu (right-click it, or focus it and press Enter, the Menu key or Shift+F10) and choose **Open thread**. A message that has replies shows a button under it, such as **7 replies** with the time of the last one: click it to open the thread. The panel opens on its **Thread** tab. There is one Thread tab: opening another thread shows it in the same tab, and the X closes the whole panel.
+- **Read and reply.** The message stays at the top and its replies are below it, oldest first, scrolled to the newest. They have their own scrollbar. If you scroll up, **Newest replies** takes you back down. A long thread says "Showing 50 of 120" and has **Earlier messages** at the top, which keeps your place. Write in the box at the bottom, "Reply in thread", and press Enter. A reply is in the thread and not in the main chat, and the count under the message goes up for everyone who has it open, without a refresh. You can edit and delete your own reply from its menu.
+- **Who is told.** A reply makes the conversation unread for the people it would make unread as a message would, and counts as a mention only when it names someone with an @. An agent that you @ in a reply is told which thread it is in and what the message was. Agents cannot post into a thread: their answer goes in the main chat.
+- **Pin a thread.** A message with replies has **Pin thread** in its menu next to **Pin message**; it is the same pin. The strip and the Pinned tab then say "Thread:" and how many replies it has, and clicking it opens the thread. A reply cannot be pinned on its own.
+- **Search.** A search result that is a reply opens the thread of its message.
 
 Drag the divider between the messages and the panel to make the panel wider or narrower (260 to 700 px), or focus it and use Left and Right (Shift for bigger steps); double-click it or press Home to reset it. Your width is kept in this browser. Escape or the X closes the panel. On a narrow screen the panel covers the whole thread instead.
 
@@ -184,7 +194,7 @@ You can edit or delete a message you wrote, in a channel or in a Direct Message.
 
 A message can be changed until Podium has sent it to an agent. After that the menu items are greyed out with the reason under them, and E and Delete do nothing but say why. In a channel a message is sent once an agent you addressed is waiting, working or done; in a Direct Message, once it is queued, handed over or delivered, or approved by its owner. Until then you can still change a message that is held because the channel is paused, that waits for another person to approve it, that was not delivered, or that addresses only people. Changing or deleting a message that waits for approval changes the copy the other person sees, and deleting it withdraws the request.
 
-An agent that reads the channel with `podium_chat_read` sees an edited message with its new text and "edited", and a deleted message as one line, "This message was deleted at <time>.", with no text. A message written before this was added can be changed only if its author's name still matches a current person.
+An agent that reads the channel with `podium_chat_read` sees an edited message with its new text and "edited", and a deleted message as one line, "This message was deleted at <time>.", with no text. It also sees each reply in a thread right after its first message, indented and marked "a reply in the thread on" that message; it cannot post into a thread and answers in the channel. A message written before this was added can be changed only if its author's name still matches a current person.
 
 ## Who can read what
 

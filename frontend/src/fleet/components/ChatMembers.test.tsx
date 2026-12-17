@@ -125,6 +125,7 @@ function Harness(p: { members: Member[]; partial?: boolean; onPick?: (k: string,
           onClose={() => setOpen(false)}
           members={{ count: p.members.length, view: <ChatMembersView members={p.members} partial={p.partial ?? false} menu={p.menu ?? null} onMenu={() => {}} mention={false} reading={false} onMenuClose={() => {}} onPick={p.onPick ?? (() => {})} /> }}
           pinned={{ count: 0, view: <p>No pinned messages yet. Pin one from its menu.</p> }}
+          thread={{ view: <p>No thread is open.</p> }}
         />
       )}
     </div>

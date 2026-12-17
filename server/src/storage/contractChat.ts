@@ -3,7 +3,7 @@
 // a channel's text is never kept with, copied into or returned with a direct message's (`peer_messages`), and the reverse.
 import { expect, it } from 'vitest';
 import { onEachAdapter, sameOnAll, type Openers } from './contractSame.js';
-import type { ChannelChange, ChannelMessage, ChannelPage, ChannelPostInput, ChatStoreApi, MentionState, ThreadReadState } from './types.js';
+import type { ChannelChange, ChannelMessage, ChannelPage, ChannelPostInput, ChannelThreadPage, ChatStoreApi, MentionState, ReplyCounts, ThreadReadState } from './types.js';
 import { setUp } from './contractPeers.js';
 import { counted } from './statementCount.js';
 import { personKeyOf } from '../fleet/peerTypes.js';
@@ -31,6 +31,7 @@ const bump = async (rs: ChatStoreApi['readState'], personId: number, thread: str
 
 export function chatCases(o: Openers): void {
   chatChangeCases(o);
+  chatThreadCases(o);
   onEachAdapter(o, 'gives a person who takes a deleted person\'s name none of their group channel, read counts, flags, owed Admin records or opened channels (#1284)', async (s) => {
     const chat = s.chat({ now: () => T0 });
     const first = (await s.people.createPerson('Ed', null, T0 - 1)).person;
@@ -1556,4 +1557,159 @@ function chatChangeCases(o: Openers): void {
     }
   });
 
+}
+
+/** One channel store with its scope bound, so a case reads the same for the group channel, General and a public channel (#1608). */
+interface BoundChannel {
+  post(i: ChannelPostInput): Promise<ChannelMessage>;
+  page(o: { before?: string | null; limit: number }): Promise<ChannelPage>;
+  count(): Promise<number>;
+  threadPage(root: string, o: { before?: string | null; limit: number }): Promise<ChannelThreadPage>;
+  replyCounts(roots: string[]): Promise<ReplyCounts>;
+  getMessage(id: string): Promise<ChannelMessage | null>;
+}
+
+const bindGroup = (chat: ChatStoreApi, ownerId = 11): BoundChannel => ({
+  post: (i) => chat.group.post({ ownerId }, i),
+  page: (o) => chat.group.page({ ownerId }, o),
+  count: () => chat.group.count({ ownerId }),
+  threadPage: (r, o) => chat.group.threadPage({ ownerId }, r, o),
+  replyCounts: (r) => chat.group.replyCounts({ ownerId }, r),
+  getMessage: (id) => chat.group.getMessage({ ownerId }, id),
+});
+const bindPublic = (chat: ChatStoreApi, channel: string): BoundChannel => ({
+  post: (i) => chat.public.post(channel, i),
+  page: (o) => chat.public.page(channel, o),
+  count: () => chat.public.count(channel),
+  threadPage: (r, o) => chat.public.threadPage(channel, r, o),
+  replyCounts: (r) => chat.public.replyCounts(channel, r),
+  getMessage: (id) => chat.public.getMessage(channel, id),
+});
+
+/** A message the person with id 11 wrote, so that the cases can delete one of them. */
+const say = (text: string, over: Partial<ChannelPostInput> = {}): ChannelPostInput => input(text, { authorId: 11, ...over });
+
+function chatThreadCases(o: Openers): void {
+  it('agrees on every adapter for threads in the group channel, General and a public channel (#1608): a reply is not on the page or in the count, and a thread pages, counts and answers per root', async () => {
+    const t = await sameOnAll(o, async (s, rec) => {
+      const clock = { now: T0 };
+      const chat = s.chat({ now: () => clock.now });
+      await chat.channels.create({ name: 'ops', createdBy: 'Ed', createdById: 11 }, T0);
+      const bound: [string, BoundChannel][] = [['group', bindGroup(chat)], ['general', bindPublic(chat, 'general')], ['ops', bindPublic(chat, 'ops')]];
+      for (const [label, c] of bound) {
+        clock.now = T0;
+        const one = await c.post(say('root one'));
+        const two = await c.post(say('root two'));
+        const three = await c.post(say('root three, no reply'));
+        // Three replies at one moment (the insertion number decides), then one later, and a reply under the second root.
+        for (const text of ['a', 'b', 'c']) await c.post(say(text, { threadOf: one.id }));
+        clock.now += 5;
+        const quoting = await c.post(say('d, quoting root two', { threadOf: one.id, replyTo: two.id }));
+        await c.post(say('e', { threadOf: two.id }));
+        await rec(`${label}: the reply that also quotes`, c.getMessage(quoting.id));
+        await rec(`${label}: page`, c.page({ limit: 50 }));
+        await rec(`${label}: count`, c.count());
+        const p1 = await rec(`${label}: thread page 1`, c.threadPage(one.id, { limit: 2 }));
+        await rec(`${label}: thread page 2`, c.threadPage(one.id, { before: p1.older, limit: 2 }));
+        await rec(`${label}: thread page (everything)`, c.threadPage(one.id, { limit: 50 }));
+        await rec(`${label}: thread page (a root with none)`, c.threadPage(three.id, { limit: 50 }));
+        await rec(`${label}: thread page (no such root)`, c.threadPage('pub_00000000_000000000000000000000000', { limit: 50 }));
+        await rec(`${label}: thread page (a foreign cursor)`, c.threadPage(one.id, { before: 'not-a-cursor', limit: 2 }));
+        // The counts are keyed by generated ids, which differ between runs, so what is compared is the counts in order.
+        await rec(`${label}: reply counts`, c.replyCounts([one.id, two.id, three.id, one.id, 'pub_00000000_000000000000000000000000']).then((r) => Object.values(r).sort((x, y) => x.count - y.count)));
+        await rec(`${label}: reply counts (none asked)`, c.replyCounts([]));
+        await rec(`${label}: a reply read by id`, c.getMessage(quoting.id));
+      }
+      // Another group and another channel see none of it, and a reply counted in one channel is not counted in another.
+      await rec('another group: thread page', bindGroup(chat, 1011).threadPage('x', { limit: 10 }));
+      const groupRoot = (await bound[0]![1].page({ limit: 50 })).messages[0]!;
+      await rec('another group: reply counts of a root of this one', bindGroup(chat, 1011).replyCounts([groupRoot.id]));
+      await rec('another channel: reply counts of a root of General', bindPublic(chat, 'ops').replyCounts([(await bound[1]![1].page({ limit: 50 })).messages[0]!.id]));
+    });
+    for (const label of ['group', 'general', 'ops']) {
+      const page = t.get(`${label}: page`) as ChannelPage;
+      expect(texts(page)).toEqual(['root one', 'root two', 'root three, no reply']);
+      expect(page.messages.every((m) => m.threadOf === null)).toBe(true);
+      expect(t.get(`${label}: count`)).toBe(3);
+      const quoted = t.get(`${label}: the reply that also quotes`) as ChannelMessage;
+      expect(quoted).toMatchObject({ text: 'd, quoting root two', threadOf: '<id>', replyTo: '<id>' });
+      const p1 = t.get(`${label}: thread page 1`) as ChannelThreadPage;
+      expect([texts(p1), p1.total, p1.older === null]).toEqual([['c', 'd, quoting root two'], 4, false]);
+      const p2 = t.get(`${label}: thread page 2`) as ChannelThreadPage;
+      expect([texts(p2), p2.total, p2.older]).toEqual([['a', 'b'], 4, null]);
+      expect(texts(t.get(`${label}: thread page (everything)`) as ChannelThreadPage)).toEqual(['a', 'b', 'c', 'd, quoting root two']);
+      expect(t.get(`${label}: thread page (a root with none)`)).toEqual({ messages: [], older: null, total: 0 });
+      expect(t.get(`${label}: thread page (no such root)`)).toEqual({ messages: [], older: null, total: 0 });
+      expect(t.get(`${label}: thread page (a foreign cursor)`)).toEqual({ threw: 'The cursor is not one this server gave out.' });
+      expect(t.get(`${label}: reply counts`)).toEqual([{ count: 1, lastAt: T0 + 5 }, { count: 4, lastAt: T0 + 5 }]);
+      expect(t.get(`${label}: reply counts (none asked)`)).toEqual({});
+    }
+    expect(t.get('another group: thread page')).toEqual({ messages: [], older: null, total: 0 });
+    expect(t.get('another group: reply counts of a root of this one')).toEqual({});
+    expect(t.get('another channel: reply counts of a root of General')).toEqual({});
+  });
+
+  onEachAdapter(o, 'keeps the replies of a pinned root from retention and Remove all messages, gives them the root\'s fresh period after an unpin, and purges a reply whose root went (#1608)', async (s) => {
+    const clock = { at: T0 };
+    const chat = s.chat({ now: () => clock.at });
+    const ED = { id: 11, name: 'Ed' };
+    const at = async (when: number, make: () => Promise<ChannelMessage>): Promise<ChannelMessage> => {
+      clock.at = when;
+      return make();
+    };
+    const pub = (text: string, threadOf?: string): Promise<ChannelMessage> => chat.public.post('general', say(text, threadOf ? { threadOf } : {}));
+    const pinned = await at(T0, () => pub('pinned root'));
+    const oldReply = await at(T0 + 1, () => pub('old reply of the pinned root', pinned.id));
+    const newReply = await at(T0 + 2 * DAY, () => pub('new reply of the pinned root', pinned.id));
+    const gone = await at(T0, () => pub('unpinned root'));
+    const orphan = await at(T0 + 2 * DAY, () => pub('a reply newer than the sweep, root swept', gone.id));
+    await chat.pins.pin('public', pinned.id, ED, T0);
+    // The sweep takes the unpinned root and, with it, the reply that was too new to go by its own age; the pinned root and both its replies stay.
+    expect(await chat.public.purge(T0 + DAY)).toBe(2);
+    expect(await chat.public.getMessage('general', gone.id)).toBeNull();
+    expect(await chat.public.getMessage('general', orphan.id)).toBeNull();
+    expect((await chat.public.threadPage('general', pinned.id, { limit: 10 })).messages.map((m) => m.id)).toEqual([oldReply.id, newReply.id]);
+    expect(await chat.public.count('general')).toBe(1);
+    // A tombstone's replies stay: deleting the root keeps its thread readable, and it is not swept as an orphan.
+    const other = await at(T0 + DAY * 3, () => pub('root to delete'));
+    const kept = await at(T0 + DAY * 3, () => pub('its reply', other.id));
+    expect(await chat.public.deleteMessage('general', other.id, { author: ED.id, now: T0 + DAY * 3 + 1 })).toMatchObject({ ok: true });
+    expect(await chat.public.purge(T0 + DAY * 2)).toBe(0);
+    expect((await chat.public.threadPage('general', other.id, { limit: 10 })).messages.map((m) => m.id)).toEqual([kept.id]);
+    expect(await chat.public.getMessage('general', other.id)).toMatchObject({ deletedAt: T0 + DAY * 3 + 1, text: '' });
+    // Unpinned at day 5, the root and its replies are kept for a fresh period from the unpin; the tombstone and its reply, never pinned, go by their own age.
+    await chat.pins.unpin(pinned.id, undefined, T0 + 5 * DAY);
+    expect(await chat.public.purge(T0 + 4 * DAY)).toBe(2);
+    expect(await chat.public.count('general')).toBe(1);
+    expect((await chat.public.threadPage('general', pinned.id, { limit: 10 })).total).toBe(2);
+    // Past that period the root and the replies go together.
+    expect(await chat.public.purge(T0 + 6 * DAY)).toBe(3);
+    expect(await chat.public.count('general')).toBe(0);
+    expect(await chat.public.replyCounts('general', [pinned.id, other.id])).toEqual({});
+
+    // Remove all messages: replies of a pinned root stay with it, and every other reply goes.
+    const g = { ownerId: ED.id };
+    const groupRoot = await at(T0, () => chat.group.post(g, say('group root')));
+    const groupPinned = await at(T0, () => chat.group.post(g, say('group pinned root')));
+    await at(T0, () => chat.group.post(g, say('reply of the root', { threadOf: groupRoot.id })));
+    const groupKept = await at(T0, () => chat.group.post(g, say('reply of the pinned root', { threadOf: groupPinned.id })));
+    await chat.pins.pin(`group:${ED.id}`, groupPinned.id, ED, T0);
+    expect(await chat.group.clear(g)).toBe(2);
+    expect(await chat.group.getMessage(g, groupRoot.id)).toBeNull();
+    expect((await chat.group.threadPage(g, groupPinned.id, { limit: 10 })).messages.map((m) => m.id)).toEqual([groupKept.id]);
+    expect(await chat.group.count(g)).toBe(1);
+    expect(await chat.group.replyCounts(g, [groupRoot.id, groupPinned.id])).toEqual({ [groupPinned.id]: { count: 1, lastAt: T0 } });
+  });
+
+  onEachAdapter(o, 'removes the replies with a removed public channel, and keeps the counts of a channel to its main chat (#1608)', async (s) => {
+    const chat = s.chat({ now: () => T0 });
+    await chat.channels.create({ name: 'ops', createdBy: 'Ed', createdById: 11 }, T0);
+    const root = await chat.public.post('ops', say('root'));
+    await chat.public.post('ops', say('reply', { threadOf: root.id }));
+    await chat.public.post('general', say('general root'));
+    expect(await chat.public.counts()).toEqual({ ops: 1, general: 1 });
+    expect(await chat.channels.remove('ops')).toEqual({ removed: true, messages: 2 });
+    expect(await chat.public.replyCounts('ops', [root.id])).toEqual({});
+    expect(await chat.public.counts()).toEqual({ general: 1 });
+  });
 }

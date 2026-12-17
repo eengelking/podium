@@ -14,7 +14,7 @@ import { stateFrom } from "./testState";
 import { fleetReducer, LEAVE_MS } from "./store";
 import { RespondError, type PeersApi, type RequestReadRecord, type RespondApi } from "./respondApi";
 import { messageParts, onDay } from "./chatData";
-import type { GroupChannelInfo, GroupChannelOther, GroupChannelReadNote, GroupChannelItem, GroupChannelLine, Address, AdminRead, ChannelLink, Concluded,ConversationInfo, ConversationMemberInput, ConversationMessage, DirectTarget, ChatApi, Cross, ChatOverview, ChannelMessage, DirectInfo, DirectMessage, DirectPageRead, GoneRead, Party, PinItem, PinMark, PinMemoryInfo, PinNoticeView } from "./chatData";
+import type { GroupChannelInfo, GroupChannelOther, GroupChannelReadNote, GroupChannelItem, GroupChannelLine, Address, AdminRead, ChannelLink, Concluded,ConversationInfo, ConversationMemberInput, ConversationMessage, DirectTarget, ChatApi, Cross, ChatOverview, ChannelMessage, DirectInfo, DirectMessage, DirectPageRead, GoneRead, Party, PinItem, PinMark, PinMemoryInfo, PinNoticeView, ThreadPageRead } from "./chatData";
 import type { RespondMe } from "./types";
 import type { SearchBody, SearchItem, SearchRoute } from "./chatSearch";
 
@@ -144,6 +144,8 @@ interface Fake {
   /** What each search route holds (#1036), and a refusal by route. */
   found?: Partial<Record<SearchRoute, SearchItem[]>>;
   searchError?: Partial<Record<SearchRoute, RespondError>>;
+  /** The threads (#1608), by the id of the root: the root as the main chat shows it, the newest page of replies, the page `before` asks for, and a refusal. A reply a test posts is added to its thread, never to the main chat. */
+  threads?: Record<string, { root: ChannelMessage | DirectMessage | ConversationMessage; replies: (ChannelMessage | DirectMessage | ConversationMessage)[]; earlier?: (ChannelMessage | DirectMessage | ConversationMessage)[]; older?: string | null; total?: number; error?: RespondError }>;
 }
 
 /** The messages a pin path names, as the fake keeps them, so a pin marks the message the next read answers. */
@@ -235,6 +237,21 @@ function fakeChat(w: Fake = world()) {
       ...(w.reads?.[key] ? { adminReads: structuredClone(w.reads[key]) } : {}),
     };
   };
+  /** One page of a thread as the server answers it. A root nothing holds is the server's 404. */
+  const threadPage = (id: string, before: string | null | undefined) => {
+    const t = w.threads?.[id];
+    if (!t) throw new RespondError(404, { ok: false, error: "There is no such message to start a thread on in this place.", reason: "thread-not-found" });
+    if (t.error) throw t.error;
+    return { ok: true as const, root: structuredClone(t.root), messages: structuredClone(before ? (t.earlier ?? []) : t.replies), older: before ? null : (t.older ?? null), total: t.total ?? t.replies.length + (t.earlier?.length ?? 0) };
+  };
+  /** A reply posted with `threadOf`: it joins its thread, the root's count goes up, and the main chat is not touched. */
+  const reply = (threadOf: string, m: ChannelMessage | DirectMessage | ConversationMessage) => {
+    const t = w.threads![threadOf]!;
+    t.replies = [...t.replies, m];
+    t.root.replyCount = t.replies.length;
+    t.root.lastReplyAt = T0;
+    return m;
+  };
   const api = {
     concluded: vi.fn(async () => ({ ok: true as const, concluded: structuredClone(w.concluded ?? []) })),
     dismissConcluded: vi.fn(async (id: string) => {
@@ -250,8 +267,14 @@ function fakeChat(w: Fake = world()) {
     }),
     readingChannel: vi.fn(async (_channel: string, _owner: string) => ({ ok: true as const })),
     readingDm: vi.fn(async (_a: string, _b: string, _owner: string) => ({ ok: true as const })),
-    post: vi.fn(async (channel: string, text: string) => {
+    channelThread: vi.fn(async (channel: string, id: string, o: { before?: string | null } = {}) => ({ ...threadPage(id, o.before), channel, adminReads: structuredClone(w.reads?.[channel] ?? []) }) as unknown as ThreadPageRead<ChannelMessage> & { channel: string }),
+    dmThread: vi.fn(async (_a: string, _b: string, id: string, o: { before?: string | null } = {}) => ({ ...threadPage(id, o.before), thread: "dm:x" }) as unknown as ThreadPageRead<DirectMessage> & { thread: string }),
+    conversationThread: vi.fn(async (id: string, messageId: string, o: { before?: string | null } = {}) => ({ ...threadPage(messageId, o.before), conversation: (w.overview.conversations ?? []).find((c) => c.id === id)!, adminReads: [] }) as unknown as ThreadPageRead<ConversationMessage> & { conversation: ConversationInfo }),
+    groupChannelThread: vi.fn(async (groupId: number, id: string, o: { before?: string | null } = {}) => ({ ...threadPage(id, o.before), channel: `gch:${groupId}` }) as unknown as ThreadPageRead<ChannelMessage> & { channel: string }),
+    readGroupChannelThread: vi.fn(async (groupId: number, id: string, o: { before?: string | null } = {}) => ({ ...threadPage(id, o.before), channel: `gch:${groupId}`, adminReads: structuredClone(w.gcReads ?? []), read: w.gcNote ?? null }) as unknown as ThreadPageRead<ChannelMessage> & { channel: string }),
+    post: vi.fn(async (channel: string, text: string, threadOf?: string | null) => {
       if (w.postError) throw w.postError;
+      if (threadOf) return { ok: true as const, message: reply(threadOf, cmsg(`reply-${text}`, text, { threadOf })) as ChannelMessage, warnings: [] as string[] };
       const m = cmsg(`new-${w.channels[channel]!.messages.length}`, text);
       w.channels[channel]!.messages.push(m);
       return { ok: true as const, message: m, warnings: [] as string[] };
@@ -277,7 +300,8 @@ function fakeChat(w: Fake = world()) {
       if (!hit) throw new RespondError(w.overview.me.person ? 404 : 403, { error: w.overview.me.person ? "There is no such conversation." : "Only its owner and an Admin can read a conversation." });
       return pageOf(hit, o.before ?? null);
     }),
-    sendDm: vi.fn(async (_a: string, b: string, text: string) => {
+    sendDm: vi.fn(async (_a: string, b: string, text: string, threadOf?: string | null) => {
+      if (threadOf) return { ok: true as const, message: reply(threadOf, dmsg(`reply-${text}`, ME, agent(b, "x"), text, { state: "queued", threadOf })) as DirectMessage, skipped: [] as { name: string; why: string }[], errors: [] as { name: string; error: string }[] };
       const m = dmsg(`sent-${text}`, ME, agent(b, "x"), text, { state: "queued" });
       return { ok: true as const, message: m, skipped: [] as { name: string; why: string }[], errors: [] as { name: string; error: string }[] };
     }),
@@ -338,7 +362,8 @@ function fakeChat(w: Fake = world()) {
       return { ok: true as const, created: true, conversation: info, skipped: [] as string[] };
     }),
     conversationMessages: vi.fn(async (id: string) => ({ ok: true as const, conversation: (w.overview.conversations ?? []).find((c) => c.id === id)!, messages: structuredClone(w.convoMessages[id] ?? []), older: null, total: (w.convoMessages[id] ?? []).length, adminReads: [] })),
-    sendConversation: vi.fn(async (id: string, text: string) => {
+    sendConversation: vi.fn(async (id: string, text: string, threadOf?: string | null) => {
+      if (threadOf) return { ok: true as const, message: reply(threadOf, { id: `reply-${text}`, author: { kind: "person", name: "Ed", you: true }, text, createdAt: T0, editedAt: null, deletedAt: null, replyTo: null, canChange: true, changeWhy: null, deliveries: [], threadOf }) as ConversationMessage, skipped: [] as string[] };
       const m: ConversationMessage = { id: `k${(w.convoMessages[id] ?? []).length + 1}`, author: { kind: "person", name: "Ed", you: true }, text, createdAt: T0, editedAt: null, deletedAt: null, replyTo: null, canChange: true, changeWhy: null, deliveries: [] };
       w.convoMessages[id] = [...(w.convoMessages[id] ?? []), m];
       return { ok: true as const, message: m, skipped: [] as string[] };
@@ -368,7 +393,8 @@ function fakeChat(w: Fake = world()) {
       if (!items || !w.groupChannels.some((c) => c.groupId === groupId)) throw new RespondError(404, { ok: false, error: "There is no such conversation." });
       return { ok: true as const, channel: `gch:${groupId}`, items: structuredClone(items), older: null as string | null, ...(w.gcReads ? { adminReads: structuredClone(w.gcReads) } : {}) };
     }),
-    sendGroupChannel: vi.fn(async (groupId: number, text: string) => {
+    sendGroupChannel: vi.fn(async (groupId: number, text: string, threadOf?: string | null) => {
+      if (threadOf) return { ok: true as const, message: reply(threadOf, cmsg(`reply-${text}`, text, { threadOf })) as ChannelMessage, warnings: [] as string[] };
       const m = cmsg(`gm-${(w.gcItems[groupId] ?? []).length}`, text);
       w.gcItems[groupId] = [...(w.gcItems[groupId] ?? []), { kind: "message" as const, message: m }];
       return { ok: true as const, message: m, warnings: [] as string[] };
@@ -820,9 +846,8 @@ describe("the thread", () => {
     const t = thread();
     expect(t).toHaveTextContent("Only you and an Admin can read this.");
     expect(t).toHaveTextContent("Agents addressing each other: 3 of 10 round trips.");
-    // The two parties are named by avatars before the title, and a Direct Message has no stack or panel (#1236).
-    expect(within(t).queryByLabelText("In this conversation")).toBeNull();
-    expect(within(t).queryByRole("button", { name: /^Members,/ })).toBeNull();
+    // The two parties are named by avatars before the title, and a Direct Message has the same panel as every conversation, whose Members tab lists the two of them (#1608).
+    expect(within(t).getByRole("button", { name: /^Members, 2\./ })).toBeInTheDocument();
     expect(t.querySelector(".ch-head h2 .ch-av-pair")).not.toBeNull();
     const msgs = within(t).getAllByTestId("chat-message");
     expect(within(msgs[0]!).getByText(/Delivered at \d\d:\d\d\./)).toBeInTheDocument();
@@ -4670,12 +4695,12 @@ describe("conversations of people and agents (#1278)", () => {
       const rows = c.getAllByTestId("chat-message");
       expect(fireEvent.contextMenu(rows[0]!)).toBe(false);
       expect(screen.queryByRole("menu", { name: "Your message" })).toBeNull();
-      expect(within(screen.getByRole("menu", { name: "Message by Maya" })).getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Pin message", "Message Maya"]);
+      expect(within(screen.getByRole("menu", { name: "Message by Maya" })).getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Open thread", "Pin message", "Message Maya"]);
       fireEvent.keyDown(screen.getByRole("menu", { name: "Message by Maya" }), { key: "Escape" });
       await flush();
       expect(fireEvent.contextMenu(rows[1]!, { clientX: 130, clientY: 210 })).toBe(false);
       const m = screen.getByRole("menu", { name: "Your message" });
-      expect(within(m).getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Edit messageE", "Pin message", "Delete messageDel"]);
+      expect(within(m).getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Edit messageE", "Open thread", "Pin message", "Delete messageDel"]);
       expect(rows[1]).toHaveClass("menu-open");
       fireEvent.keyDown(m, { key: "Escape" });
       await flush();
@@ -5283,7 +5308,34 @@ describe("group channels in the Chat page (#1492, DECISIONS 88)", () => {
     expect(within(thread()).getAllByTestId("chat-message")[0]).toHaveClass("pn-on");
     fireEvent.click(within(thread()).getByTestId("chat-members-toggle"));
     const panel = screen.getByTestId("chat-members");
-    expect(within(panel).getAllByRole("tab").map((t) => t.textContent)).toEqual(["Members 4", "Pinned 1"]);
+    expect(within(panel).getAllByRole("tab").map((t) => t.textContent)).toEqual(["Members 4", "Pinned 1", "Thread"]);
+  });
+
+  it("opens a thread of a group channel through its own route and posts a reply to it with threadOf (#1608)", async () => {
+    const chat = withChannel();
+    const root = chat.w.gcItems[GID]!.find((i) => i.kind === "message" && i.message.id === "gm1")!;
+    if (root.kind !== "message") throw new Error("not a message");
+    root.message.replyCount = 1;
+    root.message.lastReplyAt = T0;
+    chat.w.threads = { gm1: { root: root.message, replies: [cmsg("gr1", "On it.", { mine: false, authorName: "Maya", authorRef: "Maya", threadOf: "gm1" })] } };
+    page({ chat });
+    await flush();
+    await open(rowKey);
+    // The reply is in the thread and not in the channel's own list.
+    expect(within(thread()).getAllByTestId("chat-message")).toHaveLength(2);
+    fireEvent.click(within(thread()).getByTestId("chat-reply-count"));
+    await flush();
+    expect(chat.api.groupChannelThread).toHaveBeenCalledWith(GID, "gm1", { before: null, limit: 50 });
+    expect(chat.api.readGroupChannelThread).not.toHaveBeenCalled();
+    const panel = screen.getByTestId("chat-members");
+    expect(within(panel).getByRole("tab", { name: "Thread" })).toHaveAttribute("aria-selected", "true");
+    const reply = within(panel).getByRole("textbox", { name: "Reply in thread" });
+    fireEvent.change(reply, { target: { value: "Merged." } });
+    fireEvent.keyDown(reply, { key: "Enter" });
+    await flush();
+    expect(chat.api.sendGroupChannel).toHaveBeenCalledWith(GID, "Merged.", "gm1");
+    expect(within(within(panel).getByRole("region", { name: "Replies, oldest first" })).getAllByTestId("chat-message")).toHaveLength(2);
+    expect(within(thread()).getAllByTestId("chat-message")).toHaveLength(2);
   });
 
   it("draws no Admin reading tag on a channel nobody reads, or whose read has lapsed (#1433)", async () => {
@@ -5943,6 +5995,30 @@ describe("an Admin reads a group channel they are not in, and its members are to
     expect(chat.api.groupChannelMessages).not.toHaveBeenCalled();
   });
 
+  it("reads a thread of a channel the Admin is not in through the read route, after the same warning, and cannot reply (#1608)", async () => {
+    const chat = asAdmin();
+    const root = chat.w.gcItems[GID]!.find((i) => i.kind === "message")!;
+    if (root.kind !== "message") throw new Error("not a message");
+    root.message.replyCount = 1;
+    root.message.lastReplyAt = T0;
+    chat.w.threads = { g1: { root: root.message, replies: [cmsg("gr1", "Reviewed.", { mine: false, authorName: "Ines", authorRef: "Ines", threadOf: "g1" })] } };
+    page({ chat, me: ROOT });
+    await flush();
+    await readAs();
+    fireEvent.click(screen.getByTestId("chat-group-confirm-read"));
+    await flush();
+    expect(chat.api.groupChannelThread).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("chat-reply-count"));
+    await flush();
+    expect(chat.api.readGroupChannelThread).toHaveBeenCalledWith(GID, "g1", { before: null, limit: 50 });
+    expect(chat.api.groupChannelThread).not.toHaveBeenCalled();
+    const panel = screen.getByTestId("chat-members");
+    expect(within(panel).getAllByRole("tab").map((t) => t.textContent?.replace(/\s*\d+$/, ""))).toEqual(["Pinned", "Thread"]);
+    expect(within(within(panel).getByRole("region", { name: "Replies, oldest first" })).getAllByTestId("chat-message")).toHaveLength(1);
+    expect(within(panel).getByRole("textbox", { name: "Reply in thread" })).toBeDisabled();
+    expect(panel).toHaveTextContent("You are reading as an Admin, so nothing can be sent here.");
+  });
+
   it("asks first, says who is told and what is logged, and cancelling reads nothing", async () => {
     const chat = asAdmin();
     page({ chat, me: ROOT });
@@ -6169,7 +6245,7 @@ describe("pins in a conversation (#1036)", () => {
     expect(within(thread()).queryByRole("region", { name: "Pinned in General" })).toBeNull();
     fireEvent.contextMenu(msgs()[0]!);
     const menu = screen.getByRole("menu", { name: "Message by Maya" });
-    expect(within(menu).getAllByRole("menuitem")[0]).toHaveTextContent("Pin message");
+    expect(within(menu).getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Open thread", "Pin message", "Message Maya", "Mention Maya"]);
     fireEvent.click(within(menu).getByRole("menuitem", { name: "Pin message" }));
     await chooseJustMe();
     expect(p.chat.api.pin).toHaveBeenCalledWith("/channels/general", "g1", null, "me");
@@ -6247,6 +6323,7 @@ describe("pins in a conversation (#1036)", () => {
     const menu = screen.getByRole("menu", { name: "Your message" });
     expect(within(menu).getAllByRole("menuitem").map((i) => [i.textContent, i.getAttribute("aria-disabled")])).toEqual([
       ["Edit messageE", null],
+      ["Open thread", null],
       ["Unpin message", null],
       ["Delete messageDel", "true"],
     ]);
@@ -6284,7 +6361,7 @@ describe("pins in a conversation (#1036)", () => {
     expect(within(screen.getByRole("dialog", { name: "Pin this message as a memory" })).getByRole("alert")).toHaveTextContent("That message was deleted, so it cannot be pinned.");
   });
 
-  it("gives a Direct Message the Pinned tab only, through its own route", async () => {
+  it("gives a Direct Message the same three tabs, with its two parties as Members, and its pins through its own route", async () => {
     const w = world();
     w.dms["person:ed|s-notes"]!.messages[0]!.pinned = { byId: 1, byName: "Ed", at: T0 };
     w.pins = { "/dm/person%3Aed/s-notes": [{ messageId: "n1", byId: 1, byName: "Ed", at: T0 }] };
@@ -6295,8 +6372,11 @@ describe("pins in a conversation (#1036)", () => {
     fireEvent.click(within(thread()).getByRole("button", { name: "Show all 1" }));
     await flush();
     const panel = screen.getByRole("complementary", { name: /^Right panel of / });
-    expect(within(panel).getAllByRole("tab").map((t) => t.textContent)).toEqual(["Pinned 1"]);
+    expect(within(panel).getAllByRole("tab").map((t) => t.textContent)).toEqual(["Members 2", "Pinned 1", "Thread"]);
     expect(within(panel).getAllByTestId("chat-pinned-row")).toHaveLength(1);
+    // The Members tab is a short list of the two parties.
+    fireEvent.click(within(panel).getByRole("tab", { name: "Members 2" }));
+    expect(within(panel).getAllByRole("listitem").map((i) => i.textContent)).toEqual([expect.stringContaining("Ed"), expect.stringContaining("infra-notes")]);
   });
 
   it("offers Newest messages while the list is scrolled up, and it goes to the newest message", async () => {
@@ -6433,4 +6513,382 @@ describe("search in Chat (#1036, mockup/podium-align-chat.html sections 6 to 8)"
     expect(screen.getByTestId("chat-search-admin-reading")).toHaveTextContent("You are searching docs-team as an Admin.");
     expect(screen.getAllByTestId("chat-search-hit")[0]).toHaveTextContent("docs-team");
   });
+});
+
+describe("threads in Chat (#1608, mockup/podium-align-chat.html sections 2 and 4)", () => {
+  const msgs = () => within(thread()).getAllByTestId("chat-message");
+  const panel = () => screen.getByTestId("chat-members");
+  /** The replies of the open thread: the rows of its own scrolling region, which has no root in it. */
+  const replies = () => within(within(panel()).getByRole("region", { name: "Replies, oldest first" })).getAllByTestId("chat-message");
+  const settle = () => act(async () => void (await new Promise((r) => setTimeout(r, 320))));
+  const R = (n: number, over: Partial<ChannelMessage> = {}) => cmsg(`r${n}`, `Reply number ${n}.`, { mine: false, authorName: "Maya", authorRef: "Maya", createdAt: T0 - (10 - n) * 60_000, threadOf: "g1", ...over });
+
+  /** General with a root, g1, that has three replies. Its main page holds the two messages and no reply, as the server's does. */
+  function threaded(over: (w: Fake) => void = () => {}) {
+    const w = world();
+    const root = w.channels.general.messages[0]!;
+    root.replyCount = 3;
+    root.lastReplyAt = T0 - 7 * 60_000;
+    w.threads = { g1: { root, replies: [R(1), R(2), R(3)] } };
+    over(w);
+    return fakeChat(w);
+  }
+
+  it("shows the count under a root, and opens its thread in the one Thread tab when it is clicked", async () => {
+    const p = page({ chat: threaded() });
+    await flush();
+    // The replies are in the thread and never in the main chat, which holds its two messages and nothing else.
+    expect(msgs()).toHaveLength(2);
+    const count = within(msgs()[0]!).getByTestId("chat-reply-count");
+    expect(count).toHaveTextContent("3 replies");
+    expect(count).toHaveTextContent("Last reply");
+    expect(count).toHaveAccessibleName("Open thread, 3 replies");
+    expect(within(msgs()[1]!).queryByTestId("chat-reply-count")).toBeNull();
+    fireEvent.click(count);
+    await flush();
+    expect(p.chat.api.channelThread).toHaveBeenCalledWith("general", "g1", { before: null, limit: 50 });
+    const tabs = within(panel()).getAllByRole("tab");
+    expect(tabs.map((t) => t.textContent?.replace(/\s*\d+$/, ""))).toEqual(["Members", "Pinned", "Thread"]);
+    expect(within(panel()).getByRole("tab", { name: "Thread" })).toHaveAttribute("aria-selected", "true");
+    expect(within(panel()).getByTestId("chat-thread-root")).toHaveTextContent("Heads up: staging restarts at 17:00.");
+    expect(within(panel()).getByTestId("chat-thread-count")).toHaveTextContent("3 replies");
+    expect(replies().map((r) => r.textContent)).toEqual([expect.stringContaining("Reply number 1."), expect.stringContaining("Reply number 2."), expect.stringContaining("Reply number 3.")]);
+    // A reply has no count of its own, and its root in the panel no pill: one level only.
+    expect(within(panel()).queryByTestId("chat-reply-count")).toBeNull();
+  });
+
+  it("says how to open a thread before any is open, and keeps one Thread tab with no X of its own", async () => {
+    page({ chat: threaded() });
+    await flush();
+    fireEvent.click(within(thread()).getByTestId("chat-members-toggle"));
+    fireEvent.click(within(panel()).getByRole("tab", { name: "Thread" }));
+    expect(within(panel()).getByTestId("chat-thread-how")).toHaveTextContent("right-click it, long press it, or press Enter on it) and choose Open thread");
+    expect(within(panel()).getAllByRole("tab")).toHaveLength(3);
+    expect(within(panel()).getAllByRole("button", { name: /close/i })).toHaveLength(1);
+  });
+
+  describe("the focus of a thread (#1608)", () => {
+    const replyBox = () => within(panel()).getByRole("textbox", { name: /Reply in thread/ });
+
+    it("moves to the reply box when the reply count is pressed, and back to the count when the panel closes", async () => {
+      page({ chat: threaded() });
+      await flush();
+      const count = within(msgs()[0]!).getByTestId("chat-reply-count");
+      act(() => count.focus());
+      fireEvent.click(count);
+      await flush();
+      expect(document.activeElement).toBe(replyBox());
+      expect(within(panel()).getByRole("tab", { name: "Thread" })).toHaveAttribute("tabindex", "0");
+      fireEvent.click(within(panel()).getByRole("button", { name: "Close panel" }));
+      await flush();
+      expect(document.activeElement).toBe(count);
+    });
+
+    it("moves to the reply box from the message menu, and Escape gives the focus back to the message", async () => {
+      page({ chat: threaded() });
+      await flush();
+      act(() => msgs()[0]!.focus());
+      fireEvent.keyDown(msgs()[0]!, { key: "Enter" });
+      fireEvent.click(within(screen.getByRole("menu", { name: "Message by Maya" })).getByRole("menuitem", { name: "Open thread" }));
+      await flush();
+      expect(document.activeElement).toBe(replyBox());
+      fireEvent.keyDown(document, { key: "Escape" });
+      await flush();
+      expect(screen.queryByTestId("chat-members")).toBeNull();
+      expect(document.activeElement).toBe(msgs()[0]);
+    });
+
+    it("moves to the reply box from a pinned thread's title, which unmounts with its tab", async () => {
+      const chat = threaded((w) => {
+        w.pins = { "/channels/general": [{ messageId: "g1", byId: 2, byName: "Maya", at: T0 }] };
+      });
+      page({ chat });
+      await flush();
+      const title = within(within(thread()).getByTestId("chat-pin-strip")).getByTestId("chat-pin-open-thread");
+      act(() => title.focus());
+      fireEvent.click(title);
+      await flush();
+      expect(document.activeElement).toBe(replyBox());
+      fireEvent.click(within(panel()).getByRole("button", { name: "Close panel" }));
+      await flush();
+      expect(document.activeElement).toBe(title);
+    });
+  });
+
+  it("opens a thread from Open thread in the message menu, by right-click and from the keyboard, on any main message", async () => {
+    const p = page({ chat: threaded() });
+    await flush();
+    // Someone else's message.
+    fireEvent.contextMenu(msgs()[0]!);
+    const menu = screen.getByRole("menu", { name: "Message by Maya" });
+    expect(within(menu).getAllByRole("menuitem")[0]).toHaveTextContent("Open thread");
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Open thread" }));
+    await flush();
+    expect(p.chat.api.channelThread).toHaveBeenCalledWith("general", "g1", expect.anything());
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(replies()).toHaveLength(3);
+    // Your own message, with no thread yet: the thread is asked for and the server's 404 is said in words.
+    act(() => msgs()[1]!.focus());
+    fireEvent.keyDown(msgs()[1]!, { key: "Enter" });
+    fireEvent.click(within(screen.getByRole("menu", { name: "Your message" })).getByRole("menuitem", { name: "Open thread" }));
+    await flush();
+    expect(p.chat.api.channelThread).toHaveBeenCalledWith("general", "g2", expect.anything());
+    expect(within(panel()).getByTestId("chat-thread-gone")).toHaveTextContent("This thread cannot be read.");
+    expect(within(panel()).getByRole("tab", { name: "Thread" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("offers Pin message and Pin thread on a root with replies, and the one pin does both", async () => {
+    const p = page({ chat: threaded() });
+    await flush();
+    fireEvent.contextMenu(msgs()[0]!);
+    const menu = screen.getByRole("menu", { name: "Message by Maya" });
+    expect(within(menu).getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Open thread", "Pin message", "Pin thread", "Message Maya", "Mention Maya"]);
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Pin thread" }));
+    await chooseJustMe();
+    expect(p.chat.api.pin).toHaveBeenCalledWith("/channels/general", "g1", null, "me");
+  });
+
+  it("swaps to another thread in the same tab, and a reply is not offered Open thread or Pin", async () => {
+    const chat = threaded((w) => {
+      const second = w.channels.general.messages[1]!;
+      second.replyCount = 1;
+      second.lastReplyAt = T0;
+      w.threads!.g2 = { root: second, replies: [R(9, { threadOf: "g2" })] };
+    });
+    const p = page({ chat });
+    await flush();
+    fireEvent.click(within(msgs()[0]!).getByTestId("chat-reply-count"));
+    await flush();
+    expect(replies()).toHaveLength(3);
+    // A reply's menu has Edit and Delete only: one level, and a reply is pinned through its root.
+    fireEvent.contextMenu(replies()[0]!);
+    expect(screen.queryByRole("menu")).toBeNull();
+    fireEvent.click(within(msgs()[1]!).getByTestId("chat-reply-count"));
+    await flush();
+    expect(p.chat.api.channelThread).toHaveBeenLastCalledWith("general", "g2", expect.anything());
+    expect(replies()).toHaveLength(1);
+    expect(within(panel()).getAllByRole("tab")).toHaveLength(3);
+  });
+
+  it("changes the count and the thread on the chat signal, with no reload", async () => {
+    const p = page({ chat: threaded() });
+    await flush();
+    fireEvent.click(within(msgs()[0]!).getByTestId("chat-reply-count"));
+    await flush();
+    const t = p.chat.w.threads!.g1!;
+    t.replies = [...t.replies, R(4)];
+    t.root.replyCount = 4;
+    t.root.lastReplyAt = T0;
+    p.chat.api.channelThread.mockClear();
+    p.chat.api.channelMessages.mockClear();
+    p.signal();
+    await flush();
+    expect(p.chat.api.channelThread).toHaveBeenCalledTimes(1);
+    expect(replies()).toHaveLength(4);
+    expect(within(panel()).getByTestId("chat-thread-count")).toHaveTextContent("4 replies");
+    expect(within(msgs()[0]!).getByTestId("chat-reply-count")).toHaveTextContent("4 replies");
+  });
+
+  it("writes a reply with threadOf, shows it in the thread and not in the main chat, and updates the root's count", async () => {
+    const p = page({ chat: threaded() });
+    await flush();
+    fireEvent.click(within(msgs()[0]!).getByTestId("chat-reply-count"));
+    await flush();
+    const reply = within(panel()).getByRole("textbox", { name: "Reply in thread" }) as HTMLTextAreaElement;
+    expect(reply).toHaveAttribute("placeholder", "Reply in thread");
+    expect(panel()).toHaveTextContent("Replies stay in this thread. Enter sends.");
+    fireEvent.change(reply, { target: { value: "Looks good to me" } });
+    fireEvent.keyDown(reply, { key: "Enter" });
+    await flush();
+    expect(p.chat.api.post).toHaveBeenCalledWith("general", "Looks good to me", "g1");
+    expect(replies()).toHaveLength(4);
+    expect(replies()[3]).toHaveTextContent("Looks good to me");
+    expect(msgs()).toHaveLength(2);
+    expect(within(msgs()[0]!).getByTestId("chat-reply-count")).toHaveTextContent("4 replies");
+    expect(reply.value).toBe("");
+    // The main chat's own box is untouched by the reply box, and a main message has no threadOf.
+    const main = within(thread()).getByTestId("chat-box");
+    fireEvent.change(main, { target: { value: "A main message" } });
+    fireEvent.keyDown(main, { key: "Enter" });
+    await flush();
+    expect(p.chat.api.post).toHaveBeenLastCalledWith("general", "A main message");
+  });
+
+  it("says the server's words when a reply is refused, and keeps the draft", async () => {
+    const chat = threaded();
+    page({ chat });
+    await flush();
+    fireEvent.click(within(msgs()[0]!).getByTestId("chat-reply-count"));
+    await flush();
+    chat.api.post.mockRejectedValueOnce(new RespondError(404, { ok: false, error: "There is no such message to start a thread on in this place.", reason: "thread-not-found" }));
+    const reply = within(panel()).getByRole("textbox", { name: "Reply in thread" }) as HTMLTextAreaElement;
+    fireEvent.change(reply, { target: { value: "Too late" } });
+    fireEvent.keyDown(reply, { key: "Enter" });
+    await flush();
+    expect(within(panel()).getByText("There is no such message to start a thread on in this place.")).toBeInTheDocument();
+    expect(reply.value).toBe("Too late");
+  });
+
+  it("edits and deletes your own reply through the message's own routes, and offers nothing on another's", async () => {
+    const chat = threaded((w) => {
+      w.threads!.g1!.replies.push(R(5, { mine: true, authorName: "Ed", authorRef: "Ed", canChange: true }));
+    });
+    page({ chat });
+    await flush();
+    fireEvent.click(within(msgs()[0]!).getByTestId("chat-reply-count"));
+    await flush();
+    const mine = replies()[3]!;
+    fireEvent.contextMenu(mine);
+    const menu = screen.getByRole("menu", { name: "Your message" });
+    expect(within(menu).getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Edit messageE", "Delete messageDel"]);
+    fireEvent.click(within(menu).getByRole("menuitem", { name: /^Edit message/ }));
+    const editor = within(panel()).getByRole("textbox", { name: "Edit your message" });
+    chat.api.editChannelMessage.mockResolvedValueOnce({ ok: true, message: R(5, { mine: true, authorName: "Ed", authorRef: "Ed", canChange: true, text: "Edited reply", editedAt: T0 }) });
+    fireEvent.change(editor, { target: { value: "Edited reply" } });
+    fireEvent.keyDown(editor, { key: "Enter" });
+    await flush();
+    expect(chat.api.editChannelMessage).toHaveBeenCalledWith("general", "r5", "Edited reply");
+    expect(replies()[3]).toHaveTextContent("Edited reply");
+    fireEvent.contextMenu(replies()[3]!);
+    fireEvent.click(within(screen.getByRole("menu", { name: "Your message" })).getByRole("menuitem", { name: /^Delete message/ }));
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: /^Delete/ }));
+    await flush();
+    expect(chat.api.deleteChannelMessage).toHaveBeenCalledWith("general", "r5");
+  });
+
+  it("loads earlier replies above the reader's place, with Showing N of M and no pager, and says Newest replies when scrolled up", async () => {
+    const chat = threaded((w) => {
+      const t = w.threads!.g1!;
+      t.older = "cur-1";
+      t.total = 62;
+      t.earlier = [R(0, { text: "The first reply." })];
+    });
+    page({ chat });
+    await flush();
+    fireEvent.click(within(msgs()[0]!).getByTestId("chat-reply-count"));
+    await flush();
+    const region = within(panel()).getByRole("region", { name: "Replies, oldest first" });
+    expect(region).toHaveAttribute("tabindex", "0");
+    expect(region).toHaveTextContent("Showing 3 of 62");
+    expect(within(panel()).queryByRole("navigation")).toBeNull();
+    // Scrolled up: the button that returns to the newest reply, in the thread's own words.
+    Object.defineProperty(region, "scrollHeight", { configurable: true, value: 2000 });
+    Object.defineProperty(region, "clientHeight", { configurable: true, value: 400 });
+    region.scrollTop = 100;
+    fireEvent.scroll(region);
+    const jump = within(panel()).getByRole("button", { name: "Newest replies" });
+    expect(jump).toHaveClass("pn-jump");
+    fireEvent.click(jump);
+    expect(region.scrollTop).toBe(2000);
+    // Earlier messages asks for the page before the oldest and keeps the place: the scroll moves down by what was added.
+    fireEvent.scroll(region);
+    expect(within(panel()).queryByRole("button", { name: "Newest replies" })).toBeNull();
+    Object.defineProperty(region, "scrollHeight", { configurable: true, value: 2000 });
+    fireEvent.click(within(panel()).getByRole("button", { name: "Earlier messages" }));
+    await flush();
+    expect(chat.api.channelThread).toHaveBeenLastCalledWith("general", "g1", { before: "cur-1", limit: 50 });
+    expect(replies()[0]).toHaveTextContent("The first reply.");
+    expect(replies()).toHaveLength(4);
+  });
+
+  it("opens a pinned thread from the strip and from the Pinned view, with its reply count", async () => {
+    const chat = threaded((w) => {
+      const m = w.channels.general.messages[0]!;
+      m.pinned = { byId: 2, byName: "Maya", at: T0 };
+      w.pins = { "/channels/general": [{ messageId: "g1", byId: 2, byName: "Maya", at: T0 }] };
+    });
+    const p = page({ chat });
+    await flush();
+    const strip = within(thread()).getByTestId("chat-pin-strip");
+    expect(strip).toHaveTextContent("Thread: Heads up: staging restarts at 17:00.");
+    expect(strip).toHaveTextContent("3 replies");
+    fireEvent.click(within(strip).getByTestId("chat-pin-open-thread"));
+    await flush();
+    expect(p.chat.api.channelThread).toHaveBeenCalledWith("general", "g1", expect.anything());
+    expect(within(panel()).getByRole("tab", { name: "Thread" })).toHaveAttribute("aria-selected", "true");
+    // The Pinned tab's row opens it too.
+    fireEvent.click(within(panel()).getByRole("tab", { name: /^Pinned/ }));
+    await flush();
+    p.chat.api.channelThread.mockClear();
+    fireEvent.click(within(panel()).getByTestId("chat-pin-open-thread"));
+    await flush();
+    expect(p.chat.api.channelThread).toHaveBeenCalledTimes(1);
+    expect(within(panel()).getByRole("tab", { name: "Thread" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("opens the thread of a root that a Direct Message's reply belongs to, through its own route, and lists the two parties as Members", async () => {
+    const w = world();
+    const root = w.dms["person:ed|s-notes"]!.messages[0]!;
+    root.replyCount = 1;
+    root.lastReplyAt = T0;
+    w.threads = { n1: { root, replies: [dmsg("n2", NOTES, ME, "Done.", { threadOf: "n1", sentAt: T0 })] } };
+    const p = page({ chat: fakeChat(w) });
+    await flush();
+    await open("d:dm:person:ed|s-notes");
+    expect(within(thread()).getAllByTestId("chat-message")).toHaveLength(1);
+    fireEvent.click(within(thread()).getByTestId("chat-reply-count"));
+    await flush();
+    expect(p.chat.api.dmThread).toHaveBeenCalledWith("person:ed", "s-notes", "n1", { before: null, limit: 50 });
+    expect(replies()).toHaveLength(1);
+    fireEvent.click(within(panel()).getByRole("tab", { name: /^Members/ }));
+    expect(within(panel()).getAllByRole("listitem")).toHaveLength(2);
+  });
+
+  it("sends a Direct Message reply with threadOf", async () => {
+    const w = world();
+    const root = w.dms["person:ed|s-notes"]!.messages[0]!;
+    root.replyCount = 1;
+    w.threads = { n1: { root, replies: [dmsg("n2", NOTES, ME, "Done.", { threadOf: "n1", sentAt: T0 })] } };
+    const p = page({ chat: fakeChat(w) });
+    await flush();
+    await open("d:dm:person:ed|s-notes");
+    fireEvent.click(within(thread()).getByTestId("chat-reply-count"));
+    await flush();
+    const reply = within(panel()).getByRole("textbox", { name: "Reply in thread" });
+    fireEvent.change(reply, { target: { value: "Thanks" } });
+    fireEvent.keyDown(reply, { key: "Enter" });
+    await flush();
+    expect(p.chat.api.sendDm).toHaveBeenCalledWith("person:ed", "s-notes", "Thanks", "n1");
+    expect(replies()).toHaveLength(2);
+  });
+
+  it("opens a thread of a conversation of people through its own route", async () => {
+    const w = world();
+    const info: ConversationInfo = { id: "cnv_1", thread: "convo:cnv_1", members: [{ kind: "person", name: "Ed", you: true, addedBy: null, address: "Ed@console", sessionId: null }, { kind: "person", name: "Maya", you: false, addedBy: "Ed", address: "Maya@console", sessionId: null }], hasAgent: false, unread: 0, mentions: 0, messages: 1, lastAt: T0, adminReading: [] };
+    w.overview.conversations = [info];
+    const root: ConversationMessage = { id: "k1", author: { kind: "person", name: "Maya", you: false }, text: "Ship it?", createdAt: T0 - 60_000, editedAt: null, deletedAt: null, replyTo: null, canChange: false, changeWhy: null, deliveries: [], threadOf: null, replyCount: 1, lastReplyAt: T0 };
+    w.convoMessages.cnv_1 = [root];
+    w.threads = { k1: { root, replies: [{ ...root, id: "k2", text: "Yes.", threadOf: "k1", replyCount: 0, lastReplyAt: null }] } };
+    const p = page({ chat: fakeChat(w) });
+    await flush();
+    await open("v:cnv_1");
+    fireEvent.click(within(screen.getByTestId("chat-conversation")).getByTestId("chat-reply-count"));
+    await flush();
+    expect(p.chat.api.conversationThread).toHaveBeenCalledWith("cnv_1", "k1", { before: null, limit: 50 });
+    expect(replies()).toHaveLength(1);
+    const reply = within(panel()).getByRole("textbox", { name: "Reply in thread" });
+    fireEvent.change(reply, { target: { value: "Agreed" } });
+    fireEvent.keyDown(reply, { key: "Enter" });
+    await flush();
+    expect(p.chat.api.sendConversation).toHaveBeenCalledWith("cnv_1", "Agreed", "k1");
+  });
+
+  it("opens the root's thread from a search hit that is a reply, with no jump", async () => {
+    const w = world();
+    w.threads = { g1: { root: { ...w.channels.general.messages[0]!, replyCount: 1 }, replies: [R(1)] } };
+    w.found = { public: [{ id: "r1", audience: "public", thread: "public", at: T0 - 9 * 60_000, pinned: false, authorKind: "person", author: null, authorName: "Maya", text: "Reply number 1.", editedAt: null, threadOf: "g1" }] };
+    const p = page({ chat: fakeChat(w) });
+    await flush();
+    const field = screen.getByRole("searchbox", { name: "Search all your chats" });
+    fireEvent.change(field, { target: { value: "number" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    await settle();
+    fireEvent.click(within(screen.getAllByTestId("chat-search-hit")[0]!).getByRole("button", { name: /^Open the conversation General/ }));
+    await settle();
+    expect(p.chat.api.channelThread).toHaveBeenCalledWith("general", "g1", expect.anything());
+    expect(within(panel()).getByRole("tab", { name: "Thread" })).toHaveAttribute("aria-selected", "true");
+    expect(replies()[0]).toHaveTextContent("Reply number 1.");
+    expect(screen.getAllByRole("status").some((x) => /Opened the thread in General/.test(x.textContent ?? ""))).toBe(true);
+  });
+
 });

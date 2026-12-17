@@ -5,14 +5,15 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { Landing } from "../landing";
 import { RespondError } from "../respondApi";
-import { authorKey, channelDelivery, continuesRun, dayLabel, groupChannelAddresses, groupChannelLineWords, groupChannelRecordLine, groupChannelSub, liveReaders, onDay, sameDay, type AdminRead, type Address, type ChannelMessage, type ChatApi, type ChatOverview, type GroupChannelInfo, type GroupChannelLine } from "../chatData";
+import { authorKey, channelDelivery, continuesRun, isReply, dayLabel, groupChannelAddresses, groupChannelLineWords, groupChannelRecordLine, groupChannelSub, liveReaders, onDay, sameDay, type AdminRead, type Address, type ChannelMessage, type ChatApi, type ChatOverview, type GroupChannelInfo, type GroupChannelLine } from "../chatData";
 import { useGroupChannel, type GroupChannelRow, type ThreadMessage } from "../useChat";
 import type { SessionView } from "../types";
 import { ChatAvatar } from "./ChatAvatar";
 import { ChatComposer } from "./ChatComposer";
 import { ChatIntro } from "./ChatIntro";
 import { ChatMembersStack, ChatMembersView, STATE_WORD, type Member } from "./ChatMembers";
-import { ChatMenu, PINNED_WORDS, messageMenu, othersMenu, type MenuAct } from "./ChatMenu";
+import { ChatMenu, PINNED_WORDS, messageMenu, othersMenu, type MenuAct, type ThreadChoice } from "./ChatMenu";
+import { ChatReplies } from "./ChatReplies";
 import { ChatPinStrip, ChatPinnedView, PinTag, usePins, type PinPlace } from "./ChatPins";
 import { ChatSidePanel, type SideTab } from "./ChatSidePanel";
 import { agentState } from "./ChatSidebar";
@@ -158,6 +159,10 @@ export interface GroupChannelProps {
   /** Which tab of the right panel shows (#1036). */
   tab: SideTab;
   onTab: (t: SideTab) => void;
+  /** The thread that is open in the Thread tab (#1608): the id of its root message, or null. */
+  root: string | null;
+  /** Opens the thread of a message in the panel's Thread tab. */
+  onOpenThread: (id: string) => void;
   onBack: () => void;
   /** The channel is no longer the viewer's (they left, or it was archived): the page goes back to the list. */
   onGone: () => void;
@@ -220,14 +225,19 @@ export function ChatGroupChannel(p: GroupChannelProps) {
   const me = { id: o.me.id, admin: o.me.admin };
   const pins = usePins(p.api, place, p.rev, me, !!reader, (s) => nav.setSaid(s));
   const choiceOf = (m: ThreadMessage) => pins.choice(bodyOf(m).pinned, !!bodyOf(m).deletedAt);
+  // Open thread (#1608): on a message of the main chat, and on a deleted one only while replies stand under it.
+  const threadChoice = (m: ThreadMessage): ThreadChoice | null => {
+    const b = bodyOf(m);
+    return isReply(b) || (b.deletedAt && !b.replyCount) ? null : { replies: b.replyCount ?? 0 };
+  };
 
   const nav = useOwnMessageNav<ThreadMessage>({
     messages,
     isMine: (m) => mineOf(m, o.me),
     whyNot,
     whyNotDelete: (m) => (bodyOf(m).pinned ? PINNED_WORDS : ""),
-    hasMenu: (m) => hasMenu(m, o.me) || choiceOf(m) !== null,
-    othersMenu: (m) => choiceOf(m) !== null,
+    hasMenu: (m) => hasMenu(m, o.me) || choiceOf(m) !== null || threadChoice(m) !== null,
+    othersMenu: (m) => choiceOf(m) !== null || threadChoice(m) !== null,
     hasSender: () => false,
     readOnly: false,
     saidOf: (m) => {
@@ -244,7 +254,10 @@ export function ChatGroupChannel(p: GroupChannelProps) {
     list: body,
     section,
   });
-  const acts = useRowActs(ed, nav);
+  const baseActs = useRowActs(ed, nav);
+  const open = p.onOpenThread;
+  // The reply count under a message opens its thread.
+  const acts = useMemo(() => ({ ...baseActs, onThread: (id: string) => open(id) }), [baseActs, open]);
 
   const newest = messages[messages.length - 1]?.id ?? null;
   const oldest = t.rows[0]?.id ?? null;
@@ -327,7 +340,7 @@ export function ChatGroupChannel(p: GroupChannelProps) {
         idx={at}
         marked={menu?.key === `m:${m.id}` || (mine && deleting?.id === m.id)}
         editing={mine && editing?.id === m.id ? editing : null}
-        menu={mine ? (hasMenu(m, o.me) || choiceOf(m) !== null) && editing?.id !== m.id : choiceOf(m) !== null}
+        menu={mine ? (hasMenu(m, o.me) || choiceOf(m) !== null || threadChoice(m) !== null) && editing?.id !== m.id : choiceOf(m) !== null || threadChoice(m) !== null}
         sender={false}
         acts={acts}
       />,
@@ -340,12 +353,15 @@ export function ChatGroupChannel(p: GroupChannelProps) {
   const openOwn = menu?.key.startsWith("m:") ? (byId.get(menu.key.slice(2)) ?? null) : null;
   // Yours: Edit, Pin or Unpin, Delete. Another's: Pin or Unpin (#1036); a group channel has no menu on a sender.
   const openMine = openOwn !== null && mineOf(openOwn, o.me);
-  const openSpec = openOwn ? (openMine ? messageMenu(bodyOf(openOwn), choiceOf(openOwn)) : othersMenu(openOwn.channel!.authorName, choiceOf(openOwn), null)) : null;
+  const openSpec = openOwn ? (openMine ? messageMenu(bodyOf(openOwn), choiceOf(openOwn), threadChoice(openOwn)) : othersMenu(openOwn.channel!.authorName, choiceOf(openOwn), null, threadChoice(openOwn))) : null;
   const pickOwn = (act: MenuAct) => {
     if (!openOwn) return;
-    if (act === "pin-message" || act === "unpin-message") {
+    if (act === "open-thread") {
+      closeMenu(false);
+      open(openOwn.id);
+    } else if (act === "pin-message" || act === "unpin-message" || act === "pin-thread" || act === "unpin-thread") {
       closeMenu(true);
-      if (act === "pin-message") pins.acts.pin(openOwn.id);
+      if (act === "pin-message" || act === "pin-thread") pins.acts.pin(openOwn.id);
       else pins.acts.unpin(openOwn.id);
     } else if (act === "delete-message") askDelete(openOwn.id);
     else if (act === "edit-message") startEdit(openOwn.id);
@@ -403,6 +419,7 @@ export function ChatGroupChannel(p: GroupChannelProps) {
           controls="ch-members"
           onUnpin={pins.acts.unpin}
           onBlocked={nav.setSaid}
+          onThread={open}
           onShowAll={() => {
             p.onTab("pinned");
             p.onMembers(true);
@@ -497,7 +514,33 @@ export function ChatGroupChannel(p: GroupChannelProps) {
                   ),
                 }
           }
-          pinned={{ count: pins.strip.total, view: <ChatPinnedView api={p.api} place={place} rev={p.rev} me={me} busy={pins.acts.busy} onUnpin={pins.acts.unpin} onBlocked={nav.setSaid} /> }}
+          pinned={{ count: pins.strip.total, view: <ChatPinnedView api={p.api} place={place} rev={p.rev} me={me} busy={pins.acts.busy} onUnpin={pins.acts.unpin} onBlocked={nav.setSaid} onThread={open} /> }}
+          thread={{
+            view: (
+              <ChatReplies
+                api={p.api}
+                rev={p.rev}
+                landing={p.landing}
+                root={p.root}
+                onOpen={open}
+                surface={{ kind: "gch", id: c.groupId, asAdmin: !!reader }}
+                send={async (text, root) => {
+                  const r = await p.api.sendGroupChannel(c.groupId, text, root);
+                  return r.warnings.length ? `Sent, but ${r.warnings.join(" ")}` : null;
+                }}
+                composer={{ off: null, channel: c.id, addresses, loadAddresses: async () => {}, stateOf: (a: Address) => (a.sessionId && !a.disabled ? agentState(p.sessions, a.sessionId, null, true) : null), familyOf: (a: Address) => (a.sessionId ? p.sessions[a.sessionId]?.modelFamily : undefined) }}
+                onChanged={p.onChanged}
+                label={c.name}
+                overview={o}
+                sessions={p.sessions}
+                now={p.now}
+                people={people}
+                readOnly={!!reader}
+                delivery={{ paused: false, owner: o.me.name, across: false, heldBy: undefined }}
+                machineOf={() => null}
+              />
+            ),
+          }}
         />
       )}
     </>

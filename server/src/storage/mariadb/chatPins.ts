@@ -5,10 +5,20 @@ import type { ChatPinDb, DbPin, DbPinNotice, DbPinRelease } from '../chatPinStor
 import type { MariaDbConn, Param } from './conn.js';
 
 /** The `WHERE` part that leaves a pinned message out of a sweep: `id` is the message table's key, and `chat_pins.message_id` is never null. */
-export const NOT_PINNED = 'id NOT IN (SELECT message_id FROM chat_pins)';
+export const NOT_PINNED = 'id NOT IN (SELECT message_id FROM chat_pins) AND (thread_of IS NULL OR thread_of NOT IN (SELECT message_id FROM chat_pins))';
+
+/**
+ * The `WHERE` part that picks the replies of a thread whose root is no longer in `table` (#1608), the sweep that goes with a retention delete, so no reply is left with no root. A reply that is itself pinned stays, and so
+ * does one unpinned at or after the sweep's cutoff (its own fresh period, #1515); it binds the cutoff once. A reply whose root was only deleted (a tombstone) is not picked, because the root's row is still there.
+ */
+export const orphanWhere = (table: string): string =>
+  `thread_of IS NOT NULL AND thread_of NOT IN (SELECT id FROM (SELECT id FROM ${table}) roots) AND id NOT IN (SELECT message_id FROM chat_pins) AND NOT EXISTS (SELECT 1 FROM chat_unpins WHERE unpinned_at >= ? AND message_id = id)`;
+
+/** The statement that removes them; it binds the cutoff once. */
+export const orphanReplies = (table: string): string => `DELETE FROM ${table} WHERE ${orphanWhere(table)}`;
 
 /** The `WHERE` part of a retention sweep (#1515): not pinned, and not unpinned within the period. It binds the cutoff once, after the values of the statement's own part before it. */
-export const NOT_KEPT = `${NOT_PINNED} AND id NOT IN (SELECT message_id FROM chat_unpins WHERE unpinned_at >= ?)`;
+export const NOT_KEPT = `${NOT_PINNED} AND NOT EXISTS (SELECT 1 FROM chat_unpins WHERE unpinned_at >= ? AND message_id IN (id, thread_of))`;
 
 /** Removes the pins of the messages of `table` that `where` matches, before they are removed, keeping a release of each that held a memory or a request (#1515). Run with the same values as the delete it goes with. */
 export async function dropPinsOf(db: MariaDbConn, table: string, where: string, args: readonly Param[]): Promise<void> {

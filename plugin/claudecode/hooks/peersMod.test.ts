@@ -1090,6 +1090,21 @@ describe('podium_chat_read: an addressed agent reads the last hour of its channe
     expect(answer).toContain('That is everything from the last hour.')
   })
 
+  test('marks a reply in a thread, and leaves a message with no threadOf as a main message (#1608)', { options: ON }, async ($, on) => {
+    const w = world(on)
+    w.server.routes['GET /chat/channels/group/messages'] = { status: 200, body: { ok: true, channel: 'group', older: null, messages: [
+      { id: 'grp_1', authorKind: 'person', authorName: 'Ed', text: 'ship it?', createdAt: 1, threadOf: null },
+      { id: 'grp_2', authorKind: 'orchestrator', authorName: 'dev', text: 'yes', createdAt: 2, threadOf: 'grp_1' },
+      { id: 'grp_3', authorKind: 'person', authorName: 'Ed', text: 'old server', createdAt: 3 },
+    ] } }
+    await started($, w)
+    const answer = await callTool($, w, 'podium_chat_read', { channel: 'group' })
+    expect(answer).toContain('    ↳ a reply in the thread on the message from "Ed"')
+    expect(answer).toContain('(id grp_1)\n    ')
+    expect(answer.split('\n').filter((l) => l.includes('↳'))).toHaveLength(1)
+    expect(answer).toContain('That is everything from the last hour.')
+  })
+
   test('passes the cursor on, and says how to read older messages', { options: ON }, async ($, on) => {
     const w = world(on)
     w.server.routes['GET /chat/channels/group/messages'] = { status: 200, body: page({ older: 'cur_9' }) }

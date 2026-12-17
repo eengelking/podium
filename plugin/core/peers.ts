@@ -142,7 +142,7 @@ export function channelSendTarget(to: string): { channel: string } | { refusal: 
 }
 
 /** The sentence after a message from an `@` in a channel (#1034): where to read what was said around it. One rule for every harness. */
-export const CHAT_READ_HINT = (channel: string): string => `To see what was said around it, use podium_chat_read with channel "${channel}".`;
+export const CHAT_READ_HINT = (channel: string): string => `To see what was said around it, use podium_chat_read with channel "${channel}". A reply in a thread shows there under its first message, marked as a reply; you cannot post into a thread, so answer in the channel itself.`;
 
 /** The sentence after that one (#1065): the address to answer to, so the agent does not guess and the answer shows in the channel, not only to the person. */
 export const CHAT_ANSWER_HINT = (channel: string): string => `To answer in the channel, so that everyone who can read it sees the answer, use podium_send to "${channelAddress(channel)}".`;
@@ -356,12 +356,33 @@ interface ChannelLine {
   editedAt?: unknown;
   deleted?: unknown;
   deletedAt?: unknown;
+  id?: unknown;
+  threadOf?: unknown;
 }
 
 const utc = (ms: unknown): string => (typeof ms === 'number' && Number.isFinite(ms) ? `${new Date(ms).toISOString().slice(0, 16).replace('T', ' ')} UTC` : 'a time Podium did not give');
 
-/** One message: its author, kind and time on a line of Podium's own, then its text as quoted lines, so it can never read as a line of the answer. */
-function channelMessage(m: ChannelLine): string {
+/** A message id from the server as one safe token (letters, digits, `_`, `-`, `:`, at most 40), or '' when it is not one: it is shown in a line of Podium's own, so nothing else may reach it. */
+const idToken = (v: unknown): string => (typeof v === 'string' && /^[\w:-]{1,40}$/.test(v) ? v : '');
+
+/** The marking of a reply (#1608), told apart from a main message by its indent and "↳ reply", and from a quoted text by having no "> ": which message the thread is on, by its author and time when that message is on this page. */
+function replyMark(m: ChannelLine, roots: Map<string, ChannelLine>): string {
+  const id = idToken(m.threadOf);
+  const root = roots.get(id);
+  const on = root
+    ? `the message from "${oneLine(root.authorName).replaceAll('"', "'") || 'someone'}" at ${utc(root.createdAt)}`
+    : 'a message that is not on this page';
+  return `↳ a reply in the thread on ${on}${id ? ` (id ${id})` : ''}`;
+}
+
+/** One message: its author, kind and time on a line of Podium's own, then its text as quoted lines, so it can never read as a line of the answer. A reply in a thread (`threadOf` set, #1608) is marked and indented. */
+function channelMessage(m: ChannelLine, roots: Map<string, ChannelLine> = new Map()): string {
+  const text = channelMessageBody(m);
+  if (typeof m.threadOf !== 'string' || !m.threadOf) return text;
+  return [replyMark(m, roots), ...text.split('\n')].map((l) => `    ${l}`).join('\n');
+}
+
+function channelMessageBody(m: ChannelLine): string {
   const kind = typeof m.authorKind === 'string' ? (AUTHOR_WORDS[m.authorKind] ?? 'an author of an unknown kind') : 'an author of an unknown kind';
   const author = oneLine(m.authorName).replaceAll('"', "'");
   // The author's name is the sender's own text too: it is in quotes, so it cannot read as the kind or the time (#1051).
@@ -380,7 +401,9 @@ export function chatReadAnswer(body: { messages?: unknown; older?: unknown }, ct
   const list = (Array.isArray(body.messages) ? body.messages : []).filter((m): m is ChannelLine => !!m && typeof m === 'object');
   const lines = [chatReadFrame(ctx.channel, ctx.owner), RULE];
   if (!list.length) lines.push('No messages from the last hour.');
-  for (const m of list) lines.push(channelMessage(m));
+  const roots = new Map<string, ChannelLine>();
+  for (const m of list) if (idToken(m.id) && !(typeof m.threadOf === 'string' && m.threadOf)) roots.set(idToken(m.id), m);
+  for (const m of list) lines.push(channelMessage(m, roots));
   const older = oneLine(body.older, 500);
   lines.push(older ? `Older messages from the last hour are not shown. To read them, call podium_chat_read again with channel "${ctx.channel}" and before "${older}".` : NO_MORE);
   return lines.join('\n');

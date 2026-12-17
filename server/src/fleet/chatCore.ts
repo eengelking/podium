@@ -13,6 +13,7 @@ import { ENDED_NOTICE_MARK, type Delivery } from './protocol.js';
 import type { AnswerError, DeliveryTrail } from './respond.js';
 import { AdminNotices } from './chatAdminNotices.js';
 import { ConcludedList } from './chatConcluded.js';
+import { chatFrame } from './chatThreads.js';
 import { emptyMessage, fail, type ChatEvent, type ChatHost, type ChatScope, type ChatViewer, type Fail, type PersonRef } from './chatTypes.js';
 
 const MINUTE = 60_000;
@@ -151,6 +152,8 @@ export interface HeldRelease {
   channel: string;
   /** Follows the delivery that was made, so the mention moves with it. */
   follow: (messageId: string, index: number, deliveryId: string, target: LiveOrchestrator) => void;
+  /** The root a held reply was written on (#1608), so the text handed over says it was written in a thread; null for a root that is gone. */
+  root: (id: string) => Promise<ChannelMessage | null>;
 }
 
 /** What an agent still in a conversation is told when another agent ended (#1283): it was concluded, or (`stays`, two or more people) it goes on without it. */
@@ -393,7 +396,7 @@ export class ChatCore {
       // Once it is `waiting` the author can no longer change it.
       const claimed = await r.setMention(message.id, index, { state: 'waiting' });
       if (!claimed) continue;
-      const sent = this.deliver(target.sessionId, claimed.authorName, target.name, `From Podium Chat, ${r.where}, ${claimed.authorName} wrote:\n${claimed.text}`, 'channel', false, target.peers === true ? r.channel : null, claimed.authorId ?? null);
+      const sent = this.deliver(target.sessionId, claimed.authorName, target.name, chatFrame(r.where, claimed.authorName, claimed.text, claimed.threadOf ? await r.root(claimed.threadOf) : null), 'channel', false, target.peers === true ? r.channel : null, claimed.authorId ?? null);
       if (sent.ok) {
         r.follow(message.id, index, sent.delivery.id, target);
         delivered++;

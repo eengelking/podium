@@ -3,7 +3,8 @@
 // conversation's text are kept in different tables and read by different methods on purpose.
 import { randomBytes } from 'node:crypto';
 import { nameKey } from './rows.js';
-import type { ChannelChange, ChannelFlags, ChannelMention, ChannelMessage, ChannelPostInput, ChatAuthorKind, ChatSettings, ChatSettingsApi, MentionState, NewPublicChannel, PublicChannel, PublicChannelLinkKind, PublicChannelOutcome, PublicChannelRefusal, ReadBump, ThreadReadState } from './types.js';
+import { encodeCursor } from './peerText.js';
+import type { ChannelChange, ChannelFlags, ChannelMention, ChannelMessage, ChannelPostInput, ChatAuthorKind, ChatSettings, ChatSettingsApi, MentionState, NewPublicChannel, PublicChannel, PublicChannelLinkKind, PublicChannelOutcome, PublicChannelRefusal, ReadBump, ReplyCounts, ThreadReadState } from './types.js';
 
 const CHAT_AUTHOR_KINDS: readonly ChatAuthorKind[] = ['person', 'orchestrator', 'subagent', 'reporter'];
 const MENTION_STATES: readonly MentionState[] = ['waiting', 'working', 'done', 'not-delivered', 'held', 'dropped', 'approval'];
@@ -43,6 +44,8 @@ export interface DbChannelRow {
   project: string | null;
   milestone: string | null;
   reply_to: string | null;
+  /** The root a reply belongs to (#1608); null for a message of the main chat, and for a row read before the column was there. */
+  thread_of?: string | null;
   mentions_json: string;
   seq: number;
   /** Null for a message never edited (#1269); a database older than that has no value, which reads as null. */
@@ -118,6 +121,7 @@ export function toChannelMessage(r: DbChannelRow): ChannelMessage {
     project: r.project,
     milestone: r.milestone,
     replyTo: r.reply_to,
+    threadOf: r.thread_of ?? null,
     mentions,
     authorId: r.author_id == null ? null : Number(r.author_id),
     editedAt,
@@ -471,3 +475,27 @@ export function checkNewChannel(input: NewPublicChannel): Extract<PublicChannelO
 
 /** The key of the person a stored direct message was written by, folded (#1269): `person:<folded name>` in `from_session` for a message to someone else's agent or to one's own, and the row's owner in a conversation between two of that person's own agents. */
 export const peerPersonKey = (fromSession: string, owner: string): string => nameKey(fromSession.startsWith('person:') ? fromSession.slice('person:'.length) : owner);
+
+// ---- Threads (#1608), shared by every adapter -----------------------------------------------------------------------------------------------------------------
+
+/** One root's reply count as a grouped read returns it: the root's id, how many replies, and the time of the newest (`created_at`, or `sent_at` for a direct message). */
+export interface DbReplyCount {
+  thread_of: string;
+  n: number | string | bigint;
+  last: number | string | bigint;
+}
+
+/** The answer of `replyCounts` from the grouped rows of every batch of roots: a root with no reply has no row, so it is absent. */
+export function toReplyCounts(rows: readonly DbReplyCount[]): ReplyCounts {
+  return Object.fromEntries(rows.map((r) => [r.thread_of, { count: Number(r.n), lastAt: Number(r.last) }]));
+}
+
+/**
+ * One page of a thread from the rows an adapter read newest first, `limit + 1` of them: the extra row only says there is an older page, and the cursor names the oldest row kept (as `page` does). `at` is the row's time and `seq` its
+ * insertion number. The messages are oldest first.
+ */
+export function threadPageOf<R, M>(newestFirst: readonly R[], limit: number, at: (r: R) => number, seq: (r: R) => number, map: (r: R) => M, total: number): { messages: M[]; older: string | null; total: number } {
+  const kept = newestFirst.slice(0, limit).reverse();
+  const oldest = kept[0];
+  return { messages: kept.map(map), older: newestFirst.length > limit && oldest ? encodeCursor(at(oldest), seq(oldest)) : null, total };
+}

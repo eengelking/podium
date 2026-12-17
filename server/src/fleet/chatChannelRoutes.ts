@@ -142,7 +142,29 @@ export function mountChatChannelRoutes(browser: Router, d: ChatBrowserDeps): voi
     const adminReads = await channels().readRecord(t.v, t.channel, t.owner);
     const owners = await channels().ownersOf(got.page.messages);
     const pins = await channels().pinMarks(got.page.messages);
-    res.json({ ok: true, channel: t.channel, messages: got.page.messages.map((m) => messageView(m, t.v, owners, pins)), older: got.page.older, total: got.total, adminReads });
+    const counts = await channels().replyCounts(t.channel, t.owner, got.page.messages);
+    res.json({ ok: true, channel: t.channel, messages: got.page.messages.map((m) => messageView(m, t.v, owners, pins, counts)), older: got.page.older, total: got.total, adminReads });
+  }));
+
+  /**
+   * The replies of one message, the thread (#1608): `?before=&limit=` as the messages route takes them, the newest page first and oldest first within it. `{ ok, channel, root, messages, older, total, adminReads }`, the root
+   * as a message of the main chat shows it (with its `replyCount`) and `total` every reply. It is exactly as visible as the messages route of the same channel, through the same scope and the same record: an Admin's read of another
+   * person's group is recorded before it is answered and the person is told, and General and the public channels are public and tell no one. A message that is not in this channel is 404 `thread-not-found`, and a reply 400 `thread-of-reply`.
+   */
+  browser.get('/chat/channels/:channel/messages/:id/thread', chatHandler(async (req, res) => {
+    const t = await target(req, res, req.query.owner);
+    if (!t) return;
+    const page = pageOf(req, res);
+    if (!page) return;
+    // The request is checked first (the root and the cursor are, by reading the page), so a refused read records nothing and tells no one.
+    const got = await channels().replies(t.channel, t.owner, String(req.params.id), page);
+    if ('status' in got) return void d.refuse(req, res, got);
+    const adminReads = await channels().readRecord(t.v, t.channel, t.owner);
+    const all = [got.root, ...got.page.messages];
+    const owners = await channels().ownersOf(all);
+    const pins = await channels().pinMarks(all);
+    const counts = await channels().replyCounts(t.channel, t.owner, [got.root]);
+    res.json({ ok: true, channel: t.channel, root: messageView(got.root, t.v, owners, pins, counts), messages: got.page.messages.map((m) => messageView(m, t.v, owners, pins)), older: got.page.older, total: got.page.total, adminReads });
   }));
 
   /** An Admin's open group pings this every 15 seconds so its person keeps seeing that it is being read. Answers only `ok`. */
