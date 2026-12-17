@@ -673,6 +673,7 @@ function contextFilePath(home, file) {
 }
 
 // plugin/core/tls/findConfig.ts
+var NO_CONFIG_VALUE = "none";
 async function envValue(get) {
   try {
     return await get();
@@ -734,6 +735,9 @@ async function contextFile($, home, name, fromEnv, held) {
 }
 async function findConfig($, env, held) {
   const e = env ?? await readEnv($);
+  if (e.config?.trim().toLowerCase() === NO_CONFIG_VALUE) {
+    return { found: null, env: e, contextProblem: null, homeNote: null, problem: { code: "CONFIG_DISABLED", status: "reporter config off", text: `PODIUM_REPORTER_CONFIG=${NO_CONFIG_VALUE} says to use no reporter config file, so this session sends nothing to any Podium server.` } };
+  }
   if (e.config) {
     const text = await readText($, e.config);
     const headers = text === null ? null : parseConfigHeaders(text);
