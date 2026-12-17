@@ -1936,6 +1936,8 @@ describe('podium-reporter over the TLS helper (#584)', () => {
     expect(spawned).toEqual([])
     expect(w.fetched).toEqual([])
     expect(w.statuses.at(-1)).toContain('reporter config off')
+    const info = await $.command.run(podium(''))
+    expect(info.text).toContain('Podium fleet console: no server address, because there is no reporter config file')
   })
 
   describe('the home folder on Windows (#834)', () => {

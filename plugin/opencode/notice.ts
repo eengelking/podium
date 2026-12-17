@@ -61,7 +61,7 @@ export function podiumText(s: Summary, f: PodiumFacts): string {
   return [
     f.serverUrl ? `Podium fleet console: ${withoutTrailingSlashes(f.serverUrl)}/#/` : 'Podium fleet console: no server address, because there is no reporter config file',
     f.tls ? `TLS: ${f.tls}` : '',
-    f.context ? `Context: ${f.context} (${withoutTrailingSlashes(f.serverUrl)}). Switch it for the next session with /podium context use <name>.` : '',
+    f.context ? `Context: ${f.context}${f.serverUrl ? ` (${withoutTrailingSlashes(f.serverUrl)})` : ''}. Switch it for the next session with /podium context use <name>.` : '',
     `Home folder: ${f.home}`,
     `Connection: ${connection(s.online)}${s.liveSessions === null ? '' : ` (${s.liveSessions} live sessions)`}`,
     versionsLine(f, { version: s.serverVersion, build: s.serverBuild, nightly: s.serverNightly }),

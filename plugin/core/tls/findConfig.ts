@@ -115,7 +115,7 @@ async function contextFile($: ConfigSource, home: string, name: string | null, f
 export async function findConfig($: ConfigSource, env?: EnvValues, held?: { path: string; context: string } | null): Promise<{ found: FoundConfig | null; problem: Problem | null; contextProblem: Problem | null; homeNote: string | null; env: EnvValues }> {
   const e = env ?? (await readEnv($));
   // `none` is a person's or a test's choice to use no file at all (#930): neither a context nor ~/.podium is looked at, and nothing is sent.
-  if (e.config === NO_CONFIG_VALUE) {
+  if (e.config?.trim().toLowerCase() === NO_CONFIG_VALUE) {
     return { found: null, env: e, contextProblem: null, homeNote: null, problem: { code: 'CONFIG_DISABLED', status: 'reporter config off', text: `PODIUM_REPORTER_CONFIG=${NO_CONFIG_VALUE} says to use no reporter config file, so this session sends nothing to any Podium server.` } };
   }
   if (e.config) {

@@ -34,7 +34,7 @@
     "showStatus": {
       "type": "boolean",
       "title": "Status line",
-      "description": "Show the reporter's state under the prompt: 'podium v<version> ● N live', or '○ offline', '○ connecting' or '○ certificate refused' after the version. A '· update mod', '· upgrade server' or '· update available' hint follows when the versions do not match.",
+      "description": "Show the reporter's state under the prompt: 'podium v<version> \u25cf N live', or '\u25cb offline', '\u25cb connecting' or '\u25cb certificate refused' after the version. A '\u00b7 update mod', '\u00b7 upgrade server' or '\u00b7 update available' hint follows when the versions do not match.",
       "default": true
     },
     "explainFailures": {

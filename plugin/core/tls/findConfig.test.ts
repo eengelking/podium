@@ -325,6 +325,12 @@ describe('using no reporter config on purpose (#930)', () => {
     expect(f.reads).toEqual([])
   })
 
+  test('none is read in any case, so a stray capital does not become a missing file', async () => {
+    const f = fake({ files, env: { HOME: '/home/d', PODIUM_REPORTER_CONFIG: ' None ' } })
+    expect((await findConfig(f.$)).problem?.code).toBe('CONFIG_DISABLED')
+    expect(f.reads).toEqual([])
+  })
+
   test('PODIUM_REPORTER_CONFIG=none wins over a context', async () => {
     const f = fake({ files, env: { HOME: '/home/d', PODIUM_REPORTER_CONFIG: 'none', PODIUM_REPORTER_CONTEXT: 'work' } })
     expect((await findConfig(f.$)).found).toBeNull()

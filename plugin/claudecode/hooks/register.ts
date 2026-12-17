@@ -2128,7 +2128,7 @@ async function podiumCommand($: Engine, args: string): Promise<string> {
   return [
     serverBase() ? `Podium fleet console: ${serverBase()}/#/` : 'Podium fleet console: no server address, because there is no reporter config file',
     link ? `TLS: ${link.problem()?.text ?? `connected over HTTPS with the certificate in ${link.configPath}`}` : '',
-    link && linkContext.name ? `Context: ${linkContext.name} (${link.serverUrl}). Switch it for the next session with /podium context use <name>.` : '',
+    link && linkContext.name ? `Context: ${linkContext.name}${link.serverUrl ? ` (${link.serverUrl})` : ''}. Switch it for the next session with /podium context use <name>.` : '',
     linkContext.problem ? `Context problem: ${linkContext.problem}` : '',
     linkHome.home ? `Home folder: ${linkHome.home} (from ${linkHome.from})` : linkHome.note ? `Home folder: ${linkHome.note}` : '',
     `Connection: ${t.online === null ? 'not tried yet' : t.online ? 'online' : 'offline, retrying'}${t.liveSessions !== null ? ` (${t.liveSessions} live sessions)` : ''}`,
