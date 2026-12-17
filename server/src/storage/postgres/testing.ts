@@ -1,6 +1,6 @@
 // Test support for the PostgreSQL adapter (#822): a throwaway database on the server `PODIUM_TEST_PG` names, made for one test file and
-// dropped after it. Without that variable the PostgreSQL tests are skipped, so `npm test` needs no server; CI sets it from a service
-// container, and locally it is a Podman container (see development-commands). Never point it at a database you care about.
+// dropped after it. Without that variable the PostgreSQL tests are skipped, so `npm test` needs no server; CI sets it from a
+// container (scripts/ci-in-containers.sh), and locally it is a Podman container (see development-commands). Never point it at a database you care about.
 import pg from 'pg';
 import { randomBytes } from 'node:crypto';
 

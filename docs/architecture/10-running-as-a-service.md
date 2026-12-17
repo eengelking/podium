@@ -99,7 +99,7 @@ SPEC 13.9 (#1392); the steps are in [Back up and restore](../user-guide/12-back-
 (`ghcr.io/actions/actions-runner` plus the Docker CLI, `libatomic1` and `dirmngr`), and `podiumctl`, the e2e scripts and the
 release workflows never read it. The root `Containerfile` is the only one they build. Build the runner image with
 `podman build -t localhost/gh-runner:latest -f runner/Containerfile runner`. The Docker CLI inside it talks to the
-host's rootless Podman socket, which is how container jobs, `services:` and `docker build` work on a runner.
+host's rootless Podman socket, which is how `docker build` and a container started from a step work on a runner. A `services:` container starts, but its published port is not reachable as localhost, so the database jobs use `scripts/ci-in-containers.sh`.
 `runner/entrypoint.sh` registers a runner once from `GH_REPO` and `RUNNER_TOKEN`, saves the registration in
 `$STATE_DIR` and reuses it on later starts. Neither file holds a secret; the token is passed at run time. How the host
 starts the instances (the install script and the Quadlet unit) is not in this repo.

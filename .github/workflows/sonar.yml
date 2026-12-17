@@ -56,9 +56,12 @@ jobs:
           fi
           grep docs_only "$GITHUB_OUTPUT" || true
 
-  # Split from scan so the adapters' tests (#822, #823) can have a PostgreSQL and a MariaDB service: scan's self-hosted runner is a container
-  # on a shared Podman host, where a service's published port is not reachable as localhost. This job holds no secret; it hands scan the lcov
-  # files. Coverage needs every adapter's tests in one run, so both services are here, each on the one version tested (PostgreSQL 17, MariaDB 11.4).
+  # Split from scan so the adapters' tests (#822, #823) can have a PostgreSQL and a MariaDB server, and so this job holds no secret: it hands scan
+  # the lcov files. The runners are containers on a shared Podman host, where a service container's published port is not reachable as
+  # localhost, so there are no `services:`: scripts/ci-in-containers.sh starts each database as a container on a private network and runs the
+  # server's tests in a container on it, with each database's URL (host: its name) in its test server variable (scripts/db-adapters.mjs holds the
+  # images, each on the one version tested). Coverage needs every adapter's tests in one run, so both are started. The frontend's tests need
+  # no database and run on the runner.
   coverage:
     needs: changes
     permissions:
@@ -68,37 +71,8 @@ jobs:
       (github.event_name == 'push' ||
        (github.event.pull_request.head.repo.full_name == github.repository &&
         (github.base_ref == 'development' || github.head_ref == 'development')))
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","Linux","X64"]') }}
     timeout-minutes: 90 # worst case: three server attempts of 18 minutes and three frontend attempts of 10 minutes (84), plus install
-    services:
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_PASSWORD: ${{ format('ci{0}{1}', github.run_id, github.run_attempt) }}
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 12
-          --tmpfs /var/lib/postgresql/data:rw,size=1g
-      mariadb:
-        image: mariadb:11.4
-        env:
-          MARIADB_ROOT_PASSWORD: ${{ format('ci{0}{1}', github.run_id, github.run_attempt) }}
-          MARIADB_DATABASE: podium_test
-        ports:
-          - 3306:3306
-        options: >-
-          --health-cmd "healthcheck.sh --connect --innodb_initialized"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 24
-          --tmpfs /var/lib/mysql:rw,size=1g
-    env:
-      PODIUM_TEST_PG: postgres://postgres:ci${{ github.run_id }}${{ github.run_attempt }}@localhost:5432/postgres
-      PODIUM_TEST_MARIADB: mariadb://root:ci${{ github.run_id }}${{ github.run_attempt }}@127.0.0.1:3306/podium_test
     steps:
       - uses: actions/checkout@v7
 
@@ -115,7 +89,14 @@ jobs:
       # was too tight: a pass of both took about 10.5 minutes, the server suite alone takes about 10 minutes on the runner, and a
       # slow runner pushed the pair past 12 and timed out attempts after the tests had passed.
       - name: Test with coverage (server)
-        run: scripts/ci-retry.sh --name "Test with coverage, server" --timeout 18m -- npm run test:coverage -w server
+        env:
+          CI_RUNTIME: ${{ github.event.pull_request.head.repo.fork && 'docker' || 'podman' }} # Podman on the self-hosted runners, Docker on a fork's
+        run: scripts/ci-in-containers.sh --kinds "postgres mariadb" -- scripts/ci-retry.sh --name "Test with coverage, server" --timeout 18m -- npm run test:coverage -w server
+
+      # A cancelled job can be killed before the script cleans up, and the engine keeps running what it started. This step runs after a cancel too.
+      - name: Remove this job's test containers
+        if: always()
+        run: scripts/ci-in-containers.sh --sweep
 
       - name: Test with coverage (frontend)
         run: scripts/ci-retry.sh --name "Test with coverage, frontend" --timeout 10m -- npm run test:coverage -w frontend
