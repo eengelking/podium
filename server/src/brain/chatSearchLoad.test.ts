@@ -13,7 +13,7 @@ describe('ChatSearch loading a conversation', () => {
     const gate = new Promise<void>((resolve) => (open = resolve));
     const stores = {
       chat: {
-        group: { page: async () => (await gate, { messages: [message], older: null }), getMessage: async () => message },
+        group: { page: async () => (await gate, { messages: [message], older: null }), replyCounts: async () => ({}), getMessage: async () => message },
         pins: { isPinnedMany: async () => [] },
       },
       direct: {},
@@ -56,6 +56,7 @@ describe('ChatSearch keeping Direct Messages up', () => {
       sendAcross: async () => row('m5', 'b', 'a', 'retry across'),
       editMessage: async (id: string) => ({ ok: true, message: { ...rows.find((r) => r.id === id)!, text: 'retry edited', editedAt: 2000 } }),
       deleteMessage: async (id: string) => ({ ok: true, message: { ...rows.find((r) => r.id === id)!, text: '', deletedAt: 2000 } }),
+      replyCounts: async () => ({}),
       deleteConversation: async () => 1,
       purgeHidden: async () => 0,
     };

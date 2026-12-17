@@ -160,7 +160,7 @@ export function useAway() {
  * Newest messages (#1036, Q12, Q15): over the bottom edge of the list while the reader is scrolled up, above the message box. It takes them to the newest message and goes. It is the last
  * thing in the scroller and sticks to its bottom edge, so it never scrolls away.
  */
-export function NewestButton(p: { away: boolean; bodyRef: RefObject<HTMLDivElement | null> }) {
+export function NewestButton(p: { away: boolean; bodyRef: RefObject<HTMLDivElement | null>; /** What it says: "Newest messages" in a chat, "Newest replies" in a thread (#1608, Q12, Q15). */ label?: string }) {
   if (!p.away) return null;
   return (
     <button
@@ -175,30 +175,30 @@ export function NewestButton(p: { away: boolean; bodyRef: RefObject<HTMLDivEleme
       <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
         <path d="M3.5 6l4.5 4.5L12.5 6" />
       </svg>
-      <span>Newest messages</span>
+      <span>{p.label ?? "Newest messages"}</span>
     </button>
   );
 }
 
 /** The scrolling body of a thread: a focusable region that says whether the reader is near the newest message, the box for a failed read, and Newest messages when scrolled up. */
-export function ThreadBody(p: { bodyRef: RefObject<HTMLDivElement | null>; near: MutableRefObject<boolean>; error: { status: number | null; text: string } | null; loaded: boolean; children: ReactNode }) {
+export function ThreadBody(p: { bodyRef: RefObject<HTMLDivElement | null>; near: MutableRefObject<boolean>; error: { status: number | null; text: string } | null; loaded: boolean; children: ReactNode; /** A thread's replies (#1608): their own region, name and button. */ replies?: boolean }) {
   const away = useAway();
   return (
     <div
-      className="ch-body"
+      className={p.replies ? "ch-body pn-rep" : "ch-body"}
       ref={p.bodyRef}
       role="region"
       tabIndex={0} /* NOSONAR S6845: a focusable scroll region, by design (the same as the thread of a channel) */
-      aria-label="Messages, oldest first"
+      aria-label={p.replies ? "Replies, oldest first" : "Messages, oldest first"}
       onScroll={(e) => {
         const el = e.currentTarget;
         p.near.current = el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_PX;
         away.onScroll(el);
       }}
     >
-      {p.error && p.error.status !== 404 && <div className="errbox" role="alert">Could not load the messages: {p.error.text}. It reads again when something changes.</div>}
+      {p.error && p.error.status !== 404 && <div className="errbox" role="alert">Could not load the {p.replies ? "replies" : "messages"}: {p.error.text}. It reads again when something changes.</div>}
       {p.loaded ? p.children : <div className="hint">Loading…</div>}
-      <NewestButton away={away.away} bodyRef={p.bodyRef} />
+      <NewestButton away={away.away} bodyRef={p.bodyRef} {...(p.replies ? { label: "Newest replies" } : {})} />
     </div>
   );
 }

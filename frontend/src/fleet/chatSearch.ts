@@ -22,6 +22,8 @@ export interface SearchItem {
   authorName: string;
   text: string;
   editedAt: number | null;
+  /** The root this message replies to (#1608), or null for a message of the main chat: a hit that is a reply opens its root's thread. Absent from an older server. */
+  threadOf?: string | null;
 }
 
 /** One page of one audience's results. `total` counts the reader's own conversations of that audience only. */

@@ -46,6 +46,20 @@ export function mountChatConversationRoutes(browser: Router, d: ChatBrowserDeps)
     res.json(out);
   }));
 
+  /**
+   * The replies of one message of a conversation (#1608): `?before=&limit=` as the messages route takes them. `{ ok, conversation, root, messages, older, total, adminReads }`. It is exactly as visible as the messages route:
+   * a member reads it; an Admin who is not one reads it only while an agent is in the conversation, recorded before it is answered and told to every person in it; a conversation of people alone is a 404 to an Admin.
+   */
+  browser.get('/chat/conversations/:id/messages/:messageId/thread', chatHandler(async (req, res) => {
+    const v = await d.viewer(req, res);
+    if (!v) return;
+    const page = pageOf(req, res);
+    if (!page) return;
+    const out = await conv().replies(v, req.params.id!, req.params.messageId!, page);
+    if ('status' in out) return void d.refuse(req, res, out);
+    res.json(out);
+  }));
+
   /** An Admin's open conversation (one with an agent in it) pings this every 15 seconds so its people keep seeing that it is being read. */
   browser.post('/chat/conversations/:id/reading', chatHandler(async (req, res) => {
     const v = await d.viewer(req, res);

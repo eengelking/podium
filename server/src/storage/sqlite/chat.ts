@@ -4,18 +4,18 @@
 import type { DatabaseSync, StatementSync } from 'node:sqlite';
 import type { AsyncLock } from '../lock.js';
 import { conversationsOver } from './conversations.js';
-import { NOT_KEPT, NOT_PINNED, dropNoticesOf, dropPinsOf, isPinned, sqliteChatPinDb } from './chatPins.js';
+import { NOT_KEPT, NOT_PINNED, dropNoticesOf, dropPinsOf, isPinned, orphanReplies, sqliteChatPinDb } from './chatPins.js';
 import { chatPinStoreOver } from '../chatPinStore.js';
 import { GroupChannels, groupChannelsApi } from './groupChannels.js';
 import { chunksOf } from '../batches.js';
 import { decodeCursor, encodeCursor, pageSize } from '../peerText.js';
 import {
-  CHANNEL_COLS, CHAT_SCOPE_KEY, GENERAL_CHANNEL, MAX_PUBLIC_CHANNELS, adminKeyOf, channelKey, channelRefusal, chatSettingsOver, checkAuthorKind, checkDescription, checkNewChannel, bumpAnswers, emptyReadState, foldBumps, heldLikes, holdsHeld, holdsMention, idList, idText, mentionLike, mentionsOf, newChannelId, newServerScope, OWED_CAP_MS, refuseChange, toChannelMessage, toPublicChannel, toState, withMentionState, type DbChannelRow, type DbPublicChannel, type DbReadState,
+  CHANNEL_COLS, CHAT_SCOPE_KEY, GENERAL_CHANNEL, MAX_PUBLIC_CHANNELS, adminKeyOf, channelKey, channelRefusal, chatSettingsOver, checkAuthorKind, checkDescription, checkNewChannel, bumpAnswers, emptyReadState, foldBumps, heldLikes, holdsHeld, holdsMention, idList, idText, mentionLike, mentionsOf, newChannelId, newServerScope, OWED_CAP_MS, refuseChange, threadPageOf, toChannelMessage, toPublicChannel, toReplyCounts, toState, withMentionState, type DbChannelRow, type DbPublicChannel, type DbReadState, type DbReplyCount,
 } from '../chatRows.js';
-import type { AdminReadKind, AdminReadRow, ChannelChange, ChannelMessage, ChannelPage, ChannelPostInput, ChannelStoreApi, ChatAdminReadsApi, ChatReadStateApi, ChatStoreApi, ChatStoreOptions, GroupScope, MentionState, NewPublicChannel, PublicChannel, PublicChannelOutcome, PublicChannelsApi, PublicStoreApi, ReadBump, ThreadReadState } from '../types.js';
+import type { AdminReadKind, AdminReadRow, ChannelChange, ChannelMessage, ChannelPage, ChannelPostInput, ChannelStoreApi, ChannelThreadPage, ChatAdminReadsApi, ChatReadStateApi, ChatStoreApi, ChatStoreOptions, GroupScope, MentionState, NewPublicChannel, PublicChannel, PublicChannelOutcome, PublicChannelsApi, PublicStoreApi, ReadBump, ReplyCounts, ThreadReadState } from '../types.js';
 
-const GROUP_COLS = 'id, owner_id, author_kind, author_ref, author_name, text, created_at, issue, project, milestone, reply_to, mentions_json, seq, author_id, edited_at, deleted_at';
-const PUBLIC_COLS = 'id, channel, author_kind, author_ref, author_name, text, created_at, issue, project, milestone, reply_to, mentions_json, seq, author_id, edited_at, deleted_at';
+const GROUP_COLS = 'id, owner_id, author_kind, author_ref, author_name, text, created_at, issue, project, milestone, reply_to, thread_of, mentions_json, seq, author_id, edited_at, deleted_at';
+const PUBLIC_COLS = 'id, channel, author_kind, author_ref, author_name, text, created_at, issue, project, milestone, reply_to, thread_of, mentions_json, seq, author_id, edited_at, deleted_at';
 
 /** Which messages of a table: one person's group, or one public channel (#1035). */
 type Scope = GroupScope | { channel: string };
@@ -63,18 +63,18 @@ class Channel {
     const at = this.now();
     const mentions = mentionsOf(input, at);
     const id = newChannelId(this.grouped ? 'grp' : 'pub', this.scope());
-    const common = [id, kind, input.authorRef, input.authorName, input.text, at, input.issue ?? null, input.project ?? null, input.milestone ?? null, input.replyTo ?? null, JSON.stringify(mentions), kind === 'person' ? (input.authorId ?? null) : null] as const;
+    const common = [id, kind, input.authorRef, input.authorName, input.text, at, input.issue ?? null, input.project ?? null, input.milestone ?? null, input.replyTo ?? null, input.threadOf ?? null, JSON.stringify(mentions), kind === 'person' ? (input.authorId ?? null) : null] as const;
     if (!('channel' in scope)) {
       this.stmt(
-        `INSERT INTO group_messages (id, owner_id, author_kind, author_ref, author_name, text, created_at, issue, project, milestone, reply_to, mentions_json, author_id, seq)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(seq), 0) + 1 FROM group_messages))`,
+        `INSERT INTO group_messages (id, owner_id, author_kind, author_ref, author_name, text, created_at, issue, project, milestone, reply_to, thread_of, mentions_json, author_id, seq)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(seq), 0) + 1 FROM group_messages))`,
       ).run(common[0], scope.ownerId, ...common.slice(1));
     } else {
       // A channel that is not General must exist, so a post can never fill a channel an Admin has just removed.
       if (scope.channel !== GENERAL_CHANNEL && !this.stmt('SELECT 1 AS x FROM public_channels WHERE name = ?').get(scope.channel)) throw new Error('There is no such public channel.');
       this.stmt(
-        `INSERT INTO public_messages (id, channel, author_kind, author_ref, author_name, text, created_at, issue, project, milestone, reply_to, mentions_json, author_id, seq)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(seq), 0) + 1 FROM public_messages))`,
+        `INSERT INTO public_messages (id, channel, author_kind, author_ref, author_name, text, created_at, issue, project, milestone, reply_to, thread_of, mentions_json, author_id, seq)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(seq), 0) + 1 FROM public_messages))`,
       ).run(common[0], scope.channel, ...common.slice(1));
     }
     return toChannelMessage(this.byId(id, scope) as DbChannelRow);
@@ -86,13 +86,38 @@ class Channel {
     const w = this.where(scope);
     const rows = (
       before
-        ? this.stmt(`SELECT ${this.cols} FROM ${this.table} WHERE ${w.sql} AND (created_at < ? OR (created_at = ? AND seq < ?)) ORDER BY created_at DESC, seq DESC LIMIT ?`).all(...w.args, before.at, before.at, before.seq, limit + 1)
-        : this.stmt(`SELECT ${this.cols} FROM ${this.table} WHERE ${w.sql} ORDER BY created_at DESC, seq DESC LIMIT ?`).all(...w.args, limit + 1)
+        ? this.stmt(`SELECT ${this.cols} FROM ${this.table} WHERE ${w.sql} AND thread_of IS NULL AND (created_at < ? OR (created_at = ? AND seq < ?)) ORDER BY created_at DESC, seq DESC LIMIT ?`).all(...w.args, before.at, before.at, before.seq, limit + 1)
+        : this.stmt(`SELECT ${this.cols} FROM ${this.table} WHERE ${w.sql} AND thread_of IS NULL ORDER BY created_at DESC, seq DESC LIMIT ?`).all(...w.args, limit + 1)
     ) as unknown as DbChannelRow[];
     // The extra row only says there is an older page; the cursor names the oldest row kept.
     const kept = rows.slice(0, limit).reverse();
     const oldest = kept[0];
     return { messages: kept.map(toChannelMessage), older: rows.length > limit && oldest ? encodeCursor(oldest.created_at, oldest.seq) : null };
+  }
+
+  /** The replies of one root of this scope, newest page first and oldest first within it, with every reply counted (#1608). */
+  threadPage(scope: Scope, root: string, opts: { before?: string | null; limit: number }): ChannelThreadPage {
+    const before = opts.before === undefined || opts.before === null ? null : decodeCursor(opts.before);
+    const limit = pageSize(opts.limit);
+    const w = this.where(scope);
+    const rows = (
+      before
+        ? this.stmt(`SELECT ${this.cols} FROM ${this.table} WHERE ${w.sql} AND thread_of = ? AND (created_at < ? OR (created_at = ? AND seq < ?)) ORDER BY created_at DESC, seq DESC LIMIT ?`).all(...w.args, root, before.at, before.at, before.seq, limit + 1)
+        : this.stmt(`SELECT ${this.cols} FROM ${this.table} WHERE ${w.sql} AND thread_of = ? ORDER BY created_at DESC, seq DESC LIMIT ?`).all(...w.args, root, limit + 1)
+    ) as unknown as DbChannelRow[];
+    const total = Number((this.stmt(`SELECT COUNT(*) AS n FROM ${this.table} WHERE ${w.sql} AND thread_of = ?`).get(...w.args, root) as { n: number }).n);
+    return threadPageOf(rows, limit, (r) => r.created_at, (r) => r.seq, toChannelMessage, total);
+  }
+
+  /** The reply count and newest reply of each of these roots of this scope (#1608), in batches so no statement binds more than `BATCH` values. */
+  replyCounts(scope: Scope, roots: readonly string[]): ReplyCounts {
+    const w = this.where(scope);
+    const rows: DbReplyCount[] = [];
+    for (const part of chunksOf([...new Set(roots)])) {
+      // order-insensitive: `toReplyCounts` puts the rows into a map by root.
+      rows.push(...(this.db.prepare(`SELECT thread_of, COUNT(*) AS n, MAX(created_at) AS last FROM ${this.table} WHERE ${w.sql} AND thread_of IN (${part.map(() => '?').join(', ')}) GROUP BY thread_of ORDER BY thread_of`).all(...w.args, ...part) as unknown as DbReplyCount[]));
+    }
+    return toReplyCounts(rows);
   }
 
   setMention(scope: Scope, id: string, index: number, patch: { state: MentionState; why?: string | null; copyId?: string | null }): ChannelMessage | null {
@@ -145,7 +170,7 @@ class Channel {
 
   /** How many messages each channel holds, in one query; a channel with none is absent (#1213). */
   counts(): Record<string, number> {
-    const rows = this.stmt(`SELECT channel, COUNT(*) AS n FROM ${this.table} GROUP BY channel ORDER BY channel`).all() as unknown as { channel: string; n: number }[];
+    const rows = this.stmt(`SELECT channel, COUNT(*) AS n FROM ${this.table} WHERE thread_of IS NULL GROUP BY channel ORDER BY channel`).all() as unknown as { channel: string; n: number }[];
     return Object.fromEntries(rows.map((r) => [r.channel, Number(r.n)]));
   }
 
@@ -157,12 +182,14 @@ class Channel {
 
   count(scope: Scope): number {
     const w = this.where(scope);
-    return (this.stmt(`SELECT COUNT(*) AS n FROM ${this.table} WHERE ${w.sql}`).get(...w.args) as { n: number }).n;
+    return (this.stmt(`SELECT COUNT(*) AS n FROM ${this.table} WHERE ${w.sql} AND thread_of IS NULL`).get(...w.args) as { n: number }).n;
   }
 
   /** Retention: a pinned message is kept until it is unpinned (#1036). */
   purge(olderThan: number): number {
-    return Number(this.stmt(`DELETE FROM ${this.table} WHERE created_at < ? AND ${NOT_KEPT}`).run(olderThan, olderThan).changes);
+    const roots = Number(this.stmt(`DELETE FROM ${this.table} WHERE created_at < ? AND ${NOT_KEPT}`).run(olderThan, olderThan).changes);
+    // A reply whose root went with them goes too, so none is left with no root (#1608); a reply that is itself pinned stays.
+    return roots + Number(this.stmt(orphanReplies(this.table)).run(olderThan).changes);
   }
 }
 
@@ -468,6 +495,8 @@ export function chatStoreOver(db: DatabaseSync, lock: AsyncLock, opts: ChatStore
   const groupApi: ChannelStoreApi<[GroupScope]> = {
     post: (s, input) => step(() => group.post(s, input)),
     page: (s, o) => step(() => group.page(s, o)),
+    threadPage: (s, root, o) => step(() => group.threadPage(s, root, o)),
+    replyCounts: (s, roots) => step(() => group.replyCounts(s, roots)),
     setMention: (s, id, index, patch) => step(() => group.setMention(s, id, index, patch)),
     getMessage: (s, id) => step(() => group.getMessage(s, id)),
     editMessage: (s, id, x) => step(() => group.editMessage(s, id, x)),
@@ -481,6 +510,8 @@ export function chatStoreOver(db: DatabaseSync, lock: AsyncLock, opts: ChatStore
   const publicApi: PublicStoreApi = {
     post: (c, input) => step(() => pub.post(inChannel(c), input)),
     page: (c, o) => step(() => pub.page(inChannel(c), o)),
+    threadPage: (c, root, o) => step(() => pub.threadPage(inChannel(c), root, o)),
+    replyCounts: (c, roots) => step(() => pub.replyCounts(inChannel(c), roots)),
     setMention: (c, id, index, patch) => step(() => pub.setMention(inChannel(c), id, index, patch)),
     getMessage: (c, id) => step(() => pub.getMessage(inChannel(c), id)),
     editMessage: (c, id, x) => step(() => pub.editMessage(inChannel(c), id, x)),

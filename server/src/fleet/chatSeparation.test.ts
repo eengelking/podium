@@ -45,6 +45,7 @@ const ROUTES: { file: string; method: string; path: string; audience: 'dm' | 'ch
   { file: 'chatConversationRoutes.ts', method: 'get', path: '/chat/people', audience: 'counts' },
   { file: 'chatConversationRoutes.ts', method: 'post', path: '/chat/conversations', audience: 'convo' },
   { file: 'chatConversationRoutes.ts', method: 'get', path: '/chat/conversations/:id/messages', audience: 'convo' },
+  { file: 'chatConversationRoutes.ts', method: 'get', path: '/chat/conversations/:id/messages/:messageId/thread', audience: 'convo' },
   { file: 'chatConversationRoutes.ts', method: 'post', path: '/chat/conversations/:id/reading', audience: 'convo' },
   { file: 'chatConversationRoutes.ts', method: 'post', path: '/chat/conversations/:id/messages', audience: 'convo' },
   { file: 'chatConversationRoutes.ts', method: 'patch', path: '/chat/conversations/:id/messages/:messageId', audience: 'convo' },
@@ -54,6 +55,8 @@ const ROUTES: { file: string; method: string; path: string; audience: 'dm' | 'ch
   // A group channel (#1489, DECISIONS 88): its own audience, current members only, addressed by id. There is no route that clears one.
   { file: 'chatGroupChannelRoutes.ts', method: 'get', path: '/chat/group-channels', audience: 'gchannel' },
   { file: 'chatGroupChannelRoutes.ts', method: 'get', path: '/chat/group-channels/:id/messages', audience: 'gchannel' },
+  { file: 'chatGroupChannelRoutes.ts', method: 'get', path: '/chat/group-channels/:id/messages/:messageId/thread', audience: 'gchannel' },
+  { file: 'chatGroupChannelRoutes.ts', method: 'post', path: '/chat/group-channels/:id/messages/:messageId/thread/read', audience: 'gchannel' },
   { file: 'chatGroupChannelRoutes.ts', method: 'post', path: '/chat/group-channels/:id/read', audience: 'gchannel' },
   { file: 'chatGroupChannelRoutes.ts', method: 'post', path: '/chat/group-channels/:id/reading', audience: 'gchannel' },
   { file: 'chatGroupChannelRoutes.ts', method: 'get', path: '/chat/group-channels/:id/reads', audience: 'gchannel' },
@@ -70,6 +73,7 @@ const ROUTES: { file: string; method: string; path: string; audience: 'dm' | 'ch
   { file: 'chatChannelRoutes.ts', method: 'patch', path: '/chat/channels/:channel', audience: 'channel' },
   { file: 'chatChannelRoutes.ts', method: 'delete', path: '/chat/channels/:channel', audience: 'channel' },
   { file: 'chatChannelRoutes.ts', method: 'get', path: '/chat/channels/:channel/messages', audience: 'channel' },
+  { file: 'chatChannelRoutes.ts', method: 'get', path: '/chat/channels/:channel/messages/:id/thread', audience: 'channel' },
   { file: 'chatChannelRoutes.ts', method: 'post', path: '/chat/channels/:channel/messages', audience: 'channel' },
   { file: 'chatChannelRoutes.ts', method: 'post', path: '/chat/channels/:channel/reading', audience: 'channel' },
   { file: 'chatChannelRoutes.ts', method: 'patch', path: '/chat/channels/:channel/messages/:id', audience: 'channel' },
@@ -83,6 +87,7 @@ const ROUTES: { file: string; method: string; path: string; audience: 'dm' | 'ch
   { file: 'chatDmRoutes.ts', method: 'get', path: '/chat/concluded', audience: 'counts' },
   { file: 'chatDmRoutes.ts', method: 'delete', path: '/chat/concluded/:id', audience: 'counts' },
   { file: 'chatDmRoutes.ts', method: 'get', path: '/chat/dm/:a/:b/messages', audience: 'dm' },
+  { file: 'chatDmRoutes.ts', method: 'get', path: '/chat/dm/:a/:b/messages/:id/thread', audience: 'dm' },
   { file: 'chatDmRoutes.ts', method: 'post', path: '/chat/dm/:a/:b/messages', audience: 'dm' },
   { file: 'chatDmRoutes.ts', method: 'patch', path: '/chat/dm/:a/:b/messages/:id', audience: 'dm' },
   { file: 'chatDmRoutes.ts', method: 'delete', path: '/chat/dm/:a/:b/messages/:id', audience: 'dm' },
@@ -154,9 +159,9 @@ describe('Chat keeps a direct message\'s text apart from a channel\'s (#1034)', 
   });
 
   it('answers a conversation\'s text from no route but the direct-message ones', () => {
-    // A page of the conversation, and its Pinned list and strip (#1036), which show its pinned messages.
+    // A page of the conversation, its thread (#1608), and its Pinned list and strip (#1036), which show its pinned messages.
     const textRoutes = ROUTES.filter((r) => r.audience === 'dm' && r.method === 'get');
-    expect(textRoutes.map((r) => r.path).sort()).toEqual(['/chat/dm/:a/:b/messages', '/chat/dm/:a/:b/pins', '/chat/dm/:a/:b/pins/strip']);
+    expect(textRoutes.map((r) => r.path).sort()).toEqual(['/chat/dm/:a/:b/messages', '/chat/dm/:a/:b/messages/:id/thread', '/chat/dm/:a/:b/pins', '/chat/dm/:a/:b/pins/strip']);
     for (const r of ROUTES.filter((x) => x.audience !== 'dm')) expect(r.path, `${r.method} ${r.path}`).not.toContain('/dm/');
   });
 

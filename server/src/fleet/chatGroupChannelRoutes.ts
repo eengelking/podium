@@ -71,6 +71,34 @@ export function mountChatGroupChannelRoutes(browser: Router, d: ChatBrowserDeps)
     res.json(out);
   }));
 
+  /**
+   * The replies of one message of the channel, the thread (#1608), for a current member: `?before=&limit=` as the messages route takes them. `{ ok, channel, root, messages, older, total, adminReads }`. Exactly as visible
+   * as the messages route: a member only; an Admin who is not one, the admin secret and a stranger are answered no such conversation, and an Admin reads it through the route below.
+   */
+  browser.get('/chat/group-channels/:id/messages/:messageId/thread', chatHandler(async (req, res) => {
+    const t = await target(req, res);
+    if (!t) return;
+    const page = pageOf(req, res);
+    if (!page) return;
+    const out = await gc().replies(t.v, t.id, String(req.params.messageId), page);
+    if ('status' in out) return void d.refuse(req, res, out);
+    res.json(out);
+  }));
+
+  /**
+   * An Admin who is not a member reads the replies of one message (#1608): the same act as `/read`, through the same warning (`{ confirm: true }`), record, Admin log and notice to every member in the console and in
+   * `podium-reporter`, which are made before it is answered. Only a named Admin. A member who is an Admin reads as a member, with no warning.
+   */
+  browser.post('/chat/group-channels/:id/messages/:messageId/thread/read', chatHandler(async (req, res) => {
+    const t = await target(req, res);
+    if (!t) return;
+    const page = pageOf(req, res);
+    if (!page) return;
+    const out = await gc().adminReplies(t.v, t.id, String(req.params.messageId), { ...page, confirm: ((req.body ?? {}) as Record<string, unknown>).confirm });
+    if ('status' in out) return void d.refuse(req, res, out);
+    res.json(out);
+  }));
+
   /** The Admin's open read says it is still being read, every 15 seconds, so its members keep seeing it. Answers only `ok`. */
   browser.post('/chat/group-channels/:id/reading', chatHandler(async (req, res) => {
     const t = await target(req, res);

@@ -10,7 +10,8 @@
 // agent is read back from the stored mention, so a restart loses none of it. Only a delivery that is queued and not yet taken is followed in memory, as the delivery itself is.
 import { nameKey } from '../storage/rows.js';
 import { lockedByDelivery } from '../storage/chatRows.js';
-import type { ChannelFlags, ChannelMessage, ChannelPostInput, GroupChannelItem, GroupChannelPage, MentionState } from '../storage/types.js';
+import type { ChannelFlags, ChannelMessage, ChannelPostInput, ChannelThreadPage, GroupChannelItem, GroupChannelPage, MentionState, ReplyCounts } from '../storage/types.js';
+import { AGENT_THREAD_REPLIES, chatFrame, checkedRoot, groupsThatFit, rootOf, withReplies } from './chatThreads.js';
 import type { LiveOrchestrator } from './peerTypes.js';
 import { groupChannelSubject, type AdminReads, type ReadSubject, type Told } from './chatAdminReads.js';
 import { messageView, sameMentions, type ChannelMessageView } from './chatChannels.js';
@@ -247,13 +248,57 @@ export class GroupChannelChat {
     const messages = got.items.flatMap((i) => (i.kind === 'message' ? [i.message] : []));
     const owners = await this.ownersOf(messages);
     const pins = await this.pins.marks(messages.map((m) => m.id));
+    const counts = await this.countsOf(id, reader, messages);
     const items: GroupChannelItemView[] = got.items.map((i) =>
-      i.kind === 'message' ? { kind: 'message', message: messageView(i.message, viewer, owners, pins) } : { kind: 'line', line: { id: i.line.id, t: i.line.t, action: i.line.action, person: i.line.personName, by: i.line.byName, ...(i.line.from !== null && i.line.to !== null ? { from: i.line.from, to: i.line.to } : {}) } },
+      i.kind === 'message' ? { kind: 'message', message: messageView(i.message, viewer, owners, pins, counts) } : { kind: 'line', line: { id: i.line.id, t: i.line.t, action: i.line.action, person: i.line.personName, by: i.line.byName, ...(i.line.from !== null && i.line.to !== null ? { from: i.line.from, to: i.line.to } : {}) } },
     );
     const thread = groupChannelThreadOf(id);
     const adminReads = await this.reads.list(thread);
     if (viewer.personId !== null) await this.reads.seen(thread, viewer.personId);
     return { ok: true as const, channel: groupChannelAddress(id), items, older: got.older, adminReads };
+  }
+
+  /** The reply counts of the roots among these messages, one grouped read for a page (#1608), for a reader the store accepts. */
+  private async countsOf(id: number, reader: number | 'admin', messages: ChannelMessage[]): Promise<ReplyCounts> {
+    const roots = messages.filter((m) => m.threadOf === null).map((m) => m.id);
+    return roots.length === 0 ? {} : ((await this.gc.replyCounts(id, reader, roots)) ?? {});
+  }
+
+  /**
+   * The replies of one message of the channel, the thread (#1608), as `pageFor` is for a page, for a reader the store accepts. A message that is not in this channel is 404 `thread-not-found` and a reply 400
+   * `thread-of-reply`. A thread carries no membership lines.
+   */
+  private async threadFor(viewer: ChatViewer, id: number, reader: number | 'admin', root: string, opts: { before: string | null; limit: number }) {
+    const found = root.length <= MAX_ID ? await this.gc.getMessage(id, root) : null;
+    const refused = checkedRoot(found);
+    if (refused) return refused;
+    let got: ChannelThreadPage | null;
+    try {
+      got = await this.gc.threadPage(id, reader, root, opts);
+    } catch (err) {
+      return fail(400, (err as Error).message);
+    }
+    if (!got) return noConversation();
+    const all = [found as ChannelMessage, ...got.messages];
+    const owners = await this.ownersOf(all);
+    const pins = await this.pins.marks(all.map((m) => m.id));
+    const counts = await this.countsOf(id, reader, [found as ChannelMessage]);
+    const thread = groupChannelThreadOf(id);
+    const adminReads = await this.reads.list(thread);
+    if (viewer.personId !== null) await this.reads.seen(thread, viewer.personId);
+    return { ok: true as const, channel: groupChannelAddress(id), root: messageView(found as ChannelMessage, viewer, owners, pins, counts), messages: got.messages.map((m) => messageView(m, viewer, owners, pins)), older: got.older, total: got.total, adminReads };
+  }
+
+  /** The replies of one message of the channel for a current member (#1608), as `page` is for the channel: nobody else gets them here, an Admin included, who reads through `adminReplies`. */
+  async replies(viewer: ChatViewer, id: number, root: string, opts: { before: string | null; limit: number }) {
+    const who = await this.member(viewer, id);
+    if ('status' in who) return who;
+    return this.threadFor(viewer, id, who.personId, root, opts);
+  }
+
+  /** An Admin who is not a member reads the replies of one message (#1608), through the one gate, warning, record and notice of `adminRead`: only a named Admin, only after `confirm`, recorded before it is answered. */
+  adminReplies(viewer: ChatViewer, id: number, root: string, body: { confirm: unknown; before: string | null; limit: number }) {
+    return this.adminRead(viewer, id, body, false, root);
   }
 
   // ---- An Admin's read (#1490, DECISIONS 88 rule 8) ----------------------------------------------------------------------
@@ -292,10 +337,11 @@ export class GroupChannelChat {
    * about, so it is refused for every group channel. The read is recorded before it is answered, and a read that cannot be recorded is not made. A member who is an Admin reads as a member, with no warning.
    * `ping` keeps an open read live and answers no messages.
    */
-  async adminRead(viewer: ChatViewer, id: number, body: { confirm: unknown; before: string | null; limit: number }, ping = false) {
+  async adminRead(viewer: ChatViewer, id: number, body: { confirm: unknown; before: string | null; limit: number }, ping = false, root: string | null = null) {
+    const read = (reader: number | 'admin') => (root === null ? this.pageFor(viewer, id, reader, body) : this.threadFor(viewer, id, reader, root, body));
     if (!viewer.admin) return noConversation();
     if (viewer.personId === null) return fail(403, 'The admin secret cannot read a group channel. Sign in with your name and token, as an Admin.', 'needs-named-admin');
-    if (await this.gc.isMember(id, viewer.personId)) return ping ? { ok: true as const } : { ...(await this.pageFor(viewer, id, viewer.personId, body)), read: null };
+    if (await this.gc.isMember(id, viewer.personId)) return ping ? { ok: true as const } : { ...(await read(viewer.personId)), read: null };
     // A ping only keeps alive a read this Admin already has live on this channel, which they confirmed through the warning. One with no live read of theirs (an Admin who was a member and was removed
     // while the page was open, or a read that ran out) is not a read to keep: it is answered as an unconfirmed one, and nothing is recorded or told.
     if (ping) {
@@ -311,7 +357,7 @@ export class GroupChannelChat {
       return fail(503, 'This channel cannot be read here: the read cannot be recorded, so it was not made.', 'not-recorded');
     }
     if (ping) return { ok: true as const };
-    const page = await this.pageFor(viewer, id, 'admin', body);
+    const page = await read('admin');
     if ('status' in page) return page;
     return { ...page, read: { channel: subject.channel as string, told: subject.people.length, empty: subject.empty === true, unreachable: subject.unreachable === true, sole: subject.sole === true } };
   }
@@ -522,6 +568,7 @@ export class GroupChannelChat {
       where: `the group channel ${name}`,
       channel: groupChannelAddress(id),
       follow: (messageId, index, deliveryId, target) => void this.follow(deliveryId, id, target.sessionId, target.ownerId as number, index, messageId),
+      root: (rootId) => this.find(id, rootId),
     });
   }
 
@@ -548,11 +595,19 @@ export class GroupChannelChat {
     // A reply to a message that is not in this channel is refused, as an agent's is, so a post never points at an id nothing holds.
     const replyTo = typeof body.replyTo === 'string' && body.replyTo ? body.replyTo : null;
     if (replyTo && !(await this.find(id, replyTo))) return fail(404, 'There is no such message to reply to in this channel.');
+    // A reply in a thread names its root, a main-chat message of this channel (#1608).
+    const named = rootOf(body);
+    if ('ok' in named) return named;
+    const rootMessage = named.root === null ? null : await this.find(id, named.root);
+    if (named.root !== null) {
+      const refused = checkedRoot(rootMessage);
+      if (refused) return refused;
+    }
     const text = this.core.redact(checked.raw);
     const planned = await this.plan(id, parseMentions(text));
     if ('ok' in planned) return planned;
     const name = await this.nameOf(id);
-    const framed = `From Podium Chat, the group channel ${name}, ${viewer.name} wrote:\n${text}`;
+    const framed = chatFrame(`the group channel ${name}`, viewer.name, text, rootMessage);
     const warnings: string[] = [];
     const inputs: NonNullable<ChannelPostInput['mentions']> = [];
     const sent: { deliveryId: string; follow: Pending }[] = [];
@@ -610,7 +665,7 @@ export class GroupChannelChat {
     };
     let message: ChannelMessage | null;
     try {
-      message = await this.gc.post(id, { authorKind: 'person', authorRef: viewer.name, authorName: viewer.name, authorId: pid, text, replyTo, issue: this.core.label(body.issue), project: this.core.label(body.project), milestone: this.core.label(body.milestone), mentions: inputs });
+      message = await this.gc.post(id, { authorKind: 'person', authorRef: viewer.name, authorName: viewer.name, authorId: pid, text, replyTo, threadOf: named.root, issue: this.core.label(body.issue), project: this.core.label(body.project), milestone: this.core.label(body.milestone), mentions: inputs });
     } catch (err) {
       undo();
       return fail(400, (err as Error).message);
@@ -701,12 +756,13 @@ export class GroupChannelChat {
       subject: () => this.subjectOf(id, viewer),
       message: async (messageId) => {
         const m = await this.find(id, messageId);
-        return m ? { deleted: m.deletedAt !== null, text: m.text, authorSession: m.authorKind === 'person' ? null : m.authorRef } : null;
+        return m ? { deleted: m.deletedAt !== null, text: m.text, authorSession: m.authorKind === 'person' ? null : m.authorRef, threadOf: m.threadOf } : null;
       },
       views: async (ids, marks) => {
         const ms = await got(ids);
         const owners = await this.ownersOf(ms);
-        return new Map(ms.map((m) => [m.id, messageView(m, viewer, owners, marks)]));
+        const counts = await this.countsOf(id, member && viewer.personId !== null ? viewer.personId : 'admin', ms);
+        return new Map(ms.map((m) => [m.id, messageView(m, viewer, owners, marks, counts)]));
       },
     };
   }
@@ -794,16 +850,23 @@ export class GroupChannelChat {
       };
       let page = await inHour(before, 50);
       if (!page) return noConversation();
-      let used = 0;
-      let keep = 0;
-      for (let i = page.items.length - 1; i >= 0; i--) {
-        const x = page.items[i] as GroupChannelItem;
-        used += x.kind === 'message' ? x.message.text.length : 0;
-        if (used > AGENT_READ_CHARS && keep > 0) break;
-        keep++;
+      // Each root's replies come right after it, oldest first, and a root with its replies counts as one for the cap (#1608). The replies of a root that is not on this page are not read here.
+      const io = {
+        counts: async (ids: string[]) => (await this.gc.replyCounts(id, who.personId, ids)) ?? {},
+        replies: async (root: string) => (await this.gc.threadPage(id, who.personId, root, { limit: AGENT_THREAD_REPLIES }))?.messages ?? [],
+      };
+      const grouped = async (p: { items: GroupChannelItem[] }): Promise<ChannelMessage[][]> => withReplies(p.items.flatMap((x) => (x.kind === 'message' ? [x.message] : [])), io);
+      let groups = await grouped(page);
+      // A membership line counts nothing, as before: the cap is over the messages, and a page cut to fewer is read again from its start so the cursor is the one of what is kept.
+      const keep = groupsThatFit(groups, AGENT_READ_CHARS);
+      if (keep < groups.length) {
+        // The messages of the page, newest `keep` of them, with the lines among them: re-read as many items as reach back to the oldest kept root.
+        const oldest = groups[groups.length - keep]![0]!;
+        const count = page.items.length - page.items.findIndex((x) => x.kind === 'message' && x.message.id === oldest.id);
+        page = (await inHour(before, count)) ?? page;
+        groups = await grouped(page);
       }
-      if (keep < page.items.length) page = (await inHour(before, keep)) ?? page;
-      return { messages: page.items.flatMap((x) => (x.kind === 'message' ? [x.message] : [])), older: page.older };
+      return { messages: groups.flat(), older: page.older };
     } catch (err) {
       return fail(400, (err as Error).message);
     }

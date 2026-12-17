@@ -67,6 +67,27 @@ export const ADMIN_READS: AdminReadEntry[] = [
     'fleet/chatRoutes.test.ts',
     "tells every reporter session of the person when an Admin starts reading their group, once, and no one else's",
   ]),
+  // Threads (#1608): the replies of one message are read through the same gate, record and notice as the page of the same place, and each thread route is listed beside it.
+  told({ call: 'channels.replies', files: ['fleet/chatChannelRoutes.ts'], covers: ['threadPage'], what: "the replies of one message of a person's group in Chat, the thread (#1608); General and the public channels are public and tell no one" }, 'readRecord', [
+    'fleet/chatThreads.test.ts',
+    'tells every reporter session of the person when an Admin reads a thread of their group, once, and records it before answering',
+  ]),
+  told({ call: 'direct.replies', files: ['fleet/chatDmRoutes.ts'], covers: ['threadPage'], what: 'the replies of one message of a Direct Message in Chat, the thread (#1608); the maintainers of the projects its sessions were shown memories of are told as well (#1406)' }, 'reads.noteConversation', [
+    'fleet/chatThreads.test.ts',
+    'records an Admin reading a thread of a Direct Message, for its people, before answering',
+  ], 'fleet/chatDirect.ts'),
+  told({ call: 'conv.replies', files: ['fleet/chatConversationRoutes.ts'], covers: ['threadPage'], what: 'the replies of one message of a conversation of people and agents in Chat, the thread (#1608); an Admin reads it only while an agent is in the conversation, and a conversation of people alone is a 404 (DECISIONS 74)' }, 'reads.noteConversation', [
+    'fleet/chatThreads.test.ts',
+    'records an Admin reading a thread of a conversation with an agent in it, and answers a conversation of people alone as no such conversation',
+  ], 'fleet/chatConversations.ts'),
+  ownerOnly({ call: 'gc.replies', files: ['fleet/chatGroupChannelRoutes.ts'], covers: ['threadPage'], what: 'the replies of one message of a group channel (DECISIONS 88), read by its current members only, as its page is: an Admin who is not a member, the admin secret and any stranger are answered no such conversation (#1608)' }, [
+    'fleet/chatThreads.test.ts',
+    "answers an Admin who is not a member, the admin secret and a stranger with no such conversation on a group channel's thread",
+  ]),
+  told({ call: 'gc.adminReplies', files: ['fleet/chatGroupChannelRoutes.ts'], covers: ['threadPage'], what: 'the replies of one message of a group channel read by an Admin who is not a member, only a named Admin and only after the warning, through the one gate of `gc.adminRead` (#1608, #1490)' }, 'reads.note', [
+    'fleet/chatThreads.test.ts',
+    "records an Admin's read of a group channel's thread before answering it, after the warning, and tells every member in the console and in every reporter session",
+  ], 'fleet/chatGroupChannels.ts'),
   told({ call: 'direct.thread', files: ['fleet/chatDmRoutes.ts'], what: 'a page of a Direct Message in Chat (#1034, #1051); the maintainers of the projects its sessions were shown memories of are told as well (#1406)' }, 'reads.noteConversation', [
     'fleet/chatRoutes.test.ts',
     "records an Admin reading a conversation between a person's two agents, for that person",
@@ -113,7 +134,7 @@ export const ADMIN_READS: AdminReadEntry[] = [
     'fleet/fileDiffRoutes.test.ts',
     'lets only the owner: not another person, not an Administrator, not the admin secret',
   ]),
-  ownerOnly({ call: 'channels.agentRead', files: ['fleet/chatAgentRoutes.ts'], what: "the last hour of a channel (General, My group or a public one), read by the person's own agent with its reporter token; the admin secret and any other person are refused" }, [
+  ownerOnly({ call: 'channels.agentRead', files: ['fleet/chatAgentRoutes.ts'], what: "the last hour of a channel (General, My group or a public one), with the replies of each message after it (#1608), read by the person's own agent with its reporter token; the admin secret and any other person are refused" }, [
     'fleet/chatRoutes.test.ts',
     "refuses an ended agent, another person's agent and the admin secret",
   ]),
@@ -244,6 +265,7 @@ export const NOT_A_READ: Record<string, string> = {
   post: 'a write: answers the message the person just posted',
   setMention: 'a write: answers the message the person just changed',
   getMessage: 'the server reads one channel message by id to check it before its author changes it, and to name the agent it went to, and to check a message before it is pinned and show it in the Pinned list (#1036), which is `pins.list` and `pins.strip` above; no other route returns the row to anyone but the author through the view it already reads, so no person reads another\'s text through it (#1269)',
+  replyCounts: 'how many replies a message has and when the newest was written, for a page of messages a route already returns (#1608): ids, counts and times, never any text, so there is no one to tell; the text of a thread is read by `threadPage`, which each thread route in the list above covers',
   editMessage: 'a write: answers the author the message they just edited (#1269)',
   deleteMessage: 'a write: answers the author the tombstone of the message they just deleted, which holds no text (#1269)',
   open: 'a write: opens the conversation and answers the person the first message they just sent (#1278)',

@@ -14,14 +14,14 @@ export const LOCKED_STATES: readonly MessageState[] = ['queued', 'handed', 'deli
 export const isSentToAgent = (row: Pick<MessageRow, 'state' | 'approved'>): boolean => LOCKED_STATES.includes(row.state) || (row.state === 'ready' && row.approved);
 
 /** The part of a message the thread's merge rule reads. */
-type Mergeable = Pick<MessageRow, 'author' | 'text' | 'sentAt' | 'toSession' | 'fromName'>;
+type Mergeable = Pick<MessageRow, 'author' | 'text' | 'sentAt' | 'toSession' | 'fromName' | 'threadOf'>;
 
 /**
- * Whether two stored rows are one message in the thread: a person's identical text, under the same name, to two different agents of one conversation, within `MERGE_MS`. The same rule as `shownCount`
+ * Whether two stored rows are one message in the thread: a person's identical text, under the same name, to two different agents of one conversation, within `MERGE_MS`, both in the main conversation or both replies to the same root (#1608). The same rule as `shownCount`
  * (and `directMessages`, which the thread is built with); `peerEdit.test.ts` checks the two agree. One message to two agents is stored as one row per agent.
  */
 export const mergesAsOne = (a: Mergeable, b: Mergeable): boolean =>
-  a.author === 'person' && b.author === 'person' && a.text === b.text && Math.abs(a.sentAt - b.sentAt) <= MERGE_MS && a.fromName === b.fromName && a.toSession !== b.toSession;
+  a.author === 'person' && b.author === 'person' && a.text === b.text && Math.abs(a.sentAt - b.sentAt) <= MERGE_MS && a.fromName === b.fromName && a.toSession !== b.toSession && a.threadOf === b.threadOf;
 
 /**
  * The decision of `editMessage` and `deleteMessage` on the row asked for and the rows of its conversation, the same in every adapter: the refusal, or the rows to change. The checks run in this order: the

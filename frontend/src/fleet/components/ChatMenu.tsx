@@ -3,10 +3,10 @@
 // caller puts the focus back) and offer only what the viewer may do, as the overview's `can` flags say.
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { adminPauseOf, adminWho, hasLink, dmName, whoWord, type ChatChannel, type Cross, type DirectInfo, type GroupChannelInfo } from "../chatData";
-import { ChAt, ChMsg, ChNo, ChPause, ChPlay, ChTrash } from "./ChatIcons";
+import { ChAt, ChMsg, ChNo, ChPause, ChPlay, ChThread, ChTrash } from "./ChatIcons";
 import { StateIcon, type StateKind } from "./Chips";
 
-export type MenuAct = "pause-link" | "allow-link" | "remove-link" | "delete-dm" | "pause" | "disconnect" | "pause-all" | "clear" | "message" | "mention" | "open" | "edit" | "remove-channel" | "edit-message" | "delete-message" | "leave" | "pin-message" | "unpin-message";
+export type MenuAct = "pause-link" | "allow-link" | "remove-link" | "delete-dm" | "pause" | "disconnect" | "pause-all" | "clear" | "message" | "mention" | "open" | "edit" | "remove-channel" | "edit-message" | "delete-message" | "leave" | "pin-message" | "unpin-message" | "open-thread" | "pin-thread" | "unpin-thread";
 
 interface MenuItem {
   act: MenuAct;
@@ -182,37 +182,56 @@ export interface PinChoice {
   mayUnpin: boolean;
 }
 
-/** The pin item of a message's menu, or none. An unpin the viewer may not make stays in the menu, off, and says who can. */
-export function pinItem(c: PinChoice | null): MenuItem | null {
-  if (!c) return null;
-  if (c.pinned) return { act: "unpin-message", label: "Unpin message", icon: <ChUnpin />, ...(c.mayUnpin ? {} : { disabled: NOT_YOUR_PIN }) };
-  return c.can ? { act: "pin-message", label: "Pin message", icon: <ChPin /> } : null;
+/**
+ * What a message offers of its thread (#1608, A9, Q2): Open thread on a message of the main chat, which is a root once it has replies. A reply has none (a thread is one level) and neither has a message
+ * that is gone with nothing under it. `replies` is how many the root has; with some, its pin is also Pin thread, the same pin underneath.
+ */
+export interface ThreadChoice {
+  replies: number;
 }
 
+/** The pin items of a message's menu, or none. An unpin the viewer may not make stays in the menu, off, and says who can. A root with replies is pinned as a thread: Pin message and Pin thread, and Unpin thread. */
+function pinItems(c: PinChoice | null, thread: ThreadChoice | null = null): MenuItem[] {
+  if (!c) return [];
+  const threaded = (thread?.replies ?? 0) > 0;
+  if (c.pinned) {
+    const off = c.mayUnpin ? {} : { disabled: NOT_YOUR_PIN };
+    return [threaded ? { act: "unpin-thread", label: "Unpin thread", icon: <ChUnpin />, ...off } : { act: "unpin-message", label: "Unpin message", icon: <ChUnpin />, ...off }];
+  }
+  if (!c.can) return [];
+  return [{ act: "pin-message", label: "Pin message", icon: <ChPin /> }, ...(threaded ? [{ act: "pin-thread" as const, label: "Pin thread", icon: <ChPin /> }] : [])];
+}
+
+/** The pin item of a message's menu, or none (the one a message with no replies has). */
+export function pinItem(c: PinChoice | null): MenuItem | null {
+  return pinItems(c)[0] ?? null;
+}
+
+const openThreadItem = (t: ThreadChoice | null): MenuItem[] => (t ? [{ act: "open-thread", label: "Open thread", icon: <ChThread /> }] : []);
+
 /**
- * The menu on one of your own messages (#1269): Edit message and Delete message, and Pin message or Unpin message (#1036). A message that cannot change (Podium has already sent
+ * The menu on one of your own messages (#1269): Edit message and Delete message, Open thread (#1608), and Pin message or Unpin message (#1036). A message that cannot change (Podium has already sent
  * it to an agent) keeps Edit and Delete, disabled and focusable, with the reason under them, so the person learns why. A pinned message keeps Edit and has Delete off until it is unpinned.
  */
-export function messageMenu(m: { canChange?: boolean; changeWhy?: string | null }, pin: PinChoice | null = null): MenuSpec {
+export function messageMenu(m: { canChange?: boolean; changeWhy?: string | null }, pin: PinChoice | null = null, thread: ThreadChoice | null = null): MenuSpec {
   const off = m.canChange !== true;
   const held = !off && pin?.pinned === true;
-  const p = pinItem(pin);
   return {
     label: "Your message",
     cls: "ed-menu",
     items: [
       { act: "edit-message", label: "Edit message", icon: <ChEdit />, hint: "E", off },
-      ...(p ? [p] : []),
+      ...openThreadItem(thread),
+      ...pinItems(pin, thread),
       { act: "delete-message", label: "Delete message", icon: <ChTrash />, hint: "Del", danger: true, off: off || held },
     ],
     ...(off && m.changeWhy ? { why: m.changeWhy } : held ? { why: PINNED_WORDS } : {}),
   };
 }
 
-/** The menu on someone else's message (#1036): Pin message or Unpin message, then what its sender's menu offers, so the keyboard reaches both from the message. */
-export function othersMenu(author: string, pin: PinChoice | null, sender: MenuSpec | null): MenuSpec {
-  const p = pinItem(pin);
-  return { label: `Message by ${author}`, cls: "ed-menu", items: [...(p ? [p] : []), ...(sender?.items ?? [])], ...(sender?.why ? { why: sender.why } : {}) };
+/** The menu on someone else's message (#1036, #1608): Open thread, Pin message or Unpin message, then what its sender's menu offers, so the keyboard reaches both from the message. */
+export function othersMenu(author: string, pin: PinChoice | null, sender: MenuSpec | null, thread: ThreadChoice | null = null): MenuSpec {
+  return { label: `Message by ${author}`, cls: "ed-menu", items: [...openThreadItem(thread), ...pinItems(pin, thread), ...(sender?.items ?? [])], ...(sender?.why ? { why: sender.why } : {}) };
 }
 
 /** How long after a menu opens a scroll leaves it open: the one that brought its message into view. */

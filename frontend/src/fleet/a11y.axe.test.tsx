@@ -158,6 +158,7 @@ describe("axe on the console's pages (#636)", () => {
             onClose={() => {}}
             members={{ count: 1, view: <ChatMembersView members={[{ key: "you", kind: "you", name: "Ed", line: "Owner", state: null, word: null }]} partial={false} menu={null} mention={false} reading={false} onMenu={() => {}} onMenuClose={() => {}} onPick={() => {}} /> }}
             pinned={{ count: items.length, view: <ChatPinnedView api={api} place={place} rev={0} me={me} busy={null} onUnpin={() => {}} onBlocked={() => {}} /> }}
+            thread={{ view: <p>No thread is open.</p> }}
           />
         </div>
       );

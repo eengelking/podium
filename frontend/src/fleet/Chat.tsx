@@ -22,7 +22,7 @@ import type { SideTab } from "./components/ChatSidePanel";
 import { ChatSearchField, ChatSearchPane, type SearchContext } from "./components/ChatSearch";
 import { NO_FILTERS, type AuthorChoice, type ConversationChoice, type SearchFilters, type SearchItem } from "./chatSearch";
 import { adminPauseOf, adminWho, conversationAddresses, conversationName, crossNote, crossOff, dmKey, dmName, hasLink, liveReaders, onDay, ownDmWith, plain, type Address, type ChatAgent, type ChatApi, type ChatChannel, type ChatOverview, type DirectInfo, type GroupChannelInfo, type GroupChannelOther } from "./chatData";
-import { useAddresses, useChatOverview, useConversation, useConvoThread, useGroupChannels, useLanding, useThread, selKey, type ConvoSel, type Selection } from "./useChat";
+import { useAddresses, useChatOverview, useConversation, useConvoThread, useGroupChannels, useLanding, useThread, selKey, type ConvoSel, type ReplySurface, type Selection } from "./useChat";
 import { RespondError } from "./respondApi";
 import { useReadPingMs } from "./readPing";
 import { failReason } from "./useMyPeers";
@@ -140,6 +140,12 @@ function ChatBody(props: ChatPageProps) {
   const [members, setMembers] = useState(false);
   // Which tab of the right panel shows (#1036): Members when it opens with a conversation, Pinned from the strip's Show all.
   const [sideTab, setSideTab] = useState<SideTab>("members");
+  // The thread that is open in the Thread tab (#1608): the id of its root message. There is one tab for every thread, so a second thread replaces it.
+  const [openRoot, setOpenRoot] = useState<string | null>(null);
+  const [threadFocus, setThreadFocus] = useState(0);
+  const threadOpener = useRef<HTMLElement | null>(null);
+  // A search hit that is a reply opens another conversation and its thread together; the reset a conversation's opening does (below) must not undo the thread, so it is asked for here until that commit has run.
+  const wantRoot = useRef<string | null>(null);
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   // /clear in a message to the person's own agent asks first (#1051); the question belongs to the open conversation.
   const [clearAsk, setClearAsk] = useState(false);
@@ -186,11 +192,17 @@ function ChatBody(props: ChatPageProps) {
   const gcOther = readAs === null && !gcInfo && picked?.kind === "gch" ? (gchs.others.find((c) => c.groupId === picked.id) ?? null) : null;
   const key = gcInfo ? `g:${gcInfo.groupId}` : gcOther ? `g:${gcOther.groupId}` : cv ? `v:${cv.id}` : selKey(sel)!;
   useEffect(() => {
-    setMembers(false);
-    setSideTab("members");
+    const root = wantRoot.current;
+    setMembers(root !== null);
+    setSideTab(root !== null ? "thread" : "members");
+    setOpenRoot(root);
     setEditing(null);
     setDeleting(null);
   }, [key, readAs]);
+  // Runs after the reset above in the same commit, so a request for a thread is spent by the commit that carries it.
+  useEffect(() => {
+    wantRoot.current = null;
+  });
   // A conversation of people is not a channel: `sel` falls back to General while it is open, which must not leak into what is read or marked (#1346).
   const channel: ChatChannel | null = o && !cv && sel.kind === "channel" ? (o.channels.find((c) => c.id === sel.id) ?? null) : null;
   // A message to an agent not yet talked to has the agent's id as its key; once the server lists the conversation it is that row.
@@ -211,6 +223,36 @@ function ChatBody(props: ChatPageProps) {
   const refresh = useCallback(async () => {
     await Promise.all([overview.reload(), thread.reload(), gchs.reload()]);
   }, [overview, thread, gchs]);
+
+  /** Opens the thread of a message in the right panel's one Thread tab (#1608, D22): from its menu, its reply count, or a pinned thread. A person opening it moves the focus to the reply box; a search result opening it (`fromSearch`) leaves the focus where the search put it. */
+  const openThread = (id: string, fromSearch = false) => {
+    // What opened it, so closing the panel can give the focus back: the menu's own opener, or what had the focus. A control inside the panel or a menu goes away with the view it was in.
+    const had = document.activeElement;
+    const from = menu?.at?.from ?? (had instanceof HTMLElement && !had.closest(".pn-panel, [role='menu']") ? had : null);
+    if (from) threadOpener.current = from;
+    setOpenRoot(id);
+    setSideTab("thread");
+    setMembers(true);
+    setMenu(null);
+    if (!fromSearch) setThreadFocus((n) => n + 1);
+  };
+  // The focus follows a thread being opened into the panel: to its reply box, or to the Thread tab when the box is off. The request is state, so it runs in the commit that carries the panel.
+  useEffect(() => {
+    if (threadFocus === 0) return;
+    const box = document.querySelector<HTMLElement>("#ch-members [data-testid='chat-thread-replies'] textarea:not(:disabled)");
+    (box ?? document.getElementById("ch-members-tab-thread"))?.focus();
+  }, [threadFocus]);
+  // When the panel closes, the focus goes back to the control that opened a thread if it is still there; otherwise the panel's own close keeps what it chose.
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    const was = wasOpen.current;
+    wasOpen.current = members;
+    if (!was || members) return;
+    const from = threadOpener.current;
+    threadOpener.current = null;
+    const at = document.activeElement;
+    if (from?.isConnected && (!at || at === document.body || at.getAttribute("aria-controls") === "ch-members")) from.focus();
+  }, [members]);
 
   const select = (next: (Selection & { fresh?: boolean }) | ConvoSel | GchSel) => {
     setPicked(next);
@@ -291,7 +333,7 @@ function ChatBody(props: ChatPageProps) {
    * Opens a search result's conversation (#1036), by its thread, from the reader's own lists. The thread opens at its newest messages: Chat has no way yet to move to one message, so the page
    * says so and says when the message was written. A thread the lists no longer hold (left, deleted, archived) is said in words.
    */
-  const openResult = (item: { thread: string; at: number }, name: string): boolean => {
+  const openResult = (item: { thread: string; at: number; id?: string; threadOf?: string | null }, name: string): boolean => {
     if (!o) return false;
     const t = item.thread;
     const gid = t.startsWith("gch:") ? Number(t.slice("gch:".length)) : Number.NaN;
@@ -304,6 +346,13 @@ function ChatBody(props: ChatPageProps) {
     else if (d) select({ kind: "dm", a: d.a.sessionId, b: d.b.sessionId, key: dmKey(d) });
     else {
       setSaid(`${name.charAt(0).toUpperCase()}${name.slice(1)} is no longer in your list, so it cannot be opened.`);
+      return true;
+    }
+    // A hit that is a reply opens its root's thread (#1608): there is no jump to it, so the thread is the place to read it.
+    if (item.threadOf) {
+      wantRoot.current = item.threadOf;
+      openThread(item.threadOf, true);
+      setSaid(`Opened the thread in ${name}. The reply you chose was written ${onDay(item.at)}.`);
       return true;
     }
     setSaid(`Opened ${name} at its newest messages. The message you chose was written ${onDay(item.at)}; scroll up to it if it is not in view.`);
@@ -814,6 +863,22 @@ function ChatBody(props: ChatPageProps) {
     setSending(false);
   };
 
+  // The Thread tab (#1608): where the replies of the open root are read from, and how one is written. A reply goes through the same route as a message of this conversation, with `threadOf`.
+  const repliesSurface: ReplySurface | null = endedHere || idle ? null : cv ? { kind: "convo", id: cv.id } : sel.kind === "channel" ? { kind: "channel", id: sel.id, owner: ro ? readAs : null } : { kind: "dm", a: sel.a, b: sel.b };
+  const sendReply = async (text: string, root: string): Promise<string | null> => {
+    if (cv) {
+      const r = await api.sendConversation(cv.id, text, root);
+      return r.skipped.length ? `Sent, but ${r.skipped.join(" ")}` : null;
+    }
+    if (sel.kind === "channel") {
+      const r = await api.post(sel.id, text, root);
+      return r.warnings.length ? `Posted, but ${r.warnings.join(" ")}` : null;
+    }
+    const r = await api.sendDm(sel.a, sel.b, text, root);
+    const bad = [...r.errors.map((e) => `${e.name}: ${e.error}`), ...r.skipped.map((s) => s.why)];
+    return bad.length ? `Sent, but ${bad.join(" ")}` : null;
+  };
+
   const label = convoInfo ? `Message ${conversationName(convoInfo)}` : channel ? `Message ${channel.name}` : agentParties.length === 1 ? `Message ${agentParties[0]!.name}` : "Add to this conversation";
   const waitNote = cross ? crossNote(cross) : null;
   const note = convoInfo
@@ -920,6 +985,8 @@ function ChatBody(props: ChatPageProps) {
             onMembers={setMembers}
             tab={sideTab}
             onTab={setSideTab}
+            root={openRoot}
+            onOpenThread={openThread}
             onBack={() => {
               setMembers(false);
               setPane("side");
@@ -951,6 +1018,8 @@ function ChatBody(props: ChatPageProps) {
             onMembers={setMembers}
             tab={sideTab}
             onTab={setSideTab}
+            root={openRoot}
+            onOpenThread={openThread}
             onBack={() => {
               setMembers(false);
               setPane("side");
@@ -998,6 +1067,17 @@ function ChatBody(props: ChatPageProps) {
             onMembers={setMembers}
             tab={sideTab}
             onTab={setSideTab}
+            replies={{
+              api,
+              rev,
+              landing,
+              root: openRoot,
+              onOpen: openThread,
+              surface: repliesSurface,
+              send: sendReply,
+              composer: { off, offWord, channel: cv ? (convoInfo?.hasAgent && !ro ? cv.id : null) : sel.kind === "channel" ? sel.id : null, addresses: cv ? (convoInfo ? conversationAddresses(convoInfo) : []) : addrs.list, loadAddresses: cv ? async () => {} : addrs.load, stateOf, familyOf },
+              onChanged: refresh,
+            }}
             pins={{ api, rev }}
             onBack={() => {
               setMembers(false);

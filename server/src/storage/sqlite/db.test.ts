@@ -27,7 +27,7 @@ describe('openDb', () => {
     const db = openDb(':memory:');
     const tables = (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all() as { name: string }[]).map((r) => r.name);
     expect(tables).toEqual(expect.arrayContaining(['admin_log', 'agent_texts', 'agents', 'blowouts', 'events', 'groups', 'people', 'person_machines', 'peer_messages', 'peer_owner_settings', 'peer_requests', 'peer_rights', 'reporter_ignores', 'reporter_sessions', 'reporters', 'samples', 'schema_migrations', 'sessions', 'settings']));
-    expect(db.prepare('SELECT version FROM schema_migrations').all()).toEqual([{ version: 1 }, { version: 2 }, { version: 3 }, { version: 4 }, { version: 5 }, { version: 6 }, { version: 7 }, { version: 8 }, { version: 9 }, { version: 10 }, { version: 11 }, { version: 12 }, { version: 13 }, { version: 14 }, { version: 15 }, { version: 16 }, { version: 17 }, { version: 18 }, { version: 19 }, { version: 20 }, { version: 21 }, { version: 22 }, { version: 23 }, { version: 24 }, { version: 25 }, { version: 26 }, { version: 27 }, { version: 28 }, { version: 29 }, { version: 30 }, { version: 31 }, { version: 32 }, { version: 33 }, { version: 34 }, { version: 35 }, { version: 36 }, { version: 37 }, { version: 38 }, { version: 39 }, { version: 40 }, { version: 41 }, { version: 42 }, { version: 43 }, { version: 44 }, { version: 45 }, { version: 46 }, { version: 47 }, { version: 48 }, { version: 49 }, { version: 50 }, { version: 51 }, { version: 52 }, { version: 53 }, { version: 54 }, { version: 55 }, { version: 56 }, { version: 57 }, { version: 58 }, { version: 59 }, { version: 60 }, { version: 61 }, { version: 62 }, { version: 63 }, { version: 64 }, { version: 65 }, { version: 66 }, { version: 67 }, { version: 68 }, { version: 69 }, { version: 70 }, { version: 71 }, { version: 72 }, { version: 73 }, { version: 74 }, { version: 75 }, { version: 76 }, { version: 77 }, { version: 78 }, { version: 79 }, { version: 80 }, { version: 81 }, { version: 82 }, { version: 83 }, { version: 84 }, { version: 85 }, { version: 86 }, { version: 87 }, { version: 88 }, { version: 89 }, { version: 90 }]);
+    expect(db.prepare('SELECT version FROM schema_migrations').all()).toEqual([{ version: 1 }, { version: 2 }, { version: 3 }, { version: 4 }, { version: 5 }, { version: 6 }, { version: 7 }, { version: 8 }, { version: 9 }, { version: 10 }, { version: 11 }, { version: 12 }, { version: 13 }, { version: 14 }, { version: 15 }, { version: 16 }, { version: 17 }, { version: 18 }, { version: 19 }, { version: 20 }, { version: 21 }, { version: 22 }, { version: 23 }, { version: 24 }, { version: 25 }, { version: 26 }, { version: 27 }, { version: 28 }, { version: 29 }, { version: 30 }, { version: 31 }, { version: 32 }, { version: 33 }, { version: 34 }, { version: 35 }, { version: 36 }, { version: 37 }, { version: 38 }, { version: 39 }, { version: 40 }, { version: 41 }, { version: 42 }, { version: 43 }, { version: 44 }, { version: 45 }, { version: 46 }, { version: 47 }, { version: 48 }, { version: 49 }, { version: 50 }, { version: 51 }, { version: 52 }, { version: 53 }, { version: 54 }, { version: 55 }, { version: 56 }, { version: 57 }, { version: 58 }, { version: 59 }, { version: 60 }, { version: 61 }, { version: 62 }, { version: 63 }, { version: 64 }, { version: 65 }, { version: 66 }, { version: 67 }, { version: 68 }, { version: 69 }, { version: 70 }, { version: 71 }, { version: 72 }, { version: 73 }, { version: 74 }, { version: 75 }, { version: 76 }, { version: 77 }, { version: 78 }, { version: 79 }, { version: 80 }, { version: 81 }, { version: 82 }, { version: 83 }, { version: 84 }, { version: 85 }, { version: 86 }, { version: 87 }, { version: 88 }, { version: 89 }, { version: 90 }, { version: 91 }]);
     db.close();
   });
 
@@ -112,6 +112,11 @@ describe('openDb', () => {
     // Migration 61 keys `peer_owner_settings` by `owner_id`, which SQLite will not drop; the older steps make the table again.
     old.exec('DROP TABLE peer_owner_settings');
     for (const t of ['peer_rights', 'peer_requests']) old.exec(`ALTER TABLE ${t} DROP COLUMN owner_id`);
+    // Migration 91 adds `thread_of`, and an index that ends in `seq`, to the tables that hold a message (#1608); the older database has neither. The group channel table goes below.
+    for (const t of ['peer_messages', 'public_messages', 'group_messages', 'conversation_messages']) {
+      old.exec(`DROP INDEX ${t}_thread`);
+      old.exec(`ALTER TABLE ${t} DROP COLUMN thread_of`);
+    }
     // Migration 60 indexes `peer_messages.owner_id` and the `seq` of two tables, which the older steps only create, and SQLite will not drop a column an index is on.
     old.exec('DROP INDEX peer_messages_owner');
     old.exec('ALTER TABLE peer_messages DROP COLUMN owner_id');
@@ -165,7 +170,7 @@ describe('openDb', () => {
     old.exec('DELETE FROM schema_migrations WHERE version >= 2');
     old.close();
     const db = openDb(file);
-    expect(db.prepare('SELECT version FROM schema_migrations ORDER BY version').all()).toEqual([{ version: 1 }, { version: 2 }, { version: 3 }, { version: 4 }, { version: 5 }, { version: 6 }, { version: 7 }, { version: 8 }, { version: 9 }, { version: 10 }, { version: 11 }, { version: 12 }, { version: 13 }, { version: 14 }, { version: 15 }, { version: 16 }, { version: 17 }, { version: 18 }, { version: 19 }, { version: 20 }, { version: 21 }, { version: 22 }, { version: 23 }, { version: 24 }, { version: 25 }, { version: 26 }, { version: 27 }, { version: 28 }, { version: 29 }, { version: 30 }, { version: 31 }, { version: 32 }, { version: 33 }, { version: 34 }, { version: 35 }, { version: 36 }, { version: 37 }, { version: 38 }, { version: 39 }, { version: 40 }, { version: 41 }, { version: 42 }, { version: 43 }, { version: 44 }, { version: 45 }, { version: 46 }, { version: 47 }, { version: 48 }, { version: 49 }, { version: 50 }, { version: 51 }, { version: 52 }, { version: 53 }, { version: 54 }, { version: 55 }, { version: 56 }, { version: 57 }, { version: 58 }, { version: 59 }, { version: 60 }, { version: 61 }, { version: 62 }, { version: 63 }, { version: 64 }, { version: 65 }, { version: 66 }, { version: 67 }, { version: 68 }, { version: 69 }, { version: 70 }, { version: 71 }, { version: 72 }, { version: 73 }, { version: 74 }, { version: 75 }, { version: 76 }, { version: 77 }, { version: 78 }, { version: 79 }, { version: 80 }, { version: 81 }, { version: 82 }, { version: 83 }, { version: 84 }, { version: 85 }, { version: 86 }, { version: 87 }, { version: 88 }, { version: 89 }, { version: 90 }]);
+    expect(db.prepare('SELECT version FROM schema_migrations ORDER BY version').all()).toEqual([{ version: 1 }, { version: 2 }, { version: 3 }, { version: 4 }, { version: 5 }, { version: 6 }, { version: 7 }, { version: 8 }, { version: 9 }, { version: 10 }, { version: 11 }, { version: 12 }, { version: 13 }, { version: 14 }, { version: 15 }, { version: 16 }, { version: 17 }, { version: 18 }, { version: 19 }, { version: 20 }, { version: 21 }, { version: 22 }, { version: 23 }, { version: 24 }, { version: 25 }, { version: 26 }, { version: 27 }, { version: 28 }, { version: 29 }, { version: 30 }, { version: 31 }, { version: 32 }, { version: 33 }, { version: 34 }, { version: 35 }, { version: 36 }, { version: 37 }, { version: 38 }, { version: 39 }, { version: 40 }, { version: 41 }, { version: 42 }, { version: 43 }, { version: 44 }, { version: 45 }, { version: 46 }, { version: 47 }, { version: 48 }, { version: 49 }, { version: 50 }, { version: 51 }, { version: 52 }, { version: 53 }, { version: 54 }, { version: 55 }, { version: 56 }, { version: 57 }, { version: 58 }, { version: 59 }, { version: 60 }, { version: 61 }, { version: 62 }, { version: 63 }, { version: 64 }, { version: 65 }, { version: 66 }, { version: 67 }, { version: 68 }, { version: 69 }, { version: 70 }, { version: 71 }, { version: 72 }, { version: 73 }, { version: 74 }, { version: 75 }, { version: 76 }, { version: 77 }, { version: 78 }, { version: 79 }, { version: 80 }, { version: 81 }, { version: 82 }, { version: 83 }, { version: 84 }, { version: 85 }, { version: 86 }, { version: 87 }, { version: 88 }, { version: 89 }, { version: 90 }, { version: 91 }]);
     expect(db.prepare("SELECT tool_calls, tool_counts_json FROM agents WHERE id = 'a'").get()).toEqual({ tool_calls: 7, tool_counts_json: null });
     expect(db.prepare("SELECT name, loop_json, files_json, attached, detached_at, owner, machine_json, cleared_from FROM sessions WHERE id = 's1'").get()).toEqual({ name: 'demo', loop_json: null, files_json: null, attached: null, detached_at: null, owner: null, machine_json: null, cleared_from: null });
     db.close();
@@ -227,7 +232,7 @@ describe('openDb', () => {
     const rotated = people.rotate(made.person.id);
     expect(rotated?.token).not.toBe(made.token);
     expect(people.findByKeyId('aabbccddeeff')?.name).toBe('Ada');
-    expect(db.prepare('SELECT COUNT(*) AS n FROM schema_migrations').get()).toEqual({ n: 90 });
+    expect(db.prepare('SELECT COUNT(*) AS n FROM schema_migrations').get()).toEqual({ n: 91 });
     db.close();
   });
 
@@ -261,6 +266,7 @@ describe('openDb', () => {
     for (const t of ['peer_messages', 'person_certificates']) {
       old.exec(`DROP INDEX ${t}_seq`);
       old.exec(`DROP INDEX IF EXISTS ${t}_counter`);
+      old.exec(`DROP INDEX IF EXISTS ${t}_thread`); // migration 91 ends in `seq` too
       old.exec('DROP INDEX IF EXISTS peer_messages_owner'); // it ends in `seq` too
       old.exec(`ALTER TABLE ${t} DROP COLUMN seq`);
     }
@@ -318,7 +324,7 @@ describe('openDb', () => {
     a.close();
     const db = openDb(file);
     expect(db.prepare('PRAGMA journal_mode').get()).toEqual({ journal_mode: 'wal' });
-    expect(db.prepare('SELECT COUNT(*) AS n FROM schema_migrations').get()).toEqual({ n: 90 });
+    expect(db.prepare('SELECT COUNT(*) AS n FROM schema_migrations').get()).toEqual({ n: 91 });
     expect(db.prepare('SELECT name FROM sessions').all()).toEqual([{ name: 'demo' }]);
     expect(db.prepare('PRAGMA foreign_keys').get()).toEqual({ foreign_keys: 1 });
     db.close();

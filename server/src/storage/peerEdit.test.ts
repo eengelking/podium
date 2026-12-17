@@ -6,7 +6,7 @@ import { LOCKED_STATES, decideChange, isSentToAgent, mergesAsOne } from './peerE
 
 const row = (over: Partial<MessageRow> = {}): MessageRow => ({
   id: 'm1', owner: 'ed', ownerId: 1, link: 'l', fromKey: '', toKey: 'kb', fromSession: 'sa', toSession: 'sb', fromName: 'Ed', fromMachine: '', toName: 'beta', toMachine: 'box-b', text: 'hi', sentAt: 1000,
-  state: 'ready', stateAt: 1000, why: null, approved: false, author: 'person', authorId: 7, fromAgent: null, toAgent: null, editedAt: null, deletedAt: null, ...over,
+  state: 'ready', stateAt: 1000, why: null, approved: false, author: 'person', authorId: 7, fromAgent: null, toAgent: null, editedAt: null, deletedAt: null, threadOf: null, ...over,
 });
 
 describe('isSentToAgent', () => {
@@ -42,6 +42,22 @@ describe('mergesAsOne', () => {
       const other = row({ id: 'm2', sentAt: t, toSession: to, text, author, fromName });
       expect(shownCount([a, other]) === 1).toBe(mergesAsOne(a, other));
     }
+  });
+});
+
+describe('mergesAsOne and threads (#1608)', () => {
+  const a = row({ id: 'm1', toSession: 'sb', text: 'hi', threadOf: 'dlv_root' });
+  it('merges the rows of one reply to two agents, and keeps a reply apart from the same words in the main conversation or in another thread', () => {
+    expect(mergesAsOne(a, row({ id: 'm2', toSession: 'sc', text: 'hi', threadOf: 'dlv_root' }))).toBe(true);
+    expect(mergesAsOne(a, row({ id: 'm2', toSession: 'sc', text: 'hi', threadOf: null }))).toBe(false);
+    expect(mergesAsOne(a, row({ id: 'm2', toSession: 'sc', text: 'hi', threadOf: 'dlv_other' }))).toBe(false);
+  });
+  it('takes with a reply only the rows of its own thread', () => {
+    const own = row({ id: 'm2', toSession: 'sc', text: 'hi', threadOf: 'dlv_root', authorId: 7 });
+    const main = row({ id: 'm3', toSession: 'sc', text: 'hi', threadOf: null, authorId: 7 });
+    const decided = decideChange(row({ ...a, authorId: 7 }), [row({ ...a, authorId: 7 }), own, main], 7);
+    expect(decided).toMatchObject({ ok: true });
+    expect(decided.ok && decided.group.map((r) => r.id)).toEqual(['m1', 'm2']);
   });
 });
 

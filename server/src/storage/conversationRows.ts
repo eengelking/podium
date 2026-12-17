@@ -38,6 +38,8 @@ export interface DbConversationMessage {
   text: string;
   created_at: number;
   reply_to: string | null;
+  /** The root a reply belongs to (#1608); null for a message of the main conversation. */
+  thread_of?: string | null;
   seq: number;
   edited_at: number | null;
   deleted_at: number | null;
@@ -58,7 +60,7 @@ export interface DbDelivery {
 export const DELIVERY_COLS = 'message_id, member_kind, member_ref, member_name, named, state, state_at';
 
 export const MEMBER_COLS = 'conversation_id, member_kind, member_ref, member_name, added_by, joined_at, left_at';
-export const MESSAGE_COLS = 'id, conversation_id, author_kind, author_ref, author_name, author_id, text, created_at, reply_to, seq, edited_at, deleted_at, handed_at';
+export const MESSAGE_COLS = 'id, conversation_id, author_kind, author_ref, author_name, author_id, text, created_at, reply_to, thread_of, seq, edited_at, deleted_at, handed_at';
 
 /** The members as stored: trimmed, each kind and ref once (the first name wins). Throws for a kind that is not `person` or `agent`, a person ref that is not an id, or an empty ref or name. */
 export function checkMembers(members: readonly ConversationMemberInput[]): ConversationMemberInput[] {
@@ -168,6 +170,7 @@ export function toConversationMessage(r: DbConversationMessage, deliveries: read
     createdAt: Number(r.created_at),
     updatedAt: newestChange(Number(r.created_at), editedAt, deletedAt),
     replyTo: r.reply_to,
+    threadOf: r.thread_of ?? null,
     editedAt,
     deletedAt,
     handedAt: r.handed_at == null ? null : Number(r.handed_at),

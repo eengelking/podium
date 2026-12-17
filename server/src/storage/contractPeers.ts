@@ -56,6 +56,7 @@ export async function setUp(s: Storage, clock: { now: number }, ids: Ids = IDS):
 }
 
 export function peerCases(o: Openers): void {
+  peerThreadCases(o);
   it('agrees on every adapter for rights: setting, pausing, removing, proposing and the refusals between owners', async () => {
     const t = await sameOnAll(o, async (s, rec) => {
       const clock = { now: T0 };
@@ -1632,5 +1633,113 @@ export function peerCases(o: Openers): void {
     // The list is the sender's reporter, the person's reporters, the agents' reporters, the rights (their own rows, the reporters and the trust) and the people: 7 statements whatever the number of agents.
     expect(small.list, 'list').toBeLessThanOrEqual(7);
     for (const [name, n] of Object.entries(small)) expect(n, name).toBeLessThanOrEqual(16);
+  });
+}
+
+function peerThreadCases(o: Openers): void {
+  it('agrees on every adapter for threads in a direct message conversation (#1608): a reply is not on the page or in the count, and a thread pages, counts and answers per root', async () => {
+    const t = await sameOnAll(o, async (s, rec) => {
+      const clock = { now: T0 };
+      const { peers } = await setUp(s, clock);
+      const m = peers.messages;
+      const say = async (text: string, over: { threadOf?: string | null; toSession?: string; withSession?: string } = {}): Promise<MessageRow> =>
+        asRow(await m.sendFromPerson({ ownerId: ED_ID, person: 'Ed', toSession: 'sb', text, authorId: ED_ID, ...over }));
+      // Three roots at one moment (the insertion number decides), three replies at one moment, then one later, and one under the second root.
+      const one = await say('root one');
+      const two = await say('root two');
+      const three = await say('root three, no reply');
+      clock.now += 5;
+      for (const text of ['a', 'b', 'c']) await say(text, { threadOf: one.id });
+      clock.now += 5;
+      const d = await say('d', { threadOf: one.id });
+      await say('e', { threadOf: two.id });
+      await rec('the reply, as stored', m.message(d.id));
+      await rec('page', m.page(ED_ID, ED_KEY, 'sb', { limit: 50 }));
+      await rec('conversation (every row, a reply too)', m.conversation(ED_KEY, 'sb'));
+      await rec('conversation of the pair (the roots are the messages, a reply is activity)', m.conversationOf(ED_KEY, 'sb'));
+      await rec('owner conversations', m.ownerConversations(ED_ID));
+      const p1 = await rec('thread page 1', m.threadPage(ED_ID, ED_KEY, 'sb', one.id, { limit: 2 }));
+      await rec('thread page 2', m.threadPage(ED_ID, ED_KEY, 'sb', one.id, { before: p1.older, limit: 2 }));
+      await rec('thread page (the pair the other way)', m.threadPage(ED_ID, 'sb', ED_KEY, one.id, { limit: 50 }));
+      await rec('thread page (a root with none)', m.threadPage(ED_ID, ED_KEY, 'sb', three.id, { limit: 50 }));
+      await rec('thread page (no such root)', m.threadPage(ED_ID, ED_KEY, 'sb', 'dlv_000000000000000000000000', { limit: 50 }));
+      await rec('thread page (another owner)', m.threadPage(EVE_ID, ED_KEY, 'sb', one.id, { limit: 50 }));
+      await rec('thread page (another pair)', m.threadPage(ED_ID, 'sa', 'sb', one.id, { limit: 50 }));
+      await rec('thread page (a foreign cursor)', m.threadPage(ED_ID, ED_KEY, 'sb', one.id, { before: 'junk', limit: 2 }));
+      // The counts are keyed by generated ids, which differ between runs, so what is compared is the counts in order.
+      await rec('reply counts', m.replyCounts(ED_ID, ED_KEY, 'sb', [one.id, two.id, three.id, one.id, 'dlv_000000000000000000000000']).then((r) => Object.values(r).sort((x, y) => x.count - y.count)));
+      await rec('reply counts (none asked)', m.replyCounts(ED_ID, ED_KEY, 'sb', []));
+      await rec('reply counts (another owner)', m.replyCounts(EVE_ID, ED_KEY, 'sb', [one.id, two.id]));
+      await rec('reply counts (another pair)', m.replyCounts(ED_ID, 'sa', 'sb', [one.id, two.id]));
+    });
+    const page = t.get('page') as { messages: { text: string; threadOf: string | null }[]; older: string | null };
+    expect(page.messages.map((x) => x.text)).toEqual(['root one', 'root two', 'root three, no reply']);
+    expect(page.messages.every((x) => x.threadOf === null)).toBe(true);
+    expect(t.get('the reply, as stored')).toMatchObject({ text: 'd', threadOf: '<id>' });
+    expect((t.get('conversation (every row, a reply too)') as unknown[]).length).toBe(8);
+    expect(t.get('conversation of the pair (the roots are the messages, a reply is activity)')).toMatchObject({ messages: 3, lastAt: T0 + 10 });
+    const p1 = t.get('thread page 1') as { messages: { text: string }[]; older: string | null; total: number };
+    expect([p1.messages.map((x) => x.text), p1.total, p1.older === null]).toEqual([['c', 'd'], 4, false]);
+    const p2 = t.get('thread page 2') as { messages: { text: string }[]; older: string | null; total: number };
+    expect([p2.messages.map((x) => x.text), p2.total, p2.older]).toEqual([['a', 'b'], 4, null]);
+    expect((t.get('thread page (the pair the other way)') as { messages: { text: string }[] }).messages.map((x) => x.text)).toEqual(['a', 'b', 'c', 'd']);
+    for (const label of ['a root with none', 'no such root', 'another owner', 'another pair']) expect(t.get(`thread page (${label})`)).toEqual({ messages: [], older: null, total: 0 });
+    expect(t.get('thread page (a foreign cursor)')).toEqual({ threw: 'The cursor is not one this server gave out.' });
+    expect(t.get('reply counts')).toEqual([{ count: 1, lastAt: T0 + 10 }, { count: 4, lastAt: T0 + 10 }]);
+    for (const label of ['none asked', 'another owner', 'another pair']) expect(t.get(`reply counts (${label})`)).toEqual({});
+  });
+
+  onEachAdapter(o, 'stores one message to two agents as rows that all carry its thread, edits and deletes them together, and keeps the rows of different threads apart (#1608)', async (s) => {
+    const clock = { now: T0 };
+    const { peers, a, b } = await setUp(s, clock);
+    for (const [from, to] of [[a, b], [b, a]] as const) await peers.rights.setRight(ED_ID, from, to, 'send', ED);
+    const m = peers.messages;
+    const hello = (await m.send('sa', 'beta@box-b', 'hello')) as { ok: true; id: string };
+    const say = async (text: string, toSession: string, threadOf: string | null): Promise<MessageRow> =>
+      asRow(await m.sendFromPerson({ ownerId: ED_ID, person: 'Ed', toSession, withSession: toSession === 'sb' ? 'sa' : 'sb', text, authorId: ED_ID, threadOf }));
+    const root = await say('root', 'sb', null);
+    clock.now += 5;
+    const toB = await say('both of you', 'sb', root.id);
+    const toA = await say('both of you', 'sa', root.id);
+    const stray = await say('both of you', 'sa', null);
+    expect([toB.threadOf, toA.threadOf, stray.threadOf]).toEqual([root.id, root.id, null]);
+    // An edit reaches every row of the one message in the same thread, and never the identical text sent in the main conversation.
+    expect(await m.editMessage(toB.id, { author: ED_ID, text: 'both, edited', now: clock.now })).toMatchObject({ ok: true });
+    expect((await m.conversation('sa', 'sb')).filter((r) => r.text === 'both, edited').map((r) => r.id).sort((a, b) => a.localeCompare(b))).toEqual([toB.id, toA.id].sort((a, b) => a.localeCompare(b)));
+    expect((await m.conversation('sa', 'sb')).find((r) => r.id === stray.id)?.text).toBe('both of you');
+    expect((await m.threadPage(ED_ID, 'sa', 'sb', root.id, { limit: 10 })).total).toBe(2);
+    expect((await m.page(ED_ID, 'sa', 'sb', { limit: 10 })).messages.map((r) => r.id)).toEqual([hello.id, root.id, stray.id]);
+  });
+
+  onEachAdapter(o, 'keeps the replies of a pinned root from the quiet-link sweep, keeps a pinned reply whose root went, and sweeps the rest of a thread with its link (#1608)', async (s) => {
+    const clock = { now: T0 };
+    const { peers } = await setUp(s, clock);
+    const pins = s.chat({ now: () => clock.now }).pins;
+    const m = peers.messages;
+    const me = personKeyOf(ED_ID);
+    const send = async (text: string, threadOf: string | null = null): Promise<MessageRow> => asRow(await m.sendFromPerson({ ownerId: ED_ID, person: 'Ed', toSession: 'sb', text, authorId: ED_ID, threadOf }));
+    const pinnedRoot = await send('pinned root');
+    const keptReply = await send('reply of the pinned root', pinnedRoot.id);
+    const goneRoot = await send('unpinned root');
+    const goneReply = await send('reply of the unpinned root', goneRoot.id);
+    const pinnedReply = await send('pinned reply of the unpinned root', goneRoot.id);
+    await pins.pin(`dm:${me}|sb`, pinnedRoot.id, { id: ED_ID, name: 'Ed' }, clock.now);
+    await pins.pin(`dm:${me}|sb`, pinnedReply.id, { id: ED_ID, name: 'Ed' }, clock.now);
+    clock.now += 400 * DAY;
+    await peers.retain();
+    expect((await m.conversation(me, 'sb')).map((r) => r.id).sort((a, b) => a.localeCompare(b))).toEqual([pinnedRoot.id, keptReply.id, pinnedReply.id].sort((a, b) => a.localeCompare(b)));
+    expect(goneReply.id).not.toBe(pinnedReply.id);
+    expect((await m.threadPage(ED_ID, me, 'sb', pinnedRoot.id, { limit: 10 })).messages.map((r) => r.id)).toEqual([keptReply.id]);
+    expect(await m.replyCounts(ED_ID, me, 'sb', [pinnedRoot.id, goneRoot.id])).toEqual({ [pinnedRoot.id]: { count: 1, lastAt: T0 }, [goneRoot.id]: { count: 1, lastAt: T0 } });
+    // Unpinned a moment ago, the root and its replies are kept for a fresh period from the unpin.
+    await pins.unpin(pinnedRoot.id, undefined, clock.now);
+    await pins.unpin(pinnedReply.id, undefined, clock.now - 1);
+    clock.now += DAY;
+    await peers.retain();
+    expect((await m.conversation(me, 'sb')).map((r) => r.id).sort((a, b) => a.localeCompare(b))).toEqual([pinnedRoot.id, keptReply.id, pinnedReply.id].sort((a, b) => a.localeCompare(b)));
+    // A year later the fresh period has ended and the whole thread goes.
+    clock.now += 400 * DAY;
+    await peers.retain();
+    expect(await m.conversation(me, 'sb')).toEqual([]);
   });
 }

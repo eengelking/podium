@@ -214,7 +214,7 @@ describe("the menu on your own message", () => {
     const m = menu();
     expect(m).toHaveClass("ed-menu", "at");
     expect(m).toHaveStyle({ left: "130px", top: "210px" });
-    expect(within(m).getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Edit message" + "E", "Pin message", "Delete message" + "Del"]);
+    expect(within(m).getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Edit message" + "E", "Open thread", "Pin message", "Delete message" + "Del"]);
     expect(item("Delete message")).toHaveClass("dng");
     expect(within(m).getAllByRole("menuitem")[0]).toHaveFocus();
     expect(item("Edit message")).not.toHaveAttribute("aria-disabled");
@@ -262,8 +262,8 @@ describe("the menu on your own message", () => {
     // q2 is the agent's: its message has a menu of its own, which is not yours.
     expect(fireEvent.contextMenu(msg(1))).toBe(false);
     expect(screen.queryByRole("menu", { name: "Your message" })).toBeNull();
-    // Pin message first, then what the sender's own menu offers.
-    expect(within(screen.getByRole("menu", { name: /^Message by / })).getAllByRole("menuitem").map((i) => i.textContent)[0]).toBe("Pin message");
+    // Open thread and Pin message first (#1608), then what the sender's own menu offers.
+    expect(within(screen.getByRole("menu", { name: /^Message by / })).getAllByRole("menuitem").map((i) => i.textContent).slice(0, 2)).toEqual(["Open thread", "Pin message"]);
     key(screen.getByRole("menu"), "Escape");
     // q6 has neither canChange nor changeWhy: it can still be pinned, and Edit and Delete stay off.
     focus(msg(5));
@@ -271,6 +271,7 @@ describe("the menu on your own message", () => {
     const mine = screen.getByRole("menu", { name: "Your message" });
     expect(within(mine).getAllByRole("menuitem").map((i) => [i.textContent, i.getAttribute("aria-disabled")])).toEqual([
       ["Edit messageE", "true"],
+      ["Open thread", null],
       ["Pin message", null],
       ["Delete messageDel", "true"],
     ]);
@@ -289,7 +290,9 @@ describe("the menu on your own message", () => {
     expect(said()).toHaveTextContent(LOCKED);
     expect(screen.queryByRole("textbox", { name: "Edit your message" })).toBeNull();
     expect(screen.queryByRole("alertdialog")).toBeNull();
-    // Both stay focusable, so the reason can be read; Pin message sits between them.
+    // Both stay focusable, so the reason can be read; Open thread and Pin message sit between them.
+    key(menu(), "ArrowDown");
+    expect(item("Open thread")).toHaveFocus();
     key(menu(), "ArrowDown");
     expect(item("Pin message")).toHaveFocus();
     key(menu(), "ArrowDown");
@@ -299,8 +302,10 @@ describe("the menu on your own message", () => {
   it("moves with Up, Down, Home and End, closes on Tab, a click elsewhere and a resize, and a scroll only after 400 ms", async () => {
     await groupPage();
     fireEvent.contextMenu(msg(0), { clientX: 10, clientY: 10 });
-    const [edit, pin, del] = within(menu()).getAllByRole("menuitem");
+    const [edit, thread, pin, del] = within(menu()).getAllByRole("menuitem");
     key(edit!, "ArrowDown");
+    expect(thread).toHaveFocus();
+    key(thread!, "ArrowDown");
     expect(pin).toHaveFocus();
     key(pin!, "ArrowDown");
     expect(del).toHaveFocus();

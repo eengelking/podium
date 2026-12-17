@@ -4,7 +4,9 @@ import { expect } from 'vitest';
 import { onEachAdapter, type Openers } from './contractSame.js';
 import { groupChannelThread } from './groupChannelRows.js';
 import type { PersonRow } from './rows.js';
-import type { ChannelPostInput, GroupChannelPage, Storage } from './types.js';
+import type { ChannelMessage, ChannelPostInput, GroupChannelPage, Storage } from './types.js';
+
+const DAY = 86_400_000;
 
 const T0 = 1_800_000_000_000;
 const ROOT = { name: 'Root', id: 77 };
@@ -33,6 +35,7 @@ async function crew(s: Storage) {
 }
 
 export function groupChannelCases(o: Openers): void {
+  groupChannelThreadCases(o);
   onEachAdapter(o, 'makes a group\'s channel when it reaches two members, under the group\'s id, and keeps it at one member and at none (#1486)', async (s) => {
     const { chat } = chatOf(s);
     const gc = chat.groupChannels;
@@ -825,5 +828,86 @@ export function groupChannelCases(o: Openers): void {
     // An unarchive takes it out of the list.
     await s.people.unarchiveGroup(g.id, T0 + 500, ROOT);
     expect(await names()).toEqual(['alpha']);
+  });
+}
+
+function groupChannelThreadCases(o: Openers): void {
+  onEachAdapter(o, 'keeps a reply out of the page, pages a thread with a cursor and a total, counts replies per root, and shows a thread only to a current member (#1608)', async (s) => {
+    const { chat } = chatOf(s);
+    const gc = chat.groupChannels;
+    const { g, ann, bob } = await crew(s);
+    const outsider = await person(s, 'cy');
+    const one = (await gc.post(g.id, said(ann, 'root one')))!;
+    const two = (await gc.post(g.id, said(bob, 'root two')))!;
+    const three = (await gc.post(g.id, said(ann, 'root three, no reply')))!;
+    for (const text of ['a', 'b', 'c']) await gc.post(g.id, said(bob, text, { threadOf: one.id }));
+    expect(await gc.joinAgent(g.id, 'sess-x', ann.id, T0 + 1500)).toBe('joined');
+    const d = (await gc.post(g.id, { ...agentSays('sess-x', 'd, quoting root two'), threadOf: one.id, replyTo: two.id }))!;
+    await gc.post(g.id, said(ann, 'e', { threadOf: two.id }));
+    expect(d).toMatchObject({ threadOf: one.id, replyTo: two.id });
+    expect((await gc.getMessage(g.id, d.id))?.threadOf).toBe(one.id);
+    // The page holds the roots and the membership lines, never a reply.
+    const page = await gc.page(g.id, ann.id, { limit: 50 });
+    expect(brief(page)?.filter((x) => x.startsWith('m:'))).toEqual(['m:root one', 'm:root two', 'm:root three, no reply']);
+    expect(page?.items.every((i) => i.kind === 'line' || i.message.threadOf === null)).toBe(true);
+    // A thread pages newest first with the cursor of `page`, and says how many replies it has.
+    const p1 = (await gc.threadPage(g.id, ann.id, one.id, { limit: 2 }))!;
+    expect([p1.messages.map((m) => m.text), p1.total, p1.older !== null]).toEqual([['c', 'd, quoting root two'], 4, true]);
+    const p2 = (await gc.threadPage(g.id, bob.id, one.id, { before: p1.older, limit: 2 }))!;
+    expect([p2.messages.map((m) => m.text), p2.total, p2.older]).toEqual([['a', 'b'], 4, null]);
+    expect((await gc.threadPage(g.id, 'admin', one.id, { limit: 50 }))?.messages.map((m) => m.text)).toEqual(['a', 'b', 'c', 'd, quoting root two']);
+    expect(await gc.threadPage(g.id, ann.id, three.id, { limit: 50 })).toEqual({ messages: [], older: null, total: 0 });
+    expect(await gc.threadPage(g.id, ann.id, 'gch_00000000_000000000000000000000000', { limit: 50 })).toEqual({ messages: [], older: null, total: 0 });
+    await expect(gc.threadPage(g.id, ann.id, one.id, { before: 'not-a-cursor', limit: 2 })).rejects.toThrow(NOT_GIVEN_OUT);
+    const counts = (await gc.replyCounts(g.id, ann.id, [one.id, two.id, three.id, one.id, 'gch_00000000_000000000000000000000000']))!;
+    expect(counts[one.id]).toEqual({ count: 4, lastAt: d.createdAt });
+    expect(counts[two.id]).toMatchObject({ count: 1 });
+    expect(Object.keys(counts).sort((a, b) => a.localeCompare(b))).toEqual([one.id, two.id].sort((a, b) => a.localeCompare(b)));
+    expect(await gc.replyCounts(g.id, ann.id, [])).toEqual({});
+    // A person who is not a member, and a channel that is not live, are never shown a thread, whatever the root or the cursor.
+    expect(await gc.threadPage(g.id, outsider.id, one.id, { limit: 50 })).toBeNull();
+    expect(await gc.threadPage(g.id, outsider.id, one.id, { before: 'not-a-cursor', limit: 50 })).toBeNull();
+    expect(await gc.replyCounts(g.id, outsider.id, [one.id])).toBeNull();
+    expect(await gc.threadPage(999_999, ann.id, one.id, { limit: 50 })).toBeNull();
+    expect(await gc.replyCounts(999_999, 'admin', [one.id])).toBeNull();
+    // Another group's channel never answers for this one's root.
+    const g2 = await s.people.createGroup('other', T0);
+    await person(s, 'dee', [g2.id], T0 + 3);
+    const eve = await person(s, 'eve', [g2.id], T0 + 4);
+    expect(await gc.threadPage(g2.id, eve.id, one.id, { limit: 50 })).toEqual({ messages: [], older: null, total: 0 });
+    expect(await gc.replyCounts(g2.id, eve.id, [one.id])).toEqual({});
+    // Posting a reply is still a member's act: a person who left cannot write into a thread.
+    expect(await gc.post(g.id, said(outsider, 'not a member', { threadOf: one.id }))).toBeNull();
+  });
+
+  onEachAdapter(o, 'keeps the replies of a pinned group channel root from retention, purges a reply whose root went, and keeps a deleted root\'s thread (#1608)', async (s) => {
+    const { clock, chat } = chatOf(s);
+    const gc = chat.groupChannels;
+    const { g, ann } = await crew(s);
+    const at = async (when: number, make: () => Promise<ChannelMessage | null>): Promise<ChannelMessage> => {
+      clock.at = when;
+      return (await make())!;
+    };
+    const pinned = await at(T0 + 1000, () => gc.post(g.id, said(ann, 'pinned root')));
+    const oldReply = await at(T0 + 1001, () => gc.post(g.id, said(ann, 'old reply of the pinned root', { threadOf: pinned.id })));
+    const gone = await at(T0 + 1000, () => gc.post(g.id, said(ann, 'unpinned root')));
+    const orphan = await at(T0 + 1000 + 2 * DAY, () => gc.post(g.id, said(ann, 'a reply newer than the sweep', { threadOf: gone.id })));
+    await chat.pins.pin(groupChannelThread(g.id), pinned.id, { id: ann.id, name: 'ann' }, T0 + 1000);
+    expect(await gc.purge(T0 + DAY)).toBe(2);
+    expect(await gc.getMessage(g.id, gone.id)).toBeNull();
+    expect(await gc.getMessage(g.id, orphan.id)).toBeNull();
+    expect((await gc.threadPage(g.id, ann.id, pinned.id, { limit: 10 }))?.messages.map((m) => m.id)).toEqual([oldReply.id]);
+    // A deleted root stays as a tombstone, and its replies stay under it.
+    const other = await at(T0 + 3 * DAY, () => gc.post(g.id, said(ann, 'root to delete')));
+    const kept = await at(T0 + 3 * DAY, () => gc.post(g.id, said(ann, 'its reply', { threadOf: other.id })));
+    expect(await gc.deleteMessage(g.id, other.id, { author: ann.id, now: T0 + 3 * DAY + 1 })).toMatchObject({ ok: true });
+    expect(await gc.purge(T0 + 2 * DAY)).toBe(0);
+    expect((await gc.threadPage(g.id, ann.id, other.id, { limit: 10 }))?.messages.map((m) => m.id)).toEqual([kept.id]);
+    // Unpinned, the root and its reply are kept for a fresh period from the unpin.
+    await chat.pins.unpin(pinned.id, undefined, T0 + 5 * DAY);
+    expect(await gc.purge(T0 + 4 * DAY)).toBe(2);
+    expect((await gc.threadPage(g.id, ann.id, pinned.id, { limit: 10 }))?.total).toBe(1);
+    expect(await gc.purge(T0 + 6 * DAY)).toBe(2);
+    expect(await gc.replyCounts(g.id, ann.id, [pinned.id, other.id])).toEqual({});
   });
 }

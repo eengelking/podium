@@ -585,7 +585,7 @@ describe('an agent reads and posts a public channel exactly as it does General: 
     expect(r.body).not.toHaveProperty('more');
     expect(texts(r)).toEqual(['from Alex, recent', '@dev@ed-mbp look at this']);
     expect(JSON.stringify(r.body)).not.toMatch(/long ago/);
-    expect(Object.keys(r.body.messages[0]).sort()).toEqual(['authorKind', 'authorName', 'createdAt', 'id', 'replyTo', 'text']);
+    expect(Object.keys(r.body.messages[0]).sort()).toEqual(['authorKind', 'authorName', 'createdAt', 'id', 'replyTo', 'text', 'threadOf']);
     const posted = await agentPost(w, 'sess-dev', 'history', { text: 'on it' });
     expect(posted.status).toBe(201);
     expect(texts(await agentRead(w, 'sess-dev', 'history'))).toEqual(['from Alex, recent', '@dev@ed-mbp look at this', 'on it']);
@@ -686,7 +686,7 @@ describe('an agent reads and posts a public channel exactly as it does General: 
     const r = await agentRead(w, 'sess-dev', 'general');
     expect(r.status).toBe(200);
     expect(r.body).not.toHaveProperty('more');
-    expect(Object.keys(r.body.messages[0]).sort()).toEqual(['authorKind', 'authorName', 'createdAt', 'id', 'replyTo', 'text']);
+    expect(Object.keys(r.body.messages[0]).sort()).toEqual(['authorKind', 'authorName', 'createdAt', 'id', 'replyTo', 'text', 'threadOf']);
     w.tick(2 * HOUR);
     expect((await agentRead(w, 'sess-dev', 'general')).status).toBe(403);
   });

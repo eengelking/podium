@@ -4,9 +4,10 @@
 // table is the table, and `chatSeparation.test.ts` holds this file to it.
 import { isSentToAgent, mergesAsOne } from '../storage/peerEdit.js';
 import { nameKey } from '../storage/rows.js';
-import { isPersonKey, type ConversationSummary, type PeerChange, type LinkPauser, type MessageRow, type MessageState, type MessageTrail, type OwnerConversation, type PersonLinkOp, type Refusal } from './peerTypes.js';
+import { isPersonKey, type ConversationSummary, type PeerChange, type LinkPauser, type MessageRow, type MessageState, type ReplyCounts, type MessageTrail, type OwnerConversation, type PersonLinkOp, type Refusal } from './peerTypes.js';
 import { PEER_DROP_WORDS } from './protocol.js';
 import { ChatCore, changeRefusal, changeState, endedNotice, sentWords, type ChangeWords, type DeliveryOutcome } from './chatCore.js';
+import { checkedRoot, noRoot, rootOf, threadedText } from './chatThreads.js';
 import { readSubject, type AdminReads, type ReadSubject, type Told } from './chatAdminReads.js';
 import type { RequestReadRecord } from './requestReads.js';
 import type { ChatPins, PinMark, PinPlace } from './chatPins.js';
@@ -110,6 +111,12 @@ interface DirectMessageView {
   editedAt: number | null;
   /** When the author deleted it (#1269); null for a message that stands. */
   deletedAt: number | null;
+  /** The id of the root this message replies to in a thread (#1608), or null for a message of the main conversation. A root is the id of the first row of its message. */
+  threadOf: string | null;
+  /** How many replies a message that is a root has (#1608), counted in stored rows: a reply to two agents is two. 0 for one with none and for a reply. */
+  replyCount: number;
+  /** When the newest reply was written (#1608); null when there is none. */
+  lastReplyAt: number | null;
   /** Whether the viewer, who must be the author (by id, never by name), may edit or delete it now (#1269). A message to two agents is one message: sent to either, it is locked. */
   canChange: boolean;
   /** In words, why the author cannot change it now: it has been sent to an agent. Null when they can, when it is deleted and when the viewer is not its author. */
@@ -137,7 +144,7 @@ function changeOf(rows: MessageRow[], viewer: ChatViewer | null): { canChange: b
 }
 
 /** A conversation's rows as the thread shows them, each message with the rows it is made of: a person's text that went to both agents of a conversation is one message. */
-function groupRows(rows: MessageRow[], viewer: ChatViewer | null, pins: ReadonlyMap<string, PinMark> = new Map()): { view: DirectMessageView; rows: MessageRow[] }[] {
+function groupRows(rows: MessageRow[], viewer: ChatViewer | null, pins: ReadonlyMap<string, PinMark> = new Map(), counts: ReplyCounts = {}): { view: DirectMessageView; rows: MessageRow[] }[] {
   const out: { view: DirectMessageView; rows: MessageRow[] }[] = [];
   for (const m of rows) {
     const target = { sessionId: m.toSession, name: m.toName, machine: m.toMachine, state: m.state, why: m.why };
@@ -168,6 +175,9 @@ function groupRows(rows: MessageRow[], viewer: ChatViewer | null, pins: Readonly
         approved: m.approved,
         editedAt: m.editedAt,
         deletedAt: m.deletedAt,
+        threadOf: m.threadOf,
+        replyCount: 0,
+        lastReplyAt: null,
         canChange: false,
         changeWhy: null,
         pinned: null,
@@ -175,12 +185,15 @@ function groupRows(rows: MessageRow[], viewer: ChatViewer | null, pins: Readonly
     });
   }
   // A message to two agents is one message, pinned by the id of any of its rows (the store refuses a delete of it for any).
-  for (const g of out) Object.assign(g.view, changeOf(g.rows, viewer), { pinned: g.rows.map((r) => pins.get(r.id)).find((p) => p !== undefined) ?? null });
+  for (const g of out) {
+    const counted = g.rows.map((r) => counts[r.id]).find((c) => c !== undefined);
+    Object.assign(g.view, changeOf(g.rows, viewer), { pinned: g.rows.map((r) => pins.get(r.id)).find((p) => p !== undefined) ?? null, replyCount: counted?.count ?? 0, lastReplyAt: counted?.lastAt ?? null });
+  }
   return out;
 }
 
 /** A conversation's messages as the page shows them. */
-const directMessages = (rows: MessageRow[], viewer: ChatViewer | null, pins: ReadonlyMap<string, PinMark> = new Map()): DirectMessageView[] => groupRows(rows, viewer, pins).map((g) => g.view);
+const directMessages = (rows: MessageRow[], viewer: ChatViewer | null, pins: ReadonlyMap<string, PinMark> = new Map(), counts: ReplyCounts = {}): DirectMessageView[] => groupRows(rows, viewer, pins, counts).map((g) => g.view);
 
 /** A declined or dropped message's reason in words, for the person who wrote it. */
 function reasonOf(m: Pick<MessageRow, 'state' | 'why' | 'owner' | 'toName'>): string | null {
@@ -423,7 +436,44 @@ export class DirectChat {
     // The owner also gets the records of an Admin reading a held message of this conversation (#1389). Loading the thread does not mark them seen: the console says which lines it drew.
     const requestReads = viewer.personId !== null && viewer.personId === c.ownerId ? await this.reads.requestRecordsOf(viewer.personId, [a, b]) : [];
     const pins = await this.pins.marks(page.messages.map((m) => m.id));
-    return { ok: true as const, thread: info.thread, a: info.a, b: info.b, messages: directMessages(page.messages, viewer, pins), older: page.older, total: c.messages, ended: info.ended, owner: c.owner, paused: info.paused, pausedBy: info.pausedBy, pausedByAdmin: info.pausedByAdmin, adminReads, requestReads, roundTrips: c.roundTrips, cross: await this.crossOf(c, viewer) };
+    const counts = await this.replyCountsOf(c, a, b, page.messages);
+    return { ok: true as const, thread: info.thread, a: info.a, b: info.b, messages: directMessages(page.messages, viewer, pins, counts), older: page.older, total: c.messages, ended: info.ended, owner: c.owner, paused: info.paused, pausedBy: info.pausedBy, pausedByAdmin: info.pausedByAdmin, adminReads, requestReads, roundTrips: c.roundTrips, cross: await this.crossOf(c, viewer) };
+  }
+
+  /** The reply counts of the roots among these rows, one grouped read for a page (#1608), under every row id of a message, since a message to two agents is two rows. */
+  private async replyCountsOf(c: ConversationSummary, a: string, b: string, rows: MessageRow[]): Promise<ReplyCounts> {
+    const roots = rows.filter((m) => m.threadOf === null).map((m) => m.id);
+    return roots.length === 0 || c.ownerId === null ? {} : await this.peers.replyCounts(c.ownerId, a, b, roots);
+  }
+
+  /**
+   * The replies of one message of a Direct Message, the thread (#1608), with the access of `thread` and the same record before the answer: its owner and the person who wrote read it, and an Admin who is not one of them reads
+   * it recorded and told to its people. A message that is not in this conversation is 404 `thread-not-found`, and a reply 400 `thread-of-reply`. `total` counts stored rows, so a reply to two agents is two.
+   */
+  async replies(viewer: ChatViewer, rawA: string, rawB: string, root: string, opts: { before?: string | null; limit: number }) {
+    const [a, b] = this.ids(viewer, rawA, rawB);
+    const c = await this.find(a, b);
+    // Someone who is not in it, and a conversation not begun, hear the answer of a conversation that is not there, as for a page (#1051).
+    const role = c ? this.role(viewer, c) : null;
+    if (!c || !role || c.ownerId === null) return noConversation();
+    const found = await this.rowIn(c, root);
+    const refused = checkedRoot(found);
+    if (refused) return refused;
+    // A message to two agents is two rows and its replies name the first row's id (see `rootFor`), so a root named by another of its rows reads the same thread.
+    const rootRows = (await this.rowsOf(c, a, b, root)) ?? [found as MessageRow];
+    let page;
+    try {
+      page = await this.peers.threadPage(c.ownerId, a, b, rootRows[0]!.id, opts);
+    } catch (err) {
+      return fail(400, (err as Error).message);
+    }
+    if (role === 'admin') await this.reads.noteConversation(viewer, await this.subject(c), this.agentsOf(c));
+    const info = this.info({ ...c, hiddenAt: null }, new Map());
+    const adminReads = await this.reads.list(info.thread);
+    if (role !== 'admin' && viewer.personId !== null) await this.reads.seen(info.thread, viewer.personId);
+    const pins = await this.pins.marks([...rootRows, ...page.messages].map((m) => m.id));
+    const counts = await this.replyCountsOf(c, a, b, rootRows);
+    return { ok: true as const, thread: info.thread, root: directMessages(rootRows, viewer, pins, counts)[0]!, messages: directMessages(page.messages, viewer, pins), older: page.older, total: page.total, adminReads };
   }
 
   /** Who is told when an Admin reads this conversation: its owner, and the person who wrote when it is across owners, in every live reporter session of each. */
@@ -503,7 +553,7 @@ export class DirectChat {
     const me = personId(viewer.personId);
     // Another person's agent (#1034): the person asks its owner. The agent's owner writes to it from their own conversation with it.
     if (c && role === 'owner' && [c.a.sessionId, c.b.sessionId].some((id) => isPersonId(id) && id !== me)) return fail(409, 'This conversation is with another person. Write to your agent from your own conversation with it.');
-    if (c && role === 'sender') return this.sendAcrossDm(viewer, [a, b].find((id) => !isPersonId(id))!, body);
+    if (c && role === 'sender') return this.sendAcrossDm(viewer, [a, b].find((id) => !isPersonId(id))!, body, await this.rootFor(c, a, b, body));
     if (c && !role) return noConversation();
     if (c && role !== 'owner') return fail(403, 'Only the people in a conversation can add to it, and an Admin can read it.');
     const fresh = c ? null : this.newWith(viewer, a, b);
@@ -516,10 +566,13 @@ export class DirectChat {
       if (known !== null && viewer.personId !== null && known.ownerId === viewer.personId) return fail(409, `${known.name} has ended, so Podium did not queue the message. It would never be taken.`);
       return noConversation();
     }
-    if (fresh && !fresh.own) return this.sendAcrossDm(viewer, fresh.sessionId, body);
+    if (fresh && !fresh.own) return this.sendAcrossDm(viewer, fresh.sessionId, body, await this.rootFor(null, a, b, body));
     // The checks that cost nothing come before the scan for secrets, which reads every character: type, length, then rate (#1051).
     const checked = await this.core.screen(body.text, `person:${nameKey(viewer.name)}`);
     if ('ok' in checked) return checked;
+    // A reply names its root (#1608), checked before anything is stored or handed to an agent.
+    const named = await this.rootFor(c, a, b, body);
+    if ('ok' in named) return named;
     const text = this.core.redact(checked.raw);
     const agents = [a, b].filter((id) => !isPersonId(id));
     const want = Array.isArray(body.to) ? body.to.filter((x): x is string => typeof x === 'string') : agents;
@@ -540,12 +593,12 @@ export class DirectChat {
       if (o.ownerId === null || o.ownerId !== viewer.personId) return noConversation();
       const other = agents.find((x) => x !== sid);
       // The person's own conversation with this one agent: it may answer in the thread. A word added to a conversation between two agents has no such thread to answer in.
-      const sent = this.core.deliver(sid, viewer.name, o.name, text, 'chat', !other, null, viewer.personId);
+      const sent = this.core.deliver(sid, viewer.name, o.name, threadedText(text, named.row ? { authorName: named.row.fromName, text: named.row.text, deletedAt: named.row.deletedAt } : null), 'chat', !other, null, viewer.personId);
       if (!sent.ok) {
         errors.push({ sessionId: sid, name: o.name, status: sent.status, error: sent.error });
         continue;
       }
-      const row = await this.peers.sendFromPerson({ ownerId: viewer.personId, person: viewer.name, toSession: sid, ...(other ? { withSession: other } : {}), text, state: 'queued', authorId: viewer.personId });
+      const row = await this.peers.sendFromPerson({ ownerId: viewer.personId, person: viewer.name, toSession: sid, ...(other ? { withSession: other } : {}), text, state: 'queued', authorId: viewer.personId, ...(named.root ? { threadOf: named.root } : {}) });
       if ('ok' in row) {
         this.core.host.respond.discard(sent.delivery.id, viewer.name, true);
         errors.push({ sessionId: sid, name: o.name, status: (row as Refusal).status, error: (row as Refusal).error });
@@ -579,6 +632,21 @@ export class DirectChat {
     // A message of another conversation is not found here, so the id says nothing of where it is.
     if (!row || row.ownerId === null || row.ownerId !== c.ownerId || dmThread(row.fromSession, row.toSession) !== dmThread(c.a.sessionId, c.b.sessionId)) return fail(404, 'There is no such message in this conversation.');
     return { c, a, b, row };
+  }
+
+  /**
+   * The root a post names (#1608): null for a message of the main conversation. A root is a message of this conversation that is itself in the main one; it is named by the id of the first row of its message, which is
+   * what the thread shows as its id, whichever row the post named. A conversation not begun has no message to reply to. A refusal stores and hands over nothing.
+   */
+  private async rootFor(c: ConversationSummary | null, a: string, b: string, body: Record<string, unknown>): Promise<{ root: string | null; row: MessageRow | null } | Fail> {
+    const named = rootOf(body);
+    if ('ok' in named) return named;
+    if (named.root === null) return { root: null, row: null };
+    if (!c) return noRoot();
+    const row = await this.rowIn(c, named.root);
+    const refused = checkedRoot(row);
+    if (refused) return refused;
+    return { root: (await this.rowsOf(c, a, b, named.root))?.[0]?.id ?? named.root, row };
   }
 
   /** The rows of the message `id` as the thread now shows it (a message to two agents is more than one), or null when the page does not hold it. */
@@ -636,13 +704,14 @@ export class DirectChat {
       subject: () => this.subject(c),
       message: async (id) => {
         const row = await this.rowIn(c, id);
-        return row ? { deleted: row.deletedAt !== null, text: row.text, authorSession: row.fromSession } : null;
+        return row ? { deleted: row.deletedAt !== null, text: row.text, authorSession: row.fromSession, threadOf: row.threadOf } : null;
       },
       views: async (ids, marks) => {
         // One read of the newest page groups a message sent to two agents into one; an older one is shown from its own row.
         let recent: { view: DirectMessageView; rows: MessageRow[] }[] = [];
         try {
-          recent = groupRows((await this.peers.page(ownerId, c.a.sessionId, c.b.sessionId, { limit: 100 })).messages, viewer, marks);
+          const page = (await this.peers.page(ownerId, c.a.sessionId, c.b.sessionId, { limit: 100 })).messages;
+          recent = groupRows(page, viewer, marks, await this.replyCountsOf(c, c.a.sessionId, c.b.sessionId, page));
         } catch {
           recent = [];
         }
@@ -652,7 +721,7 @@ export class DirectChat {
           if (hit) out.set(id, hit.view);
           else {
             const row = await this.rowIn(c, id);
-            if (row) out.set(id, directMessages([row], viewer, marks)[0]!);
+            if (row) out.set(id, directMessages([row], viewer, marks, await this.replyCountsOf(c, c.a.sessionId, c.b.sessionId, [row]))[0]!);
           }
         }
         return out;
@@ -722,14 +791,14 @@ export class DirectChat {
   }
 
   /** The text of a person's message to another person's agent: stored and held for the agent's owner, or sent at once over a link the owner opened. */
-  private async acrossRow(viewer: ChatViewer, sessionId: string, text: string, rate: boolean, redact = false): Promise<{ ok: true; row: MessageRow } | Fail> {
+  private async acrossRow(viewer: ChatViewer, sessionId: string, text: string, rate: boolean, redact = false, threadOf: string | null = null): Promise<{ ok: true; row: MessageRow } | Fail> {
     if (viewer.personId === null) return fail(403, "Only a signed-in person can write to another person's agent.");
     const checked = await this.core.screen(text, rate ? `person:${nameKey(viewer.name)}` : null);
     if ('ok' in checked) return checked;
     const refused = await this.acrossTarget(sessionId);
     if (refused) return refused;
     // The text comes in raw from a direct message (checked above first) and already redacted from a channel post.
-    const row = await this.peers.sendAcross({ person: viewer.name, personId: viewer.personId, toSession: sessionId, text: redact ? this.core.redact(text) : text, authorId: viewer.personId });
+    const row = await this.peers.sendAcross({ person: viewer.name, personId: viewer.personId, toSession: sessionId, text: redact ? this.core.redact(text) : text, authorId: viewer.personId, ...(threadOf ? { threadOf } : {}) });
     if ('ok' in row) return fail(row.status, row.error);
     this.core.onEvent({ kind: 'across', owner: nameKey(row.owner), person: nameKey(viewer.name), by: viewer.actor, messageId: row.id, sessionId, approval: row.state === 'approval' });
     this.core.signal('dm');
@@ -761,10 +830,11 @@ export class DirectChat {
     return { ok: true, state: out.row.state === 'approval' ? 'approval' : 'ready', owner: out.row.owner, messageId: out.row.id };
   }
 
-  private async sendAcrossDm(viewer: ChatViewer, agentId: string, body: Record<string, unknown>) {
+  private async sendAcrossDm(viewer: ChatViewer, agentId: string, body: Record<string, unknown>, named: { root: string | null; row: MessageRow | null } | Fail) {
     if (typeof body.text !== 'string' || !body.text.trim()) return emptyMessage();
+    if ('ok' in named) return named;
     if (Array.isArray(body.to) && body.to.some((x) => x !== agentId)) return fail(400, 'to must name an agent of this conversation.');
-    const out = await this.acrossRow(viewer, agentId, body.text, true, true);
+    const out = await this.acrossRow(viewer, agentId, body.text, true, true, named.root);
     if ('status' in out) return out;
     return { ok: true as const, message: directMessages([out.row], viewer)[0]!, skipped: [] as { sessionId: string; name: string; why: string }[], errors: [] as { sessionId: string; name: string; status: number; error: string }[] };
   }

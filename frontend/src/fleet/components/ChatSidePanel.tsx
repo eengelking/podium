@@ -1,4 +1,4 @@
-// The right panel of a Chat conversation (#1036, mockup/podium-align-chat.html section 2, D19 to D21, Q13, A12): one panel with fixed tabs, Members (the default) and Pinned, the X that
+// The right panel of a Chat conversation (#1036, #1608, mockup/podium-align-chat.html section 2, D19 to D22, Q13, A12, A14): one panel with three fixed tabs, Members (the default), Pinned and Thread, the X that
 // closes it, and a divider with a visible grip that resizes it by pointer or keyboard. The tab row shows left and right arrows only when its tabs do not fit. At 760 px and under the
 // panel is a sheet over the conversation, the whole width, with no divider. Escape closes it, unless something else used that Escape (the message box's @ list, or the divider,
 // which resets its width).
@@ -7,7 +7,7 @@ import { useResizable } from "../useResizable";
 import { ChX } from "./ChatIcons";
 import { ResizeHandle } from "./ResizeHandle";
 
-export type SideTab = "members" | "pinned";
+export type SideTab = "members" | "pinned" | "thread";
 
 /** A chevron that points down; the arrows turn it to point left and right. */
 const Chev = () => (
@@ -25,18 +25,20 @@ export interface SidePanelProps {
   onTab: (t: SideTab) => void;
   /** Closes the panel; the focus goes back to what opened it. */
   onClose: () => void;
-  /** The Members view and its count, or null where a conversation has no member list (a Direct Message), which then has the Pinned tab only. */
+  /** The Members view and its count, or null where the viewer has no member list (an Admin reading a channel from outside), which then has Pinned and Thread. */
   members: { count: number; view: ReactNode } | null;
   /** The Pinned view and how many pins there are (null before the first read). */
   pinned: { count: number | null; view: ReactNode };
+  /** The Thread view (#1608, D22): one tab for every thread, with no count, no label of a thread and no X. Before a thread is open it says how to open one. */
+  thread: { view: ReactNode };
 }
 
-const LABEL: Record<SideTab, string> = { members: "Members", pinned: "Pinned" };
+const LABEL: Record<SideTab, string> = { members: "Members", pinned: "Pinned", thread: "Thread" };
 
 export function ChatSidePanel(p: SidePanelProps) {
   const aside = useRef<HTMLElement>(null);
   const list = useRef<HTMLDivElement>(null);
-  const tabs: SideTab[] = p.members ? ["members", "pinned"] : ["pinned"];
+  const tabs: SideTab[] = p.members ? ["members", "pinned", "thread"] : ["pinned", "thread"];
   const tab: SideTab = tabs.includes(p.tab) ? p.tab : tabs[0]!;
   const container = useCallback(() => aside.current?.closest<HTMLElement>(".ch-split") ?? null, []);
   // Chat's list of conversations shares the row: the conversation keeps its minimum beside both.
@@ -65,7 +67,12 @@ export function ChatSidePanel(p: SidePanelProps) {
   useLayoutEffect(() => {
     const el = list.current;
     if (!el) return;
-    const measure = () => setOver(el.scrollWidth > el.clientWidth + 1);
+    // The row's room is what it has with the arrows hidden: while they show they take some of it, and measuring what is left would keep them showing for tabs that fit without them.
+    const measure = () => {
+      let taken = 0;
+      el.parentElement?.querySelectorAll<HTMLElement>(".pn-nav").forEach((n) => (taken += n.offsetWidth + 2));
+      setOver(el.scrollWidth > el.clientWidth + taken + 1);
+    };
     measure();
     if (typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(measure);
@@ -88,7 +95,7 @@ export function ChatSidePanel(p: SidePanelProps) {
     e.preventDefault();
     go(tabs[(next + tabs.length) % tabs.length]!);
   };
-  const count = (t: SideTab) => (t === "members" ? (p.members?.count ?? null) : p.pinned.count);
+  const count = (t: SideTab) => (t === "members" ? (p.members?.count ?? null) : t === "pinned" ? p.pinned.count : null);
 
   return (
     <>
@@ -128,7 +135,7 @@ export function ChatSidePanel(p: SidePanelProps) {
         <div className="pn-view" role="tabpanel" id={`${p.id}-view`} aria-labelledby={tabId(tab)}>
           {/* The view's own title, for the outline a screen reader walks: the tab says it on screen, and a view's own sections (People, Agents) sit under it. */}
           <h3 className="vh">{LABEL[tab]}</h3>
-          {tab === "members" ? p.members?.view : p.pinned.view}
+          {tab === "members" ? p.members?.view : tab === "pinned" ? p.pinned.view : p.thread.view}
         </div>
       </aside>
     </>

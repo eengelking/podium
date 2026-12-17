@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { RespondError } from "./respondApi";
 import { failReason } from "./useMyPeers";
-import { PAGE_SIZE, mergeGone, plain, type GroupChannelInfo, type GroupChannelOther, type GroupChannelReadNote, type GroupChannelItem, type GroupChannelLine, type ConversationInfo, type ConversationMessage, type GoneRead, type AdminRead, type Address, type Cross, type CrossRole, type ChatApi, type ChatOverview, type ChannelMessage, type DirectMessage, type DirectPageRead, type Party } from "./chatData";
+import { PAGE_SIZE, mergeGone, plain, type GroupChannelInfo, type GroupChannelOther, type GroupChannelReadNote, type GroupChannelItem, type GroupChannelLine, type ConversationInfo, type ConversationMessage, type GoneRead, type AdminRead, type Address, type Cross, type CrossRole, type ChatApi, type ChatOverview, type ChannelMessage, type DirectMessage, type DirectPageRead, type Party, type ThreadPageRead, type GroupChannelReadNote as ReadNote } from "./chatData";
 import { ReadGate } from "./readGate";
 import { Landing, LANDING_WAIT_MS } from "./landing";
 
@@ -463,6 +463,66 @@ export function useConvoThread(r: ConversationRead): ThreadRead {
     [patch],
   );
   return { messages: wrappedMessages, total: r.total, older: r.older, head: null, reads: [], loaded: r.loaded, error: r.error, loadingEarlier: r.loadingEarlier, loadEarlier: r.loadEarlier, reload: r.reload, patch: patchAny };
+}
+
+/** Which message list the replies of a root are read from: a channel (an Admin reading a person's group names the person), a Direct Message, a conversation of people, or a group channel (#1608). */
+export type ReplySurface = { kind: "channel"; id: string; owner: string | null } | { kind: "dm"; a: string; b: string } | { kind: "convo"; id: string } | { kind: "gch"; id: number; asAdmin: boolean };
+
+const surfaceKey = (s: ReplySurface): string => (s.kind === "channel" ? `c:${s.id}${s.owner ? `@${s.owner}` : ""}` : s.kind === "dm" ? `d:${s.a}|${s.b}` : s.kind === "convo" ? `v:${s.id}` : `g:${s.id}${s.asAdmin ? ":read" : ""}`);
+
+export interface RepliesRead {
+  /** The message the thread is about, as the thread read has it (with its reply count), or null before the first read and while it cannot be read. */
+  root: ThreadMessage | null;
+  /** The replies, oldest first. */
+  messages: ThreadMessage[];
+  /** Every reply, as the server counts them. */
+  total: number;
+  older: string | null;
+  loaded: boolean;
+  error: ReadError | null;
+  loadingEarlier: boolean;
+  loadEarlier: () => Promise<void>;
+  reload: () => Promise<void>;
+  patch: (m: ChannelMessage | DirectMessage | ConversationMessage) => void;
+  reads: AdminRead[];
+  read: ReadNote | null;
+}
+
+/**
+ * The replies of one root (#1608), read through the same paging as a channel's messages (see `usePaged`) and again whenever the console's content-free `chat` signal moves `rev`: a reply
+ * from anyone, the root's changing reply count, and an edit or a delete all appear without a reload. Nothing is read while `root` is null. A thread of a place the viewer cannot read
+ * answers 404, which `error` carries.
+ */
+export function useReplies(api: ChatApi, surface: ReplySurface | null, root: string | null, rev: number, landing: Landing): RepliesRead {
+  const live = useRef(surface);
+  live.current = surface;
+  const key = surface === null || root === null ? null : `thr:${surfaceKey(surface)}:${root}`;
+  const readPage = useCallback(
+    async (before: string | null): Promise<Page<ThreadMessage, { root: ThreadMessage | null; reads: AdminRead[]; read: ReadNote | null }>> => {
+      // Nothing is read while there is no thread (`usePaged` has no key then).
+      const s = live.current!;
+      const id = root!;
+      const o = { before, limit: PAGE_SIZE };
+      const page = <M,>(r: ThreadPageRead<M>, wrap: (m: M) => ThreadMessage): Page<ThreadMessage, { root: ThreadMessage | null; reads: AdminRead[]; read: ReadNote | null }> => ({ messages: r.messages.map(wrap), older: r.older, total: r.total, extra: { root: wrap(r.root), reads: r.adminReads ?? [], read: r.read ?? null } });
+      if (s.kind === "channel") return page(await api.channelThread(s.id, id, s.owner ? { ...o, owner: s.owner } : o), fromChannel);
+      if (s.kind === "gch") return page(await (s.asAdmin ? api.readGroupChannelThread(s.id, id, o) : api.groupChannelThread(s.id, id, o)), fromChannel);
+      if (s.kind === "dm") return page(await api.dmThread(s.a, s.b, id, o), fromDirect);
+      const r = await api.conversationThread(s.id, id, o);
+      return page(r, (m) => fromConvo(m, r.conversation));
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the surface is read through `live`, named by `key`
+    [api, root, key],
+  );
+  const { extra, patch, ...t } = usePaged(key, readPage, rev, landing);
+  const patchAny = useCallback(
+    (m: ChannelMessage | DirectMessage | ConversationMessage) => {
+      if ("authorKind" in m) patch(fromChannel(m));
+      else if ("sentAt" in m) patch(fromDirect(m));
+      else if ("deliveries" in m) patch(fromConvo(m, null));
+    },
+    [patch],
+  );
+  return { ...t, root: extra?.root ?? null, reads: extra?.reads ?? NO_READS, read: extra?.read ?? null, patch: patchAny };
 }
 
 export interface GroupChannelsRead {

@@ -218,7 +218,7 @@ describe('the browser\'s conversation routes (#1296)', () => {
   const ME = { kind: S, name: S, you: B, addedBy: NIL, address: S, sessionId: NIL };
   const OTHER = { kind: S, name: S, you: B, addedBy: S, address: S, sessionId: NIL };
   const info = (members: unknown[]) => ({ id: S, thread: S, members, hasAgent: B, unread: N, mentions: N, messages: N, lastAt: N, adminReading: [] });
-  const message = (over: Record<string, unknown> = {}) => ({ id: S, author: { kind: S, name: S, you: B }, text: S, createdAt: N, editedAt: NIL, deletedAt: NIL, replyTo: NIL, canChange: B, changeWhy: NIL, deliveries: [], pinned: NIL, ...over });
+  const message = (over: Record<string, unknown> = {}) => ({ id: S, author: { kind: S, name: S, you: B }, text: S, createdAt: N, editedAt: NIL, deletedAt: NIL, replyTo: NIL, threadOf: NIL, replyCount: N, lastReplyAt: NIL, canChange: B, changeWhy: NIL, deliveries: [], pinned: NIL, ...over });
   const toAgent = { kind: S, name: S, named: B, state: S };
 
   it('answers the list of people, an open, a page, a send, an add, a ping and a leave in these shapes', async () => {

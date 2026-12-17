@@ -32,10 +32,10 @@ const choose = (text, name) => {
   rightClick(text);
   menuItem(name).click();
 };
-/** Another person's message has Pin message first and no Edit or Delete (#1036). */
+/** Another person's message has Open thread (#1608) and Pin message first and no Edit or Delete (#1036). */
 const noEditOrDelete = () => cy.tid('chat-menu').find('[role=menuitem]').should(($i) => {
   const acts = [...$i].map((i) => i.dataset.act);
-  expect(acts[0]).to.eq('pin-message');
+  expect(acts.slice(0, 2)).to.deep.eq(['open-thread', 'pin-message']);
   expect(acts).not.to.include.members(['edit-message']);
   expect(acts).not.to.include.members(['delete-message']);
 });
@@ -82,7 +82,7 @@ describe('chat: edit and delete your own messages in My group', () => {
     msg('Alpha: first note.').find('button').should('not.exist');
     rightClick('Alpha: first note.');
     cy.tid('chat-menu').should('be.visible').and('have.attr', 'role', 'menu').and('have.attr', 'aria-label', 'Your message');
-    cy.tid('chat-menu').find('[role=menuitem]').should(($i) => expect([...$i].map((i) => i.dataset.act)).to.deep.eq(['edit-message', 'pin-message', 'delete-message']));
+    cy.tid('chat-menu').find('[role=menuitem]').should(($i) => expect([...$i].map((i) => i.dataset.act)).to.deep.eq(['edit-message', 'open-thread', 'pin-message', 'delete-message']));
     menuItem(/^Edit message/).should('not.have.attr', 'aria-disabled');
     menuItem(/^Delete message/).should('not.have.attr', 'aria-disabled');
     cy.tid('chat-menu').find('.why').should('not.exist');

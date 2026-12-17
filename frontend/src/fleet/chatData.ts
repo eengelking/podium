@@ -393,6 +393,11 @@ export interface ConversationMessage {
   deliveries: ConversationDelivery[];
   /** Who pinned it (#1036), or null; a pinned message cannot be deleted until it is unpinned. */
   pinned?: PinMark | null;
+  /** The id of the message this one replies to in a thread (#1608), or null for a message of the main chat. Absent from an older server. */
+  threadOf?: string | null;
+  /** How many replies a message that is a root has, and when the last came (#1608). Absent from an older server. */
+  replyCount?: number;
+  lastReplyAt?: number | null;
 }
 
 export interface ConversationPageRead {
@@ -471,6 +476,11 @@ export interface ChannelMessage {
   changeWhy?: string | null;
   /** Who pinned it (#1036), or null; a pinned message cannot be deleted until it is unpinned. */
   pinned?: PinMark | null;
+  /** The id of the message this one replies to in a thread (#1608), or null for a message of the main chat. Absent from an older server. */
+  threadOf?: string | null;
+  /** How many replies a message that is a root has, and when the last came (#1608). Absent from an older server. */
+  replyCount?: number;
+  lastReplyAt?: number | null;
 }
 
 type DirectState =
@@ -520,6 +530,11 @@ export interface DirectMessage {
   changeWhy?: string | null;
   /** Who pinned it (#1036), or null; a pinned message cannot be deleted until it is unpinned. */
   pinned?: PinMark | null;
+  /** The id of the message this one replies to in a thread (#1608), or null for a message of the main chat. Absent from an older server. */
+  threadOf?: string | null;
+  /** How many replies a message that is a root has, and when the last came (#1608). Absent from an older server. */
+  replyCount?: number;
+  lastReplyAt?: number | null;
 }
 
 export interface ChannelPageRead {
@@ -549,6 +564,27 @@ export interface DirectPageRead {
   pausedByAdmin?: string | null;
   adminReads?: AdminRead[];
 }
+
+/**
+ * The replies of one message, the root (#1608), as each audience's thread route answers: the root as the main chat shows it (with its reply count), the replies oldest first within a page,
+ * the newest page first, and `total` every reply. A Direct Message's carries `thread` and a group channel's `read` (an Admin's read).
+ */
+export interface ThreadPageRead<M> {
+  ok: true;
+  root: M;
+  messages: M[];
+  older: string | null;
+  total: number;
+  adminReads?: AdminRead[];
+  /** For an Admin's read of a group channel's thread (#1490): who was told. */
+  read?: GroupChannelReadNote | null;
+}
+
+/** The reply count a root shows, in words: "1 reply", "7 replies". */
+export const repliesWord = (n: number): string => `${n} ${n === 1 ? "reply" : "replies"}`;
+
+/** Whether a message is a reply in a thread; a message of the main chat has no `threadOf`. */
+export const isReply = (m: { threadOf?: string | null }): boolean => typeof m.threadOf === "string" && m.threadOf !== "";
 
 export interface Address {
   typed: string;
@@ -742,12 +778,15 @@ export const chatApi = {
       "GET",
       `${BASE}/channels/${enc(channel)}/messages${qs(o)}`,
     ),
-  post: (channel: string, text: string) =>
+  post: (channel: string, text: string, threadOf?: string | null) =>
     call<{ ok: true; message: ChannelMessage; warnings: string[] }>(
       "POST",
       `${BASE}/channels/${enc(channel)}/messages`,
-      { text },
+      threadOf ? { text, threadOf } : { text },
     ),
+  /** The replies of one message of a channel (#1608). An Admin reading a person's group names the person with `owner`. */
+  channelThread: (channel: string, id: string, o: { before?: string | null; limit?: number; owner?: string | null } = {}) =>
+    call<ThreadPageRead<ChannelMessage> & { channel: string }>("GET", `${BASE}/channels/${enc(channel)}/messages/${enc(id)}/thread${qs(o)}`),
   pause: (
     channel: string,
     paused: boolean,
@@ -788,13 +827,16 @@ export const chatApi = {
       "GET",
       `${BASE}/dm/${enc(a)}/${enc(b)}/messages${qs(o)}`,
     ),
-  sendDm: (a: string, b: string, text: string) =>
+  /** The replies of one message of a Direct Message (#1608). */
+  dmThread: (a: string, b: string, id: string, o: { before?: string | null; limit?: number } = {}) =>
+    call<ThreadPageRead<DirectMessage> & { thread: string }>("GET", `${BASE}/dm/${enc(a)}/${enc(b)}/messages/${enc(id)}/thread${qs(o)}`),
+  sendDm: (a: string, b: string, text: string, threadOf?: string | null) =>
     call<{
       ok: true;
       message: DirectMessage;
       skipped: { name: string; why: string }[];
       errors: { name: string; error: string }[];
-    }>("POST", `${BASE}/dm/${enc(a)}/${enc(b)}/messages`, { text }),
+    }>("POST", `${BASE}/dm/${enc(a)}/${enc(b)}/messages`, threadOf ? { text, threadOf } : { text }),
   deleteDm: (a: string, b: string) =>
     call<{ ok: true; removed: number }>(
       "DELETE",
@@ -876,8 +918,11 @@ export const chatApi = {
     ),
   conversationMessages: (id: string, o: { before?: string | null; limit?: number } = {}) =>
     call<ConversationPageRead>("GET", `${BASE}/conversations/${enc(id)}/messages${qs(o)}`),
-  sendConversation: (id: string, text: string) =>
-    call<{ ok: true; message: ConversationMessage; skipped: string[] }>("POST", `${BASE}/conversations/${enc(id)}/messages`, { text }),
+  /** The replies of one message of a conversation of people (#1608). */
+  conversationThread: (id: string, messageId: string, o: { before?: string | null; limit?: number } = {}) =>
+    call<ThreadPageRead<ConversationMessage> & { conversation: ConversationInfo }>("GET", `${BASE}/conversations/${enc(id)}/messages/${enc(messageId)}/thread${qs(o)}`),
+  sendConversation: (id: string, text: string, threadOf?: string | null) =>
+    call<{ ok: true; message: ConversationMessage; skipped: string[] }>("POST", `${BASE}/conversations/${enc(id)}/messages`, threadOf ? { text, threadOf } : { text }),
   editConversationMessage: (id: string, messageId: string, text: string) =>
     call<{ ok: true; message: ConversationMessage }>("PATCH", `${BASE}/conversations/${enc(id)}/messages/${enc(messageId)}`, { text }),
   deleteConversationMessage: (id: string, messageId: string) =>
@@ -895,7 +940,13 @@ export const chatApi = {
   /** Who read a channel and when, for an Admin who is not in it and is not reading it now. Never any text. */
   groupChannelReads: (groupId: number) => call<{ ok: true; adminReads: AdminRead[] }>("GET", `${BASE}/group-channels/${groupId}/reads`),
   groupChannelMessages: (groupId: number, o: { before?: string | null; limit?: number } = {}) => call<GroupChannelPageRead>("GET", `${BASE}/group-channels/${groupId}/messages${qs(o)}`),
-  sendGroupChannel: (groupId: number, text: string) => call<{ ok: true; message: ChannelMessage; warnings: string[] }>("POST", `${BASE}/group-channels/${groupId}/messages`, { text }),
+  /** The replies of one message of a group channel (#1608), for a member. */
+  groupChannelThread: (groupId: number, id: string, o: { before?: string | null; limit?: number } = {}) =>
+    call<ThreadPageRead<ChannelMessage> & { channel: string }>("GET", `${BASE}/group-channels/${groupId}/messages/${enc(id)}/thread${qs(o)}`),
+  /** An Admin's read of a thread of a channel they are not in (#1608), through the same warning as `readGroupChannel`: recorded and told before it is answered. */
+  readGroupChannelThread: (groupId: number, id: string, o: { before?: string | null; limit?: number } = {}) =>
+    call<ThreadPageRead<ChannelMessage> & { channel: string }>("POST", `${BASE}/group-channels/${groupId}/messages/${enc(id)}/thread/read${qs(o)}`, { confirm: true }),
+  sendGroupChannel: (groupId: number, text: string, threadOf?: string | null) => call<{ ok: true; message: ChannelMessage; warnings: string[] }>("POST", `${BASE}/group-channels/${groupId}/messages`, threadOf ? { text, threadOf } : { text }),
   editGroupChannelMessage: (groupId: number, id: string, text: string) => call<{ ok: true; message: ChannelMessage }>("PATCH", `${BASE}/group-channels/${groupId}/messages/${enc(id)}`, { text }),
   deleteGroupChannelMessage: (groupId: number, id: string) => call<{ ok: true; message: ChannelMessage }>("DELETE", `${BASE}/group-channels/${groupId}/messages/${enc(id)}`),
   /** Joins one of the person's own agents to the channel (201, or 200 when it is already in). */

@@ -5,13 +5,13 @@ import { BAD_CURSOR } from './peerText.js';
 import { toChannelMessage, type DbChannelRow } from './chatRows.js';
 import { nameBeforeArchive } from './channelDeleteRows.js';
 import type { ARCHIVED_CHANNEL_SORTS, ArchivedChannelRow, ChannelDeleteDetail, ChannelDeleteRequest, GroupNotice, NoticeKind, NoticeSeverity } from './rows.js';
-import type { ChannelChange, ChannelMessage, ChannelPostInput, GroupChannel, GroupChannelAgent, GroupChannelItem, GroupChannelLine, GroupChannelPage, MentionState } from './types.js';
+import type { ChannelChange, ChannelMessage, ChannelPostInput, ChannelThreadPage, GroupChannel, GroupChannelAgent, GroupChannelItem, GroupChannelLine, GroupChannelPage, MentionState } from './types.js';
 
 /** The key of a group channel's read counts and flags: `gch:<group id>`. The id is the group's, which never changes, so a rename, an archive or an unarchive never moves it. */
 export const groupChannelThread = (groupId: number): string => `gch:${groupId}`;
 
 /** The columns of a channel message, in the one order every adapter selects them. */
-export const GCH_COLS = 'id, author_kind, author_ref, author_name, text, created_at, issue, project, milestone, reply_to, mentions_json, seq, author_id, edited_at, deleted_at';
+export const GCH_COLS = 'id, author_kind, author_ref, author_name, text, created_at, issue, project, milestone, reply_to, thread_of, mentions_json, seq, author_id, edited_at, deleted_at';
 
 /** The `group_changes` actions that are lines of a channel: a membership added or removed, and the archive, the unarchive and the rename of the group, which have no person. */
 export const CHANNEL_LINE_ACTIONS = ['added', 'removed', 'revoked', 'restored', 'archived', 'unarchived', 'renamed'] as const;
@@ -224,6 +224,13 @@ export function mergePage(messages: readonly DbChannelRow[], lines: readonly DbL
   const kept = all.slice(0, limit).reverse();
   const oldest = kept[0];
   return { items: kept.map((k) => k.item), older: all.length > limit && oldest ? encodePlace(oldest.place) : null };
+}
+
+/** One page of a thread (#1608) from the replies read newest first, `limit + 1` of them: the cursor is the place of the oldest reply kept, in the form `page` gives, so a thread pages as the channel does. A thread holds no lines. */
+export function threadPlacePage(newestFirst: readonly DbChannelRow[], limit: number, total: number): ChannelThreadPage {
+  const kept = newestFirst.slice(0, limit).reverse();
+  const oldest = kept[0];
+  return { messages: kept.map(toChannelMessage), older: newestFirst.length > limit && oldest ? encodePlace({ t: Number(oldest.created_at), rank: 1, n: Number(oldest.seq) }) : null, total };
 }
 
 /** Why the author of a message cannot be stored or changed: who they are in the channel. A person is their `people.id`; an agent is its session; a reporter is never in a group channel. */
