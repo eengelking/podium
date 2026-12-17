@@ -8,6 +8,7 @@ import { Refused, invalid } from './brainMemoryRoutes.js';
 import type { BrowserHelpers, PeerDeps } from './peerRoutes.js';
 import type { MaintainAsk } from '../storage/projectRows.js';
 import { MAX_PAGE_SIZE } from '../storage/rows.js';
+import { flagReasonTip } from '../storage/brainRows.js';
 
 const ID = /^\d{1,12}$/;
 /** The most memories read to count those held back by flags, and to list those flagged. */
@@ -97,18 +98,18 @@ export function mountProjectStateRoutes(browser: Router, d: PeerDeps, h: Browser
     res.json({ ok: true, project: { id: project.id, name: project.name }, asks: (await projects.openAsks(projectId)).map((x) => ({ id: x.id, personId: x.personId, person: x.personName, askedAt: x.createdAt, waitingFor: waitingFor(x) })) });
   }));
 
-  // The memories of the project that flags have touched, for its maintainers only: how many different people flagged each, whether it is held back (`hidden`), and who flagged and when (`flaggedBy`, names and times, never a reason; board Q15).
+  // The memories of the project that flags have touched, for its maintainers only: how many different people flagged each, whether it is held back (`hidden`), and who flagged and when (`flaggedBy`, and the reason each gave cut at 160 characters for the tip, #1586; the memory's page has the full text).
   // A member sees a count on the project's page and nothing of who.
   browser.get('/brain/projects/:projectId/flagged', viewer(async (a, req, res) => {
     const projectId = projectOf(req);
     await requests.mustMaintain(a, projectId);
     // Only a maintainer gets here, so an Admin is a member acting as one: the Admin log says it and no one is told (DECISIONS 82). A read that cannot be recorded is not made.
-    if (a.admin && a.viewer) await requests.record(a.viewer, projectId, 'memories');
+    if (a.admin && a.viewer) await requests.record(a.viewer, projectId, 'flag-reason');
     const brain = fleet.brainFor(a.toucher);
-    const rows: { id: string; name: string; flaggers: number; hidden: boolean; state: string; updatedAt: number; flaggedBy: { personId: number; person: string; at: number }[] }[] = [];
+    const rows: { id: string; name: string; flaggers: number; hidden: boolean; state: string; updatedAt: number; flaggedBy: { personId: number; person: string; at: number; reason: string | null }[] }[] = [];
     for (let page = 1; page <= SCAN_PAGES; page++) {
       const got = await brain.listReadable(await requests.readerOf(a), { sort: 'changed', kind: 'project', project: projectId }, { page, pageSize: MAX_PAGE_SIZE });
-      for (const m of got.rows) if (m.flaggers > 0) rows.push({ id: m.id, name: m.name, flaggers: m.flaggers, hidden: m.hidden, state: m.state, updatedAt: m.updatedAt, flaggedBy: (await brain.flaggers(m.id)).map((x) => ({ personId: x.personId, person: x.personName, at: x.t })) });
+      for (const m of got.rows) if (m.flaggers > 0) rows.push({ id: m.id, name: m.name, flaggers: m.flaggers, hidden: m.hidden, state: m.state, updatedAt: m.updatedAt, flaggedBy: (await brain.flaggers(m.id)).map((x) => ({ personId: x.personId, person: x.personName, at: x.t, reason: flagReasonTip(x.reason) })) });
       if (page * got.pageSize >= got.total) break;
     }
     res.json({ ok: true, total: rows.length, rows: rows.sort((x, y) => Number(y.hidden) - Number(x.hidden) || y.flaggers - x.flaggers || x.name.localeCompare(y.name)) });

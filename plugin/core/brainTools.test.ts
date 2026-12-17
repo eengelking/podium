@@ -183,8 +183,9 @@ describe('what a call does', () => {
     expect(await run('podium_brain_vote', { id: 'm1', reason: 'not-relevant' }, r.io)).toContain('stays out of your later searches');
     const f = io(json(200, { ok: true, state: 'flagged' }));
     expect(await run('podium_brain_flag', { id: 'm1', reason: 'looks wrong' }, f.io)).toContain('marked for review');
-    expect(await run('podium_brain_flag', { id: 'm1', reason: 'x' }, f.io)).toContain('not kept yet');
-    expect(brainToolDefinitions().find((t) => t.name === 'podium_brain_flag')!.description).toContain('not kept yet');
+    expect(await run('podium_brain_flag', { id: 'm1', reason: 'x' }, f.io)).toContain('is kept with the flag for the memory');
+    expect(brainToolDefinitions().find((t) => t.name === 'podium_brain_flag')!.description).not.toContain('not kept');
+    expect(brainToolDefinitions().find((t) => t.name === 'podium_brain_flag')!.description).toContain('keeps with the flag');
     expect(f.calls[0]).toEqual({ method: 'POST', path: `${BASE}/memories/m1/flag`, body: { reason: 'looks wrong' } });
     expect(await run('podium_brain_flag', { id: 'm1' }, f.io)).toContain('Say why');
   });

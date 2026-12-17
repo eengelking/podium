@@ -212,7 +212,7 @@ export class BrainRequests {
   }
 
   /** An Admin's read of a project's requests is recorded before it is answered: a member's in the Admin log, a non-member's with the maintainers told. A read that cannot be recorded is not made. */
-  async record(v: ChatViewer, projectId: number, kind: 'requests' | 'memories' = 'requests'): Promise<void> {
+  async record(v: ChatViewer, projectId: number, kind: 'requests' | 'memories' | 'flag-reason' = 'requests'): Promise<void> {
     try {
       await this.fleet.projectReads.note(v, projectId, { kind });
     } catch (err) {

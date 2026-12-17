@@ -12,6 +12,8 @@ export interface ReadConfirm {
   empty: boolean;
   /** Someone is told and none of them has a live session, so they see it the next time they open the console or start one. */
   noSession: boolean;
+  /** The memory is flagged and the read includes why it was flagged (#1586): the words say so. */
+  flagReason?: boolean;
 }
 
 /** The confirmation a refused read carries, or null when the refusal is something else. */
@@ -73,6 +75,8 @@ export interface ListedMemory {
   writtenByName?: string | null;
   weight?: number;
   lastUsed?: number | null;
+  /** For a member Admin's list of a flagged project memory (a maintainer's view, #1586): who flagged it, when and the reason cut at 160 characters. */
+  flaggedBy?: { personId?: number; person: string; at: number; reason: string | null }[];
 }
 export interface PersonMemories {
   person: { id: number; name: string };
@@ -155,6 +159,8 @@ export interface BrainMemoryRead {
   memory: BrainMemory;
   versions?: MemoryVersion[];
   told?: { names: string[]; more: number };
+  /** Why it was flagged, to an Admin who has confirmed the read or reads as a maintainer; absent for a memory nobody flagged (#1586). */
+  flaggedBy?: { personId: number; person: string; at: number; reason: string | null }[];
 }
 
 /** One touch in a memory log or a project's log: who, which agent, when and what act. Never any text. */

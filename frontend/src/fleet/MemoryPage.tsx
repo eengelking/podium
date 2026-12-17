@@ -10,7 +10,7 @@ import { Panel } from "./admin/Page";
 import { ChEye } from "./components/ChatIcons";
 import { IconBack, IconCheck, IconPin, IconWarn } from "./components/Icons";
 import { Modal } from "./components/Modal";
-import { agoOf, ChatRemovedBadge, codeOf, dayOf, daysLeft, hashOf, plural, refusalOf, ScopeBadge, StateBadge, useLive, Weight } from "./memoriesView";
+import { agoOf, ChatRemovedBadge, codeOf, dayOf, daysLeft, FlagReasons, hashOf, plural, refusalOf, ScopeBadge, StateBadge, useLive, Weight } from "./memoriesView";
 import { PIN_ACT_WORDS, whenOf } from "./recordLines";
 import { chatThreadHash } from "../route";
 import { syncApi, type MemoriesApi, type MemoryDetail, type MemoryLogEntry, type MemoryLogPage, type RequestsApi, type SyncApi } from "./respondApi";
@@ -255,6 +255,12 @@ export function MemoryPage({ api, requests, sync = syncApi, id, me, projects, re
         <div className="errbox" role="alert">
           {fail}
         </div>
+      )}
+      {data.flaggedBy && data.flaggedBy.length > 0 && (
+        <FlagReasons
+          by={data.flaggedBy}
+          hint={m.kind === "personal" ? "Only you read this. An Admin who is not a member of a project can read it too, and you are told when one does." : "Maintainers read this. Members see only the count. Clearing the flags keeps each one in the project log."}
+        />
       )}
       <div className="mm-split">
         <div className="mm-stack">

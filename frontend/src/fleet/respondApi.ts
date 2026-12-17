@@ -629,10 +629,10 @@ export interface MemoryDetail {
   versions: { id: string; t: number; authorKind: string; authorName: string; current: boolean }[];
   votes: { mine: { reason: string; t: number } | null; events: number; uses: number };
   adminReading: { admin: string; since: number; until: number }[];
-  /** How many different people flagged it, for every reader; the Admin's limit that hides a project memory; and, for the project's maintainers only, who flagged it and when (names and times, never a reason). */
+  /** How many different people flagged it, for every reader; the Admin's limit that hides a project memory; and, for the owner of a personal memory and the maintainers of a project one only, who flagged it, when and why (#1586; a member never gets them). */
   flags: number;
   flagsToHide: number;
-  flaggedBy?: { personId: number; person: string; at: number }[];
+  flaggedBy?: { personId: number; person: string; at: number; reason?: string | null }[];
 }
 
 /** One entry of the memory log: who, when and what, never any text. */

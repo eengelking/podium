@@ -89,7 +89,7 @@ a memory the reader may not read answers `404`, as one that does not exist.
 - **Members vote and flag.** A flag goes to the maintainers, with who flagged and how many of the limit. Three different people
   flagging (the Admin limit `flagsToHide`; the same person twice counts once) hides a project memory from members and their
   agents until a maintainer clears the flags. The maintainers are told of each flag, of the hiding and of the clearing; a
-  member sees only a count of what is held. Clearing keeps every flag in the memory log.
+  member sees only a count of what is held. Clearing keeps every flag in the memory log. **A flag keeps the reason it was made with** (#1586, [13.2](13-02-the-memory.md)): the owner of a personal memory reads it on the memory's page, and the maintainers of a project memory read it there and, cut at 160 characters, in the list of flagged memories. An Admin who is a member of the project reads it as a maintainer (logged, no notice). A member, and a person who can only open the memory, sees the count and never who or why. The reason is stored with the flag, so it goes when the flags are cleared, and it is never in the memory log, a notice or any log line.
 - **A member can ask to maintain a project,** whether or not it has maintainers. Asking changes nobody's role: only an Admin
   appoints. Every Admin is told, with a link to appoint, and so are the maintainers when there are any, without one. An ask
   made with no maintainer ends when any maintainer is appointed, and one made with maintainers ends when that person is
@@ -135,6 +135,7 @@ A sender holds at most 20 open offers, and a recipient can block a sender. The t
   to the project's maintainers, in the notice (console and `podium-reporter`, never the model) and in the project's memory log; and to the Admin who searched, in the Admin log.
   Another Admin, another member of the project and the record every Admin reads see that a search was made and not what for. An Admin who is a member acts as a maintainer: no
   notice, the same lines. The words are at most 100 characters, with no control character, and are refused when they look like a secret (the check of [13.2](13-02-the-memory.md)), because the maintainers are shown them.
+- **An Admin who opens a flagged memory reads why it was flagged, so the read says so** (#1586): the confirmation, the console notice, the `podium-reporter` callout, the line of the Admin log and the one row of the record all carry "including why it was flagged", for the person whose memory it is, or for the project's maintainers when the Admin is not a member. The reason is returned only after that confirmation, and never in a list. An Admin who is a member of the project reads it as a maintainer, with no notice and an Admin log line that says so. A memory that no one flagged keeps today's words. A member of one project is not a member of another: the check is made against the memory's own project.
 - **An Admin who reads a session** that was shown project memory, when not a member of that project, tells its maintainers
   ([13.13](13-13-the-record.md)). So does the admin secret, which is never a member, and so does a read of a session whose owner was
   deleted or that has no owner. What a session was shown is kept in a record of its own ([13.9](13-09-storage-limits-and-retention.md)),

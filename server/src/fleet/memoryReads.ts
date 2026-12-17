@@ -5,7 +5,7 @@
 import type { AdminReads } from './chatAdminReads.js';
 import type { ChatViewer } from './chatTypes.js';
 import { adminWho } from './credentialReplacements.js';
-import { MEMORY_ACT_PREFIX, MEMORY_READ_LIVE, MEMORY_READ_PAST, PERSON_MEMORY_PREFIX, isMemoryAct, memoryActLine, memoryActWords, personMemoryThread, personOfMemoryThread } from './memoryReadWords.js';
+import { MEMORY_ACT_PREFIX, PERSON_MEMORY_PREFIX, WHY_WORDS, isMemoryAct, memoryActLine, memoryActWords, memoryReadWords, personMemoryShowsReason, personMemoryThread, personOfMemoryThread } from './memoryReadWords.js';
 import { PROJECT_READ_PREFIX, parseProjectThread, projectPhrase, readerWho } from './projectReadWords.js';
 import { readSubject } from './chatAdminReads.js';
 import type { ProjectReads } from './projectReads.js';
@@ -68,14 +68,15 @@ export interface MemoryActView {
 export class MemoryReads {
   constructor(private readonly d: MemoryReadDeps) {}
 
-  /** The people a read or an act tells, from who they are now. */
-  async audience(viewer: ChatViewer, target: MemoryOwner): Promise<MemoryAudience> {
+  /** The people a read or an act tells, from who they are now. `withReason` is a read of a flagged memory, which also shows why it was flagged (#1586): its words say so. */
+  async audience(viewer: ChatViewer, target: MemoryOwner, withReason = false): Promise<MemoryAudience> {
+    const why = withReason ? WHY_WORDS : '';
     const { reads, storage } = this.d;
     if (target.kind === 'personal') {
       const own = viewer.personId !== null && viewer.personId === target.owner.id;
       return {
         quiet: own, people: own ? [] : [target.owner], toldIds: own ? [] : [target.owner.id], empty: false, sessions: own ? 0 : reads.sessionsOf(target.owner.id).length,
-        console: `${adminWho(viewer.actor)} ${MEMORY_READ_LIVE}`, reporter: `${adminWho(viewer.actor)} ${MEMORY_READ_LIVE}.`,
+        console: `${adminWho(viewer.actor)} ${memoryReadWords(personMemoryThread(target.owner.id, withReason), true)}`, reporter: `${adminWho(viewer.actor)} ${memoryReadWords(personMemoryThread(target.owner.id, withReason), true)}.`,
       };
     }
     const quiet = viewer.personId !== null && (await storage.projects.memberOf(target.project.id, viewer.personId));
@@ -83,7 +84,7 @@ export class MemoryReads {
     const people = (await Promise.all(told.people.slice(0, 200).map(async (id) => ({ id, name: (await storage.people.getPerson(id))?.name ?? '' })))).filter((p) => p.name !== '');
     return {
       quiet, people, toldIds: told.people, empty: told.empty, sessions: new Set(told.people.flatMap((id) => reads.sessionsOf(id))).size,
-      console: `${adminWho(viewer.actor)} is reading ${target.project.name}’s memories, not being a member`, reporter: `${adminWho(viewer.actor)} is reading ${target.project.name}’s memories, not being a member.`,
+      console: `${adminWho(viewer.actor)} is reading ${target.project.name}’s memories${why}, not being a member`, reporter: `${adminWho(viewer.actor)} is reading ${target.project.name}’s memories${why}, not being a member.`,
     };
   }
 
@@ -91,13 +92,14 @@ export class MemoryReads {
    * An Admin reads a person's own memories (the list, or one of them). Recorded first, so a read that cannot be recorded is not made: this rejects. A read of the Admin's own tells no one. `ping` keeps an open read live.
    * Writes the Admin log line once for each reading session. Returns how many live sessions of the person show it now.
    */
-  async readPersonal(viewer: ChatViewer, owner: { id: number; name: string }, what: 'list' | 'memory' | 'request', ping = false): Promise<number> {
+  async readPersonal(viewer: ChatViewer, owner: { id: number; name: string }, what: 'list' | 'memory' | 'request' | 'flagged-memory', ping = false): Promise<number> {
     if (!viewer.admin || viewer.personId === null || viewer.personId === owner.id) return 0;
-    const thread = personMemoryThread(owner.id);
-    const subject = readSubject('pmem', thread, MEMORY_READ_LIVE, { names: [owner.name], ids: [owner.id] });
+    // A flagged memory opened with the reason it was flagged for is a thread of its own (#1586): the words, the notice and the record say so, and the record holds one row for it.
+    const thread = personMemoryThread(owner.id, what === 'flagged-memory');
+    const subject = readSubject('pmem', thread, memoryReadWords(thread, true), { names: [owner.name], ids: [owner.id] });
     const got = await this.d.reads.noteProject(viewer, subject, ping);
     if (got.changed) this.d.changed();
-    if (got.started && !ping) await this.d.log('memory_read', `${viewer.actor} ${what === 'list' ? `read ${owner.name}’s memory list` : what === 'request' ? `opened a request of ${owner.name}’s` : `opened a memory of ${owner.name}’s`}`, viewer.actor);
+    if (got.started && !ping) await this.d.log('memory_read', `${viewer.actor} ${what === 'list' ? `read ${owner.name}’s memory list` : what === 'request' ? `opened a request of ${owner.name}’s` : `opened a memory of ${owner.name}’s${what === 'flagged-memory' ? WHY_WORDS : ''}`}`, viewer.actor);
     return this.d.reads.sessionsOf(owner.id).length;
   }
 
@@ -125,7 +127,7 @@ export class MemoryReads {
     const got = await this.d.reads.memoryReadsOf(personId);
     const view = (r: (typeof got.live)[number], live: boolean): MemoryReadView[] => (personOfMemoryThread(r.thread) === null ? [] : [{
       admin: r.admin, startedAt: r.startedAt, until: r.lastSeenAt + this.d.reads.liveMs, endedAt: r.lastSeenAt, severity: live ? 'critical' : 'info', thread: r.thread,
-      text: `${adminWho(r.admin)} ${live ? MEMORY_READ_LIVE : MEMORY_READ_PAST}.`,
+      text: `${adminWho(r.admin)} ${memoryReadWords(r.thread, live)}.`,
     }]);
     return { live: got.live.flatMap((r) => view(r, true)), ended: got.ended.flatMap((r) => view(r, false)) };
   }
@@ -161,7 +163,7 @@ export class MemoryReads {
       const id = personOfMemoryThread(r.thread);
       if (id === null || r.kind !== 'read') continue;
       const name = await nameOf(id);
-      out.push({ what: 'read', scope: 'person', aboutId: id, about: name, admin: r.admin, at: r.startedAt, endedAt: r.lastSeenAt, text: `${adminWho(r.admin)} read ${name}’s memories`, told: [name], toldMore: 0 });
+      out.push({ what: 'read', scope: 'person', aboutId: id, about: name, admin: r.admin, at: r.startedAt, endedAt: r.lastSeenAt, text: `${adminWho(r.admin)} read ${name}’s memories${personMemoryShowsReason(r.thread) ? WHY_WORDS : ''}`, told: [name], toldMore: 0 });
     }
     const projects = new Map<number, string | null>();
     const maintainers = new Map<number, { names: string[]; more: number }>();

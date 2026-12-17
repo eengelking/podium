@@ -674,3 +674,93 @@ describe('a delete told to a long audience, and the lines of the record (#1403)'
     expect(rows).toEqual([expect.objectContaining({ scope: 'person', reason: 'a maintainer, not being a member' })]);
   });
 });
+
+describe("a flagged memory's reason (#1586)", () => {
+  it("records a member Admin's list as a plain read of the memories when no listed row is flagged, and as one that includes why when one is", async () => {
+    const w = await setup();
+    const lines = async () => (await w.logged()).filter((l) => l[0] === 'project_memory_read').map((l) => l[1]);
+    const plain = await w.admin.rita.get(`${A}/projects/${w.shop.id}/memories`);
+    expect(plain.body.rows.some((r: object) => 'flaggedBy' in r)).toBe(false);
+    expect(await lines()).toEqual(['Rita read shop’s memories, as a maintainer']);
+    await w.storage.brain.flag(w.shared.id, w.ed.person.id, NOW + 10, undefined, 'out of date');
+    const flagged = await w.admin.rita.get(`${A}/projects/${w.shop.id}/memories`);
+    expect(flagged.body.rows.find((r: { id: string }) => r.id === w.shared.id).flaggedBy).toHaveLength(1);
+    expect(await lines()).toContainEqual('Rita read shop’s memories, including why one was flagged, as a maintainer');
+  });
+
+  const WHY_ED = 'PRIVATE-REASON-WORDS: the staging notes are out of date';
+  const WHY_MARA = 'PRIVATE-REASON-WORDS: it still names the old cluster';
+  const WORDS = ', including why one was flagged';
+  const flagged = async () => {
+    const w = await setup();
+    await w.storage.brain.flag(w.secret.id, w.ed.person.id, NOW + 10, undefined, WHY_ED);
+    await w.storage.brain.flag(w.shared.id, w.ed.person.id, NOW + 11, undefined, WHY_ED);
+    await w.storage.brain.flag(w.shared.id, w.kim.person.id, NOW + 12, undefined, WHY_MARA);
+    return w;
+  };
+
+  it("asks, tells the person and writes one record line in words that say the reason is part of the read, before it returns the reason of a person's memory", async () => {
+    const w = await flagged();
+    const own = `${A}/memories/${w.secret.id}`;
+    const ask = await w.admin.dana.get(own);
+    expect(ask.status).toBe(409);
+    expect(ask.body).toMatchObject({ code: 'confirm', confirm: { flagReason: true, console: `Dana (an Admin) is reading your memories${WORDS}.` } });
+    expect(ask.body.error).toContain('including why it was flagged');
+    expect(JSON.stringify(ask.body)).not.toContain('PRIVATE-REASON-WORDS');
+    const opened = await w.admin.dana.get(`${own}?confirm=1`);
+    expect(opened.body.flaggedBy).toEqual([{ personId: w.ed.person.id, person: 'Ed', at: NOW + 10, reason: WHY_ED }]);
+    expect((await feed(w, 'ed')).live).toEqual([expect.objectContaining({ admin: 'Dana', text: `Dana (an Admin) is reading your memories${WORDS}.` })]);
+    expect(await w.sessionOf('Ed', w.ed.token, 'sess-ed')).toContain(`Dana (an Admin) is reading your memories${WORDS}.`);
+    // One line in the Admin log and one row in the record, with the words and never the reason.
+    expect((await w.logged()).filter((l) => l[0] === 'memory_read')).toEqual([['memory_read', `Dana opened a memory of Ed’s${WORDS}`]]);
+    const rows = (await w.admin.rita.get(`${A}/record?show=reads`)).body.rows as { scope: string; text: string; told: string[] }[];
+    expect(rows).toEqual([expect.objectContaining({ scope: 'person', text: `Dana (an Admin) read Ed’s memories${WORDS}`, told: ['Ed'] })]);
+    // The admin secret names no Admin to tell, so it is refused, and a memory nobody flagged keeps today's words and answers no reason.
+    expect((await w.admin.secret.get(`${own}?confirm=1`)).body).toMatchObject({ code: 'admin-read-needs-notice' });
+    const plain = await w.admin.dana.get(`${A}/memories/${w.global.id}`);
+    expect(plain.body.confirm).not.toHaveProperty('flagReason');
+    expect(plain.body.confirm.console).toBe('Dana (an Admin) is reading your memories.');
+    expect((await w.admin.dana.get(`${A}/memories/${w.global.id}?confirm=1`)).body).not.toHaveProperty('flaggedBy');
+    expect(JSON.stringify([await w.logged(), rows])).not.toContain('PRIVATE-REASON-WORDS');
+  });
+
+  it("tells the maintainers when an Admin who is not a member opens a flagged project memory, and tells no one when the Admin is a member, who reads it as a maintainer", async () => {
+    const w = await flagged();
+    const shared = `${A}/memories/${w.shared.id}`;
+    const ask = await w.admin.dana.get(shared);
+    expect(ask.body).toMatchObject({ code: 'confirm', confirm: { flagReason: true, who: { names: expect.arrayContaining(['Kim']) } } });
+    expect(ask.body.confirm.console).toBe(`Dana (an Admin) is reading shop’s memories${WORDS}, not being a member.`);
+    const read = await w.admin.dana.get(`${shared}?confirm=1`);
+    expect(read.body.flaggedBy).toEqual([
+      { personId: w.ed.person.id, person: 'Ed', at: NOW + 11, reason: WHY_ED }, { personId: w.kim.person.id, person: 'Kim', at: NOW + 12, reason: WHY_MARA },
+    ]);
+    expect((await w.fleet.projectReads.readsOf(w.kim.person.id)).live).toEqual([expect.objectContaining({ admin: 'Dana', text: `Dana (an Admin, not a member) is reading shop’s memories${WORDS}.` })]);
+    expect((await w.fleet.projectReads.readsOf(w.ed.person.id)).live).toEqual([]);
+    expect((await w.logged()).filter((l) => l[0] === 'project_memory_read').map((l) => l[1])).toEqual([`Dana read shop’s memories${WORDS}, not being a member`]);
+    const rows = (await w.admin.rita.get(`${A}/record?show=reads`)).body.rows as { scope: string; text: string }[];
+    expect(rows.map((r) => r.text)).toEqual([expect.stringContaining(`is reading shop’s memories${WORDS}`.replace('is reading', 'read'))]);
+    // A member Admin reads as a maintainer: no confirmation, the reason, a log line and no one told.
+    const member = await w.admin.rita.get(shared);
+    expect(member.status).toBe(200);
+    expect(member.body.flaggedBy).toHaveLength(2);
+    expect((await w.fleet.projectReads.readsOf(w.kim.person.id)).live).toHaveLength(1);
+    expect((await w.logged()).filter((l) => l[0] === 'project_memory_read').map((l) => l[1])).toContainEqual(`Rita read shop’s memories${WORDS}, as a maintainer`);
+    // The list of a project's memories carries no reason for an Admin who is not a member, and the tip's cut reason for one who is (a member read: no notice, and the Admin log has no reason).
+    expect(JSON.stringify((await w.admin.dana.get(`${A}/projects/${w.shop.id}/memories?confirm=1`)).body)).not.toContain('PRIVATE-REASON-WORDS');
+    // Two flags leave it listed for a member (three hide it), and a long reason is cut for the tip.
+    const long = `PRIVATE-REASON-WORDS ${'x'.repeat(200)}`;
+    const tip = await w.storage.brain.createMemory({ kind: 'project', projectId: w.shop.id, content: text('tip memory', 'project'), author: AGENT }, NOW + 5);
+    await w.storage.brain.flag(tip.id, w.eve.person.id, NOW + 13, undefined, long);
+    await w.storage.brain.flag(tip.id, w.kim.person.id, NOW + 14);
+    const list = (await w.admin.rita.get(`${A}/projects/${w.shop.id}/memories`)).body;
+    const row = list.rows.find((r: { id: string }) => r.id === tip.id);
+    expect(row.flaggedBy).toEqual([
+      { personId: w.eve.person.id, person: 'Eve', at: NOW + 13, reason: `${long.slice(0, 160)}…` }, { personId: w.kim.person.id, person: 'Kim', at: NOW + 14, reason: null },
+    ]);
+    expect(list.rows.filter((r: { id: string }) => r.id !== tip.id && r.id !== w.shared.id).every((r: object) => !('flaggedBy' in r))).toBe(true);
+    expect(JSON.stringify((await w.admin.dana.get(`${A}/projects/${w.shop.id}/memories?confirm=1`)).body)).not.toContain('PRIVATE-REASON-WORDS');
+    // Only the non-member Admin's reads tell anyone: the member's list read told no one.
+    expect((await w.fleet.projectReads.readsOf(w.kim.person.id)).live.every((r) => r.admin === 'Dana')).toBe(true);
+    expect(JSON.stringify(await w.logged())).not.toContain('PRIVATE-REASON-WORDS');
+  });
+});

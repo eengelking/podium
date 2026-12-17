@@ -90,9 +90,9 @@ export function mountBrainConsoleRoutes(browser: Router, d: PeerDeps, h: Browser
   };
 
   /** An Admin who is a member of a project reads its memories as a maintainer: the Admin log says it, and no one is told. A read that cannot be recorded is not made. */
-  const logged = async (who: Me, projectIds: Iterable<number>): Promise<void> => {
+  const logged = async (who: Me, projectIds: Iterable<number>, withReason = false): Promise<void> => {
     if (!who.viewer.admin) return;
-    for (const projectId of new Set(projectIds)) await fleet.projectReads.note(who.viewer, projectId, { kind: 'memories' });
+    for (const projectId of new Set(projectIds)) await fleet.projectReads.note(who.viewer, projectId, withReason ? { kind: 'flag-reason' } : { kind: 'memories' });
   };
 
   const notMember = (): Refused => new Refused(403, 'not-a-member', NOT_A_MEMBER_WORDS);
@@ -296,8 +296,11 @@ export function mountBrainConsoleRoutes(browser: Router, d: PeerDeps, h: Browser
     if (!who) return;
     await attempt(res, async () => {
     const header = await reachable(who, id(req));
-    if (header.kind === 'project') await logged(who, header.projectId === null ? [] : [header.projectId]);
     const brain = fleet.brainFor({ personId: who.id });
+    // Who flagged it, and why, is the owner's to read on a personal memory and the maintainers' on a project one, an Admin who is a member of the project included (acting as a maintainer, logged and told to no one). A member sees only the count (#1586, SPEC 13.11).
+    const flaggers = await brain.flaggers(header.id);
+    const seesReasons = flaggers.length > 0 && (header.kind === 'personal' ? header.ownerId === who.id : header.projectId !== null && ((who.reader.maintainerOf ?? []).includes(header.projectId) || (who.viewer.admin && who.reader.memberOf.includes(header.projectId))));
+    if (header.kind === 'project') await logged(who, header.projectId === null ? [] : [header.projectId], seesReasons);
     const view = await brain.memoryView(header.id);
     if (!view?.current) throw new BrainError('not-found', 'No such memory');
     const c = view.current.content;
@@ -308,7 +311,9 @@ export function mountBrainConsoleRoutes(browser: Router, d: PeerDeps, h: Browser
     const history = await brain.weightHistory(header.id);
     const vote = await brain.voteOf(header.id, who.id);
     // The Admins reading this project's memories now, for the red notice a maintainer is owed (#1433): an Admin who is not a member reads through Admin > Memories, and the notice follows that read.
-    const reading = header.kind === 'project' && header.projectId !== null ? ((await fleet.chat.adminReads.liveFor([projectThread(header.projectId, { kind: 'memories' })])).get(projectThread(header.projectId, { kind: 'memories' })) ?? []) : [];
+    const readThreads = header.kind === 'project' && header.projectId !== null ? [projectThread(header.projectId, { kind: 'memories' }), projectThread(header.projectId, { kind: 'flag-reason' })] : [];
+    const live = await fleet.chat.adminReads.liveFor(readThreads);
+    const reading = readThreads.flatMap((t) => live.get(t) ?? []);
     const project = header.projectId === null ? null : { id: header.projectId, name: (await projects.get(header.projectId))?.name ?? '' };
     // The pin that holds it, for the Source panel (#1515): who pinned it and when, to a reader of its conversation only (#1647).
     const reads = new Set(view.sourceThread === null ? [] : await fleet.chat.readableThreads(who.id));
@@ -331,10 +336,10 @@ export function mountBrainConsoleRoutes(browser: Router, d: PeerDeps, h: Browser
       versions: versions.map((v) => ({ id: v.id, t: v.t, authorKind: v.authorKind, authorName: v.authorName, current: v.id === view.versionId })),
       votes: { mine: vote ? { reason: vote.reason, t: vote.t } : null, events: history.events.length, uses: history.days.reduce((n, day) => n + day.n, 0) },
       adminReading: reading,
-      // How many different people flagged it (a count, for every reader), who and when for the project's maintainers only (names and times, never a reason), and how many flags hide a project memory (the Admin's limit).
-      flags: await brain.flaggerCount(header.id),
+      // How many different people flagged it (a count, for every reader), who, when and why for the owner of a personal memory and the maintainers of a project one (#1586), and how many flags hide a project memory (the Admin's limit).
+      flags: flaggers.length,
       flagsToHide: (await brain.brainLimits()).flagsToHide,
-      ...(header.kind === 'project' && header.projectId !== null && (who.reader.maintainerOf ?? []).includes(header.projectId) ? { flaggedBy: (await brain.flaggers(header.id)).map((x) => ({ personId: x.personId, person: x.personName, at: x.t })) } : {}),
+      ...(seesReasons ? { flaggedBy: flaggers.map((x) => ({ personId: x.personId, person: x.personName, at: x.t, reason: x.reason })) } : {}),
     });
     });
   }));

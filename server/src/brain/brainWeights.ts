@@ -82,9 +82,9 @@ export class BrainWeights {
    * A flag (`podium_brain_flag`, and the console's). The memory is returned still, marked `flagged`, until as many different people as the Admin's limit have flagged a project memory, which hides it from members and
    * agents until a maintainer clears the flags (#1404). The same person flagging again counts once. A flag on a project memory is in the project's memory log with who made it, and the routes tell its maintainers.
    */
-  async flag(who: Toucher & { personId: number }, reader: BrainReader, memoryId: string): Promise<FlagResult> {
+  async flag(who: Toucher & { personId: number }, reader: BrainReader, memoryId: string, reason?: string): Promise<FlagResult> {
     await this.readable(reader, memoryId);
-    const out = await this.brainFor(who).flag(memoryId, who.personId, this.now());
+    const out = await this.brainFor(who).flag(memoryId, who.personId, this.now(), undefined, reason);
     if (out.memory.kind === 'project') this.logger.info('brain.project_memory_flagged', 'podium: a project memory was flagged: its maintainers read it in the project log', { project_id: out.memory.projectId, memory_id: out.memory.id, flaggers: out.flaggers });
     return out;
   }

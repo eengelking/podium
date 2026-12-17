@@ -35,6 +35,10 @@ interface Opts {
   counted?: number;
   /** Who a person's list says is told; none for an Admin's own list. */
   told?: { names: string[]; more: number };
+  /** Why a flagged memory was flagged, as a page the Admin may read answers it (#1586). */
+  flaggedBy?: { personId: number; person: string; at: number; reason: string | null }[];
+  /** What a project list row carries beyond the usual (a member Admin's flagged row, #1586). */
+  listRow?: Partial<ListedMemory>;
 }
 function server(o: Opts = {}) {
   const calls: string[] = [];
@@ -66,6 +70,7 @@ function server(o: Opts = {}) {
         memory: { id: url.slice(-2), kind: url.endsWith("p1") ? "project" : "personal", person: { id: 7, name: "Sam" }, project: { id: 3, name: "podium" }, type: "feedback", state: "active", name: "feedback_api", description: "Say what to do", body: "First line.\n\nSecond paragraph.", tags: ["api"], createdAt: NOW - 9e8, updatedAt: NOW - 1e8, checkedAt: null, writtenByName: "Sam", resources: [{ id: "r1", name: "notes.md", description: "Notes", content: "resource text" }], references: [], ...(o.member ? { weight: 4.25, lastUsed: NOW } : {}), ...o.memory },
         versions: [{ id: "v2", t: NOW - 1e8, authorKind: "person", authorName: "Sam", current: true }, { id: "v1", t: NOW - 9e8, authorKind: "agent", authorName: null, current: false }],
         told: o.member ? { names: [], more: 0 } : { names: ["Sam"], more: 0 },
+        ...(o.flaggedBy ? { flaggedBy: o.flaggedBy } : {}),
       };
     }
     if (url === "/brain/memories/gone") return { ok: true, memory: { id: "gone", kind: "personal", state: "deleted", deletedAt: NOW, deletedByName: "Dana", reason: "a key leaked", code: "secret" } };
@@ -86,7 +91,7 @@ function server(o: Opts = {}) {
     }
     if (url === "/brain/projects/3/memories") {
       need(path, o.member);
-      return { ok: true, project: { id: 3, name: "podium" }, total: 1, page: 1, pageSize: 25, sort: "changed", member: o.member ?? false, rows: [{ ...row("p1"), project: undefined, writtenByName: "Sam", ...(o.member ? { weight: 4.25, lastUsed: NOW } : {}) }], told: o.told ?? (o.member ? { names: [], more: 0 } : { names: ["Ed", "Kim"], more: 0 }) };
+      return { ok: true, project: { id: 3, name: "podium" }, total: 1, page: 1, pageSize: 25, sort: "changed", member: o.member ?? false, rows: [{ ...row("p1"), project: undefined, writtenByName: "Sam", ...o.listRow, ...(o.member ? { weight: 4.25, lastUsed: NOW } : {}) }], told: o.told ?? (o.member ? { names: [], more: 0 } : { names: ["Ed", "Kim"], more: 0 }) };
     }
     if (url === "/brain/projects/3/log") {
       need(path, o.member);
@@ -985,5 +990,115 @@ describe("Memory settings", () => {
     fireEvent.click(await screen.findByTestId("brain-switch"));
     fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Turn on" }));
     await waitFor(() => expect(onLocked).toHaveBeenCalled());
+  });
+});
+
+describe("why a memory was flagged (#1586)", () => {
+  const WHY = [
+    { personId: 8, person: "Lee Tran", at: NOW - 9e7, reason: "wrong" },
+    { personId: 9, person: "Mara Quist", at: NOW - 8e7, reason: "<b>The key moved to pnpm-lock.yaml.</b>" },
+    { personId: 6, person: "Ines Duarte", at: NOW - 7e7, reason: null },
+    { personId: 5, person: "Kai Moreno", at: NOW - 6e7, reason: "unsafe" },
+  ];
+  const mountProject = (s: ReturnType<typeof server>) => render(<ProjectMemoriesPage api={s.api} project={{ id: 3, name: "podium" }} start="memories" onBack={vi.fn()} onLocked={noop} />);
+
+  it("says in the confirmation of a flagged project memory that the reason is part of the read, and in the red line too", async () => {
+    const s = server({ confirm: confirmBody({ who: { names: ["Ed", "Kim"], more: 0 }, flagReason: true }), flaggedBy: WHY });
+    mountProject(s);
+    await yes();
+    fireEvent.click(await screen.findByTestId("memory-open-p1"));
+    const dialog = await screen.findByRole("alertdialog", { name: "Open this memory?" });
+    expect(within(dialog).getByText(/Ed and Kim are told that you opened this memory, including why it was flagged\./)).toBeInTheDocument();
+    await yes();
+    expect(await screen.findByTestId("read-banner")).toHaveTextContent("Reading “feedback_api” in podium as an Admin who is not a member, including why it was flagged. You cannot add or edit.");
+  });
+
+  it("draws the Why it was flagged section: each flagger and time, the reason as text, No reason given. muted, and Unsafe for a vote", async () => {
+    const s = server({ confirm: confirmBody({ who: { names: ["Ed", "Kim"], more: 0 }, flagReason: true }), flaggedBy: WHY });
+    mountProject(s);
+    await yes();
+    fireEvent.click(await screen.findByTestId("memory-open-p1"));
+    await yes();
+    const section = await screen.findByRole("region", { name: "Why it was flagged" });
+    expect(within(section).getByText("Maintainers and Admins who read this memory see it. Members see only the count. You cannot clear a flag.")).toBeInTheDocument();
+    const rows = within(section).getAllByRole("listitem");
+    expect(rows).toHaveLength(4);
+    expect(rows[0]).toHaveTextContent(/^Lee Tran[A-Z][a-z]{2} \d+, \d+:\d\d [AP]MWrong$/);
+    // A text from an agent is a text node, never markup.
+    expect(rows[1]).toHaveTextContent("<b>The key moved to pnpm-lock.yaml.</b>");
+    expect(rows[1].querySelector("p b")).toBeNull();
+    expect(within(rows[2]).getByText("No reason given.")).toHaveClass("hint");
+    expect(rows[3]).toHaveTextContent(/Kai Moreno.*Unsafe$/);
+    expect(within(section).queryByRole("button")).toBeNull();
+  });
+
+  it("draws no section for a memory nobody flagged, and keeps today's confirmation words", async () => {
+    const s = server();
+    mountProject(s);
+    await yes();
+    fireEvent.click(await screen.findByTestId("memory-open-p1"));
+    const dialog = await screen.findByRole("alertdialog", { name: "Open this memory?" });
+    expect(dialog).not.toHaveTextContent("including why it was flagged");
+    await yes();
+    await screen.findByTestId("memory-body");
+    expect(screen.queryByRole("region", { name: "Why it was flagged" })).toBeNull();
+    expect(screen.getByTestId("read-banner")).toHaveTextContent("Reading podium's memories as an Admin who is not a member.");
+  });
+
+  it("reads as a maintainer when the Admin is a member: no question, no red line, and the section says it is logged and nobody is told", async () => {
+    const s = server({ member: true, flaggedBy: WHY });
+    mountProject(s);
+    fireEvent.click(await screen.findByTestId("memory-open-p1"));
+    const section = await screen.findByRole("region", { name: "Why it was flagged" });
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.queryByTestId("read-banner")).toBeNull();
+    expect(within(section).getByText("You read this as a maintainer. It is logged, and nobody is told. Clearing the flag keeps each one in the project's log.")).toBeInTheDocument();
+    expect(within(section).getAllByRole("listitem")).toHaveLength(4);
+  });
+
+  it("names the owner in the confirmation of a flagged personal memory", async () => {
+    const s = server({ confirm: confirmBody({ flagReason: true }), flaggedBy: [WHY[1]!] });
+    render(<PeopleMemoriesTab api={s.api} onLocked={noop} />);
+    await readSam();
+    fireEvent.click(screen.getByTestId("memory-open-m1"));
+    const dialog = await screen.findByRole("alertdialog", { name: "Open this memory?" });
+    expect(dialog).toHaveTextContent("Sam is told that you opened it, including why it was flagged. The Admin log records it, never the text.");
+    await yes();
+    expect(await screen.findByTestId("read-banner")).toHaveTextContent("Reading Sam's memories as an Admin, including why it was flagged.");
+    expect(within(await screen.findByRole("region", { name: "Why it was flagged" })).getByText("Only the owner reads this. An Admin who opens the memory reads it too, and the owner is told. You cannot clear a flag.")).toBeInTheDocument();
+  });
+
+  it("keeps the three dots of a reason the server already cut for the tip (#1586)", async () => {
+    const cut = `${"x".repeat(160)}…`;
+    const s = server({ member: true, listRow: { state: "flagged", flaggedBy: [{ personId: 8, person: "Lee Tran", at: NOW, reason: cut }] } });
+    render(<ProjectMemoriesPage api={s.api} project={{ id: 3, name: "podium" }} start="memories" onBack={vi.fn()} onLocked={noop} />);
+    const t = await screen.findByRole("table", { name: "Memories of podium" });
+    const text = within(t).getByRole("tooltip", { hidden: true }).textContent ?? "";
+    expect(text).toContain(`: ${cut} `);
+    expect(text).not.toContain("…… ");
+    expect(text).not.toContain(`${"x".repeat(160)}. `);
+  });
+
+  it("gives a member Admin's Flagged badge the cut reason in a tip, and a non-member Admin the plain badge", async () => {
+    const long = "x".repeat(200);
+    const flagged = { state: "flagged" as const, flaggedBy: [{ personId: 8, person: "Lee Tran", at: NOW, reason: long }, { personId: 9, person: "Mara Quist", at: NOW, reason: null }] };
+    const s = server({ member: true, listRow: flagged });
+    mountProject(s);
+    const t = await screen.findByRole("table", { name: "Memories of podium" });
+    const tip = within(t).getByText("2 Flagged");
+    expect(tip.closest(".tip")).toHaveClass("tt");
+    const box = within(t).getByRole("tooltip", { hidden: true });
+    expect(box.textContent).toMatch(/Lee Tran, [A-Z][a-z]{2} \d+, \d+:\d\d [AP]M: x{160}…/);
+    expect(box).not.toHaveTextContent("x".repeat(161));
+    expect(box).toHaveTextContent("Mara Quist");
+    expect(box).toHaveTextContent("No reason given.");
+    expect(box).toHaveTextContent("Open the memory for the full reason.");
+    cleanup();
+    const plain = server({ listRow: { state: "flagged" } });
+    mountProject(plain);
+    await yes();
+    const t2 = await screen.findByRole("table", { name: "Memories of podium" });
+    expect(within(t2).getByText("Flagged")).toBeInTheDocument();
+    expect(within(t2).queryByRole("tooltip", { hidden: true })).toBeNull();
   });
 });

@@ -9,7 +9,7 @@ import { jsonBody } from '../jsonBody.js';
 import { refuser } from './routeGate.js';
 import { NO_PERSON_WORDS, type BrainGrant, type BrainRefusal } from '../brain/switches.js';
 import type { BrowserHelpers, PeerDeps } from './peerRoutes.js';
-import { BrainError, type BrainReader, type BrainType, type LogEntry } from '../storage/brainRows.js';
+import { BrainError, FLAG_REASON_MAX, type BrainReader, type BrainType, type LogEntry } from '../storage/brainRows.js';
 import type { Paged } from '../storage/rows.js';
 import { IndexingError } from '../brain/brainSearch.js';
 import { AGENT_REASONS, PERSON_REASONS, type AgentReason } from '../brain/brainWeights.js';
@@ -37,9 +37,6 @@ import type { ProjectWhat } from './projectReadWords.js';
 import { recordAlertWords } from './accessNotices.js';
 
 const BRAIN_TYPE_NAMES = ['user', 'feedback', 'project', 'reference'] as const;
-
-/** The longest reason a flag carries. */
-const FLAG_REASON_MAX = 500;
 
 /** The shared words of a refusal that is not one of the brain's own codes. */
 const NOT_FOUND = { ok: false, error: 'No such session.', code: 'not-found' } as const;
@@ -211,7 +208,7 @@ export function mountBrainRoutes(router: Router, d: PeerDeps): void {
     if (!who) return;
     const memoryId = memoryOf(req, res);
     if (memoryId === null) return;
-    // The reason (SPEC 13.7 and 13.2) is checked as a delete's is: text, at most FLAG_REASON_MAX characters, and no secret, naming the pattern and never the text. It is not stored or logged (see the PR).
+    // The reason (SPEC 13.7 and 13.2) is checked as a delete's is: text, at most FLAG_REASON_MAX characters, and no secret, naming the pattern and never the text. A reason that passes is kept with the flag (#1586) for the memory's owner and maintainers, and is never logged.
     const reason = ((req.body ?? {}) as Record<string, unknown>).reason;
     if (reason !== undefined && (typeof reason !== 'string' || reason.length > FLAG_REASON_MAX)) return refuse(req, res, 400, `reason is text of at most ${FLAG_REASON_MAX} characters`, { code: 'invalid' });
     const found = typeof reason === 'string' ? secretPatternNames(reason) : [];
@@ -219,7 +216,7 @@ export function mountBrainRoutes(router: Router, d: PeerDeps): void {
     if (!mayFlag(req, res, who)) return;
     const session = String(req.params.id);
     try {
-      const out = await fleet.brainWeights.flag({ personId: who.personId, sessionId: session, agent: { id: session, name: 'session' } }, who, memoryId);
+      const out = await fleet.brainWeights.flag({ personId: who.personId, sessionId: session, agent: { id: session, name: 'session' } }, who, memoryId, typeof reason === 'string' ? reason : undefined);
       const a = agentActorOf(d, res, who, session);
       if (a) await requests.flagged(a, memoryId, out);
       res.set('Cache-Control', 'no-store').json({ ok: true, state: out.memory.state });

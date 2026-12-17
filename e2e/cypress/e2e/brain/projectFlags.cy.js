@@ -120,18 +120,63 @@ describe('project maintainers, asks and flags', () => {
     notice('Sam flagged a memory in shop.').should('contain.text', 'deploy_notes. 1 of 3 flags. It is still visible.');
   });
 
-  it('shows a maintainer who flagged a memory and when on hover, and a member only how many', () => {
+  it('shows a maintainer who flagged a memory, when and why on hover and in the Why it was flagged section, and a member only how many', () => {
     otherCall(w, 'Kim', 'POST', `/memories/${ID.deploy}/flag`, { reason: 'wrong' }).its('status').should('eq', 200);
     as(w, 'Alex');
     open(memoryPage(ID.deploy));
     cy.tid('flag-badge').should('contain.text', '2 Flagged');
     cy.tid('flag-badge').find('.tip').trigger('mouseover');
-    cy.tid('flag-badge').find('[role=tooltip]').should('be.visible').and('contain.text', 'Flagged by 2 people.').and('contain.text', 'Sam, ').and('contain.text', 'Kim, ').and('not.contain.text', 'Outdated');
+    cy.tid('flag-badge').find('[role=tooltip]').should('be.visible').and('contain.text', 'Flagged by 2 people.').and('contain.text', 'Sam, ').and('contain.text', 'Kim, ').and('contain.text', 'Open the memory for the full reason.');
     cy.contains('.hint', "The people who flagged it are in the flag count's tip and the Project log.").should('exist');
+    // The section holds a row for each flag with who and why (#1586), and no control to change one. The words of a reason are the component tests': the console's flag route keeps none yet.
+    cy.get('section[aria-labelledby="sec-why"]').should('contain.text', 'Maintainers read this. Members see only the count.').within(() => {
+      cy.get('li').should('have.length', 2);
+      cy.contains('li', 'Sam').find('p').should('exist');
+      cy.contains('li', 'Kim').find('p').should('exist');
+      cy.get('button').should('not.exist');
+    });
     as(w, 'Lee');
     open(memoryPage(ID.deploy));
     cy.tid('flag-badge').should('have.text', '2 Flagged');
     cy.tid('flag-badge').find('[role=tooltip]').should('not.exist');
+    cy.contains('h2', 'Why it was flagged').should('not.exist');
+  });
+
+  it('draws the Why it was flagged section with no accessibility violations and no sideways scroll at 1440 px and 400 px, a long reason wrapping in its row (#1586)', () => {
+    for (const wd of [1440, 400]) {
+      cy.atWidth(wd);
+      as(w, 'Alex');
+      open(memoryPage(ID.deploy));
+      cy.get('section[aria-labelledby="sec-why"]').should('be.visible');
+      // A reason of 499 characters wraps in its row: the row grows and nothing inside it scrolls.
+      cy.get('section[aria-labelledby="sec-why"] li p').first().invoke('text', `${'wrap-me '.repeat(62)}end`);
+      cy.checkA11y();
+      cy.document().then((doc) => expect(doc.documentElement.scrollWidth, `no sideways scroll at ${wd}`).to.be.at.most(wd));
+    }
+  });
+
+  it('asks an Admin who is not a member before opening a flagged memory, says the reason is part of the read, and shows it after the yes (#1586)', () => {
+    as(w, 'Dana');
+    open('#/admin');
+    cy.get('nav[aria-label="Admin sections"]', { timeout: 15000 });
+    cy.adminPage('Memory projects');
+    cy.get('button[aria-label="Manage shop"]').click();
+    cy.tid('project-open-memories').click();
+    cy.tid('read-confirm-yes').click();
+    cy.get('table[aria-label="Memories of shop"]').should('contain.text', 'deploy_notes');
+    // A member's tip is not here: a reason in the list would be read before anyone is told.
+    cy.get('table[aria-label="Memories of shop"] [role=tooltip]').should('not.exist');
+    cy.tid(`memory-open-${ID.deploy}`).click();
+    cy.get('[role=alertdialog]').should('contain.text', 'including why it was flagged');
+    cy.tid('read-confirm-see').should('contain.text', 'including why one was flagged');
+    cy.tid('read-confirm-yes').click();
+    cy.tid('read-banner').should('contain.text', 'Reading “deploy_notes” in shop as an Admin who is not a member, including why it was flagged. You cannot add or edit.');
+    cy.get('section[aria-labelledby="sec-why"]').should('contain.text', 'Maintainers and Admins who read this memory see it. Members see only the count. You cannot clear a flag.').within(() => {
+      cy.get('li').should('have.length', 2);
+      cy.contains('li', 'Sam').find('p').should('exist');
+      cy.contains('li', 'Kim').find('p').should('exist');
+      cy.get('button').should('not.exist');
+    });
   });
 
   it('hides the memory from members at the limit, tells the maintainer, says how many are held and gives it back on Clear flags', () => {

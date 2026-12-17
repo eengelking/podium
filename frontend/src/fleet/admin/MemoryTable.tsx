@@ -100,7 +100,7 @@ export function MemoryTable(props: {
                   {m.type}
                 </td>
                 <td className="mm-c" data-l="State">
-                  <StateBadge state={m.state as "active" | "flagged" | "trashed"} />
+                  <StateBadge state={m.state as "active" | "flagged" | "trashed"} flaggers={kind === "project" && member && m.flaggedBy ? m.flaggedBy.length : undefined} flaggedBy={kind === "project" && member ? m.flaggedBy : undefined} />
                 </td>
                 {kind === "project" && member && (
                   <td className="mm-c mm-num" data-l="Weight">

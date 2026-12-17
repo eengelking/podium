@@ -4,7 +4,7 @@
 import { referencesOf } from './brainReferences.js';
 import { pageIn } from './projectRows.js';
 import {
-  BRAIN_LIMIT_RANGES, CONFLICT_KEEP_DAYS, SYNC_ENTRIES_MAX, SYNC_FOLDER_MAX, SYNC_HARNESS_MAX, SYNC_UPLOAD_KEEP_DAYS, TRASH_REASON_MAX, DECISION_REASON_MAX, DECISION_REASON_MIN, PROJECT_NOTICE_OWED_MAX, PROJECT_NOTICE_SHOWN_MS, REQUEST_REASON_MAX, brainLimitError, BrainError, DAY_MS, LOG_LOADED_MAX, LOG_QUERY_MAX, MEMORY_ACTS, QUERY_KEEP_DAYS, byCodeUnit, QUERY_TEXT_MAX, REQUEST_KEEP_DAYS, VERSIONS_KEEP_RECENT, VERSION_KEEP_DAYS, actorRef, checkedContent, cleanText, contentHash, limitsOf, mayRead, randomId, trashEndsAt, uploadStub,
+  BRAIN_LIMIT_RANGES, CONFLICT_KEEP_DAYS, SYNC_ENTRIES_MAX, SYNC_FOLDER_MAX, SYNC_HARNESS_MAX, SYNC_UPLOAD_KEEP_DAYS, TRASH_REASON_MAX, DECISION_REASON_MAX, DECISION_REASON_MIN, PROJECT_NOTICE_OWED_MAX, PROJECT_NOTICE_SHOWN_MS, REQUEST_REASON_MAX, brainLimitError, BrainError, DAY_MS, LOG_LOADED_MAX, LOG_QUERY_MAX, FLAG_REASON_MAX, MEMORY_ACTS, QUERY_KEEP_DAYS, byCodeUnit, QUERY_TEXT_MAX, REQUEST_KEEP_DAYS, VERSIONS_KEEP_RECENT, VERSION_KEEP_DAYS, actorRef, checkedContent, cleanText, contentHash, limitsOf, mayRead, randomId, trashEndsAt, uploadStub,
   type BrainActor, type BrainActorKind, type ChatSource, type BrainContent, type BrainDeleteReason, type BrainEdge, type BrainKind, type BrainLimits, type BrainReferenceKind,
   type BrainLimitsResult, type ConflictResolution, type ConflictRow, type MirrorFolder, type MirrorRow, type BrainRequest, type BrainRequestAction, type BrainRequestState, type BrainState, type BrainSweep, type BrainType, type IndexedMemory, type ListedMemory, type LogEntry, type MemoryAct, type MemoryFilter, type MemoryRow, type MemorySummary, type MemoryView, type NewLogEntry, type NewMemory,
   type SaveMemory, type SyncSetItem, type SyncUpload, type SyncFolderRow, type SyncIndexSize, type MergeNotice, type SweepOptions, type VersionRow, type BrainContentIn, type BrainReader, type DecidedRequest, type FlagResult, type NewRequest, type ProjectAct, type ProjectNoticeIn, type RequestQuery,
@@ -330,7 +330,7 @@ export interface BrainDb extends BrainSyncDb {
   useMarkSeqsBefore(day: number, limit: number): Promise<number[]>;
   deleteUseMarkRows(seqs: number[]): Promise<void>;
   /** Records that the person flagged the memory. Resolves with whether it was a new row (the same person again is none). */
-  insertFlagRow(memoryId: string, personId: number, t: number): Promise<boolean>;
+  insertFlagRow(memoryId: string, personId: number, t: number, reason: string | null): Promise<boolean>;
   /** Removes every flag of a memory. Resolves with how many. */
   deleteFlagRows(memoryId: string): Promise<number>;
   flagCount(memoryId: string): Promise<number>;
@@ -349,7 +349,11 @@ export interface BrainDb extends BrainSyncDb {
   knownPeople(ids: number[]): Promise<number[]>;
   projectKnown(id: number): Promise<boolean>;
   /** The people who flag a memory, by when each flagged, then by person id. */
-  flaggerRows(memoryId: string): Promise<{ person_id: number; person_name: string; t: number }[]>;
+  flaggerRows(memoryId: string): Promise<{ person_id: number; person_name: string; t: number; reason: string | null }[]>;
+  /** The people who flag each of these memories, by when each flagged, then by person id: one read for a page of memories. */
+  flaggerRowsOf(ids: string[]): Promise<{ memory_id: string; person_id: number; person_name: string; t: number; reason: string | null }[]>;
+  /** Sets the reason of a person's flag when it has none or only an unsafe vote's word (a real reason stands). Resolves with whether it was changed. */
+  replaceFlagReason(memoryId: string, personId: number, reason: string): Promise<boolean>;
   /** How many different people flagged each of these memories; a memory with none has no row. At most one batch of ids. */
   flagCounts(ids: string[]): Promise<{ memory_id: string; n: number }[]>;
   /** The ids of the memories flagged by at least `min` people, above `after`, by id. */
@@ -875,9 +879,18 @@ export function brainStoreOver(db: BrainDb): BrainStore {
     return { edge: edgeOf(row), made: true };
   }
 
+  /** The reason a flag keeps: trimmed, and none for words that are only spaces. More than `FLAG_REASON_MAX` characters is refused (the route refuses it first, with its own words). */
+  function flagReason(reason: string | undefined): string | null {
+    const kept = reason === undefined ? '' : cleanText(reason).trim();
+    if ([...kept].length > FLAG_REASON_MAX) throw new BrainError('invalid', `A flag's reason is at most ${FLAG_REASON_MAX} characters`);
+    return kept === '' ? null : kept;
+  }
+
   /** Flags a memory for a person, inside the transaction the caller holds: the same person again changes nothing. Resolves with whether the flag is new and how many people have flagged the memory now. */
-  async function flagIn(row: DbMemory, personId: number, now: number): Promise<{ added: boolean; flaggers: number }> {
-    const added = await db.insertFlagRow(row.id, personId, now);
+  async function flagIn(row: DbMemory, personId: number, now: number, reason: string | null = null): Promise<{ added: boolean; flaggers: number }> {
+    const added = await db.insertFlagRow(row.id, personId, now, reason);
+    // The same person again adds no flag, but an explanation replaces a reason that is none or only an unsafe vote's word; a real earlier reason stands (#1586).
+    if (!added && reason !== null) await db.replaceFlagReason(row.id, personId, reason);
     if (row.state === 'active') {
       row.state = 'flagged';
       await change(row, 'flag', now);
@@ -1877,13 +1890,14 @@ export function brainStoreOver(db: BrainDb): BrainStore {
       return { memory: out.memory, edge: out.edge, changed: out.touched.length > 0 };
     },
 
-    async flag(memoryId, personId, now, o): Promise<FlagResult> {
+    async flag(memoryId, personId, now, o, reason): Promise<FlagResult> {
       checkTime(now);
       checkId(personId, 'A person');
+      const kept = flagReason(reason);
       const limits = await limitsFor(o);
       const out = await db.tx(async () => {
         const row = await readableRow(memoryId);
-        const { added, flaggers } = await flagIn(row, personId, now);
+        const { added, flaggers } = await flagIn(row, personId, now, kept);
         const hidden = row.kind === 'project' && flaggers >= limits.flagsToHide;
         return { memory: memoryRow(row), flaggers, added, hidden, becameHidden: hidden && added && flaggers - 1 < limits.flagsToHide };
       });
@@ -1967,8 +1981,13 @@ export function brainStoreOver(db: BrainDb): BrainStore {
 
     flaggerCount: async (memoryId) => Number(await db.flagCount(memoryId)),
 
+    async flaggersOf(memoryIds) {
+      if (memoryIds.length === 0) return [];
+      return (await db.flaggerRowsOf(memoryIds)).map((r) => ({ memoryId: r.memory_id, personId: Number(r.person_id), personName: r.person_name, t: Number(r.t), reason: r.reason ?? null }));
+    },
+
     async flaggers(memoryId) {
-      return (await db.flaggerRows(memoryId)).map((r) => ({ personId: Number(r.person_id), personName: r.person_name, t: Number(r.t) }));
+      return (await db.flaggerRows(memoryId)).map((r) => ({ personId: Number(r.person_id), personName: r.person_name, t: Number(r.t), reason: r.reason ?? null }));
     },
 
     async isHidden(memoryId) {
@@ -2202,7 +2221,7 @@ export function brainStoreOver(db: BrainDb): BrainStore {
         // An unsafe vote also flags the memory, through the same state a flag sets, in the same transaction, and is its person's flag: one for each person whatever flags and votes they made.
         if (a.reason === 'unsafe') {
           flagged = row.state === 'active';
-          const { added, flaggers } = await flagIn(row, a.personId, now);
+          const { added, flaggers } = await flagIn(row, a.personId, now, a.reason);
           const hidden = row.kind === 'project' && flaggers >= limits.flagsToHide;
           return { event, flagged, weight: weightAt(next, now, state), flagAdded: added, flaggers, hidden, becameHidden: hidden && added && flaggers - 1 < limits.flagsToHide };
         }

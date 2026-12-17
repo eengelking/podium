@@ -57,6 +57,7 @@ export const BRAIN_METHODS = {
   clearFlags: 'logged',
   flaggerCount: 'metadata',
   flaggers: 'metadata',
+  flaggersOf: 'metadata',
   raiseProjectNotice: 'metadata',
   projectNoticesOwed: 'metadata',
   acknowledgeProjectNotice: 'metadata',
@@ -606,8 +607,8 @@ export function auditedBrain(store: BrainStore, log: MemoryLog, who: Toucher): A
       }
       return out;
     },
-    async flag(memoryId, personId, now, limits) {
-      const out = await store.flag(memoryId, personId, now, limits);
+    async flag(memoryId, personId, now, limits, reason) {
+      const out = await store.flag(memoryId, personId, now, limits, reason);
       // The same person flagging again touched nothing.
       if (out.added) note('flag', now, out.memory);
       return out;
@@ -633,6 +634,7 @@ export function auditedBrain(store: BrainStore, log: MemoryLog, who: Toucher): A
     unseenOutcomes: store.unseenOutcomes,
     flaggerCount: store.flaggerCount,
     flaggers: store.flaggers,
+    flaggersOf: store.flaggersOf,
     raiseProjectNotice: store.raiseProjectNotice,
     projectNoticesOwed: store.projectNoticesOwed,
     acknowledgeProjectNotice: store.acknowledgeProjectNotice,

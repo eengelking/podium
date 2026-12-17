@@ -4,7 +4,7 @@
 import { useRef, useState, type ReactNode } from "react";
 import "../myMemories.css";
 import { IconBack, IconX } from "../components/Icons";
-import { dayOf, StateBadge } from "../memoriesView";
+import { dayOf, FlagReasons, StateBadge } from "../memoriesView";
 import { whenOf } from "../recordLines";
 import { query, type AdminApi } from "./adminApi";
 import { ACT_WORDS, PURGE_CODE_WORDS, toldNames, type BrainLog, type BrainMemoryRead } from "./brainAdmin";
@@ -131,11 +131,11 @@ export function AdminMemoryPage(props: { api: AdminApi; id: string; scope: Memor
             text={
               scope.kind === "person" ? (
                 <>
-                  This is {owner.name}'s memory. <b>{owner.name} is told</b> that you opened it. The Admin log records it, never the text.
+                  This is {owner.name}'s memory. <b>{owner.name} is told</b> that you opened it{told.need.flagReason ? ", including why it was flagged" : ""}. The Admin log records it, never the text.
                 </>
               ) : (
                 <>
-                  <b>{toldSentence(told.need, "that you opened this memory")}</b> The Admin log records it, never the text.
+                  <b>{toldSentence(told.need, told.need.flagReason ? "that you opened this memory, including why it was flagged" : "that you opened this memory")}</b> The Admin log records it, never the text.
                 </>
               )
             }
@@ -150,6 +150,8 @@ export function AdminMemoryPage(props: { api: AdminApi; id: string; scope: Memor
     );
 
   const person = m.kind === "personal";
+  // A flagged memory is read with the reasons its flaggers gave, and the page says so (#1586).
+  const why = data.flaggedBy !== undefined && data.flaggedBy.length > 0 ? data.flaggedBy : null;
   const member = !person && m.weight !== undefined;
   const reload = () => told.reload();
   const close = () => {
@@ -171,10 +173,20 @@ export function AdminMemoryPage(props: { api: AdminApi; id: string; scope: Memor
     reload();
   };
 
+  const bannerWords = person
+    ? `Reading ${owner.name}'s memories as an Admin${why ? ", including why it was flagged" : ""}. You cannot add or edit.`
+    : why
+      ? `Reading “${m.name}” in ${owner.name} as an Admin who is not a member, including why it was flagged. You cannot add or edit.`
+      : `Reading ${owner.name}'s memories as an Admin who is not a member. You cannot add or edit.`;
+  const whyHint = person
+    ? "Only the owner reads this. An Admin who opens the memory reads it too, and the owner is told. You cannot clear a flag."
+    : member
+      ? "You read this as a maintainer. It is logged, and nobody is told. Clearing the flag keeps each one in the project's log."
+      : "Maintainers and Admins who read this memory see it. Members see only the count. You cannot clear a flag.";
   const stopLine =
     person || !member ? (
       <ReadBanner
-        words={person ? `Reading ${owner.name}'s memories as an Admin. You cannot add or edit.` : `Reading ${owner.name}'s memories as an Admin who is not a member. You cannot add or edit.`}
+        words={bannerWords}
         who={
           data.told && (person || data.told.names.length > 0)
             ? `${person ? owner.name : toldNames(data.told)} ${person || data.told.names.length + data.told.more < 2 ? "is" : "are"} told while you read, in the console and in their session, and a line stays afterward.`
@@ -264,6 +276,7 @@ export function AdminMemoryPage(props: { api: AdminApi; id: string; scope: Memor
         </button>
       </div>
       <p className="hint">{person ? `This is ${owner.name}'s memory. You cannot edit it, vote on it or share it.` : member ? "A maintainer changes a project memory in My memories." : "You are not a member, so you cannot add or edit."}</p>
+      {why && <FlagReasons by={why} hint={whyHint} />}
       <div className="mm-split">
         <div className="mm-stack">
           <Section id="sec-text" title="Text">

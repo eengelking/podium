@@ -311,11 +311,13 @@ export function sqliteBrainDb(db: DatabaseSync, lock: AsyncLock): BrainCoreDb {
     insertUseMark: async (m) => void (await run('INSERT INTO brain_use_marks (memory_id, person_id, day, kind) VALUES (?, ?, ?, ?)', m.memory_id, m.person_id, m.day, m.kind)),
     useMarkSeqsBefore: async (day, limit) => (await lock.run(() => db.prepare('SELECT seq FROM brain_use_marks WHERE day < ? ORDER BY day, seq LIMIT ?').all(day, limit) as unknown as { seq: number }[])).map((r) => Number(r.seq)),
     deleteUseMarkRows: async (seqs) => void (await run(`DELETE FROM brain_use_marks WHERE seq IN (${marks(seqs.length)})`, ...seqs)),
-    insertFlagRow: async (memoryId, personId, t) => (await run('INSERT INTO brain_flags (memory_id, person_id, t) VALUES (?, ?, ?) ON CONFLICT (memory_id, person_id) DO NOTHING', memoryId, personId, t)) > 0,
+    insertFlagRow: async (memoryId, personId, t, reason) => (await run('INSERT INTO brain_flags (memory_id, person_id, t, reason) VALUES (?, ?, ?, ?) ON CONFLICT (memory_id, person_id) DO NOTHING', memoryId, personId, t, reason)) > 0,
     deleteFlagRows: (memoryId) => run('DELETE FROM brain_flags WHERE memory_id = ?', memoryId),
     flagCount: async (memoryId) => Number((await get<{ n: number }>('SELECT COUNT(*) AS n FROM brain_flags WHERE memory_id = ?', memoryId))?.n ?? 0),
     flaggerRows: (memoryId) =>
-      lock.run(() => db.prepare('SELECT f.person_id AS person_id, p.name AS person_name, f.t AS t FROM brain_flags f JOIN people p ON p.id = f.person_id WHERE f.memory_id = ? ORDER BY f.t, f.person_id').all(memoryId) as unknown as { person_id: number; person_name: string; t: number }[]),
+      lock.run(() => db.prepare('SELECT f.person_id AS person_id, p.name AS person_name, f.t AS t, f.reason AS reason FROM brain_flags f JOIN people p ON p.id = f.person_id WHERE f.memory_id = ? ORDER BY f.t, f.person_id').all(memoryId) as unknown as { person_id: number; person_name: string; t: number; reason: string | null }[]),
+    flaggerRowsOf: (ids) => lock.run(() => db.prepare(`SELECT f.memory_id AS memory_id, f.person_id AS person_id, p.name AS person_name, f.t AS t, f.reason AS reason FROM brain_flags f JOIN people p ON p.id = f.person_id WHERE f.memory_id IN (${marks(ids.length)}) ORDER BY f.t, f.person_id, f.memory_id`).all(...ids) as unknown as { memory_id: string; person_id: number; person_name: string; t: number; reason: string | null }[]),
+    replaceFlagReason: async (memoryId, personId, reason) => (await run("UPDATE brain_flags SET reason = ? WHERE memory_id = ? AND person_id = ? AND (reason IS NULL OR reason = 'unsafe') AND (reason IS NULL OR reason <> ?)", reason, memoryId, personId, reason)) > 0,
     // order-insensitive: the counts are read into a map by memory id.
     flagCounts: (ids) => lock.run(() => db.prepare(`SELECT memory_id, COUNT(*) AS n FROM brain_flags WHERE memory_id IN (${marks(ids.length)}) GROUP BY memory_id`).all(...ids) as unknown as { memory_id: string; n: number }[]),
     flaggedIds: async (min, after, limit) =>
