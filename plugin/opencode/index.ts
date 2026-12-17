@@ -16,7 +16,7 @@ import { makeHost, promptVia, servicePath, wasSubmitted, type Api } from './host
 import { readMachine, readSettingsFile } from './machine.ts';
 import { runContext } from './contextVerb.ts';
 import { buildOf, nightlyOf, packageRoot } from './build.ts';
-import { argsOf, runPodium } from './command.ts';
+import { argsOf, runPodium, startReview } from './command.ts';
 import { dedupe, deliver, podiumText, StatusRelay, StatusWatcher, type Notice } from './notice.ts';
 import { optionsOf } from './options.ts';
 import { Reporter } from './reporter.ts';
@@ -185,7 +185,7 @@ async function createHolder(ctx: Plugin.Context): Promise<Holder> {
   void ctx.command.transform((editor) =>
     editor.add({
       name: 'podium',
-      description: 'Show where Podium reports go and how the connection is; open the settings window (config); name this session (name <text>); choose the Podium server (context); answer a messaging request with allow, decline or deliver and its id',
+      description: 'Show where Podium reports go and how the connection is; open the settings window (config); ask this session to run the memory review (review); name this session (name <text>); choose the Podium server (context); answer a messaging request with allow, decline or deliver and its id',
       execute: async (invocation) => {
         const sessionID = invocation.sessionID;
         const message = await runPodium(argsOf(invocation?.prompt?.text), {
@@ -196,6 +196,7 @@ async function createHolder(ctx: Plugin.Context): Promise<Holder> {
             await ctx.storage.set(`name:${id}`, name).catch(() => undefined);
             return `Podium: this session is now named "${name}".`;
           },
+          review: () => startReview({ sessionID, brain: reporter.offersBrain, submit: (id, text) => promptVia(apiOf(ctx), () => Date.now())(id, `review-${Date.now()}`, text) }),
           context: (args) => runContext(args, homeOf(process.env), process.env.PODIUM_REPORTER_CONTEXT || undefined),
           // `/podium config` (#1001): the TUI part draws the window from the live settings; with none attached, where the settings are.
           config: async () => {

@@ -30,6 +30,7 @@ import { groupChannelCases } from './contractGroupChannels.js';
 import { groupNoticeCases } from './contractGroupNotices.js';
 import { channelDeleteCases } from './contractChannelDelete.js';
 import { brainAccessCases } from './contractBrainAccess.js';
+import { brainReviewCases } from './contractBrainReview.js';
 import { accessAlertCases } from './contractAccessAlerts.js';
 import { accessNoticeCases } from './contractAccessNotices.js';
 import { credentialHistoryCases } from './contractCredentialHistory.js';
@@ -150,6 +151,7 @@ export function runStorageContract(adapters: ContractAdapter[]): void {
     channelDeleteCases(against);
     projectCases(against);
     brainAccessCases(against);
+    brainReviewCases(against);
     accessAlertCases(against);
     accessNoticeCases(against);
     credentialHistoryCases(against);

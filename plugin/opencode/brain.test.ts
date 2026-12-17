@@ -4,6 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { MAIN_LOOP, type RecordingGrant, type Report } from '../core/protocol.ts';
 import { BRAIN_TOOL_NAMES } from '../core/brainTools.ts';
+import { isBrainCall } from '../core/brainName.ts';
 import type { OfflineFs } from '../core/brainOffline.ts';
 import type { FetchLike } from '../core/transport.ts';
 import { optionsOf } from './options.ts';
@@ -147,14 +148,14 @@ describe('the brain tools are offered only with the machine\'s brain option on',
     expect(x.calls).toEqual([]);
   });
 
-  it('offers the twelve tools once a session reported with the option on, and not before, the request tools too (the server refuses a call that is not allowed)', async () => {
+  it('offers the fourteen tools once a session reported with the option on, and not before, the request tools too (the server refuses a call that is not allowed)', async () => {
     const x = rig({ PODIUM_BRAIN: 'sync' });
     expect(x.r.offersBrain).toBe(false);
     await x.r.tick();
     expect(x.r.offersBrain).toBe(true);
     expect(names(x).filter((n) => n.startsWith('podium_brain_'))).toEqual([...BRAIN_TOOL_NAMES]);
-    expect(BRAIN_TOOL_NAMES).toHaveLength(12);
-    expect(names(x)).toEqual(expect.arrayContaining(['podium_brain_request', 'podium_brain_requests', 'podium_brain_approve']));
+    expect(BRAIN_TOOL_NAMES).toHaveLength(14);
+    expect(names(x)).toEqual(expect.arrayContaining(['podium_brain_request', 'podium_brain_requests', 'podium_brain_approve', 'podium_brain_review_queue', 'podium_brain_review_propose']));
     for (const t of podiumTools(x.r)) expect(t.input).toMatchObject({ type: 'object' });
   });
 
@@ -187,6 +188,28 @@ describe('a brain tool call', () => {
     x.answer = { status: 200, text: '{"ok":true,"id":"m1","trashedAt":5}' };
     await x.r.brainTool('podium_brain_delete', ROOT, { id: 'm1', version: 'v2' });
     expect(x.calls.map((c) => `${c.method} ${c.path.replace(`/api/fleet/sessions/${ROOT}`, '')}`)).toEqual(['PUT /brain/memories/m1', 'DELETE /brain/memories/m1?version=v2']);
+  });
+
+  it('makes the reviewer\'s calls (#1407): the queue by GET, a proposal by POST, a subagent refused with no call, and no-run shown in the server\'s words', async () => {
+    const x = rig({ PODIUM_BRAIN: 'sync' });
+    await x.r.tick();
+    const at = (c: { method: string; path: string }) => `${c.method} ${c.path.replace(`/api/fleet/sessions/${ROOT}`, '')}`;
+    x.answer = { status: 200, text: '{"ok":true,"items":[],"done":true,"left":{"memories":0,"proposals":9},"expiresAt":1}' };
+    expect(await x.r.brainTool('podium_brain_review_queue', ROOT, { limit: 5 })).toContain('the run is done');
+    x.answer = { status: 201, text: '{"ok":true,"proposal":{"id":"p1","memoryId":"m1","change":"delete"},"run":{"open":true,"left":{"proposals":9}}}' };
+    expect(await x.r.brainTool('podium_brain_review_propose', ROOT, { memoryId: 'm1', version: 'v1', change: 'delete', reason: 'wrong' })).toContain('Proposed: delete');
+    expect(x.calls.map(at)).toEqual(['GET /brain/review/queue?limit=5', 'POST /brain/review/proposals']);
+    expect(await x.r.brainTool('podium_brain_review_queue', KID, {})).toContain('Only an orchestrator');
+    x.answer = { status: 403, text: '{"ok":false,"code":"no-run","error":"There is no review run for this session."}' };
+    expect(await x.r.brainTool('podium_brain_review_queue', ROOT, {})).toBe('Not listed. There is no review run for this session. Do not retry this call.');
+    expect(x.calls).toHaveLength(3);
+  });
+
+  it('keeps the reviewer\'s calls out of the feed and the recording, inside execute too (#1407)', () => {
+    for (const n of ['podium_brain_review_queue', 'podium_brain_review_propose']) {
+      expect(isBrainCall(n, '')).toBe(true);
+      expect(isBrainCall('execute', `return await tools.${n}({})`)).toBe(true);
+    }
   });
 
   it('makes the request tools\' own calls, and shows the server\'s refusals without a retry', async () => {

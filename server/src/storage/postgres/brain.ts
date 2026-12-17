@@ -161,6 +161,7 @@ export function pgBrainDb(db: PgDb): BrainCoreDb {
       return n;
     },
     deleteRequestsOf: async (memoryId) => void (await run('DELETE FROM brain_requests WHERE memory_id = ?', [memoryId])),
+    blankProposalsOf: async (memoryId) => void (await run("UPDATE brain_review_proposals SET content_json = NULL, reason = NULL, note = NULL, memory_name = NULL, state = CASE WHEN state = 'open' THEN 'stale' ELSE state END WHERE memory_id = ? OR target_memory = ?", [memoryId, memoryId])),
     decidedRequestIds: async (before, limit) => idList(await db.all<{ id: string }>("SELECT id FROM brain_requests WHERE state <> 'open' AND decided_at < ? ORDER BY seq LIMIT ?", [before, limit])),
     deleteRequestRows: async (list) => void (await run(`DELETE FROM brain_requests WHERE id IN (${marks(list.length)})`, list)),
     insertEdgeRow: async (e) => void (await run('INSERT INTO brain_edges (id, kind, from_id, to_id, created_at, created_by) VALUES (?, ?, ?, ?, ?, ?)', [e.id, e.kind, e.from_id, e.to_id, e.created_at, e.created_by])),

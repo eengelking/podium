@@ -10,6 +10,7 @@ import { asyncHandler, type NamedParams } from './asyncHandler.js';
 import { jsonBody } from '../jsonBody.js';
 import { refuser } from './routeGate.js';
 import { BrainError, type BrainReader } from '../storage/brainRows.js';
+import { ReviewError } from '../storage/brainReviewRows.js';
 import { IndexingError } from '../brain/brainSearch.js';
 import { SAVE_RATES, type RateWindows } from '../brain/rateLimit.js';
 import { CODE_STATUS, callOf, toolCall, withinRate } from './brainCall.js';
@@ -32,14 +33,16 @@ const OWN_BODY = [
 ];
 export const hasOwnBody = (req: Request): boolean => OWN_BODY.some((r) => r.method === req.method && r.path.test(req.path));
 
+const REVIEW_STATUS = { invalid: 400, 'not-found': 404, 'no-run': 403, 'already-running': 409, 'already-decided': 409 } as const;
 const idOf =(v: unknown): number => (typeof v === 'string' && ID.test(v) ? Number(v) : 0);
 const confirmed = (req: Request): boolean => req.query.confirm === '1';
 
 /** What a refusal of any layer is: its status, `code` and words. Anything else is the server's own failure and is thrown on. */
-function refusal(err: unknown): { status: number; code: string; error: string; limit?: string; owner?: string; extra?: Record<string, unknown> } | null {
+export function refusal(err: unknown): { status: number; code: string; error: string; limit?: string; owner?: string; extra?: Record<string, unknown> } | null {
   if (err instanceof Refused) return { status: err.status, code: err.code, error: err.message, extra: err.extra };
   if (err instanceof BrainError) return { status: CODE_STATUS[err.code], code: err.code === 'version-mismatch' ? 'stale-request' : err.code, error: err.message, ...(err.limit ? { limit: err.limit } : {}) };
   if (err instanceof IndexingError) return { status: 503, code: 'indexing', error: err.message };
+  if (err instanceof ReviewError) return { status: REVIEW_STATUS[err.code], code: err.code, error: err.message };
   return null;
 }
 

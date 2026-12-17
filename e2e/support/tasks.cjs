@@ -84,15 +84,16 @@ function registerTasks(on, config) {
       return res.body;
     },
     /** Reports an agent that has done nothing yet, as a reporter does at launch (#1112): no cost, tokens, context, plan or agent, status waiting. `id` is its session id, `end` reports it done. */
-    async 'fleet:launch'({ id, name, who, end }) {
+    async 'fleet:launch'({ id, name, who, end, from, over }) {
       const seed = await seedModule();
       const m = manifest ?? readManifest();
-      const r = seed.fleetReports({}, {}).find((x) => x.key === 'idle');
+      // `from` is the seeded session whose person and machine the launched one reports from (default `idle`, Ed's), and `over` replaces fields of its session, such as `originRepo` (#1407): a session starts in a project only when its first report names one.
+      const r = seed.fleetReports({}, {}).find((x) => x.key === (from ?? 'idle'));
       const s = r.body.session;
       const session = {
         ...s, id, name, cwd: `/Users/dev/${name}`, projectRoot: `/Users/dev/${name}`, repoName: null, git: null, effort: null, model: null, rateLimits: [], blowouts: 0, plan: null, loop: null,
         costUsd: null, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, context: { tokens: null, window: null, percent: null },
-        status: end ? 'done' : 'waiting', waitReason: end ? null : 'input', endReason: end ? 'launched' : null, startedAt: Date.now(),
+        status: end ? 'done' : 'waiting', waitReason: end ? null : 'input', endReason: end ? 'launched' : null, startedAt: Date.now(), ...over,
       };
       const res = await seed.client(origin).mod(m.people[who ?? r.who].config, 'POST', '/report', { ...r.body, sentAt: Date.now(), session, agents: [], events: [] });
       if (res.status >= 300) throw new Error(`launch ${id}: ${res.status} ${JSON.stringify(res.body)}`);

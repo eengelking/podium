@@ -12,8 +12,9 @@ import { MemoryPage } from "./MemoryPage";
 import { ProjectLogPage } from "./ProjectLog";
 import { agoOf, daysLeft, hashOf, plural, refusalOf, useLive, useMemoriesView, type MemoriesView } from "./memoriesView";
 import { RequestsPage } from "./RequestsPage";
+import { ReviewerSettingsPage, ReviewPage, useReviewCount } from "./ReviewPages";
 import { ConflictsPage, ImportPage, PausedPage, useSyncCounts } from "./SyncPages";
-import { requestsApi, syncApi, type AccessNoticesApi, type MemoriesApi, type MemoryListRow, type MemoryLogEntry, type MemoryOverview, type RequestsApi, type SyncApi } from "./respondApi";
+import { requestsApi, reviewApi, syncApi, type AccessNoticesApi, type MemoriesApi, type MemoryListRow, type MemoryLogEntry, type MemoryOverview, type RequestsApi, type ReviewApi, type SyncApi } from "./respondApi";
 import { ADMIN } from "./people";
 import type { RespondMe } from "./types";
 
@@ -31,6 +32,8 @@ interface Props {
   requests?: RequestsApi;
   /** The first syncs, paused syncs and conflicts of the sync of memory files (#1411). */
   sync?: SyncApi;
+  /** The reviewer a project member runs by hand (#1407). */
+  review?: ReviewApi;
   access: Pick<AccessNoticesApi, "record">;
   /** The stream's `brain` counter and `access-notices` counter. */
   rev: number;
@@ -58,6 +61,7 @@ export function MyMemoriesPage(props: Props) {
   useLive(props.rev, loadOverview, `${person}|${brainOn}`);
   const sync = props.sync ?? syncApi;
   const waiting = useSyncCounts(sync, props.rev, person && brainOn);
+  const reviewCount = useReviewCount(props.review ?? reviewApi, props.rev, person && brainOn);
 
   let body;
   if (!me) body = <p className="hint">Loading…</p>;
@@ -77,7 +81,7 @@ export function MyMemoriesPage(props: Props) {
       )}
       {person && brainOn && overview ? (
         <div className="shell">
-          <Nav view={view} overview={overview} waiting={waiting} />
+          <Nav view={view} overview={overview} waiting={waiting} review={reviewCount} />
           <div className="apage">
             <div className="apage-in">{body}</div>
           </div>
@@ -93,7 +97,7 @@ export function MyMemoriesPage(props: Props) {
   );
 }
 
-function Nav({ view, overview, waiting }: { view: MemoriesView; overview: MemoryOverview; waiting: { imports: number; paused: number; conflicts: number } }) {
+function Nav({ view, overview, waiting, review }: { view: MemoriesView; overview: MemoryOverview; waiting: { imports: number; paused: number; conflicts: number }; review: number }) {
   const link = (to: MemoriesView, label: string, count?: number, current = false) => (
     <a key={label} className="navbtn" href={hashOf(to)} aria-current={current ? "page" : undefined}>
       <span>{label}</span>
@@ -130,7 +134,14 @@ function Nav({ view, overview, waiting }: { view: MemoriesView; overview: Memory
             <span className="gt">Upkeep</span>
           </span>
           {link({ view: "trash" }, "Recently deleted", overview.trash, view.view === "trash")}
+          {link({ view: "review" }, "Review", review, view.view === "review")}
           {link({ view: "log" }, "My log", undefined, view.view === "log")}
+        </div>
+        <div className="ngroup" role="group" aria-label="Settings">
+          <span className="gh">
+            <span className="gt">Settings</span>
+          </span>
+          {link({ view: "reviewer" }, "Reviewer", undefined, view.view === "reviewer")}
         </div>
       </div>
     </nav>
@@ -150,7 +161,7 @@ function Body(props: Props & { view: MemoriesView; overview: MemoryOverview; adm
     case "project": {
       const p = projects.find((x) => x.id === view.id);
       return p ? (
-        <MemoryListPage key={p.id} api={api} requests={requests} access={props.access} target={{ global: false, project: p }} admin={props.admin} rev={props.rev} accessRev={props.accessRev} now={props.now} />
+        <MemoryListPage key={p.id} api={api} requests={requests} review={props.review ?? reviewApi} access={props.access} target={{ global: false, project: p }} admin={props.admin} rev={props.rev} accessRev={props.accessRev} now={props.now} />
       ) : (
         <NotYours go={go({ view: "overview" })} />
       );
@@ -190,6 +201,10 @@ function Body(props: Props & { view: MemoriesView; overview: MemoryOverview; adm
       return <PausedPage api={props.sync ?? syncApi} rev={props.rev} />;
     case "conflicts":
       return <ConflictsPage api={props.sync ?? syncApi} rev={props.rev} selected={view.id ?? null} />;
+    case "review":
+      return <ReviewPage api={props.review ?? reviewApi} rev={props.rev} now={props.now} projects={projects} selected={view.id ?? null} />;
+    case "reviewer":
+      return <ReviewerSettingsPage api={props.review ?? reviewApi} rev={props.rev} />;
     case "log":
       return <MyLog api={api} rev={props.rev} meId={props.meId} />;
     default:

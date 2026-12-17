@@ -3,6 +3,9 @@
   "version": "1.8.0",
   "description": "Reports this Claude Code session (model, effort, plan, agents, context, cost, git, failures) to a local Podium fleet console.",
   "types": "./types/index.d.ts",
+  "agents": [
+    "./plugin/claudecode/agents/podium-brain-reviewer.md"
+  ],
   "author": {
     "name": "Ed Engelking"
   },

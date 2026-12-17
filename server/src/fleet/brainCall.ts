@@ -26,6 +26,8 @@ export type BrainTool =
   | 'podium_brain_request'
   | 'podium_brain_requests'
   | 'podium_brain_approve'
+  | 'podium_brain_review_queue'
+  | 'podium_brain_review_propose'
   | 'podium_brain_sync';
 
 /** Counts one call of `key` against its rate limit (SPEC 13.7). Over it, answers `429` with `Retry-After`, counts nothing and returns false. `what` names what there were too many of. */

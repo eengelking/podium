@@ -1198,6 +1198,15 @@ export class Fleet {
     });
   }
 
+  /** A session that ended or was deleted has no review run any more: the run is bound to that one session (SPEC 13.6, #1407). A failure is logged and never stops the session from leaving. */
+  private async reviewRunEnded(sessionId: string): Promise<void> {
+    try {
+      if (await this.storage.brainReview.endRunOfSession(sessionId, 'session', this.now())) await this.brainChanged([]);
+    } catch (err) {
+      this.logger.warn('brain.review_not_ended', `podium: a review run could not be ended with its session: ${(err as Error).message}`, { reason: (err as Error).message });
+    }
+  }
+
   /** Chat follows the live set, but a failure in it never stops a report, a sweep or a delete. */
   private async chatSafely(what: string, job: () => Promise<void>): Promise<void> {
     try {
@@ -1242,6 +1251,7 @@ export class Fleet {
     this.brain.forget(id);
     this.memoryLog.forgetShown(id);
     this.brainSessions.forget(id);
+    await this.reviewRunEnded(id);
     this.diffs.drop(id);
     this.respond.dropSession(id);
     // `person:<name>` is how Chat names a person's end, never a session; deleting by it would wipe that person's conversations (#1051).
@@ -1290,6 +1300,7 @@ export class Fleet {
     this.recordings.forgetSession(row.id);
     this.brain.forget(row.id);
     this.brainSessions.forget(row.id);
+    await this.reviewRunEnded(row.id);
     this.diffs.drop(row.id);
     this.respond.endSession(row.id);
     this.respond.dropSession(row.id);

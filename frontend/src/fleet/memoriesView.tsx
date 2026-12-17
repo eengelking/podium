@@ -24,7 +24,11 @@ export type MemoriesView =
   /** A sync that stopped before a mass change (#1411). */
   | { view: "paused" }
   /** A memory that changed in two places at once; `id` is the one opened (#1411). */
-  | { view: "conflicts"; id?: string };
+  | { view: "conflicts"; id?: string }
+  /** The proposals of the person's review runs, and the run's start (#1407); `id` is the proposal opened. */
+  | { view: "review"; id?: string }
+  /** Settings > Reviewer (#1407). */
+  | { view: "reviewer" };
 
 /** Where `#/me/memories/...` points: the page's views have an address each, so a reload and the back button keep the person where they were. An address that names nothing is the overview. */
 export function viewOf(hash: string): MemoriesView {
@@ -35,6 +39,8 @@ export function viewOf(hash: string): MemoriesView {
   if (a === "log") return { view: "log" };
   if (a === "import") return { view: "import" };
   if (a === "paused") return { view: "paused" };
+  if (a === "reviewer") return { view: "reviewer" };
+  if (a === "review") return b && /^[0-9a-fA-F-]{8,64}$/.test(b) ? { view: "review", id: b } : { view: "review" };
   if (a === "conflicts") return b && /^[0-9a-f-]{36}$/.test(b) ? { view: "conflicts", id: b } : { view: "conflicts" };
   if (a === "memory" && b && /^[0-9a-f-]{8,64}$/.test(b)) return { view: "memory", id: b };
   if (a === "project" && b && /^\d{1,12}$/.test(b)) {
@@ -60,6 +66,10 @@ export const hashOf = (v: MemoriesView): string => {
       return `${MEMORIES_HASH}/import`;
     case "paused":
       return `${MEMORIES_HASH}/paused`;
+    case "reviewer":
+      return `${MEMORIES_HASH}/reviewer`;
+    case "review":
+      return `${MEMORIES_HASH}/review${v.id ? `/${v.id}` : ""}`;
     case "conflicts":
       return `${MEMORIES_HASH}/conflicts${v.id ? `/${v.id}` : ""}`;
     case "memory":

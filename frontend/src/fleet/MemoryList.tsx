@@ -9,9 +9,10 @@ import { PageHeader, Panel } from "./admin/Page";
 import { IconPin } from "./components/Icons";
 import { ProjectLogButton } from "./ProjectLog";
 import { AskToMaintain, HeldLine, NoMaintainerBar, RequestsLink, useProjectState } from "./ProjectState";
+import { MaintainerProposals } from "./ReviewPages";
 import { AlertLines, type AlertLine } from "./recordLines";
 import { agoOf, ChatRemovedBadge, hashOf, plural, refusalOf, ScopeBadge, StateBadge, useLive, Weight } from "./memoriesView";
-import type { AccessNoticesApi, MemoriesApi, MemoryFilters, MemoryListRow, RequestsApi } from "./respondApi";
+import type { AccessNoticesApi, MemoriesApi, MemoryFilters, MemoryListRow, RequestsApi, ReviewApi } from "./respondApi";
 
 export interface ProjectInfo {
   id: number;
@@ -40,7 +41,7 @@ const SORTS = [
 
 export type ListTarget = { global: true } | { global: false; project: ProjectInfo };
 
-export function MemoryListPage({ api, access, requests, target, admin, rev, accessRev, now }: { api: MemoriesApi; access: Pick<AccessNoticesApi, "record">; requests?: RequestsApi; target: ListTarget; admin: boolean; rev: number; accessRev: number; now: number }) {
+export function MemoryListPage({ api, access, requests, review, target, admin, rev, accessRev, now }: { api: MemoriesApi; access: Pick<AccessNoticesApi, "record">; requests?: RequestsApi; review?: ReviewApi; target: ListTarget; admin: boolean; rev: number; accessRev: number; now: number }) {
   const [q, setQ] = useState("");
   const [said, setSaid] = useState("");
   const [type, setType] = useState("");
@@ -155,6 +156,7 @@ export function MemoryListPage({ api, access, requests, target, admin, rev, acce
           {said}
         </p>
       )}
+      {review && !target.global && target.project.maintainer && <MaintainerProposals api={review} projectId={target.project.id} projectName={target.project.name} rev={rev} />}
       {logs && alerts.length > 0 && <AlertLines alerts={alerts} project={() => `${name}: a join, read and leave`} />}
       <Panel>
         <div className="tool">

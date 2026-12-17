@@ -1470,6 +1470,42 @@ CREATE INDEX IF NOT EXISTS peer_messages_thread ON peer_messages(thread_of, sent
 ALTER TABLE brain_flags ADD COLUMN IF NOT EXISTS reason TXT;
 `),
   },
+  {
+    version: 68,
+    // The reviewer a project member runs by hand (#1407, SPEC 13.6, 13.9 and 13.11): the Reviewer switch, the runs, what a run was shown and the review log of proposals. See SQLite migration 93. A step that stopped half way runs again: each table and index is made only if missing.
+    statements: steps(`
+CREATE TABLE IF NOT EXISTS brain_reviewers (
+  person_id INT NOT NULL PRIMARY KEY, enabled INT NOT NULL, updated_at INT NOT NULL,
+  CONSTRAINT fk_brain_reviewers_person FOREIGN KEY (person_id) REFERENCES people(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE TABLE IF NOT EXISTS brain_review_runs (
+  id K(36) PRIMARY KEY, starter_id INT NOT NULL, starter_name TXT NOT NULL, session_id ${ID} NOT NULL, project_id INT NOT NULL, started_at INT NOT NULL, ended_at INT, ended_how K(16), agent_id TXT, agent_name TXT,
+  CONSTRAINT fk_brain_review_runs_person FOREIGN KEY (starter_id) REFERENCES people(id) ON DELETE CASCADE,
+  CONSTRAINT fk_brain_review_runs_project FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS brain_review_runs_session ON brain_review_runs(session_id, ended_at);
+CREATE INDEX IF NOT EXISTS brain_review_runs_starter ON brain_review_runs(starter_id, project_id, ended_at);
+CREATE INDEX IF NOT EXISTS brain_review_runs_ended ON brain_review_runs(ended_at);
+CREATE TABLE IF NOT EXISTS brain_review_reads (
+  run_id K(36) NOT NULL, memory_id K(36) NOT NULL, t INT NOT NULL, PRIMARY KEY (run_id, memory_id),
+  CONSTRAINT fk_brain_review_reads_run FOREIGN KEY (run_id) REFERENCES brain_review_runs(id) ON DELETE CASCADE,
+  CONSTRAINT fk_brain_review_reads_memory FOREIGN KEY (memory_id) REFERENCES brain_memories(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS brain_review_reads_memory ON brain_review_reads(memory_id, t);
+CREATE TABLE IF NOT EXISTS brain_review_proposals (
+  id K(36) PRIMARY KEY, run_id K(36) NOT NULL, starter_id INT NOT NULL, starter_name TXT NOT NULL, project_id INT NOT NULL, memory_id K(36) NOT NULL, memory_kind K(16) NOT NULL, memory_name TXT, base_version K(36) NOT NULL, change_kind K(16) NOT NULL, reason TXT, note TXT,
+  content_json TXT, target_memory K(36), state K(16) NOT NULL, created_at INT NOT NULL, decided_at INT, decided_by INT, decision_reason TXT, request_id K(36), agent_id TXT, agent_name TXT,
+  CONSTRAINT fk_brain_review_proposals_run FOREIGN KEY (run_id) REFERENCES brain_review_runs(id) ON DELETE CASCADE,
+  CONSTRAINT fk_brain_review_proposals_memory FOREIGN KEY (memory_id) REFERENCES brain_memories(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS brain_review_proposals_run ON brain_review_proposals(run_id, created_at);
+CREATE INDEX IF NOT EXISTS brain_review_proposals_starter ON brain_review_proposals(starter_id, state, created_at);
+CREATE INDEX IF NOT EXISTS brain_review_proposals_project ON brain_review_proposals(project_id, state, created_at);
+CREATE INDEX IF NOT EXISTS brain_review_proposals_memory ON brain_review_proposals(memory_id, created_at);
+CREATE INDEX IF NOT EXISTS brain_review_proposals_target ON brain_review_proposals(target_memory);
+CREATE INDEX IF NOT EXISTS brain_review_proposals_decided ON brain_review_proposals(state, decided_at);
+`),
+  },
 ];
 
 export const ACTIVITY_STEPS: Step[] = [

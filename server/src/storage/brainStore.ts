@@ -230,6 +230,8 @@ export interface BrainDb extends BrainSyncDb {
   countUnseenOutcomes(requesterId: number): Promise<number>;
   /** Removes the proposed text of every request about a memory or copied from it (its `source_memory`), open or not. Resolves with how many held some. */
   blankRequestsOf(memoryId: string): Promise<number>;
+  /** Removes the text of every review proposal about a memory or merged into it (#1407): an edit's new text, the reason and the note, and the memory's name, whatever its state; an open one ends as `stale`, because it can no longer be approved. Nothing else of the row goes. */
+  blankProposalsOf(memoryId: string): Promise<void>;
   deleteRequestsOf(memoryId: string): Promise<void>;
   /** Requests decided before the time, oldest first. */
   decidedRequestIds(before: number, limit: number): Promise<string[]>;
@@ -627,6 +629,8 @@ export function brainStoreOver(db: BrainDb): BrainStore {
     await db.deleteConflictsOf(row.id);
     const versions = await db.deleteVersionsOf(row.id);
     const requests = await db.blankRequestsOf(row.id);
+    // The review log holds no copy of the memory's text either (SPEC 13.9).
+    await db.blankProposalsOf(row.id);
     await db.deleteEdgesOf(row.id);
     // The memory's weight, votes, vote events, daily counts and marks go with its text, whatever the retention (SPEC 13.4: the history is purged with the memory).
     await db.purgeWeightOf(row.id);

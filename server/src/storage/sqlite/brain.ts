@@ -177,6 +177,7 @@ export function sqliteBrainDb(db: DatabaseSync, lock: AsyncLock): BrainCoreDb {
       return n;
     },
     deleteRequestsOf: async (memoryId) => void (await run('DELETE FROM brain_requests WHERE memory_id = ?', memoryId)),
+    blankProposalsOf: async (memoryId) => void (await run("UPDATE brain_review_proposals SET content_json = NULL, reason = NULL, note = NULL, memory_name = NULL, state = CASE WHEN state = 'open' THEN 'stale' ELSE state END WHERE memory_id = ? OR target_memory = ?", memoryId, memoryId)),
     decidedRequestIds: async (before, limit) =>
       idList(await lock.run(() => db.prepare("SELECT id FROM brain_requests WHERE state <> 'open' AND decided_at < ? ORDER BY seq LIMIT ?").all(before, limit) as unknown as { id: string }[])),
     deleteRequestRows: async (list) => void (await run(`DELETE FROM brain_requests WHERE id IN (${marks(list.length)})`, ...list)),
