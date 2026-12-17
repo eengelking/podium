@@ -36,8 +36,9 @@ Environment:
                      checkout; on Podman the container also runs with --security-opt label=disable, as the runners do, or SELinux
                      refuses its first write), "host" (the caller's uid:gid with HOME=/tmp; the default on Docker, so no root-owned file is left in the checkout)
                      or a uid:gid.
-  CI_CPUS            How many CPUs the test container may use (default 6; 0 for no limit). Node and vitest start a worker per CPU they see, so on a
-                     shared host several jobs at once oversubscribe it and a type-check ran 18x slower than on a free machine.
+  CI_CPUS            How many CPUs the test container may use (default 5, with 4 runners of 5 on the 24-thread host; 0 for no limit). Node and vitest start a worker per CPU they see, so on a
+                     shared host several jobs at once oversubscribe it and a type-check ran 18x slower than on a free machine. The same number is
+                     given to vitest as VITEST_MAX_WORKERS, so a quota of 5 does not start a worker per host thread.
   GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT, GITHUB_JOB  Make the network's name and the database password (ci<run id><attempt>); a random
                      password and name otherwise.
 Objects carry the labels of scripts/container-labels.mjs and dev.podium.test-db, so `node scripts/podman-sweep.mjs` knows them.
@@ -115,7 +116,7 @@ SEC_ARGS=()
 ((is_podman)) && SEC_ARGS=(--security-opt label=disable)
 # One job must not take the whole shared host. The container gets a CPU limit, and node sees it as its worker count.
 CPU_ARGS=()
-cpus="${CI_CPUS:-6}"
+cpus="${CI_CPUS:-5}"
 [[ "$cpus" =~ ^[0-9]+$ ]] || { echo "ci-in-containers: CI_CPUS must be a whole number, not $cpus" >&2; exit 2; }
 ((cpus > 0)) && CPU_ARGS=(--cpus "$cpus")
 USER_ARGS=()
@@ -227,6 +228,7 @@ done
 
 # COMMAND runs as one more container on the network. Variables go by name (-e NAME), so no value is on a command line.
 RUN_ENV=(-e CI=true)
+((cpus > 0)) && RUN_ENV+=(-e "VITEST_MAX_WORKERS=$cpus")
 for i in ${KINDS[@]+"${!KINDS[@]}"}; do
   export "${DB_VARS[$i]}=${DB_URLS[$i]}"
   RUN_ENV+=(-e "${DB_VARS[$i]}")

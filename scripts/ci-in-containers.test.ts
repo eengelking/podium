@@ -35,8 +35,8 @@ describe("scripts/ci-in-containers.sh", () => {
     expect(docker.stdout).not.toContain("label=disable");
   });
 
-  it("limits the test container to 6 CPUs unless CI_CPUS says otherwise, and refuses a value that is not a number", () => {
-    expect(run(["--dry-run", "--", "true"]).stdout).toContain("cpus: 6 ");
+  it("limits the test container to 5 CPUs and vitest to 5 workers unless CI_CPUS says otherwise, and refuses a value that is not a number", () => {
+    expect(run(["--dry-run", "--", "true"]).stdout).toContain("cpus: 5 ");
     expect(run(["--dry-run", "--", "true"], { CI_CPUS: "0" }).stdout).toContain("cpus: 0 (0 is no limit)");
     expect(run(["--dry-run", "--", "true"], { CI_CPUS: "all" }).stderr).toContain("CI_CPUS must be a whole number");
   });
