@@ -53,7 +53,7 @@ const list = () => {
 };
 
 describe("an Admin reading a person's memories (#1403)", () => {
-  it("is Critical while the read is live, with the stays line, a link to My memories and no X", async () => {
+  it("is Critical while the read is live, with the stays line, a link to My memories and an X that only puts it away", async () => {
     await open(api({ live: [live()] }));
     const n = list().getByTestId("memory-read-live");
     expect(n).toHaveAttribute("data-severity", "crit");
@@ -61,7 +61,8 @@ describe("an Admin reading a person's memories (#1403)", () => {
     expect(n).toHaveTextContent("The notice clears about 30 seconds after Dana stops.");
     expect(within(n).getByText("It cannot be dismissed while the read is live.")).toBeInTheDocument();
     expect(within(n).getByRole("link", { name: "Open My memories" })).toHaveAttribute("href", "#/me/memories");
-    expect(within(n).queryByRole("button")).toBeNull();
+    // Its X only puts the popup away: a live read stays listed and counted until it ends (#1657).
+    expect(within(n).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual([expect.stringMatching(/^Close notice: /)]);
   });
 
   it("makes one notice of Admins reading at once, and clears when the read lapses, reading again for what was left", async () => {

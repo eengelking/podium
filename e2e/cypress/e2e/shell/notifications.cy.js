@@ -1,5 +1,6 @@
 // SPEC 8.1 Notifications (#1547, mockup/podium-notification-center.html): the notifications area on every page where the legend was, one notice at a time in the
-// lower-right corner with Back, "N of M", Next and Hide, and the list of all of them over a blurred page. Paging, Hide and closing the list dismiss nothing.
+// lower-right corner, each with its X, under it a bar of Back, "N of M" and Next only when there are two or more (no Hide, #1657), and the list of all of them over a blurred page.
+// Paging and closing the list dismiss nothing, and the X of a notice that still needs the person (an Acknowledge card, a live Admin read) only closes it where it is shown.
 // What each notice says is in the spec of its source (wall/notices, chat/chat-concluded, chat/chat-group-notices, admin/credential-replaced); the area pinned at
 // 1040 px and below is also in shell/responsive.cy.js. Not asserted here (unit tests in frontend/src/fleet/components/NoticeCorner.test.tsx and console.test.tsx):
 // the focus staying inside the list on Tab (Cypress cannot press it), the confirmation's wait under pointer and focus, and a notice that cannot be dismissed
@@ -103,6 +104,10 @@ describe('notifications: three notices of three severities', () => {
     corner().should('have.attr', 'role', 'region').and('have.attr', 'aria-label', 'Notices').and('have.css', 'position', 'fixed');
     card().should('have.length', 1).and('have.attr', 'data-severity', 'crit').and('contain.text', 'Critical').and('contain.text', 'You were removed from late-shift');
     pager().should('contain.text', '1 of 3');
+    // The bar holds Back, the position and Next and nothing else (the Hide button is gone), and the card has its X.
+    pager().find('button').should('have.length', 2);
+    cy.contains('.corner button', /^Hide$/).should('not.exist');
+    card().find('button.x').should('have.length', 1).and('have.attr', 'aria-label').and('match', /^Close notice: /);
     pagerButton('Back').should('have.attr', 'aria-disabled', 'true');
     pagerButton('Next').should('have.attr', 'aria-disabled', 'false').click();
     pager().should('contain.text', '2 of 3');
@@ -157,16 +162,30 @@ describe('notifications: three notices of three severities', () => {
     cy.noticeBell().should('contain.text', '2 notices').and('contain.text', '1 critical').and('contain.text', '1 warning');
   });
 
-  it('keeps every notice when Hide puts the popup away, and a new one brings it back', () => {
+  it('keeps a notice that needs the person when its X closes the popup, shows a lone notice with no bar, and a new notice brings the popup back', () => {
     asEd('#/', 2);
-    pagerButton('Hide').click();
-    corner().should('not.exist');
-    cy.noticeBell().should('contain.text', '2 notices').and('have.focus');
+    pager().should('contain.text', '1 of 2');
+    pagerButton('Next').click();
+    pager().should('contain.text', '2 of 2');
+    // The Warning has Acknowledge, so its X only puts it away: it stays in the list and the area (#1657).
+    card().should('have.attr', 'data-severity', 'warn').and('contain.text', 'Maya was removed from day-shift').contains('button', 'Acknowledge').should('exist');
+    card().find('button.x').click();
+    cy.noticeBell().should('contain.text', '2 notices');
+    // The Critical one is now alone: one card, no bar to page.
+    card().should('have.length', 1).and('have.attr', 'data-severity', 'crit');
+    pager().should('not.exist');
+    cy.openNotices();
+    listed().should('have.length', 2).and(($c) => expect(severities($c)).to.deep.eq(['crit', 'warn']));
+    // In the list the X of that card closes it for this opening only.
+    cy.contains('#podium-notice-list .cnote', 'Maya was removed from day-shift').find('button.x').click();
+    listed().should('have.length', 1).and('have.attr', 'data-severity', 'crit');
+    cy.closeNotices();
+    cy.noticeBell().should('contain.text', '2 notices');
     cy.openNotices();
     listed().should('have.length', 2);
     cy.closeNotices();
-    // Closing the list does not bring back a popup that was hidden.
-    corner().should('not.exist');
+    // Closing the list does not bring back what the X put away.
+    pager().should('not.exist');
     unlock();
     join('Kit', 'day-shift');
     cy.noticeBell({ timeout: 20000 }).should('contain.text', '3 notices');

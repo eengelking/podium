@@ -132,14 +132,15 @@ describe("an access notice (#1433)", () => {
 describe("the join, read and leave alert (#1433, decision A)", () => {
   beforeEach(() => vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] }));
 
-  it("is Critical with its head in bold, the stays line, and neither an X nor Acknowledge", async () => {
+  it("is Critical with its head in bold, the stays line, and an X but no Acknowledge", async () => {
     await open(api({ alerts: [alert(1)] }));
     const n = list().getByTestId("access-alert");
     expect(n).toHaveAttribute("data-severity", "crit");
     expect(within(n).getByText(/added themselves to the platform group/).tagName).toBe("B");
     expect(n).toHaveTextContent("This sequence avoids the normal read notice.");
     expect(within(n).getByText("Stays for 30 days. It cannot be dismissed.")).toBeInTheDocument();
-    expect(within(n).queryByRole("button")).toBeNull();
+    // Its X only puts the popup away: a live read stays listed and counted until it ends (#1657).
+    expect(within(n).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual([expect.stringMatching(/^Close notice: /)]);
   });
 
   it("goes at its deadline without another signal, and a notice that was already past is never drawn", async () => {
@@ -179,7 +180,7 @@ describe("the join, read and leave alert (#1433, decision A)", () => {
 describe("an Admin's read of a group channel (#1433, decision B1)", () => {
   beforeEach(() => vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] }));
 
-  it("is Critical while the read is live, with the stays line, Open the channel and no X", async () => {
+  it("is Critical while the read is live, with the stays line, Open the channel and an X that only puts it away", async () => {
     await open(api({ live: [live()] }));
     const n = list().getByTestId("group-read-live");
     expect(n).toHaveAttribute("data-severity", "crit");
@@ -187,7 +188,8 @@ describe("an Admin's read of a group channel (#1433, decision B1)", () => {
     expect(n).toHaveTextContent("Everyone in it is told while an Admin reads. The notice clears about 30 seconds after Dana stops.");
     expect(within(n).getByText("It cannot be dismissed while the read is live.")).toBeInTheDocument();
     expect(within(n).getByRole("link", { name: "Open the channel" })).toHaveAttribute("href", "#/chat");
-    expect(within(n).queryByRole("button")).toBeNull();
+    // Its X only puts the popup away: a live read stays listed and counted until it ends (#1657).
+    expect(within(n).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual([expect.stringMatching(/^Close notice: /)]);
   });
 
   it("names the Admin secret as the Admin, and clears when the read lapses, reading again for what was left", async () => {
@@ -284,7 +286,8 @@ describe("an Admin's read of a project's memory (#1433, view 6)", () => {
     expect(within(n).getByText("Root (an Admin, not a member) is reading shop’s memory log.").tagName).toBe("B");
     expect(n).toHaveTextContent("The notice clears about 30 seconds after Root stops.");
     expect(within(n).getByText("It cannot be dismissed while the read is live.")).toBeInTheDocument();
-    expect(within(n).queryByRole("button")).toBeNull();
+    // Its X only puts the popup away: a live read stays listed and counted until it ends (#1657).
+    expect(within(n).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual([expect.stringMatching(/^Close notice: /)]);
     a.held.plive = [];
     a.held.pended = [pread({ severity: "info", text: "Root (an Admin, not a member) read shop’s memory log." })];
     await act(async () => {

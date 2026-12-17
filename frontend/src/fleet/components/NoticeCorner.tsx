@@ -1,6 +1,6 @@
-// The notifications every page shows (#1506, #1547, mockup/podium-notification-center.html): one notice in the lower-right corner with Back, a position, Next and Hide, and the
-// list of all of them over a blurred page. Three severities, each a shape, a word and a color; the most severe first, then the newest. Closing the list, paging and Hide
-// dismiss nothing. Errors and connection problems are not notices and never come through here (SPEC 8.1). The area that opens the list is NoticeDock.
+// The notifications every page shows (#1506, #1547, mockup/podium-notification-center.html): one notice in the lower-right corner, with a bar of Back, a position and Next under it when there are two or more, and the
+// list of all of them over a blurred page. Three severities, each a shape, a word and a color; the most severe first, then the newest. Closing the list and paging
+// dismiss nothing, and the X of a notice that still needs the person only closes it where it is shown. Errors and connection problems are not notices and never come through here (SPEC 8.1). The area that opens the list is NoticeDock.
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
 import { createPortal } from "react-dom";
 import { usePageVisible } from "../usePageVisible";
@@ -18,26 +18,29 @@ interface View {
   /** The notice in the popup, and where it was, so the one after it takes its place when it goes. */
   key: string | null;
   index: number;
-  hidden: boolean;
+  /** The notices the person closed with their X while they still need them: out of the popup, still in the list and the area, back for a new notice. */
+  shut: ReadonlySet<string>;
   /** The shown notice that has just arrived, which is announced. */
   live: string | null;
   /** The arrivals the popup does not show, which are announced by name. */
   said: readonly string[];
 }
 
-const START: View = { from: [], open: false, known: new Set(), key: null, index: 0, hidden: false, live: null, said: [] };
+const START: View = { from: [], open: false, known: new Set(), key: null, index: 0, shut: new Set(), live: null, said: [] };
 
-/** A new notice leaves the one being read in place; a new critical one, or the answer to what the person just did, is shown at once. Either brings a hidden popup back. */
+/** A new notice leaves the one being read in place; a new critical one, or the answer to what the person just did, is shown at once. Either brings the closed ones back. */
 function follow(v: View, entries: readonly Entry[], open: boolean): View {
   const arrived = entries.filter((e) => !v.known.has(e.key));
   const jump = arrived.find((e) => e.severity === "crit" || e.reply);
+  const shut = arrived.length ? new Set<string>() : new Set([...v.shut].filter((k) => entries.some((e) => e.key === k)));
+  const pool = entries.filter((e) => !shut.has(e.key));
   let key = v.key;
   let live = open ? null : v.live;
   if (jump) {
     key = jump.key;
     live = open ? null : jump.key;
-  } else if (!entries.some((e) => e.key === key)) {
-    const next = entries[Math.min(v.index, entries.length - 1)];
+  } else if (!pool.some((e) => e.key === key)) {
+    const next = pool[Math.min(v.index, pool.length - 1)];
     key = next?.key ?? null;
     live = !open && next && arrived.includes(next) ? next.key : null;
   }
@@ -46,8 +49,8 @@ function follow(v: View, entries: readonly Entry[], open: boolean): View {
     open,
     known: new Set(entries.map((e) => e.key)),
     key,
-    index: Math.max(0, entries.findIndex((e) => e.key === key)),
-    hidden: arrived.length ? false : v.hidden,
+    index: Math.max(0, pool.findIndex((e) => e.key === key)),
+    shut,
     live,
     said: arrived.length ? arrived.filter((e) => e.key !== live).map((e) => e.key) : v.said,
   };
@@ -103,16 +106,24 @@ export function NoticeCorner() {
   useEffect(() => resetNoticeBoard, []);
   const measure = usePopupHeight();
 
-  const at = entries.findIndex((e) => e.key === view.key);
-  const current = view.hidden || open ? undefined : entries[at];
+  const pool = entries.filter((e) => !view.shut.has(e.key));
+  const at = pool.findIndex((e) => e.key === view.key);
+  const current = open ? undefined : pool[at];
   const page = (to: number) => {
-    const next = entries[to];
+    const next = pool[to];
     if (next) setView({ ...view, key: next.key, index: to, live: null, said: [] });
   };
-  const hide = () => {
-    setView({ ...view, hidden: true, live: null });
-    document.querySelector<HTMLElement>(".podium .cbell")?.focus();
-  };
+  // The X of a notice that still needs the person puts it out of the popup only. After that X, or any X or button that takes its card away (a dismissal, Acknowledge), the focus
+  // goes to the next card's X, or to the area when none is left, and stays where it is when the pressed control is still there (Hide them).
+  const refocus = useRef(false);
+  const putAway = (key: string) => setView(follow({ ...view, shut: new Set([...view.shut, key]) }, entries, open));
+  useEffect(() => {
+    if (!refocus.current) return;
+    refocus.current = false;
+    const on = document.activeElement;
+    if (on && on !== document.body && on.isConnected) return;
+    (document.querySelector<HTMLElement>(".podium .corner .cnote .x") ?? document.querySelector<HTMLElement>(".podium .cbell"))?.focus();
+  });
   const said = entries.filter((e) => view.said.includes(e.key));
   const announce = (list: readonly Entry[]) =>
     list.map((e) => (
@@ -136,27 +147,22 @@ export function NoticeCorner() {
         ) : null,
       )}
       {current && (
-        <div className="corner" role="region" aria-label="Notices" ref={measure}>
-          <NoticeCard key={current.key} n={current} live={view.live === current.key} onHold={onHold} />
-          <div className="cpager" data-testid="notice-pager">
-            {entries.length > 1 && (
-              <>
-                {/* aria-disabled, not disabled: the button that was just pressed keeps the focus at either end. */}
-                <button type="button" className="btn sm" aria-disabled={at === 0} onClick={() => page(at - 1)}>
-                  Back
-                </button>
-                <span className="cpos" aria-live="polite">
-                  {at + 1} of {entries.length}
-                </span>
-                <button type="button" className="btn sm" aria-disabled={at === entries.length - 1} onClick={() => page(at + 1)}>
-                  Next
-                </button>
-              </>
-            )}
-            <button type="button" className="btn sm chide" onClick={hide}>
-              Hide
-            </button>
-          </div>
+        <div className="corner" role="region" aria-label="Notices" ref={measure} onClickCapture={(e) => (refocus.current = (e.target as Element).closest(".x, .acts button") !== null)}>
+          <NoticeCard key={current.key} n={current} live={view.live === current.key} onHold={onHold} onPutAway={() => putAway(current.key)} />
+          {pool.length > 1 && (
+            <div className="cpager" role="group" aria-label="Page through notices" data-testid="notice-pager">
+              {/* aria-disabled, not disabled: the button that was just pressed keeps the focus at either end. */}
+              <button type="button" className="btn sm" aria-disabled={at === 0} onClick={() => page(at - 1)}>
+                Back
+              </button>
+              <span className="cpos" aria-live="polite">
+                {at + 1} of {pool.length}
+              </span>
+              <button type="button" className="btn sm" aria-disabled={at === pool.length - 1} onClick={() => page(at + 1)}>
+                Next
+              </button>
+            </div>
+          )}
         </div>
       )}
       {open && <NoticeList entries={entries} onHold={onHold} />}
@@ -169,6 +175,9 @@ const FOCUSABLE = "button:not([disabled]), a[href]";
 /** Every notice not yet dismissed, above any dialog, with the page behind it blurred. Focus stays inside and goes back to what opened it. */
 function NoticeList({ entries, onHold }: { entries: readonly Entry[]; onHold: (key: string, held: boolean) => void }) {
   const dialog = useRef<HTMLDivElement>(null);
+  // The cards closed with their X while they still need the person: out of this opening of the list, back the next time it opens.
+  const [shut, setShut] = useState<ReadonlySet<string>>(new Set());
+  const shown = entries.filter((e) => !shut.has(e.key));
   // A modal's focus goes to its X: when it opens, and whenever the focus would otherwise be lost or leave it.
   const closeBtn = useRef<HTMLButtonElement>(null);
   // Following a link in the list goes to another page, and the focus is that page's to place.
@@ -251,7 +260,7 @@ function NoticeList({ entries, onHold }: { entries: readonly Entry[]; onHold: (k
         <div className="nlist" id={LIST_ID} role="dialog" aria-modal="true" aria-labelledby={`${LIST_ID}-h`} ref={dialog}>
           <div className="nlist-h">
             <h2 id={`${LIST_ID}-h`}>Notifications</h2>
-            <span>{entries.length ? `${entries.length}, most severe first` : ""}</span>
+            <span>{shown.length ? `${shown.length}, most severe first` : ""}</span>
             <button type="button" className="x" ref={closeBtn} aria-label="Close notifications" onClick={() => setListOpen(false)}>
               <svg viewBox="0 0 12 12" aria-hidden="true">
                 <path d="M2 2l8 8M10 2l-8 8" />
@@ -260,7 +269,7 @@ function NoticeList({ entries, onHold }: { entries: readonly Entry[]; onHold: (k
           </div>
           <div className="nlist-b" onClick={onFollow}>
             <StatusLine />
-            {entries.length ? entries.map((e) => <NoticeCard key={e.key} n={e} onHold={onHold} />) : <p className="nlist-empty">No notices. New ones appear here and in the lower-right corner.</p>}
+            {shown.length ? shown.map((e) => <NoticeCard key={e.key} n={e} onHold={onHold} onPutAway={() => setShut((cur) => new Set([...cur, e.key]))} />) : <p className="nlist-empty">{entries.length ? "Every notice is closed for now. They are back the next time this list opens." : "No notices. New ones appear here and in the lower-right corner."}</p>}
           </div>
         </div>
       </div>

@@ -9,7 +9,10 @@ import { fleetReducer } from "./store";
 import { makeAgent, makeKpis, makeSession } from "./fixtures";
 import { atWall, stateFrom } from "./testState";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+});
 
 const CFG = { staleAfterMs: 15_000, dropAfterMs: 60_000, lingerMs: 8_000, detachedHideAfterMs: 60_000 };
 const blow = (orch: number, agents: number, level: 0 | 1 | 2) => ({ orchestrator: orch, agents, total: orch + agents, level, loopsHit: 1, loopsTotal: 3, log: [] });
@@ -544,11 +547,22 @@ describe("wall notices (#114)", () => {
   });
 
 
-  it("closes with its X, says which notice was turned off and links to Admin > Settings, and the confirmation has its own X", async () => {
+  it("returns after its X when the number of hidden background sessions changes, and stays gone while it does not (#1657)", () => {
+    const gone = (id: string) => makeSession({ id, name: id, attached: false, hideAt: Date.now() - 1_000 });
+    const { rerender } = render(<FleetView state={stateFrom({ sessions: [gone("one")] })} />);
+    fireEvent.click(screen.getByRole("button", { name: "Close notice: Background sessions" }));
+    expect(screen.queryByText("1 background session hidden")).toBeNull();
+    rerender(<FleetView state={stateFrom({ sessions: [gone("one")] })} />);
+    expect(screen.queryByText("1 background session hidden")).toBeNull();
+    rerender(<FleetView state={stateFrom({ sessions: [gone("one"), gone("two")] })} />);
+    expect(screen.getByText("2 background sessions hidden")).toBeInTheDocument();
+  });
+
+  it("turns off with its Turn off button, says which notice was turned off and links to Admin > Settings, and the confirmation has its own X", async () => {
     const fetchFn = vi.fn(() => Promise.resolve(new Response('{"ok":true}', { status: 200 })));
     vi.stubGlobal("fetch", fetchFn);
     render(<FleetView state={hidden()} />);
-    fireEvent.click(screen.getByRole("button", { name: "Close notice: Background sessions" }));
+    fireEvent.click(screen.getByRole("button", { name: "Turn off" }));
     expect(fetchFn).toHaveBeenCalledWith("/api/fleet/notices/background-sessions/close", { method: "POST" });
     const toast = (await screen.findByText("Notice turned off")).closest(".cnote") as HTMLElement;
     expect(toast).toHaveTextContent("Background sessions");
@@ -563,7 +577,7 @@ describe("wall notices (#114)", () => {
     render(<FleetView state={hidden()} />);
     vi.useFakeTimers();
     try {
-      fireEvent.click(screen.getByRole("button", { name: "Close notice: Background sessions" }));
+      fireEvent.click(screen.getByRole("button", { name: "Turn off" }));
       await act(async () => {
         await Promise.resolve();
         await Promise.resolve();
@@ -598,7 +612,7 @@ describe("wall notices (#114)", () => {
     render(<FleetView state={hidden()} />);
     vi.useFakeTimers();
     try {
-      fireEvent.click(screen.getByRole("button", { name: "Close notice: Background sessions" }));
+      fireEvent.click(screen.getByRole("button", { name: "Turn off" }));
       await act(async () => {
         await Promise.resolve();
         await Promise.resolve();
@@ -677,12 +691,12 @@ describe("the update notice (#499)", () => {
     expect(screen.getByTestId("notice-bell")).toHaveTextContent("2 notices");
   });
 
-  it("closes with its X for the release it names, and the confirmation says it comes back for a newer one and links to Admin > Settings", async () => {
+  it("skips the release it names with its button, and the confirmation says it comes back for a newer one and links to Admin > Settings", async () => {
     const fetchFn = vi.fn(() => Promise.resolve(new Response('{"ok":true}', { status: 200 })));
     vi.stubGlobal("fetch", fetchFn);
     try {
       render(<FleetView state={newer()} />);
-      fireEvent.click(screen.getByRole("button", { name: "Close notice: Update available" }));
+      fireEvent.click(screen.getByRole("button", { name: "Skip 0.15.0" }));
       expect(fetchFn).toHaveBeenCalledWith("/api/fleet/update-notice/close", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -699,11 +713,43 @@ describe("the update notice (#499)", () => {
     }
   });
 
-  it("says so when the close did not reach the server, and keeps the notice", async () => {
+  it("gives the Update available and Background sessions notices an X that dismisses for this person only: nothing is sent, and it stays gone in this browser", () => {
+    const fetchFn = vi.fn();
+    vi.stubGlobal("fetch", fetchFn);
+    try {
+      const st = stateFrom({ server, sessions: [makeSession({ id: "gone", name: "long-gone", attached: false, hideAt: Date.now() - 1_000 })], wall: wall({ latest: "0.15.0", url: RELEASE }) });
+      const first = render(<FleetView state={st} />);
+      fireEvent.click(screen.getByTestId("notice-bell"));
+      fireEvent.click(screen.getByRole("button", { name: "Close notice: Update available" }));
+      fireEvent.click(screen.getByRole("button", { name: "Close notice: Background sessions" }));
+      expect(fetchFn.mock.calls.filter(([url]) => /notices?\/|update-notice/.test(String(url)) && /close/.test(String(url)))).toEqual([]);
+      expect(screen.queryByText("Notice dismissed")).toBeNull();
+      expect(screen.queryByText("Notice turned off")).toBeNull();
+      expect(document.querySelector(".cnote")).toBeNull();
+      first.unmount();
+      // A reload in the same browser keeps them gone; a release newer than the one dismissed shows again.
+      const again = render(<FleetView state={st} />);
+      expect(again.container.querySelector(".corner")).toBeNull();
+      again.unmount();
+      render(<FleetView state={stateFrom({ server, wall: wall({ latest: "0.16.0", url: RELEASE }) })} />);
+      expect(screen.getByText("Podium 0.16.0 is available")).toBeInTheDocument();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("has Release notes, Skip and Hide them / Turn off in the card's own buttons", () => {
+    render(<FleetView state={stateFrom({ server, sessions: [makeSession({ id: "gone", name: "long-gone", attached: false, hideAt: Date.now() - 1_000 })], wall: wall({ latest: "0.15.0", url: RELEASE }) })} />);
+    fireEvent.click(screen.getByTestId("notice-bell"));
+    const names = [...document.querySelectorAll(".nlist .cnote .acts .btn")].map((b) => b.textContent);
+    expect(names).toEqual(["Show them", "Turn off", "Release notes", "Skip 0.15.0"]);
+  });
+
+  it("says so when the skip did not reach the server, and keeps the notice", async () => {
     vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(new Response("{}", { status: 500 }))));
     try {
       const { container } = render(<FleetView state={newer()} />);
-      fireEvent.click(screen.getByRole("button", { name: "Close notice: Update available" }));
+      fireEvent.click(screen.getByRole("button", { name: "Skip 0.15.0" }));
       expect(await screen.findByText(/Could not close the notice: HTTP 500\. Try again\./)).toBeInTheDocument();
       expect(screen.queryByText("Notice dismissed")).toBeNull();
       expect(container.querySelector(".cnote")).not.toBeNull();
@@ -729,11 +775,11 @@ describe("the update notice (#499)", () => {
       const flushClose = () => act(async () => { await Promise.resolve(); await Promise.resolve(); });
       // The list has every notice on screen at once.
       fireEvent.click(screen.getByTestId("notice-bell"));
-      fireEvent.click(screen.getByRole("button", { name: "Close notice: Background sessions" }));
+      fireEvent.click(screen.getByRole("button", { name: "Turn off" }));
       await flushClose();
       expect(screen.queryByText("Notice turned off")).not.toBeNull();
       act(() => void vi.advanceTimersByTime(8_000));
-      fireEvent.click(screen.getByRole("button", { name: "Close notice: Update available" }));
+      fireEvent.click(screen.getByRole("button", { name: "Skip 0.15.0" }));
       await flushClose();
       expect(screen.queryByText("Notice dismissed")).not.toBeNull();
       // The first confirmation's 9 seconds end here; the second one's have only begun.
@@ -751,7 +797,7 @@ describe("the update notice (#499)", () => {
     vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(new Response('{"ok":true}', { status: 200 }))));
     try {
       render(<FleetView state={stateFrom({ server, sessions: [makeSession({ id: "gone", name: "long-gone", attached: false, hideAt: Date.now() - 1_000 })], wall: wall({ latest: "0.15.0", url: RELEASE }) })} />);
-      fireEvent.click(screen.getByRole("button", { name: "Close notice: Background sessions" }));
+      fireEvent.click(screen.getByRole("button", { name: "Turn off" }));
       expect(await screen.findByText("Notice turned off")).toBeInTheDocument();
     } finally {
       vi.unstubAllGlobals();

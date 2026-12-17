@@ -653,7 +653,7 @@ body.modal-open #root { filter: blur(5px); }
 /* The one notice in the lower-right corner (#1506, #1547): three severities, each a shape, a word and a color; one shown at a time with a pager, above the notifications area. */
 .podium.notice-layer { height: 0; background: none; }
 .podium .corner { position: fixed; right: 14px; bottom: 66px; z-index: 30; width: min(420px, calc(100% - 28px)); display: grid; max-height: calc(100vh - 140px); overflow: auto; }
-.podium .cnote { --c: var(--sonnet); --ct: color-mix(in srgb, var(--sonnet) 55%, var(--ink)); display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 10px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--c) 60%, transparent); border-left-width: 4px; border-radius: 8px; background: color-mix(in srgb, var(--c) 14%, var(--raised)); box-shadow: 0 6px 24px rgba(0, 0, 0, .35); font-size: 12.5px; color: var(--ink); }
+.podium .cnote { position: relative; --c: var(--sonnet); --ct: color-mix(in srgb, var(--sonnet) 55%, var(--ink)); display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 10px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--c) 60%, transparent); border-left-width: 4px; border-radius: 8px; background: color-mix(in srgb, var(--c) 14%, var(--raised)); box-shadow: 0 6px 24px rgba(0, 0, 0, .35); font-size: 12.5px; color: var(--ink); }
 .podium .cnote.warn { --c: var(--warn); --ct: var(--warn-text); }
 .podium .cnote.crit { --c: var(--crit); --ct: var(--crit-text); }
 .podium .cnote > svg { width: 16px; height: 16px; margin-top: 1px; color: var(--ct); fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
@@ -662,12 +662,20 @@ body.modal-open #root { filter: blur(5px); }
 .podium .cnote .sev .x { margin: -4px -6px -4px 0; }
 .podium .cnote p { grid-column: 2; margin: 0; overflow-wrap: anywhere; }
 .podium .cnote p b { font-weight: 600; }
-.podium .cnote .acts { grid-column: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 4px; }
-.podium .cnote .acts a:not(.btn) { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
-.podium .cstays { color: var(--muted); font-size: 11.5px; }
-.podium .cpager { display: flex; align-items: center; gap: 8px; padding: 6px 8px; margin-top: 4px; border: 1px solid var(--axis); border-radius: 8px; background: var(--raised); color: var(--ink2); font-size: 12px; box-shadow: 0 6px 24px var(--grid); }
+.podium .cnote .acts { grid-column: 2; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+/* An in-app link sits under the note on the left, on its own row; the buttons are right-aligned under it (#1657). */
+.podium .cnote .acts a:not(.btn) { flex: 1 0 100%; color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+/* A card that ends in a link gets the inset one that ends in buttons has: a button's box adds 5px of padding and a 1px border under its label. */
+.podium .cnote .acts a:not(.btn):last-child { padding-bottom: 6px; }
+.podium .cstays { margin-right: auto; color: var(--muted); font-size: 11.5px; }
+/* The wait of a notice that clears itself, along the card's bottom edge; dashed, and not moving, while the pointer or focus holds it. */
+.podium .cnote .ncd { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; border-radius: 0 0 7px 3px; overflow: hidden; }
+.podium .cnote .ncd i { display: block; width: 100%; height: 100%; background: var(--ct); opacity: .8; animation: ncd-run linear forwards; }
+.podium .cnote .ncd.held i { animation: none; background: repeating-linear-gradient(90deg, var(--ct) 0 6px, transparent 6px 10px); opacity: 1; }
+@keyframes ncd-run { from { width: 100%; } to { width: 0; } }
+@media (prefers-reduced-motion: reduce) { .podium .cnote .ncd i { animation: none; } }
+.podium .cpager { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 6px 8px; margin-top: 4px; border: 1px solid var(--axis); border-radius: 8px; background: var(--raised); color: var(--ink2); font-size: 12px; box-shadow: 0 6px 24px var(--grid); }
 .podium .cpos { font-variant-numeric: tabular-nums; min-width: 7ch; text-align: center; }
-.podium .cpager .chide { margin-left: auto; }
 .podium .cpager .btn[aria-disabled="true"] { opacity: .45; cursor: default; }
 @media (max-width: 760px) { .podium .cnote { font-size: 13px; } .podium .corner { right: 8px; bottom: 60px; width: calc(100% - 16px); } }
 /* The notification list: every notice over a blurred page, above any dialog (.scrim is 50). */

@@ -1,7 +1,7 @@
 // SPEC 13.13 and DECISIONS 83 (#1433, mockup/podium-memory-notices.html views 3, 4, 6 and 7), the notices of a change to who can read a project and of an Admin's reads, in the lower-right corner on any page:
 // an Info notice when access is given (to the person, in their own words, and to the project's maintainer in the others'), a Warning to the maintainer when it is taken from someone, and a Critical notice to the person
 // removed from a group that has a channel, which is one notice with the group's own (its X hides it in this browser and acknowledges the group notice). An Admin's read of a group channel and of a project's memory log
-// is Critical with no X while it is live (and the member's own channel row says "Admin reading"), then an Info notice that has an X, which tells the server it was seen. The corner shows one notice at a time, so each
+// is Critical with an X that only closes it while it is live (and the member's own channel row says "Admin reading"), then an Info notice that has an X, which tells the server it was seen. The corner shows one notice at a time, so each
 // is read in the list of every notice. Not asserted here (unit and server tests): the join, read and leave alert, which needs an Admin's read of a memory (`server/src/admin/accessAlerts.test.ts`,
 // `frontend/src/fleet/accessNotices.test.tsx`), and the reporter callouts (`server/src/fleet/accessNoticeRoutes.test.ts`).
 // Order: the tests below are one story on one server (the file resets it once, in `before`): each reads what the one before it left. A hidden notice is hidden by the browser, which every test starts with none hidden.
@@ -117,7 +117,7 @@ describe('chat: the notices of a change to who can read a project, and of an Adm
     accessNotice(`Admin removed Kit from the ${CREW} group. Kit can no longer read ${PROJECT}’s memories.`).should('have.attr', 'data-severity', 'warn').and('contain.text', 'Warning');
   });
 
-  it('tells a member, Critical with no X while an Admin reads their group channel and marks the channel on their row, then Info with an X when the read ends', () => {
+  it('tells a member, Critical with an X that only closes it while an Admin reads their group channel and marks the channel on their row, then Info with an X that dismisses it when the read ends', () => {
     cy.intercept('GET', '**/group-channel-reads').as('reads');
     cy.intercept('POST', '**/group-channel-reads/seen').as('seen');
     cy.signInAs(dana);
@@ -128,9 +128,15 @@ describe('chat: the notices of a change to who can read a project, and of an Adm
     cy.chatRow(`g:${gid}`).find('[data-testid="chat-tag-reading"]').should('contain.text', 'Admin reading');
     inList(`Dana (an Admin) is reading the channel ${CREW}.`).should('have.attr', 'data-severity', 'crit').and('contain.text', 'Critical').and('contain.text', 'Everyone in it is told while an Admin reads.')
       .and('contain.text', 'The notice clears about 30 seconds after Dana stops.').and('contain.text', 'It cannot be dismissed while the read is live.').within(() => {
-        cy.get('button.x').should('not.exist');
+        cy.get('button.x').should('exist');
         cy.contains('a', 'Open the channel').should('have.attr', 'href', '#/chat');
       });
+    // The X of a live read closes the card for this opening of the list and dismisses nothing: it is listed again, and counted, until the read ends (#1657).
+    cy.contains('#podium-notice-list .cnote', 'is reading the channel').find('button.x').click();
+    cy.get('#podium-notice-list').should('not.contain.text', 'is reading the channel');
+    cy.closeNotices();
+    cy.noticeBell().should('contain.text', '1 critical');
+    cy.openNotices().should('contain.text', 'is reading the channel');
     cy.closeNotices();
     // Dana does not read on, so about 15 seconds later (the test window) it is over: the live notice and the tag go, and an Info notice that has an X takes its place.
     cy.contains('.cnote', 'is reading the channel', { timeout: 60000 }).should('not.exist');
@@ -147,7 +153,7 @@ describe('chat: the notices of a change to who can read a project, and of an Adm
     });
   });
 
-  it('tells a project\'s maintainer, Critical with no X while an Admin who is not a member reads its memory log and Info with an X after, and the Admin log says it with no text', () => {
+  it('tells a project\'s maintainer, Critical with an X that only closes it while an Admin who is not a member reads its memory log and Info with an X that dismisses it after, and the Admin log says it with no text', () => {
     cy.intercept('GET', '**/access-notices').as('feed');
     cy.intercept('POST', '**/project-reads/seen').as('seen');
     cy.signInAs(dana);
@@ -161,7 +167,7 @@ describe('chat: the notices of a change to who can read a project, and of an Adm
     openAs(maya);
     cy.wait('@feed');
     inList(`Dana (an Admin, not a member) is reading ${PROJECT}’s memory log.`).should('have.attr', 'data-severity', 'crit').and('contain.text', 'Critical').and('contain.text', 'The notice clears about 30 seconds after Dana stops.')
-      .and('contain.text', 'It cannot be dismissed while the read is live.').within(() => cy.get('button.x').should('not.exist'));
+      .and('contain.text', 'It cannot be dismissed while the read is live.').within(() => cy.get('button.x').should('exist'));
     cy.closeNotices();
     cy.contains('.cnote', 'is reading', { timeout: 60000 }).should('not.exist');
     inList(`Dana (an Admin, not a member) read ${PROJECT}’s memory log.`).should('have.attr', 'data-severity', 'info').and('contain.text', 'Info').find('button.x').click();

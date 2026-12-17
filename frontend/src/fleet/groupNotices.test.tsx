@@ -112,7 +112,7 @@ describe("the notices on any page", () => {
     expect(screen.getByTestId("group-notice")).toBeInTheDocument();
   });
 
-  it("give a member an Acknowledge button and no X, and Acknowledge stores it and clears the notice", async () => {
+  it("give a member an Acknowledge button and an X that only puts it away, and Acknowledge stores it and clears the notice", async () => {
     let owed = [n(1), n(2, { id: 2, personName: "Sam Reyes" })];
     const ack = vi.fn(async (id: number) => {
       owed = owed.filter((x) => x.id !== id);
@@ -121,10 +121,18 @@ describe("the notices on any page", () => {
     const a = api(() => owed, ack);
     render(<Page a={a} />);
     const first = (await screen.findAllByTestId("group-notice"))[0]!;
-    expect(within(first).queryByRole("button", { name: /^Close notice/ })).toBeNull();
-    fireEvent.click(within(first).getByRole("button", { name: "Acknowledge" }));
+    fireEvent.click(within(first).getByRole("button", { name: /^Close notice/ }));
+    expect(ack).not.toHaveBeenCalled();
+    // The X put the first away from the popup only, so the other one shows.
+    const second = screen.getByTestId("group-notice");
+    expect(second).not.toBe(first);
+    fireEvent.click(within(second).getByRole("button", { name: "Acknowledge" }));
     expect(ack).toHaveBeenCalledWith(expect.any(Number));
-    await waitFor(() => expect(screen.getAllByTestId("group-notice")).toHaveLength(1));
+    // The one put away is still owed: it is out of the popup and in the list.
+    await waitFor(() => expect(screen.queryByTestId("group-notice")).toBeNull());
+    act(() => setListOpen(true));
+    expect(within(screen.getByRole("dialog", { name: "Notifications" })).getAllByTestId("group-notice")).toHaveLength(1);
+    act(() => setListOpen(false));
   });
 
   it("give the person removed an X and no Acknowledge, and the X closes it by the same call", async () => {

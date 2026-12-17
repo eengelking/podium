@@ -9,17 +9,17 @@ export type Severity = "info" | "warn" | "crit";
 export interface CornerNotice {
   id: string;
   severity: Severity;
-  /** The notice's name: what the X says it closes ("Close notice: <name>"). */
+  /** The notice's name: what the X says it closes ("Close notice: <name>", with " (stays in the list)" after it when the X only puts the card away). */
   name: string;
   body: ReactNode;
   /** Controls after the text: a link or a small button. */
   actions?: ReactNode;
-  /** The X. A notice with neither this nor `onAck` goes only when its place stops raising it. */
+  /** What the X does for a notice that needs no action from the person: dismisses it. A notice with `onAck` or `stays` needs them, so its X only puts the card away and this is not called. Without it the X puts the card away too. */
   onClose?: () => void;
   closeLabel?: string;
   /** The Acknowledge button, for an event the person is told of once. */
   onAck?: () => void;
-  /** A notice that cannot be dismissed (#1547): this line says how long it stays, and it has no X and no Acknowledge. */
+  /** A notice that cannot be dismissed (#1547): this line says how long it stays. It has an X that only puts the card away (#1657) and no Acknowledge. */
   stays?: string;
   testId?: string;
   /** The notice clears itself after this long on screen, and waits while the pointer or focus is on it (WCAG 2.2.1). Never for a critical notice. */

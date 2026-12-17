@@ -11,6 +11,7 @@ import { PinNotices } from "./PinNotices";
 import { chatApi as liveChatApi, undeliveredWords, type ChatApi, type Concluded } from "./chatData";
 import { NoticeCorner } from "./components/NoticeCorner";
 import { resetNoticeBoard, sayStatus, useCornerNotices, type CornerNotice } from "./components/noticeStore";
+import { useDismissed } from "./sessionReads";
 import { CONCLUDED_NOTICE_ID, closedNotice, type ClosedNotice } from "./components/wallNotices";
 import { fmtUsd } from "./format";
 import { splitDetached } from "./logic";
@@ -138,11 +139,13 @@ function Sources({ children, chat, chatApi = liveChatApi, groupNoticesApi = live
 const NONE: Concluded[] = [];
 
 /**
- * The notices about the wall itself (SPEC 8.1) and the confirmation after one is closed. Each is Info, and its X turns it off for everyone, except a concluded
- * Direct Message (dismissed on its own, #1283) and the update notice (hides one release, #499). A failure is the status line's, never a notice.
+ * The notices about the wall itself (SPEC 8.1) and the confirmation after one is closed. Each is Info. The X of Update available and Background sessions dismisses it for
+ * this person only, in this browser (#1657); their own buttons, Skip and Turn off, act for everyone (#499), and a concluded Direct Message is dismissed on its own (#1283).
+ * A failure is the status line's, never a notice.
  */
 function WallNotices({ fleet, concluded, mine }: { fleet: FleetState; concluded: ConcludedRead; mine: Concluded[] }) {
   const now = useNow(2000);
+  const dismissed = useDismissed();
   const [closed, setClosed] = useState<ClosedNotice | null>(null);
   const on = (id: string) => fleet.wall.notices[id] !== false;
   const failed = (what: string) => (why: string) => sayStatus(`Could not ${what}: ${why}. Try again.`);
@@ -153,10 +156,14 @@ function WallNotices({ fleet, concluded, mine }: { fleet: FleetState; concluded:
       .then(() => setClosed({ name, until: version }))
       .catch((err: Error) => failed("close the notice")(err.message));
   };
+  /** The X of a notice that acts for everyone through its own button: it hides it for this person, in this browser, and tells the server nothing. */
+  const forMe = (key: string) => () => dismissed.dismiss(key);
   const wallNotice = (n: Pick<CornerNotice, "id" | "name" | "body" | "actions" | "onClose" | "at">) => notices.push({ severity: "info", ...n });
 
   const { hidden } = splitDetached(Object.values(fleet.sessions), now, false);
-  if (hidden.length > 0 && on("background-sessions")) {
+  // Kept with how many are hidden, so the note comes back when that number changes (#1657).
+  const BG_KEY = `wall|background-sessions|${hidden.length}`;
+  if (hidden.length > 0 && on("background-sessions") && !dismissed.has(BG_KEY)) {
     const cost = hidden.reduce((n, s) => n + (s.costUsd ?? 0), 0);
     const show = fleet.wall.showBackgroundSessions;
     wallNotice({
@@ -171,11 +178,16 @@ function WallNotices({ fleet, concluded, mine }: { fleet: FleetState; concluded:
         </>
       ),
       actions: (
-        <button type="button" className="btn sm" onClick={() => void setShowBackgroundSessions(!show).catch((err: Error) => failed("change the setting")(err.message))}>
-          {show ? "Hide them" : "Show them"}
-        </button>
+        <>
+          <button type="button" className="btn sm" onClick={() => void setShowBackgroundSessions(!show).catch((err: Error) => failed("change the setting")(err.message))}>
+            {show ? "Hide them" : "Show them"}
+          </button>
+          <button type="button" className="btn sm" onClick={close("background-sessions", "Background sessions")}>
+            Turn off
+          </button>
+        </>
       ),
-      onClose: close("background-sessions", "Background sessions"),
+      onClose: forMe(BG_KEY),
     });
   }
   if (on(CONCLUDED_NOTICE_ID)) {
@@ -198,7 +210,8 @@ function WallNotices({ fleet, concluded, mine }: { fleet: FleetState; concluded:
     }
   }
   const update = fleet.wall.update;
-  if (update) {
+  const updateKey = update ? `wall|update-available|${update.latest}` : "";
+  if (update && !dismissed.has(updateKey)) {
     const running = fleet.server ? labelOf({ version: fleet.server.version, build: fleet.server.build, nightly: fleet.server.nightly }) : null;
     wallNotice({
       id: "update-available",
@@ -209,11 +222,16 @@ function WallNotices({ fleet, concluded, mine }: { fleet: FleetState; concluded:
         </span>
       ),
       actions: (
-        <a className="btn sm" href={update.url} target="_blank" rel="noopener noreferrer">
-          Release notes
-        </a>
+        <>
+          <a className="btn sm" href={update.url} target="_blank" rel="noopener noreferrer">
+            Release notes
+          </a>
+          <button type="button" className="btn sm" onClick={close("update-available", "Update available", update.latest)}>
+            Skip {update.latest}
+          </button>
+        </>
       ),
-      onClose: close("update-available", "Update available", update.latest),
+      onClose: forMe(updateKey),
     });
   }
   // The confirmation lives here and not on a page, so following its link to Admin > Settings does not lose it.

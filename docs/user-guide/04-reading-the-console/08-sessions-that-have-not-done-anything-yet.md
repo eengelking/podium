@@ -36,7 +36,7 @@ A session with no window on it is marked:
 
 1. After `/exit`, the card turns dashed and muted with a "nobody attached" chip and a countdown.
 2. After `DETACHED_HIDE_AFTER_MS` (a minute by default) it leaves the wall. A note in the lower-right corner, on any page, says how many
-   background sessions are hidden and what they cost, with a Show them button. It still counts in the totals and in
+   background sessions are hidden and what they cost, with Show them and Turn off buttons. It still counts in the totals and in
    History.
 3. Run `claude attach` and the card comes back as a normal card at once.
 
