@@ -6,7 +6,8 @@ One board per element. An element is one screen or modal family a person opens, 
 
 | Element | Board file | Covers |
 |---|---|---|
-| Fleet (the wall, the page of cards) | `podium-align-fleet.html` | cards, groups and bands, notices, wall options |
+| Fleet (the wall, the page of cards) | `podium-align-fleet.html` | cards, groups and bands, wall options |
+| Notices (the lower-right notice and its list) | `podium-align-notices.html` | the card, its X, the Back/Next bar, buttons and links in the card, the notification list (#1657); older: `podium-notification-center.html` |
 | Orchestrator (one session's page) | `podium-align-orchestrator.html` | feed, plan and files, respond, terminal, background items |
 | Kanban | `podium-align-kanban.html` | the board view of the wall |
 | History | `podium-align-history.html` | activity history, replay |
