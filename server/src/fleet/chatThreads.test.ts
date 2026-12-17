@@ -45,7 +45,7 @@ async function setup() {
   await fleet.features.setFeature(PEER_MESSAGING, true);
   await fleet.features.setFeature(RESPOND, true);
   await fleet.features.setFeature(ACTIVITY_FEED, true);
-  return { app, fleet, people, tick: (ms: number) => (clock += ms), now };
+  return { app, fleet, storage, people, tick: (ms: number) => (clock += ms), now };
 }
 type S = Awaited<ReturnType<typeof setup>>;
 type B = ReturnType<typeof request.agent>;
@@ -639,6 +639,23 @@ describe('a reply to a message sent to two agents', () => {
     expect(got.messages.map((m: { text: string; to: unknown[] }) => [m.text, m.to.length])).toEqual([['both again', 2]]);
     expect(got.total).toBe(2);
     expect(got.root.to).toHaveLength(2);
+  });
+
+  it('reads the same thread when its root is named by the other row of the message, as an agent that holds only that row names it', async () => {
+    const w = await world();
+    expect((await w.b.ed.put('/api/fleet/respond/peers/rights').set(H).send({ from: 'macmacmac001', to: 'lnxlnxlnx001', level: 'send' })).status).toBe(200);
+    expect((await request(w.app).post('/api/fleet/sessions/sess-dev/peers/messages').set('X-Podium-Token', w.ed.token).send({ to: 'Tester@ci-runner-01', text: 'agent hello' })).status).toBe(202);
+    const thread = (await w.b.ed.get(CH)).body.directs[0].thread as string;
+    const [a, b] = thread.slice('dm:'.length).split('|') as [string, string];
+    const url = (rest = '') => `${CH}/dm/${a}/${b}/messages${rest}`;
+    const root = (await w.b.ed.post(url()).set(H).send({ text: 'to both', to: [a, b] })).body.message;
+    expect((await w.b.ed.post(url()).set(H).send({ text: 'both again', to: [a, b], threadOf: root.id })).status).toBe(202);
+    const rows = (await w.fleet.peers.messages.page(w.ed.person.id, a, b, { limit: 100 })).messages.filter((m) => m.text === 'to both');
+    expect(rows).toHaveLength(2);
+    const other = rows.find((m) => m.id !== root.id)!;
+    const got = (await w.b.ed.get(url(`/${other.id}/thread`))).body;
+    expect(got.messages.map((m: { text: string }) => m.text)).toEqual(['both again']);
+    expect(got.total).toBe(2);
   });
 });
 

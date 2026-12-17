@@ -459,9 +459,11 @@ export class DirectChat {
     const found = await this.rowIn(c, root);
     const refused = checkedRoot(found);
     if (refused) return refused;
+    // A message to two agents is two rows and its replies name the first row's id (see `rootFor`), so a root named by another of its rows reads the same thread.
+    const rootRows = (await this.rowsOf(c, a, b, root)) ?? [found as MessageRow];
     let page;
     try {
-      page = await this.peers.threadPage(c.ownerId, a, b, root, opts);
+      page = await this.peers.threadPage(c.ownerId, a, b, rootRows[0]!.id, opts);
     } catch (err) {
       return fail(400, (err as Error).message);
     }
@@ -469,7 +471,6 @@ export class DirectChat {
     const info = this.info({ ...c, hiddenAt: null }, new Map());
     const adminReads = await this.reads.list(info.thread);
     if (role !== 'admin' && viewer.personId !== null) await this.reads.seen(info.thread, viewer.personId);
-    const rootRows = (await this.rowsOf(c, a, b, root)) ?? [found as MessageRow];
     const pins = await this.pins.marks([...rootRows, ...page.messages].map((m) => m.id));
     const counts = await this.replyCountsOf(c, a, b, rootRows);
     return { ok: true as const, thread: info.thread, root: directMessages(rootRows, viewer, pins, counts)[0]!, messages: directMessages(page.messages, viewer, pins), older: page.older, total: page.total, adminReads };
