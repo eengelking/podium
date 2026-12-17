@@ -1705,7 +1705,7 @@ function peerThreadCases(o: Openers): void {
     expect([toB.threadOf, toA.threadOf, stray.threadOf]).toEqual([root.id, root.id, null]);
     // An edit reaches every row of the one message in the same thread, and never the identical text sent in the main conversation.
     expect(await m.editMessage(toB.id, { author: ED_ID, text: 'both, edited', now: clock.now })).toMatchObject({ ok: true });
-    expect((await m.conversation('sa', 'sb')).filter((r) => r.text === 'both, edited').map((r) => r.id).sort()).toEqual([toB.id, toA.id].sort());
+    expect((await m.conversation('sa', 'sb')).filter((r) => r.text === 'both, edited').map((r) => r.id).sort((a, b) => a.localeCompare(b))).toEqual([toB.id, toA.id].sort((a, b) => a.localeCompare(b)));
     expect((await m.conversation('sa', 'sb')).find((r) => r.id === stray.id)?.text).toBe('both of you');
     expect((await m.threadPage(ED_ID, 'sa', 'sb', root.id, { limit: 10 })).total).toBe(2);
     expect((await m.page(ED_ID, 'sa', 'sb', { limit: 10 })).messages.map((r) => r.id)).toEqual([hello.id, root.id, stray.id]);
@@ -1727,7 +1727,7 @@ function peerThreadCases(o: Openers): void {
     await pins.pin(`dm:${me}|sb`, pinnedReply.id, { id: ED_ID, name: 'Ed' }, clock.now);
     clock.now += 400 * DAY;
     await peers.retain();
-    expect((await m.conversation(me, 'sb')).map((r) => r.id).sort()).toEqual([pinnedRoot.id, keptReply.id, pinnedReply.id].sort());
+    expect((await m.conversation(me, 'sb')).map((r) => r.id).sort((a, b) => a.localeCompare(b))).toEqual([pinnedRoot.id, keptReply.id, pinnedReply.id].sort((a, b) => a.localeCompare(b)));
     expect(goneReply.id).not.toBe(pinnedReply.id);
     expect((await m.threadPage(ED_ID, me, 'sb', pinnedRoot.id, { limit: 10 })).messages.map((r) => r.id)).toEqual([keptReply.id]);
     expect(await m.replyCounts(ED_ID, me, 'sb', [pinnedRoot.id, goneRoot.id])).toEqual({ [pinnedRoot.id]: { count: 1, lastAt: T0 }, [goneRoot.id]: { count: 1, lastAt: T0 } });
@@ -1736,7 +1736,7 @@ function peerThreadCases(o: Openers): void {
     await pins.unpin(pinnedReply.id, undefined, clock.now - 1);
     clock.now += DAY;
     await peers.retain();
-    expect((await m.conversation(me, 'sb')).map((r) => r.id).sort()).toEqual([pinnedRoot.id, keptReply.id, pinnedReply.id].sort());
+    expect((await m.conversation(me, 'sb')).map((r) => r.id).sort((a, b) => a.localeCompare(b))).toEqual([pinnedRoot.id, keptReply.id, pinnedReply.id].sort((a, b) => a.localeCompare(b)));
     // A year later the fresh period has ended and the whole thread goes.
     clock.now += 400 * DAY;
     await peers.retain();

@@ -2,7 +2,7 @@
 // on top, the replies are below it oldest first with a scrollbar of their own, "Earlier messages" loads more above and keeps the reader's place, "Newest replies" returns to the bottom when the reader has
 // scrolled up, and the message box stays at the bottom of the panel. A reply is written here and shows here and never in the main chat. It reads again whenever the console's content-free `chat` signal moves,
 // so a reply from anyone and the root's count appear without a reload. A message's text is only ever a text node.
-import { useMemo, useState, type ReactNode, type RefObject } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { authorKey, continuesRun, PAGE_SIZE, repliesWord, type Address, type ChatApi, type ChatOverview, type ChannelMessage, type ConversationMessage, type DirectMessage } from "../chatData";
 import type { Landing } from "../landing";
 import type { SessionView } from "../types";
@@ -185,7 +185,7 @@ function OpenThread(p: RepliesProps & RepliesContext & { root: string; surface: 
     );
   }
   return (
-    <div className="pn-thr" data-testid="chat-thread-replies" ref={section as RefObject<HTMLDivElement>} onKeyDown={nav.fromBox}>
+    <section className="pn-thr" aria-label="Thread" data-testid="chat-thread-replies" ref={section} onKeyDown={nav.fromBox}>
       <div className="pn-root" data-testid="chat-thread-root">
         {t.root ? <ol className="ch-msgs">{row(t.root, false, 0, true)}</ol> : <p className="hint">{t.loaded ? "" : "Loading…"}</p>}
       </div>
@@ -256,6 +256,6 @@ function OpenThread(p: RepliesProps & RepliesContext & { root: string; surface: 
           onDelete={() => void doDelete()}
         />
       )}
-    </div>
+    </section>
   );
 }

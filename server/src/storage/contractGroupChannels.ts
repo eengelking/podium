@@ -862,7 +862,7 @@ function groupChannelThreadCases(o: Openers): void {
     const counts = (await gc.replyCounts(g.id, ann.id, [one.id, two.id, three.id, one.id, 'gch_00000000_000000000000000000000000']))!;
     expect(counts[one.id]).toEqual({ count: 4, lastAt: d.createdAt });
     expect(counts[two.id]).toMatchObject({ count: 1 });
-    expect(Object.keys(counts).sort()).toEqual([one.id, two.id].sort());
+    expect(Object.keys(counts).sort((a, b) => a.localeCompare(b))).toEqual([one.id, two.id].sort((a, b) => a.localeCompare(b)));
     expect(await gc.replyCounts(g.id, ann.id, [])).toEqual({});
     // A person who is not a member, and a channel that is not live, are never shown a thread, whatever the root or the cursor.
     expect(await gc.threadPage(g.id, outsider.id, one.id, { limit: 50 })).toBeNull();
