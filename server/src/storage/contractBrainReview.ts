@@ -101,7 +101,7 @@ export function brainReviewCases(o: Openers): void {
     expect(await s.brainReview.noteReads(run.id, [b.id, a.id], T0 + 2)).toEqual([b.id, a.id]);
     // The same again counts none; a new one counts.
     expect(await s.brainReview.noteReads(run.id, [a.id, c.id], T0 + 3)).toEqual([c.id]);
-    expect(await s.brainReview.readsOf(run.id)).toEqual([...[a.id, b.id].sort(), c.id]);
+    expect(await s.brainReview.readsOf(run.id)).toEqual([...[a.id, b.id].sort((x, y) => (x < y ? -1 : x > y ? 1 : 0)), c.id]);
     expect((await s.brainReview.getRun(run.id, T0 + 4))?.reads).toBe(3);
     await s.brainReview.endRun(run.id, 'reviewer', T0 + 5);
     const other = await s.brainReview.startRun({ starterId: dana.id, starterName: 'dana', sessionId: 'sess-2', projectId: alpha.id }, T0 + 6);
