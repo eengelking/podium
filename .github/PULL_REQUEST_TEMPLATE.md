@@ -16,7 +16,7 @@
 - [ ] If this changes intended behavior, `docs/spec/` was updated (or the mismatch is called out here
       and the maintainer has agreed to it). Other docs describing the change are updated in the same PR.
 - [ ] `npm test` and `npm run build` pass. If the mod changed, `npm run test:mod:claudecode` and `npm run typecheck:mod:claudecode`
-      pass too (the Claude Code pair needs Claude Code installed).
+      pass too (the Claude Code pair needs Claude Code installed, and its type check the `plugin-authoring` skill loaded first).
 - [ ] If this adds, changes or removes a feature a browser can observe, the e2e specs and `docs/e2e/COVERAGE.md` changed with it and the whole e2e run passed on the databases `/podium-db-test-loop` names (say the counts), or the PR says why nothing a spec asserts changed. A change to the database also carries the `TEST ALL RESULT:` line of that skill's step 3, or says LIMITED and where and when the full run happens.
 - [ ] Anything a user would notice has a fragment in `changelog.d/` (`<issue-or-slug>.<type>.md`). `CHANGELOG.md` itself is not edited.
 - [ ] If this PR targets `development`, the body says it is to be squash-merged (a merge of `main` back after a hotfix says

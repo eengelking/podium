@@ -23,7 +23,7 @@ If your idea needs one of those, open an issue and say why before writing code.
 
 ## Setting up
 
-You need Node 26 and npm. The Claude Code reporter's own tests and type check (`test:mod:claudecode`, `typecheck:mod:claudecode`) also need Claude Code installed. The OpenCode reporter's (`test:mod:opencode`, `typecheck:mod:opencode`) do not.
+You need Node 26 and npm. The Claude Code reporter's own tests and type check (`test:mod:claudecode`, `typecheck:mod:claudecode`) also need Claude Code installed, and the type check needs the `plugin-authoring` skill loaded first: in Claude Code, run `/plugin-authoring` once (it writes the `claude-code.d.ts` the check reads into the temp folder, and writes no mod), or pass a path to one with `npm run typecheck:mod:claudecode -- <path>`. The OpenCode reporter's (`test:mod:opencode`, `typecheck:mod:opencode`) do not.
 
 ```sh
 git clone https://github.com/eengelking/podium.git && cd podium
@@ -64,7 +64,7 @@ npm run plugin:dist:check     # fails unless the tracked dist/ is exactly what a
 npm run plugin:dev:claudecode  # build it and start Claude Code with it loaded (`-- --watch` rebuilds on change); `plugin:dev:cleanup` deletes the build folders
 npm run test:core                 # the tests in plugin/core/, with no harness CLI and no harness API types installed (CI runs it)
 npm run test:mod:claudecode       # build the plugin with its tests into .build-test/, then `claude plugin test` on it (needs Claude Code)
-npm run typecheck:mod:claudecode  # the mod against Claude Code's plugin API declarations (needs Claude Code)
+npm run typecheck:mod:claudecode  # the mod against Claude Code's plugin API declarations (needs Claude Code, and `/plugin-authoring` run once first; see "Setting up")
 npm run podium:smoke   # end to end: server, simulator, SSE, directly and through Vite
 npm run e2e:fast       # the Cypress suite, in containers (Podman or Docker), split into shards at once; the run to use. Installs nothing
 npm run e2e:fast -- --db "sqlite postgres mariadb"  # the same on several databases at once (the shard count follows the machine and the databases, at most 3; --shards N overrides)
