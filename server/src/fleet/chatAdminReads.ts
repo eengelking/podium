@@ -9,7 +9,7 @@ import { LOOP_ID, parseSessionThread, readNeedsLoop, sessionPhrase, sessionSubje
 import type { ChatCore } from './chatCore.js';
 import { REQUEST_PREFIX, codeOf, encodeSubject, requestNotices, requestPrefix, requestRecord, requestThread, type RequestReadRecord, type RequestSubject } from './requestReads.js';
 import { PROJECT_READ_PREFIX, readerWho } from './projectReadWords.js';
-import { MEMORY_READ_LIVE, PERSON_MEMORY_PREFIX, isMemoryAct, memoryActLine, memoryActThread, personOfMemoryThread } from './memoryReadWords.js';
+import { PERSON_MEMORY_PREFIX, isMemoryAct, memoryActLine, memoryActThread, memoryReadWords, personOfMemoryThread } from './memoryReadWords.js';
 import { adminWho } from './credentialReplacements.js';
 import { groupChannelOfThread, groupThread, type AdminReading, type ChatViewer } from './chatTypes.js';
 
@@ -307,7 +307,7 @@ export class AdminReads {
     else if (list !== null) subject = listSubject(list);
     else if (thread.startsWith('dm:') || thread.startsWith('convo:')) subject = await this.resolve(thread);
     else if (thread.startsWith(PROJECT_READ_PREFIX)) subject = await this.resolveProject(thread);
-    else if (personOfMemoryThread(thread) !== null) subject = readSubject('pmem', thread, MEMORY_READ_LIVE, { ids: [personOfMemoryThread(thread)!] });
+    else if (personOfMemoryThread(thread) !== null) subject = readSubject('pmem', thread, memoryReadWords(thread, true), { ids: [personOfMemoryThread(thread)!] });
     else if (thread.startsWith('replay:')) {
       const row = await this.core.host.sessionOf(thread.slice('replay:'.length));
       if (row && row.owner !== null && row.ownerId !== null) subject = readSubject('replay', thread, replayPhrase(row.name), { names: [row.owner], ids: [row.ownerId] });

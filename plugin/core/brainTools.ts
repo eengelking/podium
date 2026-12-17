@@ -499,7 +499,7 @@ export const BRAIN_TOOLS = {
     },
   },
   podium_brain_flag: {
-    description: `Marks a memory for review because you doubt it, with the reason (the reason is checked and not kept yet). It is still returned, with a note that it is doubted, until a reviewer or a person clears it. Use it for a memory that looks wrong or unsafe, after you opened it. A maintainer's agent with the permission set in My reporters (and the agent of a personal memory's owner) may instead clear every flag of a memory with "clear": true, after it checked the memory; Podium refuses that for anyone else.${NOTE}`,
+    description: `Marks a memory for review because you doubt it, with the reason, which Podium keeps with the flag for the memory's owner or the project's maintainers to read (other members see only that it is flagged, and it is never logged, so leave out secrets). It is still returned, with a note that it is doubted, until a reviewer or a person clears it. Use it for a memory that looks wrong or unsafe, after you opened it. A maintainer's agent with the permission set in My reporters (and the agent of a personal memory's owner) may instead clear every flag of a memory with "clear": true, after it checked the memory; Podium refuses that for anyone else.${NOTE}`,
     inputSchema: {
       type: 'object',
       properties: {
@@ -516,7 +516,7 @@ export const BRAIN_TOOLS = {
       if (input.clear === true) return answered(NOT_DONE, await io.call('DELETE', memoryPath(io, id, '/flag')), () => `Cleared: the flags of memory ${oneLine(id, 80)} are gone. They stay in the project's log.`);
       const reason = oneLine(input.reason, 500);
       if (!reason) return 'Not done. Say why you doubt it: reason is a sentence.';
-      return answered(NOT_DONE, await io.call('POST', memoryPath(io, id, '/flag'), { reason }), () => `Flagged: memory ${oneLine(id, 80)} is marked for review. The reason was checked and is not kept yet.`);
+      return answered(NOT_DONE, await io.call('POST', memoryPath(io, id, '/flag'), { reason }), () => `Flagged: memory ${oneLine(id, 80)} is marked for review. The reason is kept with the flag for the memory's owner or the project's maintainers to read.`);
     },
   },
   podium_brain_request: {

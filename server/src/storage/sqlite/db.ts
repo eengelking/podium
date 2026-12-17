@@ -1762,6 +1762,12 @@ CREATE INDEX conversation_messages_thread ON conversation_messages(thread_of, cr
 ALTER TABLE peer_messages ADD COLUMN thread_of TEXT;
 CREATE INDEX peer_messages_thread ON peer_messages(thread_of, sent_at, seq);`,
   },
+  {
+    version: 92,
+    // The reason an agent gives when it flags a memory is kept with the flag (#1586, SPEC 13.7 and 13.11): `brain_flags.reason` is NULL for every flag that exists, which was made with no words kept, so no row is rewritten and no upgrade case is needed. It is at most 500 characters, cut by the route and checked by the store, and never in a log. The same step is PostgreSQL step 67 and MariaDB step 67.
+    sql: `
+ALTER TABLE brain_flags ADD COLUMN reason TEXT;`,
+  },
 ];
 const storedCost: CostOf = (r) => r.cost_usd;
 

@@ -28,7 +28,7 @@ and a harness that cannot offer a tool says so in its live-test reference.
 | `podium_brain_approve` | Approves or rejects a request, never one from the agent's own person | `readwrite` and the maintainer's permission |
 | `podium_brain_checked` | Records that a memory of the person's is still true | `readwrite` |
 | `podium_brain_vote` | `not-relevant` on any result; `up`, `outdated`, `wrong` or `unsafe` on one opened in this session | `readwrite` |
-| `podium_brain_flag` | Marks a memory for review with a reason | `readwrite` |
+| `podium_brain_flag` | Marks a memory for review with a reason, which is kept with the flag for the memory's owner or the project's maintainers ([13.3](13-03-who-can-read-and-write.md)) | `readwrite` |
 | `podium_brain_sync` | Runs a sync now ([13.5](13-05-sync-with-local-memory-files.md)). It takes no input, and a subagent is refused. Claude Code offers it (#1409). OpenCode does not, because OpenCode 2.2.5 has no built-in memory files: that exclusion was decided on 2026-12-15 (#1410, [13.5](13-05-sync-with-local-memory-files.md)) | `sync` mode |
 | `podium_brain_review_queue`, `podium_brain_review_propose` | The reviewer's tools ([13.6](13-06-the-reviewer.md)) | `readwrite` and a run started for this session |
 

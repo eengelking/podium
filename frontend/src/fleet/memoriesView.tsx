@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { IconInfo, IconX } from "./components/Icons";
 import { Tip } from "./components/Tip";
+import { Panel, Section } from "./admin/Page";
 import { whenOf } from "./recordLines";
 import { RespondError, type MemoryListRow } from "./respondApi";
 
@@ -140,8 +141,58 @@ export function daysLeft(endsAt: number, now: number): string {
 
 export const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
-/** The words a maintainer reads on "2 Flagged": who flagged it and when, never why. A member never gets them. */
-const flagTip = (by: { person: string; at: number }[]): string => `Flagged by ${by.length === 1 ? "1 person" : `${by.length} people`}. ${by.map((f) => `${f.person}, ${whenOf(f.at)}`).join(". ")}`;
+/** One flag as a page tells it (#1586): who, when and why. `reason` is absent from an older server's answer, null for a flag made with no words, and `unsafe` for a vote's flag. */
+export interface FlagLine {
+  personId?: number;
+  person: string;
+  at: number;
+  reason?: string | null;
+}
+
+/** The most characters of a reason the tip on the count shows, then three dots; the memory's page has all of it (#1586). */
+const TIP_REASON_MAX = 160;
+const REASON_WORDS: Record<string, string> = { wrong: "Wrong", outdated: "Outdated", unsafe: "Unsafe" };
+/** A reason as it reads: the console's words capitalised (a vote's `unsafe` is Unsafe), nothing given said so, and anything else as written. */
+const reasonWords = (reason: string | null): string => (reason === null || reason === "" ? "No reason given." : (REASON_WORDS[reason] ?? reason));
+const cutReason = (text: string): string => {
+  const chars = [...text];
+  return chars.length > TIP_REASON_MAX ? `${chars.slice(0, TIP_REASON_MAX).join("")}…` : text;
+};
+
+/** The words a maintainer reads on "2 Flagged": who flagged it, when, and the first 160 characters of why (an older server sends no reason, and then the tip has names and times). A member never gets them. */
+const flagTip = (by: FlagLine[]): string => {
+  const head = `Flagged by ${by.length === 1 ? "1 person" : `${by.length} people`}.`;
+  if (by.every((f) => f.reason === undefined)) return `${head} ${by.map((f) => `${f.person}, ${whenOf(f.at)}`).join(". ")}`;
+  const lines = by.map((f) => {
+    const line = `${f.person}, ${whenOf(f.at)}: ${cutReason(reasonWords(f.reason ?? null))}`;
+    return /[.…!?]$/.test(line) ? line : `${line}.`;
+  });
+  return `${head} ${lines.join(" ")} Open the memory for the full reason.`;
+};
+
+/**
+ * Why a memory was flagged (#1586, mockup/podium-align-my-memories.html and podium-align-admin-memories.html): one row for each flag, with who, when and the reason, drawn as text and wrapped. It is drawn only when the
+ * server sent the lines, which it does for the owner of a personal memory, the maintainers of a project one and an Admin who has confirmed the read. `hint` says who reads it.
+ */
+export function FlagReasons({ by, hint }: { by: FlagLine[]; hint: string }): ReactNode {
+  return (
+    <Section id="sec-why" title="Why it was flagged" help={hint}>
+      <Panel>
+        <ul className="mm-rows" data-testid="flag-reasons">
+          {by.map((f, i) => (
+            <li key={`${f.personId ?? f.person}-${i}`}>
+              <div className="mm-rbody">
+                <b>{f.person}</b>
+                <span className="sub">{whenOf(f.at)}</span>
+                <p className={f.reason ? "mm-text0" : "mm-text0 hint"}>{reasonWords(f.reason ?? null)}</p>
+              </div>
+            </li>
+          ))}
+        </ul>
+      </Panel>
+    </Section>
+  );
+}
 
 /**
  * State is a shape, a word and a colour, never colour alone. A flagged project memory says how many different people flagged it when the server told how many (#1404): a member reads the count and
@@ -157,7 +208,7 @@ export function ChatRemovedBadge() {
   );
 }
 
-export function StateBadge({ state, flaggers, hidden, flaggedBy }: { state: MemoryListRow["state"]; flaggers?: number; hidden?: boolean; flaggedBy?: { person: string; at: number }[] }): ReactNode {
+export function StateBadge({ state, flaggers, hidden, flaggedBy }: { state: MemoryListRow["state"]; flaggers?: number; hidden?: boolean; flaggedBy?: FlagLine[] }): ReactNode {
   if (state === "flagged" || hidden === true) {
     const count = flaggers === undefined ? "Flagged" : `${flaggers} Flagged`;
     const word = flaggedBy && flaggedBy.length > 0 ? <Tip className="tt" text={flagTip(flaggedBy)}>{count}</Tip> : count;

@@ -433,6 +433,17 @@ export type ProjectAct =
   | { action: 'remove'; memoryId: string; version?: string }
   | { action: 'link'; memoryId: string; targetMemory: string; linkKind: BrainEdge['kind'] };
 
+/** The most characters of the reason a person gives when they flag a memory (#1586, SPEC 13.11). It is kept with the flag, for the memory's owner and its maintainers, and never in a log. */
+export const FLAG_REASON_MAX = 500;
+/** The most characters of a flag's reason a list carries for the tip on the count: the memory's own page has the whole reason. */
+const FLAG_TIP_MAX = 160;
+/** A flag's reason as a list carries it: cut at `FLAG_TIP_MAX` characters with an ellipsis, or null for a flag made with no words. */
+export function flagReasonTip(reason: string | null): string | null {
+  if (reason === null) return null;
+  const chars = [...reason];
+  return chars.length > FLAG_TIP_MAX ? `${chars.slice(0, FLAG_TIP_MAX).join('')}…` : reason;
+}
+
 /** What a flag did: the memory, how many different people have flagged it now, whether this call added the person's flag, whether the memory is hidden now, and whether this flag is the one that hid it. */
 export interface FlagResult {
   memory: MemoryRow;

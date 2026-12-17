@@ -1844,10 +1844,10 @@ export interface BrainStore {
    */
   actProject(act: ProjectAct, by: BrainActor, now: number, limits?: Partial<BrainLimits>): Promise<{ memory: MemoryView | null; edge: BrainEdge | null; changed: boolean }>;
   /**
-   * Flags an active or flagged memory for a person, once for each person: the same person again adds none, and an unsafe vote is its person's flag too. It marks the memory flagged. A project memory flagged by as many different
+   * Flags an active or flagged memory for a person, once for each person (#1586: with the reason they gave, at most `FLAG_REASON_MAX` characters, kept with the flag; the first reason stands): the same person again adds none, and an unsafe vote is its person's flag too. It marks the memory flagged. A project memory flagged by as many different
    * people as the limit `flagsToHide` is hidden: hidden is worked out from the count, never stored. The index is told.
    */
-  flag(memoryId: string, personId: number, now: number, limits?: Partial<BrainLimits>): Promise<FlagResult>;
+  flag(memoryId: string, personId: number, now: number, limits?: Partial<BrainLimits>, reason?: string): Promise<FlagResult>;
   /** A maintainer clears every flag of an active or flagged memory: the flaggers are emptied, a flagged memory is active again, and a memory that was hidden is read again. The index is told. */
   clearFlags(memoryId: string, now: number): Promise<MemoryRow>;
   /**
@@ -1863,8 +1863,10 @@ export interface BrainStore {
   takeBackProjectNotices(key: string, now: number): Promise<number>;
   /** Removes the notices raised 30 days or more before `now`, acknowledged or not. Resolves with how many. `sweepBrain` does it too. */
   sweepProjectNotices(now: number): Promise<number>;
-  /** The people who currently flag a memory, by when each flagged and then by person id: their names and times, never a reason. Empty for a memory that has none or is not there. */
-  flaggers(memoryId: string): Promise<{ personId: number; personName: string; t: number }[]>;
+  /** The people who currently flag a memory, by when each flagged and then by person id: their names and times and the reason each gave (#1586): null for a flag made with no words, and the vote's own word, `unsafe`, for an unsafe vote's flag. The reason is for the owner of a personal memory and the maintainers of a project one: a route that answers it checks who asks. Empty for a memory that has none or is not there. */
+  flaggers(memoryId: string): Promise<{ personId: number; personName: string; t: number; reason: string | null }[]>;
+  /** The flaggers of many memories in one read, the same rows `flaggers` gives for each with the memory's id, by when each flagged and then by person id. A memory with none, or not there, has no row. */
+  flaggersOf(memoryIds: string[]): Promise<{ memoryId: string; personId: number; personName: string; t: number; reason: string | null }[]>;
   /** How many different people have flagged the memory. */
   flaggerCount(memoryId: string): Promise<number>;
   /** Whether members and their agents do not read the memory: a project memory flagged by as many people as the limit says. */

@@ -100,7 +100,7 @@ one agent. It purges the rest with their text ([13.9](13-09-storage-limits-and-r
 - `active`: found by search and returned by `get`.
 - `flagged`: a reviewer, a downvote with the reason `unsafe`, or a person's report marked it. It is still returned, with
   `flagged: true`. A project memory is hidden from search when 3 different people (an Admin setting) have
-  flagged it, until a maintainer clears it. A flag on a personal memory is seen by its owner only.
+  flagged it, until a maintainer clears it. A flag on a personal memory is seen by its owner only. A flag keeps the reason it was made with (at most 500 characters, none when it was made with none; an `unsafe` vote's flag keeps the word `unsafe`), for the owner of a personal memory and the maintainers of a project memory to read, never a member, and the first reason of a person stands ([13.3](13-03-who-can-read-and-write.md), #1586).
 - `trashed`: deleted by the owner or the owner's agent, a maintainer, an Admin, or an approved request or review change, and **kept for 30 days with its text so that the owner, or a maintainer for a project memory, can restore it**. A trashed memory is not
   searchable, is not returned by a tool, and counts as a delete for sync. The owner, or a maintainer for a project memory, sees it in
   **Recently deleted** and can restore it. An Admin who is not a maintainer cannot restore one.

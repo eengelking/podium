@@ -3,7 +3,7 @@
 // clears it, and hidden is worked out from the count; a maintainer acts directly and is logged. The expected values are written out, so each runs on every adapter on its own (`onEachAdapter`).
 import { expect } from 'vitest';
 import { onEachAdapter, type Openers } from './contractSame.js';
-import { DAY_MS, type BrainActor, type BrainContentIn, type BrainReader, type MemoryView, type NewMemory } from './brainRows.js';
+import { DAY_MS, FLAG_REASON_MAX, type BrainActor, type BrainContentIn, type BrainReader, type MemoryView, type NewMemory } from './brainRows.js';
 import type { Storage } from './types.js';
 
 const T0 = 1_800_000_000_000;
@@ -454,11 +454,73 @@ export function brainProjectCases(o: Openers): void {
     await s.brain.flag(pm.id, a.id, T0 + 9);
     await s.brain.castVote({ memoryId: pm.id, personId: b.id, agent: { id: '9' }, reason: 'unsafe' }, T0 + 2);
     // By when each flagged, then by person id (a and b made theirs in the same millisecond), and a second flag by the same person keeps the first.
-    expect(await s.brain.flaggers(pm.id)).toEqual([{ personId: c.id, personName: 'c', t: T0 + 1 }, { personId: a.id, personName: 'a', t: T0 + 2 }, { personId: b.id, personName: 'b', t: T0 + 2 }]);
-    expect(Object.keys((await s.brain.flaggers(pm.id))[0]!).sort((x, y) => x.localeCompare(y))).toEqual(['personId', 'personName', 't']);
+    // `reason` is null for a flag made with no words, and an unsafe vote's flag carries the vote's one word (#1586).
+    expect(await s.brain.flaggers(pm.id)).toEqual([{ personId: c.id, personName: 'c', t: T0 + 1, reason: null }, { personId: a.id, personName: 'a', t: T0 + 2, reason: null }, { personId: b.id, personName: 'b', t: T0 + 2, reason: 'unsafe' }]);
+    expect(Object.keys((await s.brain.flaggers(pm.id))[0]!).sort((x, y) => x.localeCompare(y))).toEqual(['personId', 'personName', 'reason', 't']);
     await s.brain.clearFlags(pm.id, T0 + 10);
     expect(await s.brain.flaggers(pm.id)).toEqual([]);
     expect(await s.brain.flaggers('nope')).toEqual([]);
+  });
+
+  onEachAdapter(o, 'a flag keeps the reason its person gave, the first one stands, and it goes with the flag when the flags are cleared (#1586)', async (s) => {
+    expect(FLAG_REASON_MAX).toBe(500);
+    const [a, b, c] = [await person(s, 'a'), await person(s, 'b'), await person(s, 'c')] as [{ id: number }, { id: number }, { id: number }];
+    const alpha = await s.projects.create('alpha', T0);
+    const pm = await project(s, alpha.id);
+    const long = 'é'.repeat(FLAG_REASON_MAX);
+    expect(await s.brain.flag(pm.id, a.id, T0 + 1, undefined, '  The numbers are out of date.  ')).toMatchObject({ added: true, flaggers: 1 });
+    // The same person again changes nothing, and the first reason stands.
+    expect(await s.brain.flag(pm.id, a.id, T0 + 2, undefined, 'a different reason')).toMatchObject({ added: false, flaggers: 1 });
+    // Words that are only spaces are no reason, and a reason at the limit is kept whole.
+    expect(await s.brain.flag(pm.id, b.id, T0 + 3, undefined, '   ')).toMatchObject({ added: true, flaggers: 2 });
+    expect(await s.brain.flag(pm.id, c.id, T0 + 4, undefined, long)).toMatchObject({ added: true, flaggers: 3 });
+    expect(await s.brain.flaggers(pm.id)).toEqual([
+      { personId: a.id, personName: 'a', t: T0 + 1, reason: 'The numbers are out of date.' }, { personId: b.id, personName: 'b', t: T0 + 3, reason: null }, { personId: c.id, personName: 'c', t: T0 + 4, reason: long },
+    ]);
+    // More than the limit is refused and flags nothing.
+    const mine = await personal(s, a.id);
+    await refused(s.brain.flag(mine.id, a.id, T0 + 5, undefined, 'x'.repeat(FLAG_REASON_MAX + 1)), 'invalid');
+    expect(await s.brain.flaggerCount(mine.id)).toBe(0);
+    // A personal memory keeps its owner's flag with its reason too, and clearing the flags takes the reasons with them.
+    await s.brain.flag(mine.id, a.id, T0 + 6, undefined, 'my agent was unsure');
+    expect(await s.brain.flaggers(mine.id)).toEqual([{ personId: a.id, personName: 'a', t: T0 + 6, reason: 'my agent was unsure' }]);
+    await s.brain.clearFlags(pm.id, T0 + 7);
+    expect(await s.brain.flaggers(pm.id)).toEqual([]);
+    await s.brain.flag(pm.id, a.id, T0 + 8);
+    expect(await s.brain.flaggers(pm.id)).toEqual([{ personId: a.id, personName: 'a', t: T0 + 8, reason: null }]);
+  });
+
+  onEachAdapter(o, "a later reason from the same person replaces one that is none or only an unsafe vote's word, and a real earlier reason stands (#1586)", async (s) => {
+    const [a, b, c] = [await person(s, 'a'), await person(s, 'b'), await person(s, 'c')] as [{ id: number }, { id: number }, { id: number }];
+    const pm = await project(s, (await s.projects.create('alpha', T0)).id);
+    // An unsafe vote flags with its word; a flag the same person makes later, with an explanation, replaces it and is not a second flag.
+    await s.brain.castVote({ memoryId: pm.id, personId: a.id, agent: { id: '9' }, reason: 'unsafe' }, T0 + 1);
+    expect(await s.brain.flag(pm.id, a.id, T0 + 2, undefined, 'The key in it is real.')).toMatchObject({ added: false, flaggers: 1 });
+    // A flag with no words is replaced by a later one with words, and a real reason stands against every later one, including the vote's word.
+    await s.brain.flag(pm.id, b.id, T0 + 3);
+    expect(await s.brain.flag(pm.id, b.id, T0 + 4, undefined, 'Out of date.')).toMatchObject({ added: false, flaggers: 2 });
+    await s.brain.flag(pm.id, b.id, T0 + 5, undefined, 'Another reason.');
+    await s.brain.castVote({ memoryId: pm.id, personId: c.id, agent: { id: '9' }, reason: 'unsafe' }, T0 + 6);
+    await s.brain.flag(pm.id, c.id, T0 + 7, undefined, '   ');
+    // The time of the flag is the first one's, and the reason is the replacing one.
+    expect(await s.brain.flaggers(pm.id)).toEqual([
+      { personId: a.id, personName: 'a', t: T0 + 1, reason: 'The key in it is real.' }, { personId: b.id, personName: 'b', t: T0 + 3, reason: 'Out of date.' }, { personId: c.id, personName: 'c', t: T0 + 6, reason: 'unsafe' },
+    ]);
+  });
+
+  onEachAdapter(o, 'the flaggers of many memories are read in one call, by memory, as flaggers reads one (#1586)', async (s) => {
+    const [a, b] = [await person(s, 'a'), await person(s, 'b')] as [{ id: number }, { id: number }];
+    const alpha = await s.projects.create('alpha', T0);
+    const [m1, m2, m3] = [await project(s, alpha.id), await project(s, alpha.id, { content: text({ name: 'Two' }) }), await project(s, alpha.id, { content: text({ name: 'Three' }) })];
+    await s.brain.flag(m1.id, b.id, T0 + 2, undefined, 'second');
+    await s.brain.flag(m1.id, a.id, T0 + 1, undefined, 'first');
+    await s.brain.flag(m2.id, a.id, T0 + 3);
+    expect(await s.brain.flaggersOf([])).toEqual([]);
+    expect(await s.brain.flaggersOf([m1.id, m2.id, m3.id, 'nope'])).toEqual([
+      { memoryId: m1.id, personId: a.id, personName: 'a', t: T0 + 1, reason: 'first' }, { memoryId: m1.id, personId: b.id, personName: 'b', t: T0 + 2, reason: 'second' }, { memoryId: m2.id, personId: a.id, personName: 'a', t: T0 + 3, reason: null },
+    ].sort((x, y) => x.t - y.t || x.personId - y.personId));
+    expect((await s.brain.flaggersOf([m1.id])).map((r) => r.reason)).toEqual(['first', 'second']);
+    expect((await s.brain.flaggers(m1.id)).map((r) => [r.personId, r.reason])).toEqual([[a.id, 'first'], [b.id, 'second']]);
   });
 
   onEachAdapter(o, 'a request binds to the version its sender saw: it is refused as a version mismatch when the memory has moved, in the same step that makes it (#1404)', async (s) => {

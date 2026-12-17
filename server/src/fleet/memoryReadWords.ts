@@ -5,17 +5,26 @@ import type { MemoryActKindName } from '../storage/types.js';
 
 /** The threads of an Admin's reads of one person's own memories start with this, then the person's `people.id`. One thread for every look at that person's list or memories. */
 export const PERSON_MEMORY_PREFIX = 'pmr:';
-export const personMemoryThread = (ownerId: number): string => `${PERSON_MEMORY_PREFIX}${ownerId}`;
+/** A read of a flagged memory, which shows why it was flagged, is a thread of its own (#1586), so its words say so and the record holds one row for it. */
+const WHY_SUFFIX = ':why';
+export const personMemoryThread = (ownerId: number, withReason = false): string => `${PERSON_MEMORY_PREFIX}${ownerId}${withReason ? WHY_SUFFIX : ''}`;
 
 /** The person a `pmr:<id>` thread names; null for any other thread. */
 export function personOfMemoryThread(thread: string): number | null {
-  const m = thread.startsWith(PERSON_MEMORY_PREFIX) ? /^\d{1,12}$/.exec(thread.slice(PERSON_MEMORY_PREFIX.length)) : null;
-  return m ? Number(m[0]) : null;
+  const m = thread.startsWith(PERSON_MEMORY_PREFIX) ? /^(\d{1,12})(:why)?$/.exec(thread.slice(PERSON_MEMORY_PREFIX.length)) : null;
+  return m ? Number(m[1]) : null;
 }
 
+/** Whether a `pmr:` thread is a read of a flagged memory that shows why it was flagged (#1586). */
+export const personMemoryShowsReason = (thread: string): boolean => thread.startsWith(PERSON_MEMORY_PREFIX) && thread.endsWith(WHY_SUFFIX);
+
 /** What the callout and the notice say while the read is live, after "Dana (an Admin) ", and after it. */
-export const MEMORY_READ_LIVE = 'is reading your memories';
-export const MEMORY_READ_PAST = 'read your memories';
+const MEMORY_READ_LIVE = 'is reading your memories';
+const MEMORY_READ_PAST = 'read your memories';
+/** What follows those words when the read shows why a flagged memory was flagged (#1586). */
+export const WHY_WORDS = ', including why one was flagged';
+/** The words of a read of a person's own memories: "is reading your memories", with ", including why one was flagged" when the thread shows the reason. */
+export const memoryReadWords = (thread: string, live: boolean): string => `${live ? MEMORY_READ_LIVE : MEMORY_READ_PAST}${personMemoryShowsReason(thread) ? WHY_WORDS : ''}`;
 
 /** The records of an Admin's delete or purge are owed to each person told on a thread of their own (`mact:<people.id>`), apart from `act:`, which Chat's overview marks seen. */
 export const MEMORY_ACT_PREFIX = 'mact:';

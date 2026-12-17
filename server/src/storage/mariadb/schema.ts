@@ -1463,6 +1463,13 @@ ALTER TABLE peer_messages ADD COLUMN IF NOT EXISTS thread_of ${ID};
 CREATE INDEX IF NOT EXISTS peer_messages_thread ON peer_messages(thread_of, sent_at, seq);
 `),
   },
+  {
+    version: 67,
+    // The reason an agent gives when it flags a memory is kept with the flag (#1586): `brain_flags.reason`, NULL for every flag that exists. See SQLite migration 92. A step that stopped half way runs again: the column is made only if missing.
+    statements: steps(`
+ALTER TABLE brain_flags ADD COLUMN IF NOT EXISTS reason TXT;
+`),
+  },
 ];
 
 export const ACTIVITY_STEPS: Step[] = [

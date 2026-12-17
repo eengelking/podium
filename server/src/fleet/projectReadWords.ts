@@ -17,7 +17,7 @@ export function readerWho(name: string): string {
 export const PROJECT_READ_PREFIX = 'pm:';
 
 /** What was read: the project's memory log, its memories (a list or one), the log of one of its memories, or a person's session that was shown its memories (by the kind of read, a replay included). */
-export type ProjectWhat = { kind: 'log' } | { kind: 'memories' } | { kind: 'memory-log' } | { kind: 'requests' } | { kind: 'search'; query: string } | { kind: 'session'; read: ProjectSessionRead; sessionId: string };
+export type ProjectWhat = { kind: 'log' } | { kind: 'memories' } | { kind: 'memory-log' } | { kind: 'requests' } | { kind: 'search'; query: string } | { kind: 'flag-reason' } | { kind: 'session'; read: ProjectSessionRead; sessionId: string };
 
 /** The most characters of a search's words a thread holds once they are percent-encoded: the thread is a key in every database, and the words are the part of it that varies. */
 const SEARCH_THREAD_MAX = 200;
@@ -36,19 +36,20 @@ export const SEARCH_LOG_KIND = 'project_memory_search';
 export const redactSearchLog = (detail: string): string => detail.replace(/ for “.*”(?=, (?:not being a member|as a maintainer))/s, '');
 
 export const projectThread = (projectId: number, w: ProjectWhat): string =>
-  `${PROJECT_READ_PREFIX}${projectId}:${w.kind === 'session' ? `s:${w.read}:${w.sessionId}` : w.kind === 'search' ? `q:${encodeURIComponent(fitSearch(w.query))}` : w.kind === 'memories' ? 'mem' : w.kind === 'memory-log' ? 'mlog' : w.kind === 'requests' ? 'req' : 'log'}`;
+  `${PROJECT_READ_PREFIX}${projectId}:${w.kind === 'session' ? `s:${w.read}:${w.sessionId}` : w.kind === 'search' ? `q:${encodeURIComponent(fitSearch(w.query))}` : w.kind === 'memories' ? 'mem' : w.kind === 'flag-reason' ? 'why' : w.kind === 'memory-log' ? 'mlog' : w.kind === 'requests' ? 'req' : 'log'}`;
 
 const SESSION_READS: readonly string[] = ['ask', 'activity', 'text', 'live', 'replay', 'messages'];
 
 /** The project and what was read from a thread of these reads; null for any other thread. */
 export function parseProjectThread(thread: string): { projectId: number; what: ProjectWhat } | null {
   if (!thread.startsWith(PROJECT_READ_PREFIX)) return null;
-  const m = /^(\d{1,12}):(log|mem|mlog|req|q:([^:]{1,200})|s:([a-z]+):(.{1,200}))$/.exec(thread.slice(PROJECT_READ_PREFIX.length));
+  const m = /^(\d{1,12}):(log|mem|why|mlog|req|q:([^:]{1,200})|s:([a-z]+):(.{1,200}))$/.exec(thread.slice(PROJECT_READ_PREFIX.length));
   if (!m) return null;
   const projectId = Number(m[1]);
   if (m[2] === 'log') return { projectId, what: { kind: 'log' } };
   if (m[2] === 'req') return { projectId, what: { kind: 'requests' } };
   if (m[2] === 'mem') return { projectId, what: { kind: 'memories' } };
+  if (m[2] === 'why') return { projectId, what: { kind: 'flag-reason' } };
   if (m[2] === 'mlog') return { projectId, what: { kind: 'memory-log' } };
   if (m[3] !== undefined) {
     try {
@@ -80,6 +81,8 @@ export function projectPhrase(w: ProjectWhat, n: ProjectWords, live: boolean): s
   const p = `${n.project}’s`;
   if (w.kind === 'log') return `${live ? 'is reading' : 'read'} ${p} memory log`;
   if (w.kind === 'memories') return `${live ? 'is reading' : 'read'} ${p} memories`;
+  // A flagged memory opened with the reason its flaggers gave (#1586): the same read of the memories, and the words say the reason is part of it.
+  if (w.kind === 'flag-reason') return `${live ? 'is reading' : 'read'} ${p} memories, including why one was flagged`;
   if (w.kind === 'requests') return `${live ? 'is reading' : 'read'} ${p} requests`;
   // With no words (`query` empty), as the record every Admin reads has it: who searched and what, and not what for.
   if (w.kind === 'search') return `${live ? 'is searching' : 'searched'} ${p} memories${w.query === '' ? '' : ` for “${w.query}”`}`;

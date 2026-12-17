@@ -1383,6 +1383,13 @@ ALTER TABLE peer_messages ADD COLUMN thread_of TXT;
 CREATE INDEX peer_messages_thread ON peer_messages(thread_of, sent_at, seq);
 `),
   },
+  {
+    version: 67,
+    // The reason an agent gives when it flags a memory is kept with the flag (#1586, SPEC 13.7 and 13.11): `brain_flags.reason`, NULL for every flag that exists. See SQLite migration 92.
+    sql: typed(`
+ALTER TABLE brain_flags ADD COLUMN reason TXT;
+`),
+  },
 ];
 
 export const ACTIVITY_STEPS: Step[] = [

@@ -18,7 +18,7 @@ import type { ProjectReads } from '../fleet/projectReads.js';
 import { secretPatternNames } from '../fleet/secretPatterns.js';
 import type { AuditedBrain, Toucher } from '../brain/memoryLog.js';
 import { IndexingError, PAGE_MAX, type SearchPage, type SearchRequest } from '../brain/brainSearch.js';
-import { BRAIN_LIMIT_RANGES, brainLimitError, limitsOf, trashEndsAt, type BrainActor, type BrainLimits, type BrainReader, type ListSort, type ListedMemory, type LogEntry, type MemoryRow, type MemoryView, type ReadableList, type VersionRow } from '../storage/brainRows.js';
+import { BRAIN_LIMIT_RANGES, brainLimitError, flagReasonTip, limitsOf, trashEndsAt, type BrainActor, type BrainLimits, type BrainReader, type ListSort, type ListedMemory, type LogEntry, type MemoryRow, type MemoryView, type ReadableList, type VersionRow } from '../storage/brainRows.js';
 import type { PageIn, Paged } from '../storage/rows.js';
 import { MAX_PAGE_SIZE, DEFAULT_PAGE_SIZE } from '../storage/rows.js';
 import type { BrainStore, PeopleStoreApi, ProjectStoreApi } from '../storage/types.js';
@@ -183,10 +183,10 @@ export function mountMemoryAdminRoutes(d: MemoryAdminDeps): void {
    * The confirmation before a told read (SPEC 13.8): it names who will be told and what they will see, and the read is not made until the request carries `confirm=1`. An Admin who reads as a maintainer, or their own, is
    * not asked.
    */
-  const confirmed = (req: Request<NamedParams>, a: MemoryAudience, what: string): void => {
+  const confirmed = (req: Request<NamedParams>, a: MemoryAudience, what: string, flagReason = false): void => {
     if (a.quiet || req.query.confirm === '1') return;
     throw new Refusal(409, 'confirm', `${what} is a read the people it belongs to are told of. Send the request again with confirm=1 once the Admin has said yes.`, {
-      confirm: { who: toldWords(a), console: `${a.console}.`, reporter: a.reporter, sessions: a.sessions, empty: a.empty, noSession: a.people.length > 0 && a.sessions === 0 },
+      confirm: { who: toldWords(a), console: `${a.console}.`, reporter: a.reporter, sessions: a.sessions, empty: a.empty, noSession: a.people.length > 0 && a.sessions === 0, ...(flagReason ? { flagReason: true } : {}) },
     });
   };
 
@@ -360,10 +360,13 @@ export function mountMemoryAdminRoutes(d: MemoryAdminDeps): void {
       return void res.json({ ok: true, memory: { id: header.id, kind: header.kind, state: 'deleted', deletedAt: header.deletedAt, deletedByName: header.deletedByName, reason: header.trashReason, code: header.deleteReason } });
     }
     const target = await ownerOfMemory(header);
-    const audience = await brain.memoryReads.audience(me, target);
-    confirmed(req, audience, 'Opening this memory');
-    if (target.kind === 'personal') await recorded(() => brain.memoryReads.readPersonal(me, target.owner, 'memory'));
-    else await recorded(() => brain.projectReads.note(me, target.project.id, { kind: 'memories' }));
+    // A flagged memory is opened with the reasons its flaggers gave (#1586), so the read is a told one that says so: the confirmation, the notices and the record all carry "including why it was flagged", in one row.
+    const flaggers = await b.flaggers(id);
+    const withReason = flaggers.length > 0;
+    const audience = await brain.memoryReads.audience(me, target, withReason);
+    confirmed(req, audience, withReason ? 'Opening this memory, including why it was flagged,' : 'Opening this memory', withReason);
+    if (target.kind === 'personal') await recorded(() => brain.memoryReads.readPersonal(me, target.owner, withReason ? 'flagged-memory' : 'memory'));
+    else await recorded(() => brain.projectReads.note(me, target.project.id, withReason ? { kind: 'flag-reason' } : { kind: 'memories' }));
     const { view, versions } = await brain.adminMemoryOpen({ personId: me.personId }, id);
     if (!view?.current) throw new Refusal(404, 'not-found', 'No such memory');
     const c = view.current.content;
@@ -380,6 +383,8 @@ export function mountMemoryAdminRoutes(d: MemoryAdminDeps): void {
         ...(view.trashedAt === null ? {} : { trashedAt: view.trashedAt, trashedByName: view.trashedByName, endsAt: trashEndsAt(view.trashedAt, await limitsNow()), ...(view.trashReason === null ? {} : { trashReason: view.trashReason }) }),
       },
       versions: versions.map((v) => ({ id: v.id, t: v.t, authorKind: v.authorKind, authorName: v.authorName, current: v.id === view.versionId })),
+      // Why each flagger flagged it, to an Admin who has confirmed the read (or reads as a maintainer): the full text, never logged (#1586, SPEC 13.11). Absent for a memory nobody flagged.
+      ...(withReason ? { flaggedBy: flaggers.map((x) => ({ personId: x.personId, person: x.personName, at: x.t, reason: x.reason })) } : {}),
       told: toldWords(audience),
     });
   }));
@@ -460,7 +465,6 @@ export function mountMemoryAdminRoutes(d: MemoryAdminDeps): void {
         told: toldWords(audience),
       });
     }
-    await recorded(() => brain.projectReads.note(me, project.id, { kind: 'memories' }));
     const { page, size } = pageOf(req);
     // The Admin reads as a member of this one project: the access rules of SPEC 13.3 give the project memories of that project and nothing of anyone's own.
     const reader = { personId: me.personId, projectId: null, memberOf: [project.id], console: true };
@@ -471,11 +475,20 @@ export function mountMemoryAdminRoutes(d: MemoryAdminDeps): void {
       { page, pageSize: size },
       audience.quiet ? (mid) => brain.weightAt(mid) : undefined,
     );
+    // A member Admin's page carries each flagger and the reason, cut for the tip, read for the whole page at once. The read is recorded as one that includes why a memory was flagged only when the page has such a row, and as a plain read of the memories otherwise (no notice, and never the words in the line) (#1586, Q11). Recorded before the answer.
+    const byMemory = new Map<string, { personId: number; person: string; at: number; reason: string | null }[]>();
+    if (audience.quiet) {
+      for (const f of await brain.brainFor({ personId: me.personId }).flaggersOf(got.rows.filter((m) => m.flaggers > 0).map((m) => m.id))) {
+        byMemory.set(f.memoryId, [...(byMemory.get(f.memoryId) ?? []), { personId: f.personId, person: f.personName, at: f.t, reason: flagReasonTip(f.reason) }]);
+      }
+    }
+    await recorded(() => brain.projectReads.note(me, project.id, byMemory.size > 0 ? { kind: 'flag-reason' } : { kind: 'memories' }));
     res.json({
       ok: true, project, total: got.total, page: got.page, pageSize: got.pageSize, sort, member: audience.quiet,
       rows: got.rows.map((m) => ({
         id: m.id, type: m.type, state: m.state, name: m.name, description: m.description, tags: m.tags, createdAt: m.createdAt, updatedAt: m.updatedAt, checkedAt: m.checkedAt, writtenByName: m.writtenByName,
         ...(audience.quiet ? { weight: round2(brain.weightAt(m.id)), lastUsed: m.lastUsed } : {}),
+        ...(byMemory.has(m.id) ? { flaggedBy: byMemory.get(m.id) } : {}),
       })),
       told: toldWords(audience),
     });

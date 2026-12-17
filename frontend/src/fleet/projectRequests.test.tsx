@@ -293,6 +293,52 @@ describe("flags (sheet 6)", () => {
     expect(box).toBeVisible();
   });
 
+  it("shows a maintainer why it was flagged: a row for each flag with who, when and the reason as text, and the reason cut in the tip (#1586)", async () => {
+    const long = "y".repeat(200);
+    const api = fakeApi({
+      get: vi.fn(async () =>
+        detail({ project: { id: 3, name: "garden-api" }, state: "flagged" }, { flags: 4, flagsToHide: 5, flaggedBy: [
+          { personId: 8, person: "Lee Tran", at: NOW - DAY, reason: "wrong" },
+          { personId: 9, person: "Mara Quist", at: NOW, reason: long },
+          { personId: 6, person: "Dana Whitlock", at: NOW, reason: null },
+          { personId: 5, person: "Kai Moreno", at: NOW, reason: "<i>unsafe</i>" },
+        ] }),
+      ),
+    });
+    show(`#/me/memories/memory/${MEM}`, { api, requests: fakeRequests({ project: vi.fn(async () => maintainerState()) }) });
+    const section = await screen.findByRole("region", { name: "Why it was flagged" });
+    expect(within(section).getByText("Maintainers read this. Members see only the count. Clearing the flags keeps each one in the project log.")).toBeInTheDocument();
+    const rows = within(section).getAllByRole("listitem");
+    expect(rows).toHaveLength(4);
+    expect(rows[0]).toHaveTextContent(/^Lee Tran[A-Z][a-z]{2} \d+, \d+:\d\d [AP]MWrong$/);
+    expect(rows[1]).toHaveTextContent(long);
+    expect(within(rows[2]).getByText("No reason given.")).toHaveClass("hint");
+    expect(rows[3]).toHaveTextContent("<i>unsafe</i>");
+    expect(rows[3].querySelector("p i")).toBeNull();
+    const box = screen.getByRole("tooltip", { hidden: true });
+    expect(box.textContent).toContain(`${"y".repeat(160)}…`);
+    expect(box.textContent).not.toContain("y".repeat(161));
+    expect(box).toHaveTextContent(/Lee Tran, [A-Z][a-z]{2} \d+, \d+:\d\d [AP]M: Wrong\./);
+    expect(box).toHaveTextContent("Dana Whitlock");
+    expect(box).toHaveTextContent("No reason given.");
+    expect(box.textContent?.endsWith(" Open the memory for the full reason.")).toBe(true);
+  });
+
+  it("shows the owner of a personal memory why it was flagged, and says an Admin who reads it tells them (#1586)", async () => {
+    const api = fakeApi({ get: vi.fn(async () => detail({ kind: "personal", project: { id: 3, name: "garden-api" }, state: "flagged" }, { flags: 1, flaggedBy: [{ personId: 8, person: "Your agent main", at: NOW, reason: "It still says to call /orders, which now answers 410." }] })) });
+    show(`#/me/memories/memory/${MEM}`, { api });
+    const section = await screen.findByRole("region", { name: "Why it was flagged" });
+    expect(within(section).getByText("Only you read this. An Admin who is not a member of a project can read it too, and you are told when one does.")).toBeInTheDocument();
+    expect(section).toHaveTextContent("It still says to call /orders, which now answers 410.");
+  });
+
+  it("shows a member no Why it was flagged section, only the count (#1586)", async () => {
+    const api = fakeApi({ get: vi.fn(async () => detail({ state: "flagged" }, { flags: 2, flagsToHide: 3 })) });
+    show(`#/me/memories/memory/${MEM}`, { api });
+    await screen.findByTestId("flag-badge");
+    expect(screen.queryByRole("region", { name: "Why it was flagged" })).toBeNull();
+  });
+
   it("shows a maintainer the hidden state at the Admin's limit: who is held back, and Clear flags after a confirmation", async () => {
     const api = fakeApi({
       get: vi.fn(async () => detail({ project: { id: 3, name: "garden-api" }, state: "flagged" }, { flags: 3, flagsToHide: 3, flaggedBy: [{ personId: 8, person: "Lee Tran", at: NOW }, { personId: 9, person: "Mara Quist", at: NOW }, { personId: 6, person: "Dana Whitlock", at: NOW }] })),

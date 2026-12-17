@@ -258,14 +258,16 @@ export function mariaBrainDb(db: MariaDbConn): BrainCoreDb {
     // A flag is new when no row for the person was there: the count is of rows, because the rows a duplicate-key update reports depend on the connection's settings (this driver's foundRows
     // defaults to true, so a no-op update reports 1 like an insert, and INSERT IGNORE is not allowed, see upserts.test.ts). The read and the insert are one step because every transaction takes
     // its turn at `MariaDbConn.gate` and the caller (flagIn) always holds one, so two flags by the same person never interleave; the contract case "two flags ... made at once" holds that.
-    insertFlagRow: async (memoryId, personId, t) => {
+    insertFlagRow: async (memoryId, personId, t, reason) => {
       const was = (await db.get('SELECT 1 AS x FROM brain_flags WHERE memory_id = ? AND person_id = ?', [memoryId, personId])) !== undefined;
-      await run('INSERT INTO brain_flags (memory_id, person_id, t) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE memory_id = memory_id', [memoryId, personId, t]);
+      await run('INSERT INTO brain_flags (memory_id, person_id, t, reason) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE memory_id = memory_id', [memoryId, personId, t, reason]);
       return !was;
     },
     deleteFlagRows: (memoryId) => run('DELETE FROM brain_flags WHERE memory_id = ?', [memoryId]),
     flagCount: async (memoryId) => Number((await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM brain_flags WHERE memory_id = ?', [memoryId]))?.n ?? 0),
-    flaggerRows: (memoryId) => db.all<{ person_id: number; person_name: string; t: number }>('SELECT f.person_id AS person_id, p.name AS person_name, f.t AS t FROM brain_flags f JOIN people p ON p.id = f.person_id WHERE f.memory_id = ? ORDER BY f.t, f.person_id', [memoryId]),
+    flaggerRows: (memoryId) => db.all<{ person_id: number; person_name: string; t: number; reason: string | null }>('SELECT f.person_id AS person_id, p.name AS person_name, f.t AS t, f.reason AS reason FROM brain_flags f JOIN people p ON p.id = f.person_id WHERE f.memory_id = ? ORDER BY f.t, f.person_id', [memoryId]),
+    flaggerRowsOf: (ids) => db.all<{ memory_id: string; person_id: number; person_name: string; t: number; reason: string | null }>(`SELECT f.memory_id AS memory_id, f.person_id AS person_id, p.name AS person_name, f.t AS t, f.reason AS reason FROM brain_flags f JOIN people p ON p.id = f.person_id WHERE f.memory_id IN (${marks(ids.length)}) ORDER BY f.t, f.person_id`, ids),
+    replaceFlagReason: async (memoryId, personId, reason) => (await run("UPDATE brain_flags SET reason = ? WHERE memory_id = ? AND person_id = ? AND (reason IS NULL OR reason = 'unsafe') AND (reason IS NULL OR reason <> ?)", [reason, memoryId, personId, reason])) > 0,
     // order-insensitive: the counts are read into a map by memory id.
     flagCounts: (ids) => db.all<{ memory_id: string; n: number }>(`SELECT memory_id, COUNT(*) AS n FROM brain_flags WHERE memory_id IN (${marks(ids.length)}) GROUP BY memory_id`, ids),
     flaggedIds: async (min, after, limit) =>

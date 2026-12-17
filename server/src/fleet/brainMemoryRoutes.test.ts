@@ -777,6 +777,10 @@ describe('a flag with a reason, and what a search names (#1401)', () => {
     expect((await w.storage.brain.memoryView(m.id))!.state).toBe('active');
     expect(await flag({ reason: 'it says the build is green and it is not' })).toMatchObject({ status: 200, body: { ok: true, state: 'flagged' } });
     expect(JSON.stringify(w.lines)).not.toContain('the build is green');
+    // A reason that passes is kept with the flag (#1586), and one that was refused kept nothing; it is in no memory log entry either.
+    expect(await w.storage.brain.flaggers(m.id)).toEqual([{ personId: w.ed.person.id, personName: 'Ed', t: expect.any(Number), reason: 'it says the build is green and it is not' }]);
+    await w.fleet.memoryLog.flush();
+    expect(JSON.stringify(await w.storage.brain.personLog(w.ed.person.id))).not.toContain('the build is green');
   });
 
   it('names the writer of each search result and the name of each memory that supersedes it', async () => {

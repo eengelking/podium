@@ -973,9 +973,39 @@ describe('what the console needs of a request (round 3)', () => {
     const maintainer = (await w.as.ed.get(`${WEB}/memories/${m.id}`)).body;
     expect(maintainer).toMatchObject({ flags: 2, flagsToHide: 3 });
     expect(maintainer.flaggedBy.map((x: { person: string }) => x.person).sort()).toEqual(['Dana', 'Mara']);
-    expect(maintainer.flaggedBy[0]).toEqual({ personId: expect.any(Number), person: expect.any(String), at: expect.any(Number) });
+    expect(maintainer.flaggedBy[0]).toEqual({ personId: expect.any(Number), person: expect.any(String), at: expect.any(Number), reason: null });
     expect((await w.as.dana.get(`${WEB}/memories/${own.id}`)).body).toMatchObject({ flags: 0 });
     expect((await w.as.mara.get(`${WEB}/projects/${w.shop.id}`)).body).toMatchObject({ limits: { flagsToHide: 3 } });
+  });
+
+  it("keeps the reason a flag was made with, for the maintainers and for the owner of a personal memory, never for a member, and cuts it for the tip of the list (#1586)", async () => {
+    const w = await setup();
+    const m = await w.shared('deploys');
+    const own = await w.mine(w.dana.person.id, 'danas');
+    const LONG = `${'a long reason '.repeat(20)}end`;
+    await w.storage.brain.flag(m.id, w.mara.person.id, NOW + 1, undefined, LONG);
+    await w.as.dana.post(`${WEB}/memories/${m.id}/flag`).set(H);
+    await w.storage.brain.flag(own.id, w.dana.person.id, NOW + 3, undefined, 'my agent was unsure');
+    // A member sees the count and nothing of who or why.
+    const member = (await w.as.mara.get(`${WEB}/memories/${m.id}`)).body;
+    expect(member).toMatchObject({ flags: 2 });
+    expect(JSON.stringify(member)).not.toContain('a long reason');
+    // A maintainer reads the whole reason on the memory's page, and a flag made with no words has none.
+    const page = (await w.as.ed.get(`${WEB}/memories/${m.id}`)).body;
+    expect(page.flaggedBy).toEqual([
+      { personId: w.dana.person.id, person: 'Dana', at: NOW, reason: null }, { personId: w.mara.person.id, person: 'Mara', at: NOW + 1, reason: LONG },
+    ]);
+    // The list for the tip carries the reason cut at 160 characters and an ellipsis, and the page has the rest.
+    const tip = (await w.as.ed.get(`${WEB}/projects/${w.shop.id}/flagged`)).body.rows[0].flaggedBy[1].reason as string;
+    expect(tip).toBe(`${[...LONG].slice(0, 160).join('')}…`);
+    expect([...tip]).toHaveLength(161);
+    // The owner of a personal memory reads the reasons of its flags, and no one else who can open it does.
+    expect((await w.as.dana.get(`${WEB}/memories/${own.id}`)).body.flaggedBy).toEqual([{ personId: w.dana.person.id, person: 'Dana', at: NOW + 3, reason: 'my agent was unsure' }]);
+    // An Admin who is a member of the project reads the reasons as a maintainer, with a line in the Admin log that says so and no reason in it.
+    expect((await w.as.rita.get(`${WEB}/memories/${m.id}`)).body.flaggedBy).toHaveLength(2);
+    const lines = (await w.logged()).filter(([kind]) => kind === 'project_memory_read').map(([, detail]) => detail);
+    expect(lines).toContainEqual('Rita read shop’s memories, including why one was flagged, as a maintainer');
+    expect(JSON.stringify(await w.logged())).not.toContain('a long reason');
   });
 
   it('names the project in the confirmation an Admin who is not a member is asked for', async () => {
