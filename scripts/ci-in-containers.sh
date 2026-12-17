@@ -46,6 +46,9 @@ Objects carry the labels of scripts/container-labels.mjs and dev.podium.test-db,
 A cancelled job can be killed before the script's own cleanup runs, and the engine goes on running the containers it started. So the objects of a job
 also carry dev.podium.ci-job=<run id>-<attempt>-<job> (from GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT and GITHUB_JOB), and --sweep removes every
 container and network with the label of the current job. Each job ends with a `--sweep` step that runs `if: always()`, which also runs after a cancel.
+By hand, from a checkout whose node_modules were installed on Linux (a macOS install has native binaries the container cannot load), for example:
+  PODIUM_TEST_ONLY=sqlite,postgres scripts/ci-in-containers.sh --kinds postgres -- npm test -w server
+It does not take the machine's database lock (scripts/db-lock.sh); for a local run, `npm run test:db -- --db postgres` is the usual way.
 Exit code: COMMAND's, or 2 when a container could not be started or did not answer.
 USAGE
 }

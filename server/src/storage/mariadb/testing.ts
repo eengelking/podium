@@ -1,6 +1,6 @@
 // Test support for the MariaDB adapter (#823): a throwaway database on the server `PODIUM_TEST_MARIADB` names, made for one test file
 // and dropped after it. A run without that variable fails in the global setup unless PODIUM_TEST_ONLY leaves MariaDB out (#1008); CI sets
-// it from a service container, and locally it is a Podman container (see development-commands). Never point it at a database you care about.
+// it from a container (scripts/ci-in-containers.sh), and locally it is a Podman container (see development-commands). Never point it at a database you care about.
 import * as mariadb from 'mariadb';
 import { randomBytes } from 'node:crypto';
 import { connectionConfig, parseTarget } from './conn.js';

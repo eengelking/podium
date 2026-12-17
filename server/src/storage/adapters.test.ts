@@ -249,7 +249,7 @@ describe('the CI jobs for the registered adapters', () => {
     // service container as localhost).
     const runsThroughScript = (text: string): boolean => new RegExp(`ci-in-containers\\.sh\\s+--kinds\\s+"?(?:[a-z]+[ ,]+)*${a.name}\\b`).test(text);
     const job = Object.entries(all).find(([, text]) => text.includes(`${a.serverVar}:`) || runsThroughScript(text));
-    if (!job) return `${a.name}: no job in ci.yml sets ${a.serverVar}. Add a job that runs "npm test -w server" with it, and tell the maintainer its check name for the "Protect development and main" ruleset`;
+    if (!job) return `${a.name}: no job in ci.yml sets ${a.serverVar}. Add a job that runs the server tests through "scripts/ci-in-containers.sh --kinds ${a.name}" (or sets it), and tell the maintainer its check name for the "Protect development and main" ruleset`;
     const [name, text] = job;
     const conditions = [...text.matchAll(/^    if:(.*)$/gm)].map((m) => normalised(m[1] ?? ''));
     if (conditions.length === 0) return null;
