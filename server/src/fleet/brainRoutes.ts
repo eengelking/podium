@@ -27,6 +27,7 @@ import { mountBrainSyncConsoleRoutes } from './brainSyncConsoleRoutes.js';
 import { mountBrainSyncFolderRoutes } from './brainSyncFolderRoutes.js';
 import { BrainRequests, agentActorOf, consoleActorOf, type Actor } from './brainRequests.js';
 import { mountAgentRequestRoutes, mountConsoleRequestRoutes } from './brainRequestRoutes.js';
+import { mountAgentReviewRoutes, mountConsoleReviewRoutes } from './brainReviewRoutes.js';
 import { mountProjectStateRoutes } from './brainProjectRoutes.js';
 import type { Toucher } from '../brain/memoryLog.js';
 import { mountMemoryNoticeRoutes } from './memoryNoticeRoutes.js';
@@ -262,6 +263,8 @@ export function mountBrainRoutes(router: Router, d: PeerDeps): void {
   mountBrainMemoryRoutes(router, d, reader, limits, requests);
   // The requests to a project's maintainers and a maintainer's agent acting as one (#1404) are behind it too.
   mountAgentRequestRoutes(router, d, reader, limits);
+  // The reviewer's queue and proposals (#1407): the brain's gate, then the one run this session is bound to.
+  mountAgentReviewRoutes(router, d, reader);
 }
 
 export function mountBrainBrowserRoutes(browser: Router, d: PeerDeps, h: BrowserHelpers): void {
@@ -305,6 +308,8 @@ export function mountBrainBrowserRoutes(browser: Router, d: PeerDeps, h: Browser
   mountMemoryNoticeRoutes(browser, d, h);
   // The requests to a project's maintainers, a maintainer's own acts, and what the person is told of them (#1404).
   mountConsoleRequestRoutes(browser, d, h);
+  // The Reviewer switch, the runs and the proposals of a person's own review runs (#1407).
+  mountConsoleReviewRoutes(browser, d, h);
   // A project's page for its members, the asks to maintain it, and the maintainers' view of what is flagged (#1404).
   mountProjectStateRoutes(browser, d, h);
 

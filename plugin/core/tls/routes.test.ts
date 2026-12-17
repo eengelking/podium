@@ -70,6 +70,26 @@ describe("routes.mjs: the reporter routes and nothing else", () => {
     ]) expect(reporterTarget(m, u), `${m} ${u}`).toBeNull();
   });
 
+  test("lets a reporter use the reviewer's routes (#1407) by their own methods only", () => {
+    const base = "/api/fleet/sessions/s1/brain/review";
+    for (const [m, u] of [
+      ["GET", `${base}/queue`],
+      ["GET", `${base}/queue?limit=20`],
+      ["POST", `${base}/proposals`],
+      ["DELETE", `${base}/run`],
+    ]) expect(reporterTarget(m, u), `${m} ${u}`).toEqual({ method: m, path: u });
+    for (const [m, u] of [
+      ["POST", `${base}/queue`],
+      ["GET", `${base}/proposals`],
+      ["PUT", `${base}/proposals`],
+      ["POST", `${base}/run`],
+      ["GET", `${base}/run`],
+      ["GET", `${base}/queue/../x`],
+      ["GET", `${base}/queue?limit=2 0`],
+      ["POST", `${base}/proposals/p1`],
+    ]) expect(reporterTarget(m, u), `${m} ${u}`).toBeNull();
+  });
+
   test("says no to another route, method, address form, or an id that could change where the request goes", () => {
     for (const [m, u] of [
       ["GET", "/api/fleet/ping"],

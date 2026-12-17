@@ -249,6 +249,24 @@ export const ADMIN_READS: AdminReadEntry[] = [
     'fleet/brainRequests.test.ts',
     "tells the maintainers while an Admin who is not a member reads a project's requests, after a confirmation, and records it before answering",
   ], 'fleet/brainRequests.ts'),
+  // The reviewer (#1407, SPEC 13.6): there is no Admin-run review. A person reads the proposals of their own runs, by their own id; a maintainer of a project also reads the proposals about its project memories, as they read its requests
+  // (the project's text, never a personal memory's): an Admin who is a member of the project acts as a maintainer, logged and told to no one (DECISIONS 82), and an Admin who is not a member reads none and is refused with no question asked.
+  told({ call: 'review.list', files: ['fleet/brainReviewRoutes.ts'], what: "the proposals of the signed-in person's own review runs, or a maintainer's of a project's memories: the reviewer's reason and note and the memory's name, never its text (#1407)", covers: ['listProposals', 'proposalRows'] }, 'projectReads.note', [
+    'fleet/brainReview.test.ts',
+    "shows a maintainer the proposals about the project's memories and no others, and an Admin who is a member reads them as a maintainer, logged, and one who is not reads none",
+  ], 'fleet/brainRequests.ts'),
+  told({ call: 'review.detail', files: ['fleet/brainReviewRoutes.ts'], what: "one proposal of the person's own runs, or a maintainer's of a project memory, with the text it proposes and the memory's current text (#1407)", covers: ['getProposal', 'proposalRow'] }, 'projectReads.note', [
+    'fleet/brainReview.test.ts',
+    "shows a maintainer the proposals about the project's memories and no others, and an Admin who is a member reads them as a maintainer, logged, and one who is not reads none",
+  ], 'fleet/brainRequests.ts'),
+  told({ call: 'review.decide', files: ['fleet/brainReviewRoutes.ts'], what: "the decision on a proposal, by its starter or a maintainer: the decided proposal, and the change it made (#1407)", covers: ['decideProposal'] }, 'projectReads.note', [
+    'fleet/brainReview.test.ts',
+    "shows a maintainer the proposals about the project's memories and no others, and an Admin who is a member reads them as a maintainer, logged, and one who is not reads none",
+  ], 'fleet/brainRequests.ts'),
+  ownerOnly({ call: 'review.queue', files: ['fleet/brainReviewRoutes.ts'], what: "the memories a review run may look at, by name and description: the project's and the starter's own, to the one session the run is bound to (#1407)" }, [
+    'fleet/brainReview.test.ts',
+    'answer no-run to every session but the one the run is bound to, and until a run is started',
+  ]),
   open({ call: 'fleet.view', files: ['fleet/routes.ts'], what: "a session's card: names, states, counts and the event lines the wall shows (R7)" }, 62, ['getAgents', 'getAgentsOf']),
   open({ call: 'fleet.state', files: ['fleet/routes.ts'], what: 'every live card as the wall shows it, its plan and agent descriptions included (the state and the stream)' }, 62, ['liveViews']),
   open({ call: 'fleet.events', files: ['fleet/routes.ts'], what: 'the event lines the wall shows (R7)' }, 62, ['listEvents']),

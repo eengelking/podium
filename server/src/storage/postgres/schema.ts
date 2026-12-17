@@ -1390,6 +1390,37 @@ CREATE INDEX peer_messages_thread ON peer_messages(thread_of, sent_at, seq);
 ALTER TABLE brain_flags ADD COLUMN reason TXT;
 `),
   },
+  {
+    version: 68,
+    // The reviewer a project member runs by hand (#1407, SPEC 13.6, 13.9 and 13.11): the Reviewer switch, the runs, what a run was shown and the review log of proposals. See SQLite migration 93.
+    sql: typed(`
+CREATE TABLE brain_reviewers (
+  person_id INT PRIMARY KEY REFERENCES people(id) ON DELETE CASCADE, enabled INT NOT NULL, updated_at INT NOT NULL
+);
+CREATE TABLE brain_review_runs (
+  id TXT PRIMARY KEY, starter_id INT NOT NULL REFERENCES people(id) ON DELETE CASCADE, starter_name TXT NOT NULL, session_id TXT NOT NULL, project_id INT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  started_at INT NOT NULL, ended_at INT, ended_how TXT, agent_id TXT, agent_name TXT
+);
+CREATE INDEX brain_review_runs_session ON brain_review_runs(session_id, ended_at);
+CREATE INDEX brain_review_runs_starter ON brain_review_runs(starter_id, project_id, ended_at);
+CREATE INDEX brain_review_runs_ended ON brain_review_runs(ended_at);
+CREATE TABLE brain_review_reads (
+  run_id TXT NOT NULL REFERENCES brain_review_runs(id) ON DELETE CASCADE, memory_id TXT NOT NULL REFERENCES brain_memories(id) ON DELETE CASCADE, t INT NOT NULL, PRIMARY KEY (run_id, memory_id)
+);
+CREATE INDEX brain_review_reads_memory ON brain_review_reads(memory_id, t);
+CREATE TABLE brain_review_proposals (
+  id TXT PRIMARY KEY, run_id TXT NOT NULL REFERENCES brain_review_runs(id) ON DELETE CASCADE, starter_id INT NOT NULL, starter_name TXT NOT NULL, project_id INT NOT NULL, memory_id TXT NOT NULL REFERENCES brain_memories(id) ON DELETE CASCADE,
+  memory_kind TXT NOT NULL, memory_name TXT, base_version TXT NOT NULL, change_kind TXT NOT NULL, reason TXT, note TXT, content_json TXT, target_memory TXT, state TXT NOT NULL, created_at INT NOT NULL, decided_at INT, decided_by INT,
+  decision_reason TXT, request_id TXT, agent_id TXT, agent_name TXT
+);
+CREATE INDEX brain_review_proposals_run ON brain_review_proposals(run_id, created_at);
+CREATE INDEX brain_review_proposals_starter ON brain_review_proposals(starter_id, state, created_at);
+CREATE INDEX brain_review_proposals_project ON brain_review_proposals(project_id, state, created_at);
+CREATE INDEX brain_review_proposals_memory ON brain_review_proposals(memory_id, created_at);
+CREATE INDEX brain_review_proposals_target ON brain_review_proposals(target_memory);
+CREATE INDEX brain_review_proposals_decided ON brain_review_proposals(state, decided_at);
+`),
+  },
 ];
 
 export const ACTIVITY_STEPS: Step[] = [

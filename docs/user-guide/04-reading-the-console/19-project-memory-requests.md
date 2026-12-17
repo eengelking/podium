@@ -45,6 +45,17 @@ A member flags a project memory with a reason. Its maintainers see who flagged i
 
 When three different people have flagged a memory, it is hidden from members and their agents and held for its maintainers. A maintainer chooses **Clear flags** to bring it back, and every flag stays in the memory's log. The number three is the Admin limit **Flags that hide a project memory** in Admin > Memories > Memory settings, from 1 to 20.
 
+## Review memories with your own agent
+
+The reviewer looks through a project's memories for ones that are wrong, stale, duplicated or unsafe, and **proposes** what to do. It never changes a memory: a person approves each proposal first. Podium does not start an agent, so you run the review in one of your own live sessions, on your own model and tokens.
+
+1. In Settings, turn on **Reviewer**. It is off until you do. It also needs the brain on, and the session's reporter set to Read and write in [My reporters](14-my-reporters.md#brain).
+2. On the **Review** page (under Upkeep), pick the project and the live session that does the run, check what a run may read and how many memories there are, and choose **Start review**. A run is bound to that one session, reads at most 500 memories, takes at most 200 proposals and ends after 2 hours, or when you choose **End run**.
+3. Tell that session to review. In Claude Code, start it as the reviewer agent: `claude --agent podium-reporter:podium-brain-reviewer`. In OpenCode, type `/podium review`. The agent works through the queue one memory at a time and tells you how many proposals it made.
+4. Back on the Review page, open each proposal under **Waiting**: you see the agent's reason and what it changes, as a diff for an edit. **Approve** asks first, and **Reject** needs a reason of 1 to 200 characters. A proposal against a version that has changed since is out of date and can only be rejected.
+
+A proposal to edit, delete or merge a project memory is sent as a request from the moment it is made, so a maintainer decides it on the Requests page. A flag on a project memory waits for a maintainer, who sees those proposals from every member's run on the project's page. There is no Admin read of a proposal. Decided proposals are kept for 90 days, and a purge of a memory removes the text of its proposals.
+
 ## Ask to maintain
 
 A project with no maintainer says so. Any member can choose **Ask to maintain**, whether or not the project has maintainers. Asking changes nobody's role: only an Admin appoints. Every Admin is told, and so are the maintainers when there are any. **Withdraw ask** takes it back. The ask ends when you are appointed, when another person is appointed to a project that had none, or when you withdraw it. The project log lists each ask in a table of its own, with an outcome of Asked, Appointed, Another person appointed or Withdrawn.

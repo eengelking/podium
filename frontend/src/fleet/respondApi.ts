@@ -1009,3 +1009,96 @@ export const syncApi = {
 };
 
 export type SyncApi = typeof syncApi;
+
+export type ReviewChange = "flag" | "edit" | "merge" | "delete";
+export type ReviewState = "open" | "approved" | "requested" | "rejected" | "stale" | "expired";
+
+/** A review run (#1407, SPEC 13.6): a member's, for one project and one live session of theirs. */
+export interface ReviewRun {
+  id: string;
+  projectId: number;
+  project: string;
+  sessionId: string;
+  /** The session's name now, and null when the server no longer holds it. */
+  session: string | null;
+  live: boolean;
+  startedAt: number;
+  expiresAt: number;
+  endedAt: number | null;
+  endedHow: string | null;
+  open: boolean;
+  agent: { id: string; name: string } | null;
+  reads: number;
+  proposals: number;
+  limits: { memories: number; proposals: number; minutes: number };
+}
+
+/** One proposal as the list gets it: the reviewer's words, never a memory's text. `reason` and `note` are the agent's own words and are data: drawn as text. */
+export interface ReviewProposal {
+  id: string;
+  runId: string;
+  projectId: number;
+  memoryId: string;
+  name: string | null;
+  kind: "project" | "personal";
+  starter: { id: number; name: string };
+  change: ReviewChange;
+  reason: string | null;
+  note: string | null;
+  state: ReviewState;
+  stale: boolean;
+  targetMemory: string | null;
+  createdAt: number;
+  decidedAt: number | null;
+  decisionReason: string | null;
+  requestId: string | null;
+  agent: { id: string; name: string } | null;
+}
+
+export interface ReviewPreview {
+  ok: true;
+  project: { id: number; name: string };
+  reviewer: boolean;
+  brainOn: boolean;
+  run: ReviewRun | null;
+  sessions: { id: string; name: string; eligible: boolean; why: string | null }[];
+  estimate: { project: number; own: number; total: number; reads: number };
+  limits: ReviewRun["limits"];
+}
+
+export interface ReviewProposalList {
+  ok: true;
+  total: number;
+  page: number;
+  pageSize: number;
+  rows: ReviewProposal[];
+  counts: { open: number; decided: number };
+}
+
+export interface ReviewProposalDetail {
+  ok: true;
+  proposal: ReviewProposal;
+  /** The text an edit proposes; null for the other changes. */
+  proposed: RequestContent | null;
+  /** The memory's text now, for the person to read the proposal against; null when it is gone or not theirs to read. */
+  current: { version: string; content: Pick<RequestContent, "type" | "name" | "description" | "body" | "tags"> } | null;
+  target: { id: string; name: string } | null;
+}
+
+/** The reviewer a project member runs by hand (#1407, SPEC 13.6 and 13.8): the person's switch, starting and ending a run, and deciding the proposals of their own runs. There is no Admin read of a proposal, so there is no Admin route here. */
+export const reviewApi = {
+  settings: () => callRespond<{ ok: true; reviewer: boolean; brainOn: boolean }>("GET", "/brain/settings"),
+  setReviewer: (reviewer: boolean) => callRespond<{ ok: true; reviewer: boolean; ended: number; brainOn: boolean }>("PUT", "/brain/settings", { reviewer }),
+  preview: (projectId: number) => callRespond<ReviewPreview>("GET", `/brain/projects/${projectId}/review`),
+  start: (projectId: number, sessionId: string) => callRespond<{ ok: true; run: ReviewRun }>("POST", "/brain/review/runs", { projectId, sessionId }),
+  runs: (projectId?: number) => callRespond<{ ok: true; runs: ReviewRun[] }>("GET", `/brain/review/runs${query({ projectId })}`),
+  end: (runId: string) => callRespond<{ ok: true; run: ReviewRun }>("DELETE", `/brain/review/runs/${encodeURIComponent(runId)}`),
+  /** The person's own runs' proposals; with `maintainOf`, the proposals about that project's memories from every starter, which only a maintainer of it may read. */
+  proposals: (state: "open" | "decided" | "all", page = 1, pageSize = 25, maintainOf?: number) =>
+    callRespond<ReviewProposalList>("GET", `/brain/review/proposals${query({ state, page, pageSize, ...(maintainOf === undefined ? {} : { scope: "maintain", projectId: maintainOf }) })}`),
+  proposal: (id: string) => callRespond<ReviewProposalDetail>("GET", `/brain/review/proposals/${encodeURIComponent(id)}`),
+  approve: (id: string) => callRespond<{ ok: true; proposal: ReviewProposal; applied: { memoryId: string; version: string | null } | null; requestId: string | null }>("POST", `/brain/review/proposals/${encodeURIComponent(id)}`, { outcome: "approve" }),
+  reject: (id: string, reason: string) => callRespond<{ ok: true; proposal: ReviewProposal }>("POST", `/brain/review/proposals/${encodeURIComponent(id)}`, { outcome: "reject", reason }),
+};
+
+export type ReviewApi = typeof reviewApi;

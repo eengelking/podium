@@ -123,8 +123,8 @@ describe('the brain tools are registered only with the machine\'s brain option o
     expect(brainCalls(w)).toEqual([])
   })
 
-  // One world holds both checks: the report fails first (no tools), then goes through (all twelve, the request tools too: a harness cannot take one back, so the server refuses). Each step has its own message.
-  test('the twelve tools, as core defines them, only once a report went through with the option on', ON, async ($, on) => {
+  // One world holds both checks: the report fails first (no tools), then goes through (all fourteen, the request and reviewer tools too: a harness cannot take one back, so the server refuses). Each step has its own message.
+  test('the fourteen tools, as core defines them, only once a report went through with the option on', ON, async ($, on) => {
     const w = world(on)
     w.server.reportStatus = 500
     expect(w.registered, 'before the session started').toEqual([])
@@ -201,6 +201,36 @@ describe('the request tools (#1404) make their own calls and show the server\'s 
     expect(since()).toEqual(['POST /requests/rq1/withdraw', 'DELETE /memories/m1/flag'])
     expect(await callTool($, w, 'podium_brain_approve', { requestId: 'rq1', outcome: 'reject', reason: 'short', agentId: 'a-sub' }), 'a subagent is refused').toContain('Only an orchestrator')
     expect(since(), 'nothing leaves the machine for a subagent').toEqual([])
+  })
+})
+
+describe('the reviewer\'s tools (#1407)', () => {
+  test('the queue is a GET, a proposal a POST, a subagent is refused with no request, and no-run is shown in the server\'s words and not retried', ON, async ($, on) => {
+    const w = world(on)
+    w.server.routes['GET /brain/review/queue'] = { status: 200, body: { ok: true, items: [{ memoryId: 'm1', kind: 'project', type: 'feedback', name: 'N', description: 'D', version: 'v1', reasons: ['new'], flagged: false, updatedAt: 0, checkedAt: null, lastReviewed: null }], done: false, left: { memories: 1, proposals: 5 }, expiresAt: 5 } }
+    w.server.routes['POST /brain/review/proposals'] = { status: 201, body: { ok: true, proposal: { id: 'p1', memoryId: 'm1', change: 'flag' }, run: { open: true, endedHow: null, left: { proposals: 4 } } } }
+    await started($, w)
+    expect(await callTool($, w, 'podium_brain_review_queue', { limit: 3 })).toContain('1. id: m1')
+    expect(await callTool($, w, 'podium_brain_review_propose', { memoryId: 'm1', version: 'v1', change: 'flag', reason: 'doubtful' })).toContain('Nothing has changed')
+    expect(brainCalls(w).map((c) => `${c.method} ${c.path}${c.search}`)).toEqual([`GET ${BASE}/review/queue?limit=3`, `POST ${BASE}/review/proposals`])
+    expect(await callTool($, w, 'podium_brain_review_queue', { agentId: 'a-sub' })).toContain('Only an orchestrator')
+    expect(await callTool($, w, 'podium_brain_review_propose', { memoryId: 'm1', version: 'v1', change: 'flag', reason: 'x', agentId: 'a-sub' })).toContain('Only an orchestrator')
+    expect(brainCalls(w), 'nothing leaves the machine for a subagent').toHaveLength(2)
+    w.server.routes['GET /brain/review/queue'] = { status: 403, body: { ok: false, code: 'no-run', error: 'There is no review run for this session.' } }
+    expect(await callTool($, w, 'podium_brain_review_queue', {})).toBe('Not listed. There is no review run for this session. Do not retry this call.')
+    expect(brainCalls(w)).toHaveLength(3)
+  })
+
+  test('their calls leave no trace in the feed, the stored activity or a recording', { options: { brain: 'sync', userName: 'Ed', activityFeed: true, sessionRecording: true } }, async ($, on) => {
+    const w = world(on)
+    w.server.grant = GRANT
+    w.server.routes['POST /brain/review/proposals'] = { status: 422, body: { ok: false, error: `Nothing was proposed: ${NEEDLE}`, code: 'secret-found' } }
+    await started($, w)
+    await callTool($, w, 'podium_brain_review_propose', { memoryId: NEEDLE, version: 'v1', change: 'flag', reason: NEEDLE })
+    await $.tool.call({ tool: 'Read', file_path: '/x' })
+    await w.clock.advance(1000)
+    expect(JSON.stringify(w.posts)).not.toContain(NEEDLE)
+    expect(w.posts.at(-1)!.session.activity?.map((e) => e.text)).toEqual(['Read /x'])
   })
 })
 

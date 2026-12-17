@@ -32,6 +32,8 @@ and a harness that cannot offer a tool says so in its live-test reference.
 | `podium_brain_sync` | Runs a sync now ([13.5](13-05-sync-with-local-memory-files.md)). It takes no input, and a subagent is refused. Claude Code offers it (#1409). OpenCode does not, because OpenCode 2.2.5 has no built-in memory files: that exclusion was decided on 2026-12-15 (#1410, [13.5](13-05-sync-with-local-memory-files.md)) | `sync` mode |
 | `podium_brain_review_queue`, `podium_brain_review_propose` | The reviewer's tools ([13.6](13-06-the-reviewer.md)) | `readwrite` and a run started for this session |
 
+The two review tools are used by an agent a person has started a run for ([13.6](13-06-the-reviewer.md)). In Claude Code the reporter ships the agent definition `podium-brain-reviewer`, run as the session's own agent (`claude --agent podium-reporter:podium-brain-reviewer`) because a subagent's call is refused. OpenCode cannot add an agent from a plugin, so `/podium review` submits the same instruction to the session as the person's own request.
+
 There is no tool to offer a memory, accept an offer, restore a memory, appoint a maintainer or start a review run. Those are a
 person's, in the console. A maintainer's permitted agent is the one exception to approval being a person's act. No tool takes a project: the server takes it from the session
 ([13.3](13-03-who-can-read-and-write.md)).

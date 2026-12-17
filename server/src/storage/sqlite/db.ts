@@ -1768,6 +1768,39 @@ CREATE INDEX peer_messages_thread ON peer_messages(thread_of, sent_at, seq);`,
     sql: `
 ALTER TABLE brain_flags ADD COLUMN reason TEXT;`,
   },
+  {
+    version: 93,
+    // The reviewer a project member runs by hand (#1407, SPEC 13.6, 13.9 and 13.11). Four new tables, no row of any table rewritten, so no upgrade case is needed. `brain_reviewers` holds a person's Reviewer switch (a person with
+    // no row has it off). `brain_review_runs` holds a run, bound to one session id (no foreign key: a run outlives its session), for one project and the person who started it. `brain_review_reads` holds the memories a run was shown
+    // (the 500 limit, and the order of the queue by when each was last shown to any run); it goes with its run or its memory. `brain_review_proposals` is the review log: a proposal against a version of one memory, its change, the
+    // reason, an edit's new text while it is open, and how it ended; its text is blanked when the memory is purged, and the row goes with its run, its memory or after 90 days. The same step is PostgreSQL step 68 and MariaDB step 68.
+    sql: `
+CREATE TABLE brain_reviewers (
+  person_id INTEGER PRIMARY KEY REFERENCES people(id) ON DELETE CASCADE, enabled INTEGER NOT NULL, updated_at INTEGER NOT NULL
+);
+CREATE TABLE brain_review_runs (
+  id TEXT PRIMARY KEY, starter_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE, starter_name TEXT NOT NULL, session_id TEXT NOT NULL, project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  started_at INTEGER NOT NULL, ended_at INTEGER, ended_how TEXT, agent_id TEXT, agent_name TEXT
+);
+CREATE INDEX brain_review_runs_session ON brain_review_runs(session_id, ended_at);
+CREATE INDEX brain_review_runs_starter ON brain_review_runs(starter_id, project_id, ended_at);
+CREATE INDEX brain_review_runs_ended ON brain_review_runs(ended_at);
+CREATE TABLE brain_review_reads (
+  run_id TEXT NOT NULL REFERENCES brain_review_runs(id) ON DELETE CASCADE, memory_id TEXT NOT NULL REFERENCES brain_memories(id) ON DELETE CASCADE, t INTEGER NOT NULL, PRIMARY KEY (run_id, memory_id)
+);
+CREATE INDEX brain_review_reads_memory ON brain_review_reads(memory_id, t);
+CREATE TABLE brain_review_proposals (
+  id TEXT PRIMARY KEY, run_id TEXT NOT NULL REFERENCES brain_review_runs(id) ON DELETE CASCADE, starter_id INTEGER NOT NULL, starter_name TEXT NOT NULL, project_id INTEGER NOT NULL, memory_id TEXT NOT NULL REFERENCES brain_memories(id) ON DELETE CASCADE,
+  memory_kind TEXT NOT NULL, memory_name TEXT, base_version TEXT NOT NULL, change_kind TEXT NOT NULL, reason TEXT, note TEXT, content_json TEXT, target_memory TEXT, state TEXT NOT NULL, created_at INTEGER NOT NULL, decided_at INTEGER, decided_by INTEGER,
+  decision_reason TEXT, request_id TEXT, agent_id TEXT, agent_name TEXT
+);
+CREATE INDEX brain_review_proposals_run ON brain_review_proposals(run_id, created_at);
+CREATE INDEX brain_review_proposals_starter ON brain_review_proposals(starter_id, state, created_at);
+CREATE INDEX brain_review_proposals_project ON brain_review_proposals(project_id, state, created_at);
+CREATE INDEX brain_review_proposals_memory ON brain_review_proposals(memory_id, created_at);
+CREATE INDEX brain_review_proposals_target ON brain_review_proposals(target_memory);
+CREATE INDEX brain_review_proposals_decided ON brain_review_proposals(state, decided_at);`,
+  },
 ];
 const storedCost: CostOf = (r) => r.cost_usd;
 
