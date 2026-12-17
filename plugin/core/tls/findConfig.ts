@@ -17,7 +17,7 @@ export interface ConfigSource {
 }
 
 /** The value of `PODIUM_REPORTER_CONFIG` that means "use no reporter config file" (#930). */
-export const NO_CONFIG_VALUE = 'none';
+const NO_CONFIG_VALUE = 'none';
 
 export interface EnvValues {
   config: string | undefined;

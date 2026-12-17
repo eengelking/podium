@@ -10,9 +10,9 @@ order: 66
 
 # A test session reports to my real Podium server
 
-**You see:** You started a session against a throwaway server (a `serverUrl` of `http://127.0.0.1:<port>`), and your real server's reporters list shows it, or the throwaway server shows nothing.
+**You see:** You started a session meant for a throwaway server, and your real server's reporters list shows it, or the throwaway server shows nothing.
 
-**Why:** The reporter connects to the address inside its reporter config file, and `serverUrl` is not used to connect (#683). With no `PODIUM_REPORTER_CONFIG` and no `PODIUM_REPORTER_CONTEXT`, it takes the current context in `~/.podium/contexts.json`, or else the newest `reporter-config-*.pem` there, so a session that runs with your real home folder reports as you to your real server.
+**Why:** The reporter connects to the address inside its reporter config file, and nothing else names a server (#683). With no `PODIUM_REPORTER_CONFIG` and no `PODIUM_REPORTER_CONTEXT`, it takes the current context in `~/.podium/contexts.json`, or else the newest `reporter-config-*.pem` there, so a session that runs with your real home folder reports as you to your real server.
 
 **Do:**
 

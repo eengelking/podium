@@ -344,7 +344,7 @@ function rig(env: Record<string, string>, over: { offline?: boolean; memory?: bo
       ...(over.offline ? { offline: { fs: memFs, dir: '/home/me/.podium' } } : {}),
       ...(over.memory === false ? {} : { memory: { parentOf: async (id: string) => x.parents[id], synthetic: async (id: string, text: string) => void x.synthetic.push({ id, text }), submitted: wasSubmitted, changed: () => void x.statusPushes++ } }),
     },
-    { ...optionsOf({}, null, { PODIUM_SERVER: 'http://podium.test', PODIUM_USER: 'Ed', ...env }), idleMs: 600_000 },
+    { ...optionsOf({}, null, { PODIUM_USER: 'Ed', ...env }), idleMs: 600_000 },
   );
   r.handle(ev('session.created', { sessionID: ROOT, version: '2.2.5' }));
   r.handle(ev('session.created', { sessionID: KID, parentID: ROOT }));

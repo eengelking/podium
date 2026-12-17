@@ -96,7 +96,6 @@ Containerfile, .containerignore      the server and UI as a container image (4.4
 - Server: `PORT` env, default `4317` (already the repo's default). Binds `127.0.0.1` unless `HOST` is set.
   The container image sets `HOST=0.0.0.0` and `PORT=4317` inside the container (4.4).
 - Vite dev server proxies `/api` to the server (check `frontend/vite.config.ts`; add the proxy if missing).
-- Mod option `serverUrl`, default `http://127.0.0.1:4317`.
 
 ## 4.3 Data ownership
 
@@ -281,7 +280,7 @@ applies to every PostgreSQL and MariaDB database, managed or not.
 
 ### The mod is not containerized
 
-The mod runs inside each agentic harness process (Claude Code or OpenCode) and posts to `serverUrl`. It is installed from
+The mod runs inside each agentic harness process (Claude Code or OpenCode) and posts to the address in its reporter config file. It is installed from
 `eengelking-marketplace`:
 
 - `eengelking/skills` lists `podium-reporter` in its `.claude-plugin/marketplace.json` with a `git-subdir`

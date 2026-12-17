@@ -32,7 +32,7 @@ export function optionsOf(projectOptions: Readonly<Record<string, any>> | null |
   const t = trustedSettings(env, settingsFile);
   const idle = Number(projectOptions?.idleSeconds ?? (t.idleSeconds || undefined));
   return {
-    serverUrl: t.serverUrl,
+    serverUrl: '',
     userName: t.userName,
     machine: null,
     // Never below 5 s: a shorter wait would report `done` between two steps of one turn.

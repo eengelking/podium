@@ -337,7 +337,7 @@ up() {
     # EVERY option of the mod is written (the rest at its default), so nothing in your own ~/.claude/settings.json reaches the
     # session (#931). A flag above that is off still writes the option off.
     local all_opts
-    all_opts="$(node "$ROOT/scripts/podium-session-options.mjs" options "serverUrl=$URL" peers=true activityFeed=true respond=everything heartbeatMs=3000 \
+    all_opts="$(node "$ROOT/scripts/podium-session-options.mjs" options peers=true activityFeed=true respond=everything heartbeatMs=3000 \
       "activityOutput=$( ((ACTIVITY_OUTPUT)) && echo true || echo false)" "backgroundOutput=$( ((BACKGROUND_OUTPUT)) && echo true || echo false)" \
       "sessionRecording=$( ((SESSION_RECORDING)) && echo true || echo false)" "fileDiff=$( ((FILE_DIFF)) && echo true || echo false)")" || die "could not build the options"
     printf '%s' "$all_opts" >"$OPTIONS_FILE"
@@ -448,7 +448,6 @@ start_opencode() {
   ' "$OC_CONFIG" "$dir/opencode.json" "$OC_MODEL"
   {
     printf 'export HOME=%q\n' "$home"
-    printf 'export PODIUM_SERVER=%q\n' "$URL"
     printf "export PODIUM_USER=\"\$(sed -n 's/^name=//p' '%s')\"\n" "$SEED_FILE"
     printf 'export PODIUM_REPORTER_CONFIG=%q\n' "$CONFIG_FILE"
     printf 'export PODIUM_RESPOND=everything PODIUM_ACTIVITY_FEED=true PODIUM_PEERS=true%s\n' "$oc_env"

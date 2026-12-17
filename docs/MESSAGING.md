@@ -450,7 +450,7 @@ Notes:
   for those sessions only, through the `--settings` file it writes
   (`"enabledPlugins": { "podium-reporter@eengelking-marketplace": false }`), and leaves `~/.claude/settings.json`
   alone. If you start a session by hand with `--plugin-dir`, do the same: otherwise the installed copy loads too, reads
-  the same `PODIUM_USER`, and reports to its own `serverUrl`.
+  the same `PODIUM_USER`, and reports to the server in its own reporter config.
 - The secret is read from its file and passed in the environment, never on a command line that `ps` shows. Each
   session is given the path of the person's reporter config (`PODIUM_REPORTER_CONFIG`), which this server's own CA
   issued, and never a token: a reporter takes a certificate only.

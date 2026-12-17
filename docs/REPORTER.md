@@ -45,9 +45,7 @@ the Admin can make one for you in Admin > People or with `podiumctl person add <
 to a config are in [Moving from a token to a certificate](SERVER.md#moving-from-a-token-to-a-certificate).
 
 A token sent over plain HTTP was removed in 1.8 ([DEPRECATIONS.md](DEPRECATIONS.md#reporter-tokens-over-plain-http)): the mod has no `token`
-option, sends no `X-Podium-Token` header, and never connects over plain HTTP. The `serverUrl` option is not used to connect either: the address
-in the reporter config file is. A `token` option or a `PODIUM_TOKEN` variable left over from before is ignored, in both harnesses: nothing reads
-it, nothing sends it and it breaks nothing, so you can leave it or delete it. Your `userName` option and `PODIUM_USER` still work, and `PODIUM_USER`
+option, sends no `X-Podium-Token` header, and never connects over plain HTTP: it connects to the address in the reporter config file. Your `userName` option and `PODIUM_USER` still work, and `PODIUM_USER`
 set in a terminal still wins over the option in a Claude Code session.
 
 - With no reporter config file the mod sends nothing, and `/podium` and the status line say "no reporter config" and tell you to ask the
@@ -142,8 +140,7 @@ command, so the reporter lives only as long as that command: a session reports `
 
 Settings come from the environment and `~/.podium/config.env`, never from `opencode.json`. The Claude Code reporter does not read that file; it takes its settings from the mod's options (see [Options](#options)).
 With a reporter config file in `~/.podium/` (see [Over TLS](#over-tls)) you set nothing else: the file names the server and the person.
-A token over plain HTTP was removed in 1.8 ([DEPRECATIONS.md](DEPRECATIONS.md#reporter-tokens-over-plain-http)): `PODIUM_TOKEN` is ignored, and a
-reporter without a config file sends nothing.
+A token over plain HTTP was removed in 1.8 ([DEPRECATIONS.md](DEPRECATIONS.md#reporter-tokens-over-plain-http)): a reporter without a config file sends nothing.
 
 See [what the OpenCode reporter trusts](#the-opencode-reporter-what-it-trusts), and `plugin/opencode/README.md` for what it reports.
 
@@ -155,8 +152,6 @@ five plugin options at the end of the table. `/podium config` changes four of th
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `PODIUM_SERVER` | `http://127.0.0.1:4317` | Not used to connect: the address in the reporter config file is |
-| `PODIUM_TOKEN` | empty | Ignored since 1.8 and read by nothing: a token is no longer sent. Use a reporter config. A leftover value does no harm |
 | `PODIUM_USER` | empty | The name in your reporter config file |
 | `PODIUM_IDLE_SECONDS` | `60` | A session is `done` after this long with no activity (at least 5), unless the OpenCode terminal UI is attached: then it stays `waiting` and keeps taking messages until it is closed or deleted (DECISIONS 59), and ends at once, not after this wait, when the last terminal UI closes (DECISIONS 65). Also the `idleSeconds` plugin option |
 | `PODIUM_REPORTER_CONFIG`, `PODIUM_REPORTER_CONTEXT` | empty | Which reporter config file to use over TLS (see [Over TLS](#over-tls)). `PODIUM_REPORTER_CONFIG=none` uses no file and sends nothing |
@@ -248,8 +243,8 @@ Context. Every change takes effect at the next start of the reporter, and each r
 |---|---|---|
 | What opens | A pane under the prompt, one control per setting; each control saves on its own. Esc closes it | A stack of the terminal UI's dialogs: the menu, then a list or a value for the row you pick. Esc closes each |
 | What you can change | `respond`, `peers`, `activityFeed`, `flushIntervalMs` (at least 200) and `heartbeatMs` (at least 1000) | `PODIUM_RESPOND`, `PODIUM_PEERS`, `PODIUM_ACTIVITY_FEED` and `PODIUM_IDLE_SECONDS` (at least 5) |
-| Where it writes | Where Claude Code keeps the plugin's options, through its own settings call, as the `/config` menu does | `~/.podium/config.env`, mode `0600` in a `0700` folder. Only those four keys; every other line, an old `PODIUM_TOKEN` included, is kept as it was |
-| Shown only | The server and your name (change them with `/plugin configure podium-reporter`), and the context (`/podium context use <name>`) | The server and your name (`PODIUM_SERVER` and `PODIUM_USER` in `~/.podium/config.env`), and the context |
+| Where it writes | Where Claude Code keeps the plugin's options, through its own settings call, as the `/config` menu does | `~/.podium/config.env`, mode `0600` in a `0700` folder. Only those four keys; every other line is kept as it was |
+| Shown only | The server (the address in your reporter config file), your name (change it with `/plugin configure podium-reporter`), and the context (`/podium context use <name>`) | The server (the address in your reporter config file), your name (`PODIUM_USER` in `~/.podium/config.env`), and the context |
 | A row it cannot change | A row your organization's managed settings own says `set by managed settings` | A row a `PODIUM_*` variable decides says `set by PODIUM_X` and shows the value the reporter runs with, not the file's. An `idleSeconds` in `opencode.json` wins over both and says `set by opencode.json` |
 | With no window | `claude -p`, or any mode with no surface to draw a pane: the command says `No settings window in this mode. Run /plugin configure podium-reporter.` | No terminal UI part attached: the command says the window needs the terminal UI, that your settings are in `~/.podium/config.env`, to edit it or set the `PODIUM_*` variables, and that they are read at the next start. Under `opencode run` the command is not run at all and the text goes to the model |
 
@@ -288,7 +283,6 @@ pane (see [The settings window](#the-settings-window)).
 
 | Option | Default | Meaning |
 |---|---|---|
-| `serverUrl` | `http://127.0.0.1:4317` | Not used to connect: the address in the reporter config file is (see [Over TLS](#over-tls)). |
 | `userName` | empty | The name in your reporter config file; leave it empty and the session reports as the person the file was issued to. Nothing that names you or your machine is sent until you set it. With it set, reports also carry this machine's name (see [What leaves the session](#what-leaves-the-session)) |
 | `flushIntervalMs` | `1000` | Minimum time between reports while something changes. A report over 32 KB that only counted (tokens, cost, context, call counts) waits up to `heartbeatMs` (SPEC 6.7) |
 | `heartbeatMs` | `5000` | Report at least this often |

@@ -46,7 +46,7 @@ export const SETTINGS: readonly Setting[] = [
   { id: 'respond', group: 'consent', label: 'Respond from Podium', short: 'Respond', kind: 'choice', choices: RESPOND_CHOICES, option: 'respond', env: CONSENT_VARS.respond, editable: true },
   { id: 'peers', group: 'consent', label: 'Message my other orchestrators', short: 'Peers', kind: 'switch', option: 'peers', env: CONSENT_VARS.peers, editable: true },
   { id: 'activityFeed', group: 'consent', label: 'Share the activity feed', short: 'Activity feed', kind: 'switch', option: 'activityFeed', env: CONSENT_VARS.activityFeed, editable: true },
-  { id: 'server', group: 'connection', label: 'Server', short: 'Server', kind: 'info', option: 'serverUrl', env: 'PODIUM_SERVER', editable: false },
+  { id: 'server', group: 'connection', label: 'Server', short: 'Server', kind: 'info', option: null, env: null, editable: false },
   { id: 'userName', group: 'connection', label: 'Your name', short: 'Name', kind: 'info', option: 'userName', env: 'PODIUM_USER', editable: false },
   { id: 'flushIntervalMs', group: 'timing', label: 'Report interval (ms)', short: 'Interval (ms)', kind: 'number', min: 200, option: 'flushIntervalMs', env: null, editable: true },
   { id: 'heartbeatMs', group: 'timing', label: 'Heartbeat (ms)', short: 'Heartbeat (ms)', kind: 'number', min: 1000, option: 'heartbeatMs', env: null, editable: true },
@@ -57,7 +57,8 @@ export const SETTINGS: readonly Setting[] = [
 /** The rows a harness shows, in the window's order: those it has a home for, and the context row, which every harness has. */
 export function settingsFor(harness: Harness): Setting[] {
   const ordered = SETTING_GROUPS.flatMap((g) => SETTINGS.filter((s) => s.group === g.id));
-  return ordered.filter((s) => s.id === 'context' || (harness === 'claudecode' ? s.option !== null : s.env !== null));
+  // The server is the address in the reporter config file, shown and never set here, so both harnesses show it with the context.
+  return ordered.filter((s) => s.id === 'context' || s.id === 'server' || (harness === 'claudecode' ? s.option !== null : s.env !== null));
 }
 
 /** The `PODIUM_*` keys the OpenCode window may write to `~/.podium/config.env`. The server and the user name are not among them. */
@@ -77,8 +78,8 @@ export const NEXT_START_NOTE = 'Changes take effect at the next start.';
 export const LOCKED_NOTE = 'Change it where it is set. This window cannot.';
 const CONTEXT_HINT = 'Switch it with /podium context use <name>.';
 export const CLAUDE_CONFIGURE = '/plugin configure podium-reporter';
-const CLAUDE_CONNECTION_HINT = `Server and name: ${CLAUDE_CONFIGURE}`;
-const OPENCODE_CONNECTION_HINT = 'Server and name: PODIUM_SERVER and PODIUM_USER in ~/.podium/config.env';
+const CLAUDE_CONNECTION_HINT = `The server is in your reporter config file. Name: ${CLAUDE_CONFIGURE}`;
+const OPENCODE_CONNECTION_HINT = 'The server is in your reporter config file. Name: PODIUM_USER in ~/.podium/config.env';
 
 /** What `/podium config` says where no window can be drawn. */
 export function noWindowText(harness: Harness, path: string | null): string {
@@ -152,8 +153,8 @@ export const settingById = (id: string): Setting | undefined => SETTINGS.find((s
 
 /**
  * `config.env`'s text with `key` set to `value`: every earlier line for the key (with or without `export`) is taken out and one
- * `KEY=value` line is added at the end, so the file's later-line-wins reading gives the new value. Every other line, an old
- * `PODIUM_TOKEN` included, is kept as it was. Null for a key not on the allow-list or a value `checkValue` refuses: nothing is written then.
+ * `KEY=value` line is added at the end, so the file's later-line-wins reading gives the new value. Every other line
+ * is kept as it was. Null for a key not on the allow-list or a value `checkValue` refuses: nothing is written then.
  */
 export function writeSettingsLine(text: string | null, key: string, value: string): string | null {
   const s = settingByEnv(key);

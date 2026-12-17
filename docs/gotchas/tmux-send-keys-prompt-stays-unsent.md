@@ -26,7 +26,7 @@ tmux send-keys -t podium-e2e:planner C-m
 
 To watch a nested run without touching your own server:
 
-1. Copy the mod and point its `serverUrl` default at a server on another port with its own `PODIUM_DB`.
+1. Start a throwaway server on another port with its own `PODIUM_DB`, and give the run that server's reporter config with `PODIUM_REPORTER_CONFIG`.
 2. Pass `--settings '{"enabledPlugins":{"podium-reporter@eengelking-marketplace":false}}'` so the installed copy stays
    quiet.
 

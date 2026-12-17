@@ -32,9 +32,9 @@ describe('which Podium identity a session reports as (#226)', () => {
     expect(pickIdentity({ held: old, env: {}, options: dana })).toEqual(ed)
   })
 
-  test('a PODIUM_TOKEN in the terminal is ignored, and a stray newline or space around the name is dropped', () => {
-    expect(pickIdentity({ held: undefined, env: { user: ' Ed\n', token: 'ed-token' } as never, options: none })).toEqual(ed)
-    expect(pickIdentity({ held: undefined, env: { token: 'ed-token' } as never, options: dana })).toEqual(dana)
+  test('a stray newline or space around the name is dropped', () => {
+    expect(pickIdentity({ held: undefined, env: { user: ' Ed\n' } as never, options: none })).toEqual(ed)
+    expect(pickIdentity({ held: undefined, env: {} as never, options: dana })).toEqual(dana)
   })
 
   test('/podium name takes the text after name, trimmed and cut to 80, in linear time (#515)', () => {

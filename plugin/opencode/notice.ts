@@ -59,7 +59,7 @@ export function messagingLine(m: Summary['messaging'], signedIn: boolean): strin
 /** The `/podium` answer: the same facts the Claude Code `/podium` gives that OpenCode has. */
 export function podiumText(s: Summary, f: PodiumFacts): string {
   return [
-    `Podium fleet console: ${withoutTrailingSlashes(f.serverUrl)}/#/`,
+    f.serverUrl ? `Podium fleet console: ${withoutTrailingSlashes(f.serverUrl)}/#/` : 'Podium fleet console: no server address, because there is no reporter config file',
     f.tls ? `TLS: ${f.tls}` : '',
     f.context ? `Context: ${f.context} (${withoutTrailingSlashes(f.serverUrl)}). Switch it for the next session with /podium context use <name>.` : '',
     `Home folder: ${f.home}`,

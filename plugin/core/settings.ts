@@ -32,7 +32,6 @@ type ConsentName = keyof typeof CONSENT_VARS;
 export type Consent = Record<ConsentName, boolean>;
 
 export interface TrustedSettings {
-  serverUrl: string;
   userName: string | null;
   /** PODIUM_IDLE_SECONDS as text; the reporter parses it. */
   idleSeconds: string;
@@ -91,7 +90,6 @@ export function trustedSettings(env: Env, fileText: string | null | undefined): 
   const respondLevel = respondLevelOf(get(CONSENT_VARS.respond));
   consent.respond = respondLevel !== 'off';
   return {
-    serverUrl: get('PODIUM_SERVER') || 'http://127.0.0.1:4317',
     userName: get('PODIUM_USER') || null,
     idleSeconds: get('PODIUM_IDLE_SECONDS'),
     reporterConfig: get('PODIUM_REPORTER_CONFIG'),

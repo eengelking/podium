@@ -98,7 +98,7 @@ case "${1:-}" in
     # Settings for this session only: the installed reporter off, this mod's options, the person's reporter config named in the env.
     [[ -s "$dir/reporter-config.pem" ]] || die "no reporter config in $dir: start the server with 'server' first"
     # Every option of the mod is written, the rest at its default, so nothing of your own ~/.claude/settings.json decides one (#931).
-    options="$(node "$HERE/scripts/podium-session-options.mjs" options "serverUrl=http://127.0.0.1:$port" respond=everything activityFeed=true sessionRecording=true flushIntervalMs=500 heartbeatMs=2000)" || die "could not build the options"
+    options="$(node "$HERE/scripts/podium-session-options.mjs" options respond=everything activityFeed=true sessionRecording=true flushIntervalMs=500 heartbeatMs=2000)" || die "could not build the options"
     printf '%s' "$options" > "$dir/options.json"
     cat > "$dir/settings.json" <<EOF
 {
