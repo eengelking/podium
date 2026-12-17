@@ -1,6 +1,6 @@
 // SPEC 13.3, 13.8 and 13.13, Admin > Memories > People's memories, and the project's Open memories and Project log (#1403, mockup/podium-admin-memories.html, PROJECT.md "An Admin Never Reads in Silence"):
 // the list of people holds counts and no content; opening a person's list or one of their memories asks first, naming who is told and what they see (Cancel reads nothing and leaves no record); a read shows
-// a red banner with Stop reading; there is no search, filter or edit (the server refuses each); the person is told in the lower-right corner (Critical with no X while the read is live, Info with an X after);
+// a red banner with Stop reading; there is no search, filter or edit (the server refuses each); the person is told in the lower-right corner (Critical, with an X that only closes it, while the read is live; Info with an X that dismisses it after);
 // a delete asks a reason and a purge asks one too and says every copy goes and the secret is to be rotated, a reason that looks like a secret is refused, and the person is told of each with the Admin's name
 // and the reason, never the memory's text; the Memory record lists the reads, deletes and purges with who was told and no text, and its Show choice picks one kind. The admin secret names no Admin, so it reads nothing.
 // Not asserted here: the reporter callout (`podium-reporter`) that goes with each notice, which needs a live session (`server/src/admin/adminMemories.test.ts`, `frontend/src/fleet/memoryReadNotices.test.tsx`).
@@ -163,13 +163,13 @@ describe('admin: People\'s memories, and every read told', () => {
     });
   });
 
-  it('tells the person in the console, Critical with no X while the read is live and Info with an X after, which the person closes', () => {
+  it('tells the person in the console, Critical with an X that only closes it while the read is live and Info with an X after, which dismisses it', () => {
     cy.intercept('POST', '**/brain/admin-reads/seen').as('seen');
     danaReadsAlex();
     alexOpensConsole(() => danaPings(`/brain/people/${alexId}/reading`));
     inList('Dana (an Admin) is reading your memories', { timeout: 20000 }).should('have.attr', 'data-severity', 'crit').and('contain.text', 'Critical').and('contain.text', 'The notice clears about 30 seconds after Dana stops.')
       .and('contain.text', 'It cannot be dismissed while the read is live.').within(() => {
-        cy.get('button.x').should('not.exist');
+        cy.get('button.x').should('exist');
         cy.contains('a', 'Open My memories').should('have.attr', 'href', '#/me/memories');
       });
     cy.closeNotices();
@@ -336,10 +336,10 @@ describe('admin: People\'s memories, and every read told', () => {
     cy.get('[role=alertdialog]').should('contain.text', `Read ${PROJECT}'s log?`).and('contain.text', 'Alex is told that you read its memory log.');
     cy.tid('read-confirm-yes').should('have.text', 'Read the log and tell them');
     cy.contains('[role=alertdialog] button', 'Cancel').click();
-    // The maintainer is told, Critical with no X while it is live.
+    // The maintainer is told, Critical, with an X that only closes it, while it is live.
     danaReadsProject();
     alexOpensConsole(() => danaPings(`/brain/projects/${pid}/reading`, { what: 'memories' }));
-    inList(`Dana (an Admin, not a member) is reading ${PROJECT}’s memories`, { timeout: 20000 }).should('have.attr', 'data-severity', 'crit').within(() => cy.get('button.x').should('not.exist'));
+    inList(`Dana (an Admin, not a member) is reading ${PROJECT}’s memories`, { timeout: 20000 }).should('have.attr', 'data-severity', 'crit').within(() => cy.get('button.x').should('exist'));
   });
 });
 

@@ -121,7 +121,7 @@ describe("a notice does not depend on the page that is open", () => {
     groups = [];
     window.history.replaceState(null, "", "#/");
     render(<Root />);
-    fireEvent.click(await screen.findByRole("button", { name: "Close notice: Update available" }, SLOW));
+    fireEvent.click(await screen.findByRole("button", { name: "Skip 9.9.9" }, SLOW));
     const link = await screen.findByRole("link", { name: /Open Admin > Settings/ });
     await go(link.getAttribute("href")!);
     expect(await screen.findByRole("main", { name: "Admin" }, SLOW)).toBeInTheDocument();
@@ -171,7 +171,7 @@ describe("the notices on every page", () => {
     window.history.replaceState(null, "", "#/history");
     render(<Root />);
     const list = await openList();
-    fireEvent.click(await list.findByRole("button", { name: "Close notice: Background sessions" }, SLOW));
+    fireEvent.click(await list.findByRole("button", { name: "Turn off" }, SLOW));
     expect(await list.findByText("Could not close the notice: HTTP 500. Try again.")).toBeInTheDocument();
     fireEvent.click(await list.findByRole("button", { name: "Close notice: Concluded direct messages" }, SLOW));
     expect(await list.findByText(/Could not close the notice: .+\. Try again\./)).toBeInTheDocument();

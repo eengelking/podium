@@ -42,8 +42,10 @@ session stays in History, and the card comes back if the session reports again.
 ## Notices
 
 A notice shows in the lower-right corner of whatever page you are on. One shows at a time, the most severe first and then
-the newest. With two or more, **Back** and **Next** page through them without dismissing any, and **Hide** puts the popup
-away until a new notice arrives.
+the newest. With two or more, a bar under it has **Back** and **Next**, which page through them without dismissing any.
+Every notice has an X in its upper right. On a notice that asks nothing of you, the X dismisses it. On one that still
+needs you (one you must acknowledge, or an Admin reading something of yours right now), the X only closes the popup:
+the notice stays in the list at the bottom of the page and comes back for the next new notice.
 
 The row at the bottom of the page counts the notices that wait, by severity, or says "No notices". Click it, or the tab on
 its edge, to list every notice you have not dismissed. Esc, the X or a click outside closes the list and dismisses

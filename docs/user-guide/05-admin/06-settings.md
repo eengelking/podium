@@ -103,10 +103,12 @@ A group channel's lines about its members are never removed, and neither is an a
 number at the foot of its list, to everyone, and it changes there as soon as you save it. A server that never had the setting
 set kept messages for 30 days before 1.8 and keeps them for 90 days now; a number you set yourself is unchanged.
 
-**Wall notices.** The notes about the wall that Podium shows in the lower-right corner of every page each have a switch here, and the X on a note turns its
-switch off for everyone. After you close one, Podium says so and links to this page. The update notice is the exception:
-its X hides the release it names for everyone and the notice comes back when a newer release is published, so its switch
-is **Release check** under Feature flags. The **Concluded direct messages** note (#1283) is the other one: it appears once for each conversation that was deleted because an agent in it ended, for the people in it only, its X
+**Wall notices.** The notes about the wall that Podium shows in the lower-right corner of every page each have a switch here. The two with a button of their own,
+**Background sessions** (**Turn off**) and **Update available** (**Skip** the release), act for everyone through that
+button: **Turn off** switches the note off, Podium says so and links to this page, and **Skip** hides the release it
+names until a newer one is published (its switch is **Release check** under Feature flags). The X on those two notes
+dismisses them for you only, in this browser: **Update available** comes back for a newer release and **Background
+sessions** when the number of hidden sessions changes. The **Concluded direct messages** note (#1283) works on its own: it appears once for each conversation that was deleted because an agent in it ended, for the people in it only, its X
 dismisses just that note, and its switch here turns the whole kind off.
 
 **Background sessions.** **Show background sessions on the wall** keeps sessions nobody is attached to in view. It is off

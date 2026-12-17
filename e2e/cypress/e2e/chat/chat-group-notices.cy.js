@@ -63,7 +63,7 @@ describe('chat: the notices of a group channel', () => {
     });
   });
 
-  it('tells a member, live and on any page, that a person was added: an Info notice with Acknowledge and no X, which Acknowledge clears for good', () => {
+  it('tells a member, live and on any page, that a person was added: an Info notice with Acknowledge and an X that only closes the popup, which Acknowledge clears for good', () => {
     cy.intercept('POST', '**/group-notices/*/acknowledge').as('ack');
     cy.intercept('GET', '**/group-notices').as('read');
     openAs(maya);
@@ -72,8 +72,17 @@ describe('chat: the notices of a group channel', () => {
     cy.then(() => asSecret('PUT', `/people/${ids.Sam}/groups/${gid}`));
     notice(`Sam was added to ${GROUP} by an Admin.`).should('have.attr', 'data-severity', 'info').and('contain.text', 'Info').and('contain.text', 'Sam can read everything in the channel.').within(() => {
       cy.contains('button', 'Acknowledge').should('exist');
-      cy.get('button.x').should('not.exist');
+      cy.get('button.x').should('exist');
     });
+    // Its X puts the popup away and dismisses nothing: the notice stays in the list and the area (#1657).
+    notice(`Sam was added to ${GROUP} by an Admin.`).find('button.x').click();
+    cy.get('.corner').should('not.exist');
+    cy.noticeBell().should('contain.text', '1 notice');
+    cy.openNotices().contains('.cnote', `Sam was added to ${GROUP} by an Admin.`).contains('button', 'Acknowledge').should('exist');
+    cy.closeNotices();
+    // A page load shows it in the popup again, since only this page's popup was put away.
+    cy.reload();
+    notice(`Sam was added to ${GROUP} by an Admin.`);
     // The same notice is on History and on Admin, which show no group channel (#1547).
     cy.visit('/#/history');
     cy.get('table.htable').should('exist');
