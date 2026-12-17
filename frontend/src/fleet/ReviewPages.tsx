@@ -537,7 +537,7 @@ function ProposalDetail({ api, row, maintainer, projectName, onDecided }: { api:
         </p>
       )}
       {row.change === "delete" && d?.current && (
-        <div className="mm-quote mm-clamp" tabIndex={0} role="region" aria-label="The memory's text">
+        <div className="mm-quote mm-clamp" tabIndex={0} role="region" aria-label="The memory's text" /* NOSONAR S6845: a focusable scroll region, by design */>
           <pre className="mm-text">{d.current.content.body}</pre>
         </div>
       )}
