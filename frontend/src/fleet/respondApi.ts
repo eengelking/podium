@@ -834,7 +834,7 @@ export interface ProjectNoticeView {
   head: string;
   rest: string;
   text: string;
-  link: { label: string; page: "request" | "project" | "memory"; projectId: number; requestId?: string; memoryId?: string } | null;
+  link: { label: string; page: "request" | "project" | "memory" | "offer"; projectId: number; requestId?: string; memoryId?: string; offerId?: string } | null;
   requestId?: string;
 }
 
@@ -1102,3 +1102,60 @@ export const reviewApi = {
 };
 
 export type ReviewApi = typeof reviewApi;
+
+/** An offer the person sent (#1405, SPEC 13.3): who it went to, when it ends, and waiting or closed, never how it ended. */
+export interface SentOffer {
+  id: string;
+  memoryId: string;
+  projectId: number;
+  project: string;
+  to: { id: number; name: string };
+  at: number;
+  expiresAt: number;
+  state: "waiting" | "closed";
+}
+
+/** One offer in the recipient's Inbox, without its text. `description` and `tags` are the sender's own words: data, drawn as text. */
+export interface OfferSummary {
+  id: string;
+  from: { id: number; name: string };
+  projectId: number;
+  project: string;
+  at: number;
+  expiresAt: number;
+  type: string;
+  name: string;
+  description: string;
+  tags: string[];
+}
+
+export interface OfferDetail extends OfferSummary {
+  body: string;
+  resources: { name: string; description: string; content: string }[];
+  versionId: string;
+}
+
+export interface OfferPage<T> {
+  ok: true;
+  total: number;
+  page: number;
+  pageSize: number;
+  rows: T[];
+}
+
+/** Memory offered to one member (#1405, SPEC 13.3 and 13.8): the person's own Inbox and Sent list, the members an offer can go to, and the block list. There is no Admin route: the server refuses the admin secret. */
+export const offersApi = {
+  members: (projectId: number) => callRespond<{ ok: true; project: { id: number; name: string }; members: { id: number; name: string }[] }>("GET", `/brain/projects/${projectId}/offer-members`),
+  offer: (memoryId: string, to: number, version: string) => callRespond<{ ok: true; offer: SentOffer }>("POST", `${mem(memoryId)}/offers`, { to, version }),
+  sent: (page = 1, pageSize = 25) => callRespond<OfferPage<SentOffer> & { limit: number }>("GET", `/brain/offers/sent${query({ page, pageSize })}`),
+  inbox: (page = 1, pageSize = 25) => callRespond<OfferPage<OfferSummary>>("GET", `/brain/offers${query({ page, pageSize })}`),
+  detail: (id: string) => callRespond<{ ok: true; offer: OfferDetail }>("GET", `/brain/offers/${encodeURIComponent(id)}`),
+  accept: (id: string, edits: { description?: string; tags?: string[]; body?: string }) => callRespond<{ ok: true; memory: { id: string; projectId: number; versionId: string } }>("POST", `/brain/offers/${encodeURIComponent(id)}/accept`, edits),
+  decline: (id: string) => callRespond<{ ok: true }>("POST", `/brain/offers/${encodeURIComponent(id)}/decline`),
+  block: (id: string) => callRespond<{ ok: true; blocked: { personId: number; name: string } }>("POST", `/brain/offers/${encodeURIComponent(id)}/block`),
+  withdraw: (id: string) => callRespond<{ ok: true }>("DELETE", `/brain/offers/${encodeURIComponent(id)}`),
+  blocks: () => callRespond<{ ok: true; blocked: { personId: number; name: string; at: number }[] }>("GET", "/brain/blocks"),
+  unblock: (personId: number) => callRespond<{ ok: true }>("DELETE", `/brain/blocks/${personId}`),
+};
+
+export type OffersApi = typeof offersApi;

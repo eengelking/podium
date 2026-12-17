@@ -14,6 +14,7 @@ function hrefOf(n: ProjectNoticeView): string | null {
   if (!l) return null;
   if (n.kind === "ask-admin") return "#/admin/projects";
   if (l.page === "request") return hashOf({ view: "requests", id: l.projectId, ...(l.requestId ? { request: l.requestId } : {}) });
+  if (l.page === "offer") return hashOf({ view: "inbox", ...(l.offerId ? { id: l.offerId } : {}) });
   if (l.page === "memory" && l.memoryId) return hashOf({ view: "memory", id: l.memoryId });
   return hashOf({ view: "project", id: l.projectId });
 }

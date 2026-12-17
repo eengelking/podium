@@ -4,6 +4,7 @@ import { sizeText } from './sizeText.js';
 import { capWords, countWords, policyWords } from './activityHistoryWords.js';
 import { ACTIVITY_LOG_KINDS } from './activityHistoryTypes.js';
 import type { Fleet } from './fleet.js';
+import type { OfferSweep } from '../storage/brainOfferRows.js';
 import type { ActivityHistoryApi, PeopleStoreApi, SessionRecordingsApi, Storage } from '../storage/types.js';
 import { createLogger, loggerFromLine, type Logger } from '../logging/logger.js';
 
@@ -88,20 +89,26 @@ export async function forgetReporters(storage: Pick<Storage, 'people' | 'reporte
  * Applies the memory store's retention (#1397: the trash, the tombstones, old versions, decided requests, stored queries, change ids and the
  * memories of a person who is gone), in bounded batches. The log line holds counts only, never a memory's text, and there is none when nothing went.
  */
-export async function sweepBrainMemory(storage: Pick<Storage, 'brain' | 'brainReview'>, logger: Logger, now: number, reviewChanged: () => void = () => {}): Promise<void> {
+export async function sweepBrainMemory(
+  storage: Pick<Storage, 'brain' | 'brainReview' | 'brainOffers'>, logger: Logger, now: number, reviewChanged: () => void = () => {}, offersLapsed: (expired: OfferSweep['expired']) => void | Promise<void> = () => {},
+): Promise<void> {
   const out = await storage.brain.sweepBrain(now);
   // The review log's own retention (SPEC 13.9, #1407): proposals lapse and go 90 days on, and the runs that held nothing else.
   const review = await storage.brainReview.sweep(now);
   // Open consoles read the review's runs and proposals again when the sweep ended or removed any (a counter and nothing else).
   if (review.ended + review.expired + review.proposals + review.runs > 0) reviewChanged();
-  const { more, ...counts } = { ...out, reviewEnded: review.ended, reviewExpired: review.expired, reviewProposals: review.proposals, reviewRuns: review.runs };
+  // An offer that waited 30 days lapses with its text gone, and its row goes 30 days after (SPEC 13.9, #1405); the people who owed an answer get a line in their own log, and the lists are read again.
+  const offers = await storage.brainOffers.sweep(now);
+  if (offers.expired.length + offers.removed > 0) reviewChanged();
+  if (offers.expired.length > 0) await offersLapsed(offers.expired);
+  const { more, ...counts } = { ...out, reviewEnded: review.ended, reviewExpired: review.expired, reviewProposals: review.proposals, reviewRuns: review.runs, offersExpired: offers.expired.length, offersRemoved: offers.removed };
   if (!more && Object.values(counts).every((n) => n === 0)) return;
   logger.info('brain.sweep', `podium: memory retention ${Object.entries(counts).filter(([, n]) => n > 0).map(([k, n]) => `${k} ${n}`).join(', ')}${more ? ' (more to do)' : ''}`, { ...counts, more });
 }
 
 /** The retention run: forgotten reporters and the memory store's, each on its own so a failure of one never skips the other (#1397). */
-export async function retainStored(storage: Pick<Storage, 'people' | 'reporters' | 'tx' | 'brain' | 'brainReview'>, logger: Logger, now: number, reviewChanged?: () => void): Promise<void> {
-  const results = await Promise.allSettled([forgetReporters(storage, logger, now), sweepBrainMemory(storage, logger, now, reviewChanged)]);
+export async function retainStored(storage: Pick<Storage, 'people' | 'reporters' | 'tx' | 'brain' | 'brainReview' | 'brainOffers'>, logger: Logger, now: number, reviewChanged?: () => void, offersLapsed?: (expired: OfferSweep['expired']) => void | Promise<void>): Promise<void> {
+  const results = await Promise.allSettled([forgetReporters(storage, logger, now), sweepBrainMemory(storage, logger, now, reviewChanged, offersLapsed)]);
   for (const r of results) if (r.status === 'rejected') throw r.reason;
 }
 

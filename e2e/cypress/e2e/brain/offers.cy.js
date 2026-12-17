@@ -1,0 +1,221 @@
+// SPEC 13.3, 13.7, 13.8 and 13.11, a memory offered to one member (#1405, mockup/podium-my-memories.html "Inbox"): Alex offers a personal memory of the project `shop` to Sam from the memory's page (the members of the
+// project, not Alex; the version bound; a Global memory has no Offer button and says why), Sam's Inbox shows it with the menu's count, the Overview's words and the warning that another person wrote it, the whole text as text,
+// and Save puts a copy in the offer's own project with no project to choose; Decline, Block (the sender is not told, and a later offer reaches nothing) and Unblock; the sender's Sent list says waiting and closed and never how
+// an offer ended, and Withdraw ends one that waits; a new offer arrives on the open Inbox without a reload; the cap of 20 waiting offers is named in the dialog; the admin secret reads no offer. There is no Admin read of an
+// offer, so no notice is asserted (the secret's refusal is).
+// Alex is the sender, Sam and Dana are members of `shop`. Alex's agent is a session launched in `shop` (a session starts in a project only when its first report names one).
+// Not asserted here: the lower-right notice and the reporter's callout that tell a member an offer arrived (`projectRequests.test.tsx` covers the notice link; the notice words are the server's), and an offer past its 30 days.
+// Order: the tests below are one story on one server; each reads what the one before it left. The file resets the server once, in `before`.
+import { as, makeProject, otherCall, send } from '../../../support/projectBrain';
+
+const SID = 'offers-e2e-0001';
+const ID = {};
+let w;
+let accessKey;
+const INBOX = '#/me/memories/inbox';
+const open = (hash) => cy.openConsole(hash);
+const agent = (method, path, body) => cy.asReporter(method, `/api/fleet/sessions/${SID}/brain${path}`, body, 'Alex');
+const save = (name, body, over = {}) =>
+  agent('POST', '/memories', { type: 'feedback', name, description: `About ${name}`, body, anyway: true, ...over }).then((res) => {
+    expect(res.status, JSON.stringify(res.body)).to.eq(201);
+    ID[name] = res.body.id;
+  });
+/** Alex offers a memory to someone by the console's own route, as the dialog does. */
+const offer = (name, who) =>
+  send('GET', `/memories/${ID[name]}`).its('body.memory.version').then((version) =>
+    send('POST', `/memories/${ID[name]}/offers`, { to: w.ids[who], version }).then((res) => {
+      expect(res.status, JSON.stringify(res.body)).to.eq(201);
+      return res.body.offer;
+    }),
+  );
+const MARKUP = 'Retry <b>once</b>, then stop.\n\n<script>window.hacked = true</script>';
+
+describe('offering a memory to one member', () => {
+  before(() => {
+    cy.resetServer();
+    cy.setFlags({ brain: true });
+    w = makeProject(['Sam', 'Dana'], {});
+    cy.then(() => as(w, 'Alex'));
+    cy.request('/api/fleet/respond/brain/access').its('body.reporters').then((rs) => {
+      accessKey = rs.find((r) => r.machine === 'alex-laptop').key;
+    });
+    cy.then(() => send('PUT', `/access/${encodeURIComponent(accessKey)}`, { mode: 'sync', access: 'readwrite' }).its('status').should('eq', 200));
+    cy.task('fleet:launch', { id: SID, name: 'shop-agent', from: 'alex', over: { originRepo: 'shop', asks: [] } }, { log: false });
+    for (const n of ['retry_once', 'tabs_always', 'dana_note', 'stale_note', 'cap_note']) cy.then(() => save(n, n === 'retry_once' ? MARKUP : `The text of ${n}.`));
+    cy.then(() => save('my_taste', 'Short answers.', { global: true, type: 'user' }));
+  });
+
+  it('puts an Offer button on a personal memory of a project, and says a Global memory cannot be offered', () => {
+    as(w, 'Alex');
+    open(`#/me/memories/memory/${ID.retry_once}`);
+    cy.tid('memory-offer').should('have.text', 'Offer to a member…');
+    open(`#/me/memories/memory/${ID.my_taste}`);
+    cy.tid('memory-offer-global').should('have.text', 'A Global memory cannot be offered, because it is about you.');
+    cy.tid('memory-offer').should('not.exist');
+  });
+
+  it('lists the other members of the project, offers the version shown, and says what happens', () => {
+    as(w, 'Alex');
+    open(`#/me/memories/memory/${ID.retry_once}`);
+    cy.tid('memory-offer').click();
+    cy.contains('.modal', 'They get a copy of this version to read, then save or decline').should('exist');
+    cy.tid('offer-member').should('have.length', 2);
+    cy.tid('offer-members').should('contain.text', 'Sam').and('contain.text', 'Dana').and('not.contain.text', 'Alex');
+    cy.tid('offer-send').should('have.attr', 'aria-disabled', 'true');
+    cy.contains('label', 'Sam').find('input').check();
+    cy.tid('offer-send').should('have.text', 'Offer to Sam').click();
+    cy.contains('Offered to Sam. It shows in their Inbox for 30 days.').should('exist');
+    cy.tid('offer-send').should('not.exist');
+    send('GET', '/offers/sent').its('body').should((b) => {
+      expect(b.total).to.eq(1);
+      expect(b.rows[0]).to.include({ memoryId: ID.retry_once, state: 'waiting' });
+      expect(b.limit).to.eq(20);
+    });
+  });
+
+  it('tells a member of the offer in the menu and on the Overview, and opens it whole under the warning, as text', () => {
+    as(w, 'Sam');
+    open('#/me/memories');
+    cy.get('nav[aria-label="My memories"]').contains('a', 'Inbox').find('.n').should('have.text', '1');
+    cy.tid('overview-inbox').should('have.text', '1 offer in your Inbox').find('a').click();
+    cy.get('h1').should('have.text', 'Inbox');
+    cy.tid('inbox-row').should('have.length', 1).and('contain.text', 'retry_once').and('contain.text', 'Alex');
+    cy.tid('inbox-warning').should('contain.text', 'Written by another person.').and('contain.text', 'Read all of it before you save it.');
+    cy.tid('inbox-body').should('have.text', MARKUP);
+    cy.tid('inbox-body').find('b, script').should('not.exist');
+    cy.window().should((win) => expect(win.hacked).to.eq(undefined));
+    cy.tid('inbox-save').should('exist');
+    cy.tid('inbox-decline').should('exist');
+    cy.tid('inbox-block').should('have.text', 'Block Alex…');
+  });
+
+  it('saves the offer as a copy in the offer\'s own project, with no project to choose, and the sender is not told', () => {
+    as(w, 'Sam');
+    open(INBOX);
+    cy.tid('inbox-save').click();
+    cy.get('[role=alertdialog]').should('contain.text', 'your own copy in shop').within(() => {
+      cy.get('select, [role=combobox], [role=listbox], input').should('not.exist');
+    });
+    cy.tid('offer-ask-yes').click();
+    cy.tid('inbox-said').should('contain.text', 'Saved to shop.');
+    cy.tid('inbox-said').contains('a', 'Open it').click();
+    cy.contains('h1', 'retry_once').should('exist');
+    cy.tid('memory-body').should('contain.text', 'Retry <b>once</b>, then stop.');
+    cy.contains('Offered by Alex').should('not.exist');
+    open(INBOX);
+    cy.contains('.kb-blank b', 'No offers').should('exist');
+    as(w, 'Alex');
+    open(`${INBOX}/sent`);
+    cy.tid('sent-row').should('have.length', 1).first().should('contain.text', 'Sam').and('contain.text', 'Closed')
+      .and('contain.text', 'Podium does not tell you which.').and('not.contain.text', 'Saved').and('not.contain.text', 'Declined');
+    cy.tid('sent-withdraw').should('not.exist');
+  });
+
+  it('declines an offer after a question, and nothing is saved', () => {
+    as(w, 'Alex');
+    offer('tabs_always', 'Dana');
+    as(w, 'Dana');
+    open(INBOX);
+    cy.tid('inbox-row').should('have.length', 1).and('contain.text', 'tabs_always');
+    cy.tid('inbox-decline').click();
+    cy.get('[role=alertdialog]').contains('It leaves your Inbox, and nothing is saved.');
+    cy.tid('offer-ask-yes').click();
+    cy.tid('inbox-said').should('have.text', 'Declined. The offer is gone.');
+    cy.contains('.kb-blank b', 'No offers').should('exist');
+    send('GET', '/offers').its('body.total').should('eq', 0);
+  });
+
+  it('withdraws an offer that waits, and the member no longer sees it', () => {
+    as(w, 'Alex');
+    offer('dana_note', 'Dana');
+    open(`${INBOX}/sent`);
+    cy.tid('sent-row').should('have.length', 3).first().should('contain.text', 'Waiting');
+    cy.tid('sent-limit').should('have.text', 'You can have 20 offers waiting at once.');
+    cy.tid('sent-withdraw').first().click();
+    cy.get('[role=alertdialog]').should('contain.text', 'Dana no longer sees it. Your memory does not change, and you can offer it again.');
+    cy.tid('offer-ask-yes').click();
+    cy.tid('inbox-said').should('have.text', 'Withdrawn. Dana no longer sees it.');
+    cy.tid('sent-row').should('have.length', 2);
+    otherCall(w, 'Dana', 'GET', '/offers').its('body.total').should('eq', 0);
+  });
+
+  it('blocks a sender without telling them, and lists and unblocks them from Blocked senders', () => {
+    as(w, 'Alex');
+    offer('stale_note', 'Sam');
+    as(w, 'Sam');
+    open(INBOX);
+    cy.tid('inbox-row').should('contain.text', 'stale_note');
+    cy.tid('inbox-block').click();
+    cy.get('[role=alertdialog]').should('contain.text', 'Alex is not told');
+    cy.tid('offer-ask-yes').click();
+    cy.tid('inbox-said').should('have.text', 'Alex is blocked. Their offers no longer reach you.');
+    cy.tid('inbox-blocked').click();
+    cy.tid('blocked-list').should('contain.text', 'Alex');
+    cy.contains('.modal button', 'Close').click();
+    // Alex offers again: the answer is the same as for anyone, and nothing reaches Sam.
+    as(w, 'Alex');
+    offer('cap_note', 'Sam').its('state').should('eq', 'waiting');
+    as(w, 'Sam');
+    send('GET', '/offers').its('body.total').should('eq', 0);
+    open(INBOX);
+    cy.contains('.kb-blank b', 'No offers').should('exist');
+    cy.tid('inbox-blocked').click();
+    cy.get('button[aria-label="Unblock Alex"]').click();
+    cy.tid('blocked-none').should('contain.text', 'Nobody.');
+    send('GET', '/blocks').its('body.blocked').should('have.length', 0);
+  });
+
+  it('shows a new offer on the open Inbox without a reload', () => {
+    as(w, 'Sam');
+    open(INBOX);
+    cy.contains('.kb-blank b', 'No offers').should('exist');
+    cy.then(() => otherCall(w, 'Alex', 'GET', `/memories/${ID.cap_note}`).its('body.memory.version').then((version) =>
+      otherCall(w, 'Alex', 'POST', `/memories/${ID.cap_note}/offers`, { to: w.ids.Sam, version }).its('status').should('eq', 201)));
+    cy.tid('inbox-row', { timeout: 20000 }).should('have.length', 1).and('contain.text', 'cap_note');
+    cy.get('nav[aria-label="My memories"]').contains('a', 'Inbox').find('.n').should('have.text', '1');
+  });
+
+  it('names the cap of 20 waiting offers in the dialog, with the next step', () => {
+    as(w, 'Alex');
+    for (let i = 0; i < 18; i += 1) offer('cap_note', 'Dana');
+    open(`#/me/memories/memory/${ID.tabs_always}`);
+    cy.tid('memory-offer').click();
+    cy.contains('label', 'Dana').find('input').check();
+    cy.tid('offer-send').click();
+    cy.tid('offer-err').should('contain.text', '20').and('contain.text', 'Withdraw one in Inbox > Sent, or wait until one is answered.');
+  });
+
+  it('refuses the admin secret and answers another person\'s offer as not found', () => {
+    for (const path of ['/brain/offers', '/brain/offers/sent', '/brain/blocks']) {
+      cy.task('respond:as', { as: 'Admin', method: 'GET', path }).should((res) => {
+        expect(res.status, path).to.eq(403);
+        expect(res.body.code, path).to.eq('owner-only');
+      });
+    }
+    as(w, 'Sam');
+    send('GET', '/offers').its('body.rows.0.id').then((id) => {
+      otherCall(w, 'Dana', 'GET', `/offers/${id}`).its('status').should('eq', 404);
+    });
+  });
+
+  it('has no accessibility violations and no sideways scroll on the Inbox, Sent and the dialog at 1440 px and 400 px', () => {
+    for (const px of [1440, 400]) {
+      cy.atWidth(px);
+      as(w, 'Sam');
+      open(INBOX);
+      cy.tid('inbox-detail').should('exist');
+      cy.checkA11y();
+      cy.document().then((doc) => expect(doc.documentElement.scrollWidth, `no sideways scroll at ${px}`).to.be.at.most(px));
+      as(w, 'Alex');
+      open(`${INBOX}/sent`);
+      cy.tid('sent-row').should('exist');
+      cy.checkA11y();
+      cy.document().then((doc) => expect(doc.documentElement.scrollWidth, `no sideways scroll at ${px}`).to.be.at.most(px));
+      open(`#/me/memories/memory/${ID.stale_note}`);
+      cy.tid('memory-offer').click();
+      cy.tid('offer-member').should('have.length', 2);
+      cy.checkA11y();
+      cy.document().then((doc) => expect(doc.documentElement.scrollWidth, `no sideways scroll at ${px}`).to.be.at.most(px));
+    }
+  });
+});

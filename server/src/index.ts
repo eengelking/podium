@@ -108,7 +108,7 @@ const stopSweeper = startSweeper(
   fleet,
   undefined,
   logger,
-  () => retainStored(storage, logger, Date.now(), () => void fleet.brainChanged([])),
+  () => retainStored(storage, logger, Date.now(), () => void fleet.brainChanged([]), (expired) => fleet.offersLapsed(expired)),
   // The same 5-minute run purges session recordings (#353), each on its own so one failing does not stop the other.
   () => purgeStored(fleet.activityHistory, fleet.recordings, people, logger, Date.now()),
 );

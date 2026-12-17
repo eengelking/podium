@@ -50,6 +50,11 @@ const ACT: Record<string, string> = {
   open: "Opened",
 };
 
+/** What an offer did (#1405), for My log and a memory's history. */
+export const OFFER_ACT_WORDS: Record<string, string> = {
+  offer: "Offered", "offer-withdraw": "Withdrew an offer of", "offer-accept": "Saved an offer as", "offer-decline": "Declined an offer", "offer-expire": "An offer lapsed", "offer-block": "Blocked a sender of offers",
+};
+
 /**
  * What a pin did to a memory (#1515), in the board's words for the memory log: the pin, the unpin, a release when the chat went, and an Admin's assignment to another person. One list, for a memory's History
  * and for a project's record.

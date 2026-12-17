@@ -454,7 +454,7 @@ export interface FlagResult {
 }
 
 /** What a touch of a memory is, in the memory log (#1427, SPEC 13.13): `open` is a full open (the text was returned), `search` the one entry per memory search with the ids it returned and never its query, `session-load` the one entry per session for what was loaded at its start. */
-export const MEMORY_ACTS = ['create', 'change', 'request', 'approval', 'rejection', 'link', 'vote', 'flag', 'delete', 'purge', 'open', 'search', 'session-load', 'pin', 'unpin', 'pin-assign', 'pin-release'] as const;
+export const MEMORY_ACTS = ['create', 'change', 'request', 'approval', 'rejection', 'link', 'vote', 'flag', 'delete', 'purge', 'open', 'search', 'session-load', 'pin', 'unpin', 'pin-assign', 'pin-release', 'offer', 'offer-withdraw', 'offer-accept', 'offer-decline', 'offer-expire', 'offer-block'] as const;
 export type MemoryAct = (typeof MEMORY_ACTS)[number];
 /** The most memory ids one `session-load` entry names: what a session start loads is bounded far below this (about 25 KB of summaries). */
 export const LOG_LOADED_MAX = 500;

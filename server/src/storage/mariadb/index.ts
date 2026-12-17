@@ -22,6 +22,7 @@ import { mariaTlsSettings } from './tlsSettings.js';
 import { mariaPersonCerts } from './personCerts.js';
 import { brainAccessStoreOver } from '../brainAccessStore.js';
 import { brainReviewStoreOver } from '../brainReviewStore.js';
+import { brainOffersStoreOver } from '../brainOfferStore.js';
 import { accessAlertStoreOver } from '../accessAlertStore.js';
 import { accessNoticesOver, peopleWithAccessNotices, projectsWithAccessNotices } from '../accessNoticeCore.js';
 import { mariaAccessNoticeDb } from './accessNotices.js';
@@ -33,6 +34,7 @@ import { mariaBrainDb } from './brain.js';
 import { mariaBrainSyncDb } from './brainSync.js';
 import { mariaBrainAccessDb } from './brainAccess.js';
 import { mariaBrainReviewDb } from './brainReview.js';
+import { mariaBrainOffersDb } from './brainOffers.js';
 import { mariaAccessAlertDb } from './accessAlerts.js';
 import { mariaProjectDb } from './projects.js';
 
@@ -105,6 +107,7 @@ function storageOver(main: MariaDbConn, activityDb: MariaDbConn, lock: SinglePro
     brain,
     brainAccess: brainAccessStoreOver(mariaBrainAccessDb(main)),
     brainReview: brainReviewStoreOver(mariaBrainReviewDb(main)),
+    brainOffers: brainOffersStoreOver(mariaBrainOffersDb(main)),
     accessAlerts: accessAlertStoreOver(mariaAccessAlertDb(main)),
     credentialHistory: credentialHistoryStoreOver(mariaCredentialHistoryDb(main)),
     tx,

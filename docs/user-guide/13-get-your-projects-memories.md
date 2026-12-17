@@ -138,6 +138,15 @@ Not built yet: a per-change chooser for a conflict (the draft is edited as a who
 
 OpenCode 2.2.5 has no built-in memory files, so it does not sync (decided on 2026-12-15, #1410). The memory files that a third-party OpenCode plugin keeps are not synced either.
 
+## Give one memory to one person
+
+You can give a personal memory to one other member of the same project. On the memory's page in My memories, choose **Offer to a member…**, pick the person and confirm. A Global memory cannot be offered, because it is about you.
+
+- The offer holds the version you picked. It waits in the other person's **Inbox** (My memories > Needs you) for 30 days. No agent sees it and no search finds it until they save it.
+- They read the whole text, under a warning that another person wrote it. **Save** makes a new personal memory of theirs in the same project, with its source. They can also **Decline** it, or **Block** you, so that your later offers go nowhere. Podium does not tell you which one they chose: **Inbox > Sent** shows only *Waiting* or *Closed*.
+- You can **Withdraw** an offer while it waits. You can have 20 waiting at a time.
+- An Admin cannot read an offer's text.
+
 ## Check that it worked
 
 1. The status line says `live brain` once Podium has answered the session-start load or a prompt's search. It says

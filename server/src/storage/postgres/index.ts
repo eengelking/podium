@@ -21,6 +21,7 @@ import { pgTlsSettings } from './tlsSettings.js';
 import { pgPersonCerts } from './personCerts.js';
 import { brainAccessStoreOver } from '../brainAccessStore.js';
 import { brainReviewStoreOver } from '../brainReviewStore.js';
+import { brainOffersStoreOver } from '../brainOfferStore.js';
 import { accessAlertStoreOver } from '../accessAlertStore.js';
 import { accessNoticesOver, peopleWithAccessNotices, projectsWithAccessNotices } from '../accessNoticeCore.js';
 import { pgAccessNoticeDb } from './accessNotices.js';
@@ -32,6 +33,7 @@ import { pgBrainDb } from './brain.js';
 import { pgBrainSyncDb } from './brainSync.js';
 import { pgBrainAccessDb } from './brainAccess.js';
 import { pgBrainReviewDb } from './brainReview.js';
+import { pgBrainOffersDb } from './brainOffers.js';
 import { pgAccessAlertDb } from './accessAlerts.js';
 import { pgProjectDb } from './projects.js';
 
@@ -94,6 +96,7 @@ export async function openPostgresStorage(target: string, now: number = Date.now
     brain,
     brainAccess: brainAccessStoreOver(pgBrainAccessDb(main)),
     brainReview: brainReviewStoreOver(pgBrainReviewDb(main)),
+    brainOffers: brainOffersStoreOver(pgBrainOffersDb(main)),
     accessAlerts: accessAlertStoreOver(pgAccessAlertDb(main)),
     credentialHistory: credentialHistoryStoreOver(pgCredentialHistoryDb(main)),
     tx,

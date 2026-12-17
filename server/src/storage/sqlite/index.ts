@@ -14,6 +14,7 @@ import { PersonCertStore } from './personCerts.js';
 import { AsyncLock } from '../lock.js';
 import { brainAccessStoreOver } from '../brainAccessStore.js';
 import { brainReviewStoreOver } from '../brainReviewStore.js';
+import { brainOffersStoreOver } from '../brainOfferStore.js';
 import { accessAlertStoreOver } from '../accessAlertStore.js';
 import { accessNoticesOver, peopleWithAccessNotices, projectsWithAccessNotices } from '../accessNoticeCore.js';
 import { sqliteAccessNoticeDb } from './accessNotices.js';
@@ -25,6 +26,7 @@ import { sqliteBrainDb } from './brain.js';
 import { sqliteBrainSyncDb } from './brainSync.js';
 import { sqliteBrainAccessDb } from './brainAccess.js';
 import { sqliteBrainReviewDb } from './brainReview.js';
+import { sqliteBrainOffersDb } from './brainOffers.js';
 import { sqliteAccessAlertDb } from './accessAlerts.js';
 import { sqliteProjectDb } from './projects.js';
 import { SqliteReportQueries } from './reportQueries.js';
@@ -132,6 +134,7 @@ export function openSqliteStorage(file: string, now: number = Date.now(), option
     brain,
     brainAccess: brainAccessStoreOver(sqliteBrainAccessDb(db, lock)),
     brainReview: brainReviewStoreOver(sqliteBrainReviewDb(db, lock)),
+    brainOffers: brainOffersStoreOver(sqliteBrainOffersDb(db, lock)),
     accessAlerts: accessAlertStoreOver(sqliteAccessAlertDb(db, lock)),
     credentialHistory: credentialHistoryStoreOver(sqliteCredentialHistoryDb(db, lock)),
     tx,

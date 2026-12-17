@@ -1506,6 +1506,31 @@ CREATE INDEX IF NOT EXISTS brain_review_proposals_target ON brain_review_proposa
 CREATE INDEX IF NOT EXISTS brain_review_proposals_decided ON brain_review_proposals(state, decided_at);
 `),
   },
+  {
+    version: 69,
+    // A memory offered to one member (#1405, SPEC 13.3, 13.9 and 13.11): the offers and a person's blocks of a sender. See SQLite migration 94. A step that stopped half way runs again: each table and index is made only if missing.
+    statements: steps(`
+CREATE TABLE IF NOT EXISTS brain_offers (
+  id K(36) PRIMARY KEY, memory_id K(36) NOT NULL, version_id K(36) NOT NULL, project_id INT NOT NULL, sender_id INT NOT NULL, sender_name TXT NOT NULL, recipient_id INT NOT NULL, recipient_name TXT NOT NULL,
+  content_json TXT, state K(16) NOT NULL, created_at INT NOT NULL, expires_at INT NOT NULL, answered_at INT,
+  CONSTRAINT fk_brain_offers_memory FOREIGN KEY (memory_id) REFERENCES brain_memories(id) ON DELETE CASCADE,
+  CONSTRAINT fk_brain_offers_project FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE,
+  CONSTRAINT fk_brain_offers_sender FOREIGN KEY (sender_id) REFERENCES people(id) ON DELETE CASCADE,
+  CONSTRAINT fk_brain_offers_recipient FOREIGN KEY (recipient_id) REFERENCES people(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS brain_offers_recipient ON brain_offers(recipient_id, state, created_at);
+CREATE INDEX IF NOT EXISTS brain_offers_sender ON brain_offers(sender_id, state, created_at);
+CREATE INDEX IF NOT EXISTS brain_offers_memory ON brain_offers(memory_id);
+CREATE INDEX IF NOT EXISTS brain_offers_project ON brain_offers(project_id);
+CREATE INDEX IF NOT EXISTS brain_offers_lapse ON brain_offers(state, expires_at);
+CREATE TABLE IF NOT EXISTS brain_offer_blocks (
+  person_id INT NOT NULL, blocked_id INT NOT NULL, blocked_name TXT NOT NULL, created_at INT NOT NULL, PRIMARY KEY (person_id, blocked_id),
+  CONSTRAINT fk_brain_offer_blocks_person FOREIGN KEY (person_id) REFERENCES people(id) ON DELETE CASCADE,
+  CONSTRAINT fk_brain_offer_blocks_blocked FOREIGN KEY (blocked_id) REFERENCES people(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS brain_offer_blocks_blocked ON brain_offer_blocks(blocked_id);
+`),
+  },
 ];
 
 export const ACTIVITY_STEPS: Step[] = [

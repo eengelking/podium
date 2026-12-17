@@ -1030,17 +1030,21 @@ describe("the lower-right notices of requests, flags and asks (sheets 2b, 5a, 6e
           notice({ id: "n3", kind: "ask-sent", head: "Asked.", rest: "The Admins are told that you want to maintain orchard-site.", link: { label: "Open the project", page: "project", projectId: 5 } }),
           notice({ id: "n4", kind: "hidden", severity: "warning", head: "reference_ci-cache-keys in garden-api is hidden.", rest: "3 different people flagged it.", link: { label: "Review it", page: "memory", projectId: 3, memoryId: MEM } }),
           notice({ id: "n5", kind: "ask-admin", head: "<b>Lee Tran</b> asked to maintain orchard-site.", rest: "It has no maintainer, and 3 requests wait.", link: { label: "Appoint a maintainer", page: "project", projectId: 5 } }),
+          notice({ id: "n6", kind: "offer-new", head: "Priya offered you a memory.", rest: "It waits in your Inbox for 30 days.", link: { label: "Open the Inbox", page: "offer", projectId: 3, offerId: "aaaaaaaa-1111-1111-1111-111111111111" } }),
+          notice({ id: "n7", kind: "offer-new", head: "Dana offered you a memory.", rest: "It waits.", link: { label: "Open it", page: "offer", projectId: 3 } }),
         ],
       })),
     });
     render(page(api));
     await act(async () => void (await new Promise((r) => setTimeout(r, 10))));
     const l = list();
-    expect(l.getAllByTestId("project-notice").map((n) => n.getAttribute("data-severity")).sort()).toEqual(["info", "info", "info", "warn", "warn"]);
+    expect(l.getAllByTestId("project-notice").map((n) => n.getAttribute("data-severity")).sort()).toEqual(["info", "info", "info", "info", "info", "warn", "warn"]);
     expect(l.getByRole("link", { name: "Open the request" })).toHaveAttribute("href", `#/me/memories/project/3/requests/${REQ}`);
     expect(l.getByRole("link", { name: "Send it again" })).toHaveAttribute("href", "#/me/memories/project/3/requests/r2");
     expect(l.getByRole("link", { name: "Open the project" })).toHaveAttribute("href", "#/me/memories/project/5");
     expect(l.getByRole("link", { name: "Review it" })).toHaveAttribute("href", `#/me/memories/memory/${MEM}`);
+    expect(l.getByRole("link", { name: "Open the Inbox" })).toHaveAttribute("href", "#/me/memories/inbox/aaaaaaaa-1111-1111-1111-111111111111");
+    expect(l.getByRole("link", { name: "Open it" })).toHaveAttribute("href", "#/me/memories/inbox");
     expect(l.getByRole("link", { name: "Appoint a maintainer" })).toHaveAttribute("href", "#/admin/projects");
     expect(l.getByText("<b>Lee Tran</b> asked to maintain orchard-site.")).toBeInTheDocument();
   });

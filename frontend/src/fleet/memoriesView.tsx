@@ -28,7 +28,9 @@ export type MemoriesView =
   /** The proposals of the person's review runs, and the run's start (#1407); `id` is the proposal opened. */
   | { view: "review"; id?: string }
   /** Settings > Reviewer (#1407). */
-  | { view: "reviewer" };
+  | { view: "reviewer" }
+  /** The Inbox of memories offered to the person, and the offers they sent (#1405); `id` is the offer opened, `sent` the Sent tab. */
+  | { view: "inbox"; id?: string; sent?: boolean };
 
 /** Where `#/me/memories/...` points: the page's views have an address each, so a reload and the back button keep the person where they were. An address that names nothing is the overview. */
 export function viewOf(hash: string): MemoriesView {
@@ -40,6 +42,7 @@ export function viewOf(hash: string): MemoriesView {
   if (a === "import") return { view: "import" };
   if (a === "paused") return { view: "paused" };
   if (a === "reviewer") return { view: "reviewer" };
+  if (a === "inbox") return b === "sent" ? { view: "inbox", sent: true } : b && /^[0-9a-fA-F-]{8,64}$/.test(b) ? { view: "inbox", id: b } : { view: "inbox" };
   if (a === "review") return b && /^[0-9a-fA-F-]{8,64}$/.test(b) ? { view: "review", id: b } : { view: "review" };
   if (a === "conflicts") return b && /^[0-9a-f-]{36}$/.test(b) ? { view: "conflicts", id: b } : { view: "conflicts" };
   if (a === "memory" && b && /^[0-9a-f-]{8,64}$/.test(b)) return { view: "memory", id: b };
@@ -68,6 +71,8 @@ export const hashOf = (v: MemoriesView): string => {
       return `${MEMORIES_HASH}/paused`;
     case "reviewer":
       return `${MEMORIES_HASH}/reviewer`;
+    case "inbox":
+      return `${MEMORIES_HASH}/inbox${v.sent ? "/sent" : v.id ? `/${v.id}` : ""}`;
     case "review":
       return `${MEMORIES_HASH}/review${v.id ? `/${v.id}` : ""}`;
     case "conflicts":

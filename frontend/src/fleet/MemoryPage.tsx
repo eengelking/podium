@@ -11,9 +11,10 @@ import { ChEye } from "./components/ChatIcons";
 import { IconBack, IconCheck, IconPin, IconWarn } from "./components/Icons";
 import { Modal } from "./components/Modal";
 import { agoOf, ChatRemovedBadge, codeOf, dayOf, daysLeft, FlagReasons, hashOf, plural, refusalOf, ScopeBadge, StateBadge, useLive, Weight } from "./memoriesView";
-import { PIN_ACT_WORDS, whenOf } from "./recordLines";
+import { OFFER_ACT_WORDS, PIN_ACT_WORDS, whenOf } from "./recordLines";
 import { chatThreadHash } from "../route";
-import { syncApi, type MemoriesApi, type MemoryDetail, type MemoryLogEntry, type MemoryLogPage, type RequestsApi, type SyncApi } from "./respondApi";
+import { OfferDialog } from "./OfferPages";
+import { offersApi, syncApi, type MemoriesApi, type MemoryDetail, type MemoryLogEntry, type MemoryLogPage, type OffersApi, type RequestsApi, type SyncApi } from "./respondApi";
 import type { ProjectInfo } from "./MemoryList";
 import { AskToMaintain, decidersOf, NoMaintainerBar, useProjectState } from "./ProjectState";
 import { decidePhrase, toldPhrase } from "./requestParts";
@@ -31,13 +32,14 @@ const ACT_WORDS: Record<string, string> = {
   search: "Searched", "session-load": "Loaded a session with",
   // What a pin did (#1515), in the one list the project's record uses too.
   ...PIN_ACT_WORDS,
+  ...OFFER_ACT_WORDS,
 };
 
 const tagsOf = (text: string): string[] => [...new Set(text.split(",").map((t) => t.trim().toLowerCase()).filter(Boolean))];
 
-export function MemoryPage({ api, requests, sync = syncApi, id, me, projects, rev, now, onGone }: { api: MemoriesApi; requests?: RequestsApi; sync?: SyncApi; id: string; me: number | null; projects: ProjectInfo[]; rev: number; now: number; onGone: () => void }) {
+export function MemoryPage({ api, requests, offers = offersApi, sync = syncApi, id, me, projects, rev, now, onGone }: { api: MemoriesApi; requests?: RequestsApi; offers?: OffersApi; sync?: SyncApi; id: string; me: number | null; projects: ProjectInfo[]; rev: number; now: number; onGone: () => void }) {
   const [data, setData] = useState<MemoryDetail | null>(null);
-  const [dialog, setDialog] = useState<"flag" | "clear" | "submit" | null>(null);
+  const [dialog, setDialog] = useState<"flag" | "clear" | "submit" | "offer" | null>(null);
   const [err, setErr] = useState("");
   const [fail, setFail] = useState("");
   const [busy, setBusy] = useState(false);
@@ -335,6 +337,15 @@ export function MemoryPage({ api, requests, sync = syncApi, id, me, projects, re
                       <button type="button" className="btn" disabled={busy} aria-haspopup="dialog" onClick={(e) => ((dialogOpener.current = e.currentTarget), setDialog("submit"))}>
                         Submit to a project…
                       </button>
+                    )}
+                    {m.project !== null ? (
+                      <button type="button" className="btn" disabled={busy} aria-haspopup="dialog" data-testid="memory-offer" onClick={(e) => ((dialogOpener.current = e.currentTarget), setDialog("offer"))}>
+                        Offer to a member…
+                      </button>
+                    ) : (
+                      <span className="hint" data-testid="memory-offer-global">
+                        A Global memory cannot be offered, because it is about you.
+                      </span>
                     )}
                     {/* Off while pinned (#1515): aria-disabled, so it stays in the tab order and its reason, in words beside it, is read with it; `disabled` only while a change is on its way. */}
                     <button
@@ -655,6 +666,14 @@ export function MemoryPage({ api, requests, sync = syncApi, id, me, projects, re
       )}
       {dialog === "flag" && requests && (
         <FlagDialog memories={api} memory={{ id: m.id, name: m.name }} told={told} limit={ps?.limits.flagsToHide} onClose={() => (setDialog(null), dialogOpener.current?.focus())} onDone={done} />
+      )}
+      {dialog === "offer" && m.project && (
+        <OfferDialog
+          api={offers}
+          memory={{ id: m.id, name: m.name, version: m.version, projectId: m.project.id, projectName: m.project.name }}
+          onClose={() => (setDialog(null), dialogOpener.current?.focus())}
+          onDone={(to) => (setDialog(null), setSaid(`Offered to ${to}. It shows in their Inbox for 30 days. You can withdraw it from Inbox > Sent.`))}
+        />
       )}
       {dialog === "clear" && <ClearFlagsDialog memories={api} memory={{ id: m.id, name: m.name }} onClose={() => (setDialog(null), dialogOpener.current?.focus())} onDone={done} />}
       {dialog === "submit" && requests && (

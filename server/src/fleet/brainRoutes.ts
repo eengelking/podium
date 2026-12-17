@@ -28,6 +28,7 @@ import { mountBrainSyncFolderRoutes } from './brainSyncFolderRoutes.js';
 import { BrainRequests, agentActorOf, consoleActorOf, type Actor } from './brainRequests.js';
 import { mountAgentRequestRoutes, mountConsoleRequestRoutes } from './brainRequestRoutes.js';
 import { mountAgentReviewRoutes, mountConsoleReviewRoutes } from './brainReviewRoutes.js';
+import { mountConsoleOfferRoutes } from './brainOfferRoutes.js';
 import { mountProjectStateRoutes } from './brainProjectRoutes.js';
 import type { Toucher } from '../brain/memoryLog.js';
 import { mountMemoryNoticeRoutes } from './memoryNoticeRoutes.js';
@@ -310,6 +311,8 @@ export function mountBrainBrowserRoutes(browser: Router, d: PeerDeps, h: Browser
   mountConsoleRequestRoutes(browser, d, h);
   // The Reviewer switch, the runs and the proposals of a person's own review runs (#1407).
   mountConsoleReviewRoutes(browser, d, h);
+  // A memory offered to one member, and the blocks of a sender (#1405): the console only, no tool and no reporter route.
+  mountConsoleOfferRoutes(browser, d, h);
   // A project's page for its members, the asks to maintain it, and the maintainers' view of what is flagged (#1404).
   mountProjectStateRoutes(browser, d, h);
 

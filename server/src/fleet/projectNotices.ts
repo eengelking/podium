@@ -16,15 +16,17 @@ import type { AuditedBrain } from '../brain/memoryLog.js';
 type ProjectNoticeKind =
   | 'request-sent' | 'request-new' | 'request-approved' | 'request-rejected' | 'request-stale'
   | 'flag' | 'hidden' | 'flags-cleared'
-  | 'ask-sent' | 'ask-maintainer' | 'ask-admin' | 'ask-ended';
+  | 'ask-sent' | 'ask-maintainer' | 'ask-admin' | 'ask-ended'
+  | 'offer-new';
 
 /** Where a notice's link goes: the console builds the address from these ids. */
 export interface NoticeLink {
   label: string;
-  page: 'request' | 'project' | 'memory';
+  page: 'request' | 'project' | 'memory' | 'offer';
   projectId: number;
   requestId?: string;
   memoryId?: string;
+  offerId?: string;
 }
 
 /** What a notice says and where it goes, before it is given to anyone. `key` names what it is about, so that it is raised once for a person and one thing's notices are taken back together (`ask:<id>`, `request:<id>`). */
@@ -182,6 +184,13 @@ export const noticeWords = {
   askAdmin(who: string, project: string, maintainers: number, requests: number, link: NoticeLink, key: string): NoticeIn {
     const rest = maintainers === 0 ? `It has no maintainer, and ${plural(requests, 'request', 'requests')} wait${requests === 1 ? 's' : ''}.` : `It has ${plural(maintainers, 'maintainer', 'maintainers')}.`;
     return { kind: 'ask-admin', severity: 'info', projectId: link.projectId, project, head: `${who} asked to maintain ${project}.`, rest, link, key, terminal: `${who} asked to maintain ${project}. ${rest} Appoint a maintainer in the console${maintainers === 0 ? '' : ' if you want to'}.` };
+  },
+  /** A member offered the person a memory (#1405). It names the sender and the project and never the memory or its text, which another person wrote and the person reads in the Inbox under a warning. */
+  offerNew(who: string, project: string, link: NoticeLink, key: string): NoticeIn {
+    return {
+      kind: 'offer-new', severity: 'info', projectId: link.projectId, project, head: `${who} offered you a memory in ${project}.`, rest: 'It waits in your Inbox for 30 days. Nothing reaches your agents until you save it.', link, key,
+      terminal: `${who} offered you a memory in ${project}. It waits in your Inbox in the console for 30 days, and nothing reaches your agents until you save it.`,
+    };
   },
   askEnded(project: string, appointed: string, link: NoticeLink): NoticeIn {
     return { kind: 'ask-ended', severity: 'info', projectId: link.projectId, project, head: `Your ask to maintain ${project} ended.`, rest: `${appointed} was appointed a maintainer.`, link };

@@ -1421,6 +1421,27 @@ CREATE INDEX brain_review_proposals_target ON brain_review_proposals(target_memo
 CREATE INDEX brain_review_proposals_decided ON brain_review_proposals(state, decided_at);
 `),
   },
+  {
+    version: 69,
+    // A memory offered to one member (#1405, SPEC 13.3, 13.9 and 13.11): the offers and a person's blocks of a sender. See SQLite migration 94.
+    sql: typed(`
+CREATE TABLE brain_offers (
+  id TXT PRIMARY KEY, memory_id TXT NOT NULL REFERENCES brain_memories(id) ON DELETE CASCADE, version_id TXT NOT NULL, project_id INT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  sender_id INT NOT NULL REFERENCES people(id) ON DELETE CASCADE, sender_name TXT NOT NULL, recipient_id INT NOT NULL REFERENCES people(id) ON DELETE CASCADE, recipient_name TXT NOT NULL,
+  content_json TXT, state TXT NOT NULL, created_at INT NOT NULL, expires_at INT NOT NULL, answered_at INT
+);
+CREATE INDEX brain_offers_recipient ON brain_offers(recipient_id, state, created_at);
+CREATE INDEX brain_offers_sender ON brain_offers(sender_id, state, created_at);
+CREATE INDEX brain_offers_memory ON brain_offers(memory_id);
+CREATE INDEX brain_offers_project ON brain_offers(project_id);
+CREATE INDEX brain_offers_lapse ON brain_offers(state, expires_at);
+CREATE TABLE brain_offer_blocks (
+  person_id INT NOT NULL REFERENCES people(id) ON DELETE CASCADE, blocked_id INT NOT NULL REFERENCES people(id) ON DELETE CASCADE, blocked_name TXT NOT NULL, created_at INT NOT NULL,
+  PRIMARY KEY (person_id, blocked_id)
+);
+CREATE INDEX brain_offer_blocks_blocked ON brain_offer_blocks(blocked_id);
+`),
+  },
 ];
 
 export const ACTIVITY_STEPS: Step[] = [
