@@ -1865,7 +1865,7 @@ export interface BrainStore {
   sweepProjectNotices(now: number): Promise<number>;
   /** The people who currently flag a memory, by when each flagged and then by person id: their names and times and the reason each gave (#1586): null for a flag made with no words, and the vote's own word, `unsafe`, for an unsafe vote's flag. The reason is for the owner of a personal memory and the maintainers of a project one: a route that answers it checks who asks. Empty for a memory that has none or is not there. */
   flaggers(memoryId: string): Promise<{ personId: number; personName: string; t: number; reason: string | null }[]>;
-  /** The flaggers of many memories in one read, the same rows `flaggers` gives for each with the memory's id, by when each flagged and then by person id. A memory with none, or not there, has no row. */
+  /** The flaggers of many memories in one read, the same rows `flaggers` gives for each with the memory's id, by when each flagged, then by person id and then by memory id. A memory with none, or not there, has no row. */
   flaggersOf(memoryIds: string[]): Promise<{ memoryId: string; personId: number; personName: string; t: number; reason: string | null }[]>;
   /** How many different people have flagged the memory. */
   flaggerCount(memoryId: string): Promise<number>;
