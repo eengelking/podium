@@ -1937,6 +1937,15 @@ describe('podium-reporter over the TLS helper (#584)', () => {
     expect(info.text).toContain('/nowhere/mine.pem')
   })
 
+  test('PODIUM_REPORTER_CONFIG=none uses no file, even with a config in ~/.podium, and sends nothing (#930)', async ($, on) => {
+    const { w, spawned } = helperWorld(on, { files: { [CONFIG_PATH]: configText('Dana') }, node: '/usr/local/bin/node', env: { PODIUM_REPORTER_CONFIG: 'none' } })
+    await $.session.start({ cwd: CWD, surface: 'terminal', isInteractive: true })
+    await w.clock.advance(1000)
+    expect(spawned).toEqual([])
+    expect(w.fetched).toEqual([])
+    expect(w.statuses.at(-1)).toContain('reporter config off')
+  })
+
   describe('the home folder on Windows (#834)', () => {
     // The test engine reads a `C:\\` path as relative, so USERPROFILE holds a POSIX path here; the Windows spellings are in tlsLink.test.ts.
     const WIN_CFG = '/Users/dana/.podium/reporter-config-Dana-1000.pem'

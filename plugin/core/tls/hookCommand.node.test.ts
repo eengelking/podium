@@ -162,6 +162,10 @@ describe("hookCommand.mjs: posting the event", () => {
     expect(named.code).toBe(0);
     expect(named.err).toMatch(/PODIUM_REPORTER_CONFIG/);
 
+    const off = await hook({ PODIUM_REPORTER_CONFIG: "none" }, tmp());
+    expect(off.code).toBe(0);
+    expect(off.err).toMatch(/PODIUM_REPORTER_CONFIG=none/);
+
     const down = writeConfig(tmp(), "reporter.pem", "https://127.0.0.1:1");
     const r = await hook({ PODIUM_REPORTER_CONFIG: down }, tmp());
     expect(r.code).toBe(0);

@@ -29,5 +29,5 @@ database passwords (`~/.podium/db/`) are on your Mac and survive, but the data i
 <!-- nav:start -->
 ---
 
-Previous: [The reporter will not load from plugin/claudecode, or a change does not show](plugin-source-folder-cannot-be-loaded-on-its-own.md) · Up: [Gotchas](README.md)
+Previous: [The reporter will not load from plugin/claudecode, or a change does not show](plugin-source-folder-cannot-be-loaded-on-its-own.md) · Up: [Gotchas](README.md) · Next: [A test session reports to my real Podium server](test-session-reports-to-the-real-server.md)
 <!-- nav:end -->

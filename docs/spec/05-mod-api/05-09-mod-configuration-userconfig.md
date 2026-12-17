@@ -152,7 +152,9 @@ A person has one live certificate, so a person with several machines copies the 
   it does not know.
 - **Where it is found.** In this order (#606):
   1. `PODIUM_REPORTER_CONFIG`, if set, names the file. It is a plain environment variable read with `$.env.get`, not a
-     `userConfig` option.
+     `userConfig` option. The value `none` means no file at all (#930): nothing in `~/.podium/` is read, the
+     reporter sends nothing, and the status line says `reporter config off`. A named file is the only one tried, and one
+     that cannot be used never falls through to the steps below.
   2. The context `PODIUM_REPORTER_CONTEXT` names, if that is set, else the current context in
      `~/.podium/contexts.json` (see *Contexts* below).
   3. The newest `reporter-config-*.pem` in `~/.podium/`, by the epoch its name carries (`<epoch>` in

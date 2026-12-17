@@ -252,6 +252,16 @@ describe('finding the reporter config file (#948)', () => {
     }
   });
 
+  it('PODIUM_REPORTER_CONFIG=none uses no file, even with a config in ~/.podium, and sends nothing (#930)', async () => {
+    const home = tmp();
+    putConfig(home, 'reporter-config-Dana-1700000200.pem', configText('Dana', 'https://real.example:4318'));
+    const { link: l, said } = await link(home, { reporterConfig: 'none', serverUrl: 'http://127.0.0.1:4317' });
+    expect(l?.problem()).toMatchObject({ code: 'CONFIG_DISABLED', status: 'reporter config off' });
+    expect(said[0]).toContain('PODIUM_REPORTER_CONFIG=none');
+    expect(hasConfigFile(l)).toBe(false);
+    expect((await rejection(l!.fetch(`https://real.example:4318${REPORT}`, POST))).message).toContain('PODIUM_REPORTER_CONFIG=none');
+  });
+
   it('is no link when looking for the file fails outright, and says so once', async () => {
     const said: string[] = [];
     const source = { env: { get: async (n: string) => (n === 'HOME' ? '/h' : undefined) }, get fs(): never { throw new Error(`no fs ${LEAF.key}`); } };

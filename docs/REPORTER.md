@@ -159,7 +159,7 @@ five plugin options at the end of the table. `/podium config` changes four of th
 | `PODIUM_TOKEN` | empty | Ignored since 1.8 and read by nothing: a token is no longer sent. Use a reporter config. A leftover value does no harm |
 | `PODIUM_USER` | empty | The name in your reporter config file |
 | `PODIUM_IDLE_SECONDS` | `60` | A session is `done` after this long with no activity (at least 5), unless the OpenCode terminal UI is attached: then it stays `waiting` and keeps taking messages until it is closed or deleted (DECISIONS 59), and ends at once, not after this wait, when the last terminal UI closes (DECISIONS 65). Also the `idleSeconds` plugin option |
-| `PODIUM_REPORTER_CONFIG`, `PODIUM_REPORTER_CONTEXT` | empty | Which reporter config file to use over TLS (see [Over TLS](#over-tls)) |
+| `PODIUM_REPORTER_CONFIG`, `PODIUM_REPORTER_CONTEXT` | empty | Which reporter config file to use over TLS (see [Over TLS](#over-tls)). `PODIUM_REPORTER_CONFIG=none` uses no file and sends nothing |
 | `PODIUM_ACTIVITY_FEED` | off | The activity feed, as for Claude Code's `activityFeed` option. Answering needs it too |
 | `PODIUM_ACTIVITY_OUTPUT` | off | A shell call's output in the feed. Needs the feed on |
 | `PODIUM_BACKGROUND_OUTPUT` | off | As for `backgroundOutput`. Needs `PODIUM_ACTIVITY_FEED`, and the Admin's Background shell output switch |
@@ -288,7 +288,7 @@ pane (see [The settings window](#the-settings-window)).
 
 | Option | Default | Meaning |
 |---|---|---|
-| `serverUrl` | `http://127.0.0.1:4317` | Not used to connect: the address in the reporter config file is (see [Over TLS](#over-tls)) |
+| `serverUrl` | `http://127.0.0.1:4317` | Not used to connect: the address in the reporter config file is (see [Over TLS](#over-tls)). |
 | `userName` | empty | The name in your reporter config file; leave it empty and the session reports as the person the file was issued to. Nothing that names you or your machine is sent until you set it. With it set, reports also carry this machine's name (see [What leaves the session](#what-leaves-the-session)) |
 | `flushIntervalMs` | `1000` | Minimum time between reports while something changes. A report over 32 KB that only counted (tokens, cost, context, call counts) waits up to `heartbeatMs` (SPEC 6.7) |
 | `heartbeatMs` | `5000` | Report at least this often |
@@ -327,7 +327,7 @@ that none was found). The reporter then
 connects to the address in the file, the server's reporter port, over HTTPS with your certificate, and the certificate is what proves who you are. That port accepts only a valid certificate. No token is sent. Nothing is installed on your machine.
 A session with no `userName` option and no `PODIUM_USER` reports as the name in the file's `# user:` line. If either is
 set to another name, the status line (on OpenCode, the console line below) says "wrong config for this name" and names which one: empty it, or set it to the
-file's name. Set `PODIUM_REPORTER_CONFIG` to use a file somewhere else. With no file, the reporter sends nothing and says it needs a config (a token over HTTP is gone since 1.8).
+file's name. Set `PODIUM_REPORTER_CONFIG` to use a file somewhere else: that file is the only one considered, and a missing one sends nothing rather than falling back to `~/.podium`. Set it to `none` to use no file at all (nothing in `~/.podium` is read, the status line says `reporter config off`, and the session sends nothing); a test session that must never reach your real server names its own server's config, or sets `none`. With no file, the reporter sends nothing and says it needs a config (a token over HTTP is gone since 1.8).
 A person has one live certificate, so on several machines copy the same file to each `~/.podium/`; a new config from **Reissue config** revokes the
 earlier one on all of them. If you use more than one Podium server, name each file with a context (below).
 The OpenCode reporter finds and uses the file the same way, with no helper: it makes the connection inside the OpenCode process, and it draws no status line of its own in the connection, so what is wrong (a file others can read, an expired or refused certificate, the wrong name) is written once to the console as a `podium-reporter:` line.
