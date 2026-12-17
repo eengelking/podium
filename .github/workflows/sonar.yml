@@ -93,6 +93,11 @@ jobs:
           CI_RUNTIME: ${{ github.event.pull_request.head.repo.fork && 'docker' || 'podman' }} # Podman on the self-hosted runners, Docker on a fork's
         run: scripts/ci-in-containers.sh --kinds "postgres mariadb" -- scripts/ci-retry.sh --name "Test with coverage, server" --timeout 18m -- npm run test:coverage -w server
 
+      # A cancelled job can be killed before the script cleans up, and the engine keeps running what it started. This step runs after a cancel too.
+      - name: Remove this job's test containers
+        if: always()
+        run: scripts/ci-in-containers.sh --sweep
+
       - name: Test with coverage (frontend)
         run: scripts/ci-retry.sh --name "Test with coverage, frontend" --timeout 10m -- npm run test:coverage -w frontend
 

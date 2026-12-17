@@ -10,6 +10,7 @@ set -uo pipefail
 usage() {
   cat <<'USAGE'
 Usage: scripts/ci-in-containers.sh [--kinds "KIND [KIND...]"] [--node-image REF] [--workdir DIR] [--env NAME ...] [--dry-run] -- COMMAND [ARGS...]
+       scripts/ci-in-containers.sh --sweep
 
 Makes a private network, starts one throwaway container per kind in --kinds (default none; kinds are those of
 `node scripts/db-adapters.mjs kinds --server`) with its data folder in memory where the table says so (dataTmpfs), waits up to two minutes for
@@ -42,13 +43,16 @@ Environment:
   GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT, GITHUB_JOB  Make the network's name and the database password (ci<run id><attempt>); a random
                      password and name otherwise.
 Objects carry the labels of scripts/container-labels.mjs and dev.podium.test-db, so `node scripts/podman-sweep.mjs` knows them.
+A cancelled job can be killed before the script's own cleanup runs, and the engine goes on running the containers it started. So the objects of a job
+also carry dev.podium.ci-job=<run id>-<attempt>-<job> (from GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT and GITHUB_JOB), and --sweep removes every
+container and network with the label of the current job. Each job ends with a `--sweep` step that runs `if: always()`, which also runs after a cancel.
 Exit code: COMMAND's, or 2 when a container could not be started or did not answer.
 USAGE
 }
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 TABLE="$ROOT/scripts/db-adapters.mjs"
-kinds_arg="" ; node_image="${CI_NODE_IMAGE:-docker.io/library/node:26}" ; workdir="" ; dry=0
+kinds_arg="" ; node_image="${CI_NODE_IMAGE:-docker.io/library/node:26}" ; workdir="" ; dry=0 ; sweep=0
 EXTRA_ENV=()
 while (($#)); do
   case "$1" in
@@ -58,11 +62,12 @@ while (($#)); do
     --workdir) [[ $# -ge 2 ]] || { echo "ci-in-containers: --workdir needs a folder" >&2; exit 2; }; workdir="$2"; shift 2 ;;
     --env) [[ $# -ge 2 ]] || { echo "ci-in-containers: --env needs a name" >&2; exit 2; }; EXTRA_ENV+=("$2"); shift 2 ;;
     --dry-run) dry=1; shift ;;
+    --sweep) sweep=1; shift ;;
     --) shift; break ;;
     *) echo "ci-in-containers: unknown option $1 (see --help)" >&2; exit 2 ;;
   esac
 done
-(($#)) || { echo "ci-in-containers: no command to run after -- (see --help)" >&2; exit 2; }
+((sweep)) || (($#)) || { echo "ci-in-containers: no command to run after -- (see --help)" >&2; exit 2; }
 
 servers="$(node "$TABLE" kinds --server)" || exit 2
 KINDS=()
@@ -81,6 +86,23 @@ if [[ -z "$engine" ]]; then
   if command -v docker >/dev/null 2>&1; then engine=docker; elif command -v podman >/dev/null 2>&1; then engine=podman; else engine=docker; fi
 fi
 ((dry)) || { "$engine" info >/dev/null 2>&1 || { echo "ci-in-containers: $engine is not usable ($engine info fails)" >&2; exit 2; }; }
+
+# The label that ties a job's objects together, for --sweep.
+job_key=""
+[[ -z "${GITHUB_RUN_ID:-}" ]] || job_key="$(printf '%s' "${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT:-1}-${GITHUB_JOB:-job}" | tr -c 'A-Za-z0-9_.-' '-')"
+if ((sweep)); then
+  [[ -n "$job_key" ]] || { echo "ci-in-containers: --sweep needs GITHUB_RUN_ID (it removes the objects of the current job)" >&2; exit 2; }
+  left=0
+  for id in $("$engine" ps -aq --filter "label=dev.podium.ci-job=$job_key" 2>/dev/null); do
+    echo "ci-in-containers: removing leftover container $("$engine" inspect -f '{{.Name}}' "$id" 2>/dev/null || echo "$id")"
+    "$engine" rm -f -v "$id" >/dev/null 2>&1 || left=1
+  done
+  for id in $("$engine" network ls -q --filter "label=dev.podium.ci-job=$job_key" 2>/dev/null); do
+    echo "ci-in-containers: removing leftover network $id"
+    "$engine" network rm -f "$id" >/dev/null 2>&1 || left=1
+  done
+  exit "$left"
+fi
 
 # Names. The run, attempt and job make it readable; the pid and a random number make it unique on a host that several runners share.
 sanitize() { printf '%s' "$1" | tr -c 'A-Za-z0-9_.-' '-' | cut -c1-40; }
@@ -133,6 +155,7 @@ if ((dry)); then PODIUM_LABELS=(--label dev.podium.issue=none) ; else
   eval "$labels_sh"
 fi
 RUN_LABEL=(--label "dev.podium.test-db=$$")
+[[ -z "$job_key" ]] || RUN_LABEL+=(--label "dev.podium.ci-job=$job_key")
 
 NAMES=() ; ENVFILES=() ; DB_URLS=() ; DB_VARS=() ; DB_RUN=()
 # The password is never printed.

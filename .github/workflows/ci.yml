@@ -130,6 +130,11 @@ jobs:
       - name: Test the server with PostgreSQL behind it
         run: scripts/ci-in-containers.sh --kinds postgres -- scripts/ci-retry.sh --name "Test the server with PostgreSQL behind it" --timeout 10m -- npm test -w server
 
+      # A cancelled job can be killed before the script cleans up, and the engine keeps running what it started. This step runs after a cancel too.
+      - name: Remove this job's test containers
+        if: always()
+        run: scripts/ci-in-containers.sh --sweep
+
   # The MariaDB adapter's tests (#823), the same way as PostgreSQL's above: PODIUM_TEST_MARIADB names a container that
   # scripts/ci-in-containers.sh starts on a private network (see above), and each test file makes and drops its own database on it. Podium supports MariaDB 11.x and tests one version, 11.4, the
   # long-term release scripts/db-adapters.mjs names (scripts/db-adapters.test.ts holds them together); other versions are untested. The
@@ -158,6 +163,11 @@ jobs:
 
       - name: Test the server with MariaDB behind it
         run: scripts/ci-in-containers.sh --kinds mariadb -- scripts/ci-retry.sh --name "Test the server with MariaDB behind it" --timeout 15m -- npm test -w server
+
+      # A cancelled job can be killed before the script cleans up, and the engine keeps running what it started. This step runs after a cancel too.
+      - name: Remove this job's test containers
+        if: always()
+        run: scripts/ci-in-containers.sh --sweep
 
   # The reporters' shared code (#934). `npm test` above also runs these files through the server's config; this job runs them
   # on their own, with no harness CLI and no harness API types, which is how a change to plugin/core/ is judged for every harness.

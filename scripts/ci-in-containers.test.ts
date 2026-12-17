@@ -3,6 +3,8 @@
 // names, the URL each database's test variable gets (its network name as host, the container port) and what is passed to the test container.
 // The real start, the wait and the removal need an engine and are run by the CI jobs (and by hand, see the script's --help).
 import { spawnSync } from "node:child_process";
+import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { DB_ADAPTERS } from "./db-adapters.mjs";
@@ -39,6 +41,27 @@ describe("scripts/ci-in-containers.sh", () => {
     expect(run(["--dry-run", "--", "true"]).stdout).toContain("cpus: 5 ");
     expect(run(["--dry-run", "--", "true"], { CI_CPUS: "0" }).stdout).toContain("cpus: 0 (0 is no limit)");
     expect(run(["--dry-run", "--", "true"], { CI_CPUS: "all" }).stderr).toContain("CI_CPUS must be a whole number");
+  });
+
+  it("--sweep removes the containers and networks that carry the current job's label, so a cancelled job leaves none, and refuses to run with no job", () => {
+    // A stand-in engine that records every call and lists one container and one network for the label.
+    const dir = mkdtempSync(join(tmpdir(), "ci-sweep-"));
+    const log = join(dir, "calls");
+    const engine = join(dir, "engine");
+    writeFileSync(
+      engine,
+      `#!/bin/sh\necho "$@" >> ${log}\ncase "$1 $2" in "ps -aq") echo abc123;; "network ls") echo net456;; "inspect -f") echo podium-ci-x-run;; esac\nexit 0\n`,
+    );
+    chmodSync(engine, 0o755);
+    expect(run(["--sweep"], { CONTAINER_ENGINE: engine }).stderr).toContain("--sweep needs GITHUB_RUN_ID");
+    const r = run(["--sweep"], { CONTAINER_ENGINE: engine, GITHUB_RUN_ID: "77", GITHUB_RUN_ATTEMPT: "2", GITHUB_JOB: "coverage" });
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain("removing leftover container podium-ci-x-run");
+    const calls = readFileSync(log, "utf8");
+    expect(calls).toContain("ps -aq --filter label=dev.podium.ci-job=77-2-coverage");
+    expect(calls).toContain("rm -f -v abc123");
+    expect(calls).toContain("network ls -q --filter label=dev.podium.ci-job=77-2-coverage");
+    expect(calls).toContain("network rm -f net456");
   });
 
   it("takes what the engine is from CI_RUNTIME when the caller says, whatever the engine's name", () => {
