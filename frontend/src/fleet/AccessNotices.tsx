@@ -110,7 +110,9 @@ export function useClockAt(deadlines: readonly number[], skew: number, onPass: (
   const [step, setStep] = useState(0);
   const pass = useRef(onPass);
   pass.current = onPass;
-  const next = deadlines.reduce<number | null>((m, d) => (d > Date.now() + skew && (m === null || d < m) ? d : m), null);
+  // The next deadline is the first one after `now`, the state the timer moves, and not after the clock at this draw: a draw that comes after a deadline but before its late timer ran
+  // would otherwise drop that deadline, the effect's cleanup would clear the timer, and nothing would set another, so the notice stayed (#1578).
+  const next = deadlines.reduce<number | null>((m, d) => (d > now && (m === null || d < m) ? d : m), null);
   useEffect(() => {
     if (next === null) return;
     const t = setTimeout(() => {
