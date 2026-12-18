@@ -1801,6 +1801,28 @@ CREATE INDEX brain_review_proposals_memory ON brain_review_proposals(memory_id, 
 CREATE INDEX brain_review_proposals_target ON brain_review_proposals(target_memory);
 CREATE INDEX brain_review_proposals_decided ON brain_review_proposals(state, decided_at);`,
   },
+  {
+    version: 94,
+    // A memory offered to one member (#1405, SPEC 13.3, 13.9 and 13.11). Two new tables, no row of any table rewritten, so no upgrade case is needed. `brain_offers` holds an offer: the sender's personal memory and the version it is bound to,
+    // the project (both people are members of it), the two people by id and the name they had, a copy of the version's text for the offer's life (`content_json`, removed when the offer is answered, lapses, is voided, is purged with its memory,
+    // or when it never was readable), its state, and when it lapses (30 days after it was made). It goes with the memory, the project or either person. `brain_offer_blocks` holds a person's block of one sender. The same step is PostgreSQL step 69 and MariaDB step 69.
+    sql: `
+CREATE TABLE brain_offers (
+  id TEXT PRIMARY KEY, memory_id TEXT NOT NULL REFERENCES brain_memories(id) ON DELETE CASCADE, version_id TEXT NOT NULL, project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  sender_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE, sender_name TEXT NOT NULL, recipient_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE, recipient_name TEXT NOT NULL,
+  content_json TEXT, state TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, answered_at INTEGER
+);
+CREATE INDEX brain_offers_recipient ON brain_offers(recipient_id, state, created_at);
+CREATE INDEX brain_offers_sender ON brain_offers(sender_id, state, created_at);
+CREATE INDEX brain_offers_memory ON brain_offers(memory_id);
+CREATE INDEX brain_offers_project ON brain_offers(project_id);
+CREATE INDEX brain_offers_lapse ON brain_offers(state, expires_at);
+CREATE TABLE brain_offer_blocks (
+  person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE, blocked_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE, blocked_name TEXT NOT NULL, created_at INTEGER NOT NULL,
+  PRIMARY KEY (person_id, blocked_id)
+);
+CREATE INDEX brain_offer_blocks_blocked ON brain_offer_blocks(blocked_id);`,
+  },
 ];
 const storedCost: CostOf = (r) => r.cost_usd;
 

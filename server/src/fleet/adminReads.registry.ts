@@ -43,6 +43,7 @@ const ownerOnly = (w: Where, c: Case): AdminReadEntry => ({ ...w, notice: 'owner
 const open = (w: Where, decision: number, covers?: string[]): AdminReadEntry => ({ ...w, notice: 'open', decision, ...(covers ? { covers } : {}) });
 
 const AGENT_READ: Case = ['fleet/agentReadNotice.test.ts', 'serves an Admin, records one read and one Admin log line however many fetches, and tells the owner without any text'];
+const OFFERS: Case = ['fleet/brainOffers.test.ts', "refuses the admin secret with owner-only on every route, and an Admin who is signed in reads only their own Inbox and none of anyone else's"];
 
 export const ADMIN_READS: AdminReadEntry[] = [
   told({ call: 'getAgentTexts', files: ['fleet/routes.ts'], what: "an agent's whole prompt and answer (R5, #1082)" }, 'agentRead', AGENT_READ),
@@ -271,6 +272,13 @@ export const ADMIN_READS: AdminReadEntry[] = [
   open({ call: 'fleet.state', files: ['fleet/routes.ts'], what: 'every live card as the wall shows it, its plan and agent descriptions included (the state and the stream)' }, 62, ['liveViews']),
   open({ call: 'fleet.events', files: ['fleet/routes.ts'], what: 'the event lines the wall shows (R7)' }, 62, ['listEvents']),
   open({ call: 'fleet.historyPage', files: ['fleet/routes.ts'], what: "a day's sessions as the history lists them (R7)" }, 62),
+  // A memory offered to one member (#1405, SPEC 13.3): an offer is read by its recipient alone and is returned by no tool and no search. The console routes answer the person signed in, by their own id. The admin secret is refused with `owner-only`,
+  // and an Admin who is signed in is a person like any other here: there is no route by which an Admin reads another person's offer, so there is nothing to tell. Each call is listed with the one case that shows the refusal.
+  ownerOnly({ call: 'offers.inbox', files: ['fleet/brainOfferRoutes.ts'], what: "the offers that wait for the signed-in person: who sent each, the project and the memory's type, name, description and tags, never its text (#1405)", covers: ['received'] }, OFFERS),
+  ownerOnly({ call: 'offers.detail', files: ['fleet/brainOfferRoutes.ts'], what: "one offer opened by the person it was offered to: the whole text, which another person wrote (#1405)", covers: ['getOffer'] }, OFFERS),
+  ownerOnly({ call: 'offers.sent', files: ['fleet/brainOfferRoutes.ts'], what: "the offers the signed-in person sent, by memory id and recipient, waiting or closed, with no text and no word of how one ended (#1405)", covers: ['sent'] }, OFFERS),
+  ownerOnly({ call: 'offers.offer', files: ['fleet/brainOfferRoutes.ts'], what: "the offer the sender just made, which holds a copy of the text and answers only its ids, the recipient and its times (#1405)", covers: ['createOffer'] }, OFFERS),
+  ownerOnly({ call: 'offers.accept', files: ['fleet/brainOfferRoutes.ts'], what: "the new personal memory an accepted offer made: its id, project and version, and no text; the offer's own text is handed to the copy and removed (#1405)", covers: ['decide'] }, OFFERS),
 ];
 
 /**

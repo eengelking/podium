@@ -21,6 +21,7 @@ import type {
 } from './rows.js';
 import type { PeerLimits } from './settings.js';
 import type { BrainReviewApi } from './brainReviewRows.js';
+import type { BrainOffersApi } from './brainOfferRows.js';
 import type {
   BrainActor, BrainEdge, ChatSource, ImportAsk, MergeNotice, SyncFolderChange, SyncFolderNote, SyncFolderRow, SyncIndexSize, BrainLimits, BrainLimitsResult, BrainReader, BrainRequest, BrainSweep, ConflictChoice, ConflictRow, MirrorEntryIn, MirrorFolder, MirrorRow, NewConflict, NewSyncUpload, SyncSetItem, SyncUpload, DecidedRequest, FlagResult, NewRequest, ProjectAct, RequestQuery, IndexedMemory, IndexPage, ListedMemory, LogEntry, MemoryFilter, MemoryRow, MemorySummary, MemoryView, NewLogEntry, NewMemory, NewShown, ProjectNoticeIn, ProjectNoticeRow, ReadableList, SaveMemory, StoredMemoryQuery, SweepOptions, TagCount, VersionRow,
 } from './brainRows.js';
@@ -2008,6 +2009,8 @@ export interface Storage {
   readonly brainAccess: BrainAccessApi;
   /** The reviewer's switch, runs and review log (#1407). */
   readonly brainReview: BrainReviewApi;
+  /** The offers of a memory to one member and a person's blocks of a sender (#1405). */
+  readonly brainOffers: BrainOffersApi;
   readonly accessAlerts: AccessAlertApi;
   readonly accessNotices: AccessNoticeApi;
   readonly credentialHistory: CredentialHistoryApi;

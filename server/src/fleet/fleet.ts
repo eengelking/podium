@@ -1207,6 +1207,22 @@ export class Fleet {
     }
   }
 
+  /**
+   * Offers that waited 30 days lapsed (SPEC 13.9, #1405): each recipient gets a line in their own log, and the notice that an offer waited for them is taken back. The sender's log holds none, because a sender is never told how an offer
+   * ended. A failure is logged and never stops the sweep.
+   */
+  async offersLapsed(expired: readonly { id: string; recipientId: number; projectId: number }[]): Promise<void> {
+    try {
+      const t = this.now();
+      for (const e of expired) {
+        this.memoryLog.note({ t, act: 'offer-expire', memoryId: null, ownerId: e.recipientId, projectId: null, personId: null, agentId: null, agentName: null, sessionId: null, loaded: null });
+        await this.projectNotices.withdraw(`offer:${e.id}`);
+      }
+    } catch (err) {
+      this.logger.warn('brain.offers_not_noted', `podium: the lapse of an offer could not be noted: ${(err as Error).message}`, { reason: (err as Error).message });
+    }
+  }
+
   /** Chat follows the live set, but a failure in it never stops a report, a sweep or a delete. */
   private async chatSafely(what: string, job: () => Promise<void>): Promise<void> {
     try {

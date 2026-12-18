@@ -232,6 +232,8 @@ export interface BrainDb extends BrainSyncDb {
   blankRequestsOf(memoryId: string): Promise<number>;
   /** Removes the text of every review proposal about a memory or merged into it (#1407): an edit's new text, the reason and the note, and the memory's name, whatever its state; an open one ends as `stale`, because it can no longer be approved. Nothing else of the row goes. */
   blankProposalsOf(memoryId: string): Promise<void>;
+  /** Removes the text of every offer of a memory (#1405): the copy an offer holds, whatever its state; an offer that waits is voided, because it can no longer be read or accepted. Nothing else of the row goes. */
+  blankOffersOf(memoryId: string): Promise<void>;
   deleteRequestsOf(memoryId: string): Promise<void>;
   /** Requests decided before the time, oldest first. */
   decidedRequestIds(before: number, limit: number): Promise<string[]>;
@@ -631,6 +633,8 @@ export function brainStoreOver(db: BrainDb): BrainStore {
     const requests = await db.blankRequestsOf(row.id);
     // The review log holds no copy of the memory's text either (SPEC 13.9).
     await db.blankProposalsOf(row.id);
+    // So does an offer of it (SPEC 13.9, #1405): a purged memory cannot be read or accepted through any offer.
+    await db.blankOffersOf(row.id);
     await db.deleteEdgesOf(row.id);
     // The memory's weight, votes, vote events, daily counts and marks go with its text, whatever the retention (SPEC 13.4: the history is purged with the memory).
     await db.purgeWeightOf(row.id);
