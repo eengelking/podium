@@ -22,8 +22,16 @@ function fakeChild(opts: { exitOnSignal?: boolean } = {}) {
 }
 
 /** The profile folder launchChrome passed to Chrome, read from its --user-data-dir= argument. Tests check this one
- * folder rather than listing the shared temp directory, where another page-shot run can add or remove folders (#1562). */
-const profileOf = (args: string[]) => args.find((a) => a.startsWith("--user-data-dir="))!.slice("--user-data-dir=".length);
+ * folder rather than listing the shared temp directory, where another page-shot run can add or remove folders (#1562).
+ * It throws when the argument is missing or the folder is not a page-shot folder in the temp directory, so every test
+ * proves it is looking at the folder launchChrome made. */
+const profileOf = (args: string[]) => {
+  const arg = args.find((a) => a.startsWith("--user-data-dir="));
+  if (arg === undefined) throw new Error("launchChrome passed no --user-data-dir= argument to Chrome");
+  const dir = arg.slice("--user-data-dir=".length);
+  if (!dir.startsWith(join(tmpdir(), "page-shot-"))) throw new Error(`launchChrome's profile folder is not a page-shot folder in the temp directory: ${dir}`);
+  return dir;
+};
 
 describe("page-shot parseArgs", () => {
   it("requires a url and never defaults to a server", () => {
@@ -97,7 +105,11 @@ describe("page-shot launchChrome cleanup", () => {
   it("stops Chrome and removes the profile folder when Chrome never opens its debugging port", async () => {
     let dir = "";
     const child = fakeChild();
-    await expect(launchChrome("/fake/chrome", { spawn: (_b: string, a: string[]) => ((dir = profileOf(a)), child), startTimeoutMs: 80 })).rejects.toThrow(/did not open its debugging port/);
+    const spawn = (_b: string, a: string[]) => {
+      dir = profileOf(a);
+      return child;
+    };
+    await expect(launchChrome("/fake/chrome", { spawn, startTimeoutMs: 80 })).rejects.toThrow(/did not open its debugging port/);
     expect(child.signals).toEqual(["SIGTERM"]);
     expect(dir).not.toBe("");
     expect(existsSync(dir)).toBe(false);
@@ -125,7 +137,6 @@ describe("page-shot launchChrome cleanup", () => {
       startTimeoutMs: 5000,
     });
     expect(chrome.port).toBe(43211);
-    expect(dir.startsWith(join(tmpdir(), "page-shot-"))).toBe(true);
     expect(existsSync(dir)).toBe(true);
     await chrome.stop();
     await chrome.stop(); // a second stop is harmless
