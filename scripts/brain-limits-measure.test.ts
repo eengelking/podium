@@ -3,6 +3,7 @@
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { contractAdapterFor, testedStorageKinds } from '../server/src/storage/index.js';
 import type { ContractAdapter } from '../server/src/storage/contractAdapter.js';
+import { onlyKinds } from '../server/src/storage/serverGate.js';
 import { HELP, KINDS, Words, contentOf, freshDatabase, importContent, main, measureScenario, parseArgs, rng, runKind, stats, table, withProbe, word, type ScenarioResult, type Sizes } from './brain-limits-measure.ts';
 
 const TINY: Sizes = { typical: 12, worst: 4, imports: 3, importChars: 600, entries: 5, searches: 4, probeMs: 1 };
@@ -95,12 +96,13 @@ describe('brain-limits-measure statistics', () => {
 
   it('counts a probe from when it was due, returns the work\'s value, and sends the probe over and over while the work runs', async () => {
     let sent = 0;
-    const r = await withProbe(async () => void sent++, 1, async () => {
-      await new Promise((done) => setTimeout(done, 40));
-      return 'done';
-    });
+    // The work ends when the probe has been sent three times, so the count does not depend on how long a timer takes on a loaded machine.
+    const r = await withProbe(async () => void sent++, 1, () => new Promise<string>((done) => {
+      const tick = (): void => (sent >= 3 ? done('done') : void setTimeout(tick, 1));
+      tick();
+    }));
     expect(r.value).toBe('done');
-    expect(sent).toBeGreaterThan(2);
+    expect(sent).toBeGreaterThanOrEqual(3);
     expect(r.wait.n).toBeGreaterThan(2);
     expect(r.ms).toBeGreaterThan(0);
   });
@@ -151,16 +153,23 @@ describe('brain-limits-measure database', () => {
 });
 
 /** One tiny run of the whole measurement on each registered adapter, through the same `Storage` the server uses. */
+// Each CI job starts only its own database server and names it in PODIUM_TEST_ONLY, while `npm run test:db` starts all of them: so this runs on the adapters whose server the run configures, as
+// adapters.test.ts does. The global setup fails a run that leaves a server out by accident, and a guard in adapters.test.ts fails a test that opens every kind without asking.
+const all: ContractAdapter[] = await Promise.all(testedStorageKinds().map((k) => contractAdapterFor(k)));
+const limit = onlyKinds(process.env);
+const running = all.filter((a) => a.available() && (!limit || limit.includes(a.name)));
+
 describe('brain-limits-measure on every adapter', () => {
-  const opened: ContractAdapter[] = [];
   afterAll(async () => {
-    for (const a of opened) await a.dispose();
+    for (const a of all) await a.dispose();
   });
-  for (const kind of testedStorageKinds()) {
+  it('runs on SQLite in every run', () => {
+    expect(running.map((a) => a.name)).toContain('sqlite');
+  });
+  for (const adapter of running) {
+    const kind = adapter.name;
     for (const scenario of ['typical', 'worst'] as const) {
       it(`measures every step on ${kind}, the ${scenario} scenario`, async () => {
-        const adapter = await contractAdapterFor(kind);
-        opened.push(adapter);
         const storage = await adapter.open();
         try {
           const r = await measureScenario(storage, kind, scenario, TINY);
