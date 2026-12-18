@@ -10,6 +10,7 @@ import type {
 } from '../../../plugin/core/brainSync.js';
 import { SYNC_CALL_MAX, SYNC_TRASHES_DAY_MAX, SYNC_TRASHES_MAX } from '../../../plugin/core/brainSync.js';
 import type { BrainActor, BrainContentIn, BrainReader, MirrorFolder, VersionRow } from '../storage/brainRows.js';
+import { slicer } from '../storage/batches.js';
 import { BrainError, DAY_MS, SYNC_FOLDER_MAX, SYNC_HARNESS_MAX, SYNC_UPLOAD_KEEP_DAYS, uploadStub } from '../storage/brainRows.js';
 import type { BrainAccessApi, BrainStore } from '../storage/types.js';
 import type { AuditedBrain } from '../brain/memoryLog.js';
@@ -293,7 +294,10 @@ export class BrainSync {
     let skipped = 0;
     let duplicates = 0;
     let notGlobal = 0;
+    // Making a memory is a transaction each, but on a database that answers at once the loop would never let another request in: it gives the event loop a turn between the memories (#1412).
+    const rest = slicer(0);
     for (const i of u.items) {
+      await rest();
       if (!i.approved || i.scan !== null) continue;
       if (have.has(i.hash)) {
         duplicates++;
@@ -409,7 +413,10 @@ export class BrainSync {
   async uploadList(c: SyncCaller, req: SyncUploadRequest, now = this.now()): Promise<SyncUploadAnswer> {
     const limits = await c.brain.brainLimits();
     const items = [];
+    // Checking the files is CPU work, so the loop gives the event loop a turn now and then (#1412).
+    const rest = slicer();
     for (const [pos, f] of req.files.entries()) {
+      await rest();
       let content: BrainContentIn;
       if (f.content !== undefined) content = contentOf(f.content);
       else if (f.memoryId != null && f.scan == null) {

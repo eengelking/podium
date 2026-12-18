@@ -79,10 +79,8 @@ The check reads the declared return types of methods in the server, with types f
 return type is inferred, a function-typed property or an answer built inline in a handler. It matches entries by method name, so
 a new method that shares a listed name passes (DECISIONS 63).
 
-The measurement at the limits (#1412) runs once the store, the index, sync and `memory` mode exist: the time and size of a rebuild,
-a first import of 300 files, a session-start load and sync, per-prompt search, the offline copy and how long reporters wait.
-Every adapter runs transactions one at a time per process, so a long write blocks the rest; imports and purges are batched. The
-numbers go in this page, and a limit changes only on a measurement. #1399 measured the index's size (below).
+Every adapter runs transactions one at a time per process, so a long write blocks the rest; imports and purges are batched. The measurement at the limits is
+`scripts/brain-limits-measure.ts` (#1412), and its numbers are in the next two sections. #1399 measured the index's size.
 
 ## 13.9 The measured size of the index
 
@@ -96,6 +94,33 @@ numbers go in this page, and a limit changes only on a measurement. #1399 measur
 | 1,000 | the same, with words no other memory holds | 3.3 M | 1.77 GB | 1.77 MB | 2.6 s | 0.7 / 3.8 ms |
 
 About 95 bytes of heap for a posting of ordinary text and about 540 for a word nobody else holds. **Verdict: the limits of this page do not fit a memory budget on their own.** 25,000 memories with a body and 10 resources at their limits, uncapped, would be about 8 to 44 GB. With the cap of 20,000 indexed characters and the budget of 6,000,000 postings the index is bounded by about 0.6 GB of ordinary text and 3.3 GB of the worst case, whatever is stored, and a memory over the budget is searchable by its short text. No limit changes now. Whether 3.3 GB is acceptable on the smallest server the maintainer supports is a decision for the maintainer: if not, the budget (one constant) is lowered, or a later issue shortens the resource limits.
+
+## 13.9 The measured limits on every database
+
+`scripts/brain-limits-measure.ts` runs the real `Storage` of each adapter and the server's own services (`BrainSearch`, `BrainSync`, the load's lists), writes no SQL and calls no driver. Each run was made on a laptop (Node 24, a throwaway PostgreSQL 17 and MariaDB 11.4 in containers with their data in memory, SQLite in a file) on 2026-12-17, with text from a generator: the **typical** database has 20,000 memories (the limit of a project; 5,000 of them one person's, the limit of a person) with a body of 1,500 characters, and the **worst** has 1,000 memories with every field at its limit (a 10,000-character body, 10 resources of 8,000, 10 tags) and words no other memory holds. While each step ran, another reporter sent a small write (one transaction) every 5 ms; **wait** is how long that write took from when it was due, as median / 95th / longest, so a process blocked by a synchronous write counts as waiting. The same write waits 1 / 1 / 2 ms on SQLite and 4 / 6 / 10 ms on PostgreSQL and MariaDB when nothing runs.
+
+| Step | SQLite | PostgreSQL | MariaDB |
+|---|---|---|---|
+| Index build, typical (20,000 memories, 4.1 M postings, 230 MB heap) | 3.6 s | 4.8 s | 5.2 s |
+| Index build, worst (1,000 memories, 3.4 M postings, 1.9 GB heap) | 3.7 s | 4.4 s | 4.3 s |
+| Index rebuild: longest wait of another request, typical / worst | 30 / 48 ms | 33 / 159 ms | 31 / 160 ms |
+| Per-prompt search, median / 95th, typical | 10 / 22 ms | 18 / 49 ms | 18 / 40 ms |
+| Per-prompt search, median / 95th, worst | 26 / 74 ms | 32 / 86 ms | 32 / 85 ms |
+| Session-start load of 200 summaries, typical / worst | 54 / 6 ms | 147 / 19 ms | 76 / 34 ms |
+| Session-start sync of 1,000 files: confirm / plan | 47 / 21 ms | 1,257 / 358 ms | 1,185 / 363 ms |
+| Longest wait during that confirm / plan | 43 / 16 ms | 69 / 9 ms | 79 / 17 ms |
+| First import of 300 files (15 MB): list stored | 1.6 s | 1.9 s | 1.8 s |
+| Longest wait while the list is stored | 39 ms | 154 ms | 155 ms |
+| 300 memories made from the approved list (memory mode) | 2.4 s | 5.6 s | 5.5 s |
+| 300 memories pushed one a call (sync mode) | 2.6 s | 5.5 s | 5.5 s |
+| Longest wait during either | 32 ms | 28 ms | 101 ms |
+| Writing the 20,000 typical memories, for reference | 21 s | 102 s | 101 s |
+
+Offline copy: the 200 summaries of a load with their bodies and no resources are 0.4 MB for typical text and 2.2 MB for memories at their limits, under the 3 MiB the reporter keeps a copy to. With the index at its budget of 6,000,000 postings, 2,500 worst-case memories took a heap of 3.3 GB (5.7 M postings), 6.6 s to build, a per-prompt search of 48 ms median and 236 ms 95th, and a longest wait of 342 ms.
+
+**What the measurement changed.** Before it, the list of a first import was stored in one transaction and one request checked and hashed all 300 files without giving up the process, so another reporter's write waited 1.6 s on PostgreSQL and MariaDB and 1.65 s on SQLite, and a confirm of 1,000 mirrors held the gate for 0.8 s. Both are now batches (at most 10 files or 500,000 characters of an import list in a transaction, 100 mirrors in a transaction, with the checks first so that a refused entry still changes nothing), the loops that check files and make memories give the event loop a turn every 20 ms or at each memory, and a batch that fails removes the upload. The longest wait is now 155 ms on PostgreSQL and MariaDB and 39 ms on SQLite. No limit changed, and no table did.
+
+**Verdict.** Every step is inside the budgets of [13.12](13-12-memory-mode.md): a load answers in under 150 ms against 2 s, a per-prompt search in under 100 ms at the 95th percentile (236 ms at the index's budget) against 2 s, and no request waited more than about 190 ms for another's import, sync or index rebuild at the sizes above (single spikes of 352 ms on SQLite, in one push of a worst-case file, and 342 ms at the index's budget, were each seen once). Nothing is over a budget, so no limit changes. What is left for the maintainer to decide is the one already named above: the index at its budget takes 3.3 GB of heap, and a server with less memory than that needs the budget lowered. A search on SQLite holds the process while it runs (the database is in process), so on SQLite a request waits for another's search, up to 78 ms measured. A first import takes seconds on PostgreSQL and MariaDB (the 300 memories are 300 transactions, about 19 ms each) and does not block anything while it does.
 
 ## 13.9 Rules for the schema and the store
 

@@ -2,6 +2,7 @@
 // builds the store from it. Nothing here names a database or holds a statement: the rules (what a memory may hold, which states it moves between, what a sweep keeps and removes),
 // the order of rows and the paging are the same code on every adapter. Every change to a memory is one transaction that writes the change, its random id and the memory's change counter.
 import { referencesOf } from './brainReferences.js';
+import { chunksByWeight, slicer, turn } from './batches.js';
 import { pageIn } from './projectRows.js';
 import {
   BRAIN_LIMIT_RANGES, CONFLICT_KEEP_DAYS, SYNC_ENTRIES_MAX, SYNC_FOLDER_MAX, SYNC_HARNESS_MAX, SYNC_UPLOAD_KEEP_DAYS, TRASH_REASON_MAX, DECISION_REASON_MAX, DECISION_REASON_MIN, PROJECT_NOTICE_OWED_MAX, PROJECT_NOTICE_SHOWN_MS, REQUEST_REASON_MAX, brainLimitError, BrainError, DAY_MS, LOG_LOADED_MAX, LOG_QUERY_MAX, FLAG_REASON_MAX, MEMORY_ACTS, QUERY_KEEP_DAYS, byCodeUnit, QUERY_TEXT_MAX, REQUEST_KEEP_DAYS, VERSIONS_KEEP_RECENT, VERSION_KEEP_DAYS, actorRef, checkedContent, cleanText, contentHash, limitsOf, mayRead, randomId, trashEndsAt, uploadStub,
@@ -1358,13 +1359,17 @@ export function brainStoreOver(db: BrainDb): BrainStore {
       checkId(ownerId, 'A person');
       const f = checkedFolder(folder);
       if (!Array.isArray(entries) || entries.length > SYNC_ENTRIES_MAX) throw new BrainError('invalid', `A call names at most ${SYNC_ENTRIES_MAX} mirrors`);
-      await db.tx(async () => {
-        for (const e of entries) {
-          await ownMemoryRow(e.memoryId, ownerId);
-          await versionOfMemory(e.baseVersion, e.memoryId);
-          await db.upsertMirrorRow({ ...f, memory_id: e.memoryId, base_version: e.baseVersion, synced_at: now });
-        }
-      });
+      // Every entry is checked before any is written, so a refused one changes nothing. The writes are then batches of upserts, each its own transaction, so that other reporters' writes get the one-at-a-time
+      // gate between them (#1412): an upsert is idempotent, so a failure part way is a confirm the reporter sends again.
+      for (const e of entries) {
+        await ownMemoryRow(e.memoryId, ownerId);
+        await versionOfMemory(e.baseVersion, e.memoryId);
+      }
+      for (const part of chunks(entries, 100)) {
+        await db.tx(async () => {
+          for (const e of part) await db.upsertMirrorRow({ ...f, memory_id: e.memoryId, base_version: e.baseVersion, synced_at: now });
+        });
+      }
       return entries.length;
     },
 
@@ -1405,18 +1410,38 @@ export function brainStoreOver(db: BrainDb): BrainStore {
       if (input.kind !== 'import' && input.kind !== 'pause') throw new BrainError('invalid', 'An upload is an import or a pause');
       if (!Array.isArray(input.items) || input.items.length > SYNC_ENTRIES_MAX) throw new BrainError('invalid', `An upload holds at most ${SYNC_ENTRIES_MAX} files`);
       const l = await limitsFor(limits);
-      const items = input.items.map((i, pos) => {
+      // Checking and hashing the files is CPU work, so the loop gives the event loop a turn now and then.
+      const items = [];
+      const rest = slicer();
+      for (const [pos, i] of input.items.entries()) {
         const content = checkedContent(i.content, l, uploadStub(i.content));
-        return {
+        items.push({
           upload_id: '', pos, name: syncText('A file name', i.name, 300), memory_id: i.memoryId == null ? null : syncText('A memory id', i.memoryId, 64), hash: contentHash({ ...content, resources: content.resources.map((r, k) => ({ ...r, id: i.content.resources[k]!.id ?? '' })) }),
           scan: i.scan == null ? null : syncText('A scan result', i.scan, 120), approved: 0, content_json: JSON.stringify(content),
-        };
-      });
+        });
+        await rest();
+      }
       const id = randomId();
-      await db.tx(async () => {
-        await db.insertUploadRow({ ...f, id, person_id: input.personId, kind: input.kind, created_at: now });
-        for (const i of items) await db.insertUploadItemRow({ ...i, upload_id: id });
-      });
+      // A long upload is stored in batches of files, each its own transaction, so that other reporters' writes get the one-at-a-time gate between them (#1412). The upload row goes first, so a batch that fails
+      // removes the whole upload (its files go with it) and nothing half stored is left behind; a process that dies between batches leaves the files stored so far, which the 7-day sweep removes with the upload.
+      // The row goes in the same transaction as the first batch: a row with no files yet would be taken for an empty upload and removed by a purge's sweep (deleteEmptyUploads) running between the batches.
+      const parts = chunksByWeight(items, (i) => i.content_json.length);
+      if (parts.length === 0) parts.push([]);
+      let first = true;
+      try {
+        for (const part of parts) {
+          const makeRow = first;
+          first = false;
+          await db.tx(async () => {
+            if (makeRow) await db.insertUploadRow({ ...f, id, person_id: input.personId, kind: input.kind, created_at: now });
+            for (const i of part) await db.insertUploadItemRow({ ...i, upload_id: id });
+          });
+          await turn();
+        }
+      } catch (err) {
+        await db.deleteUploadRow(id).catch(() => undefined);
+        throw err;
+      }
       return { id, items: items.length };
     },
 

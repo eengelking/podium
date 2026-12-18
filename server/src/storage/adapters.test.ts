@@ -2,7 +2,7 @@
 // registered kinds in `index.ts`. A kind added there with a `testing` entry is run through all of it with no edit here, and none of
 // the adapters is the reference for another. Tests of one adapter's own internals stay in its folder.
 import { afterAll, describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { contractAdapterFor, openStorage, registerStorageKind, testedStorageKinds } from './index.js';
@@ -340,5 +340,34 @@ describe('a third adapter', () => {
       remove();
     }
     expect(testedStorageKinds()).not.toContain('stub');
+  });
+});
+
+// A test that opens every registered adapter must first ask which of them its run configures (#1412). Each CI job starts only its own database server and says so in
+// PODIUM_TEST_ONLY, while `npm run test:db` and `npm run test:all` start all of them at once, so a test that loops over every kind passes there and fails in each CI job. This reads the
+// test files vitest runs (the include list of server/vitest.config.ts) and names a file that opens adapters from `testedStorageKinds()` without `.available()`.
+describe('the tests that open every registered adapter', () => {
+  const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+  const DIRS = ['server/src', 'scripts', 'plugin/core', 'plugin/opencode', 'plugin/claudecode/hooks'];
+  /** The test files under `dir`, as paths from the repo root. */
+  const testFiles = (dir: string): string[] =>
+    readdirSync(path.join(root, dir), { withFileTypes: true }).flatMap((e) => {
+      const rel = `${dir}/${e.name}`;
+      if (e.isDirectory()) return e.name === 'node_modules' ? [] : testFiles(rel);
+      return e.name.endsWith('.test.ts') ? [rel] : [];
+    });
+
+  /** Why a test file takes the kinds from `testedStorageKinds()`, opens one, and never asks whether its server is configured; null when it does not. */
+  const unguarded = (text: string): boolean => /\btestedStorageKinds\(/.test(text) && /\.open\(\)/.test(text) && !/\.available\(\)/.test(text);
+
+  it('ask each adapter whether its server is configured, so that a CI job that starts one server does not fail on the others', () => {
+    const bad = DIRS.flatMap(testFiles).filter((f) => unguarded(readFileSync(path.join(root, f), 'utf8')));
+    expect(bad, `${bad.join(', ')}: take the adapters from the ones whose server this run configures (a.available() and onlyKinds(process.env), as adapters.test.ts does). A CI job configures only its own server (ci.yml PODIUM_TEST_ONLY)`).toEqual([]);
+  });
+
+  it('recognises a test that loops over every kind and opens each, and one that filters by available()', () => {
+    expect(unguarded('for (const k of testedStorageKinds()) { const a = await contractAdapterFor(k); await a.open(); }')).toBe(true);
+    expect(unguarded('const run = all.filter((a) => a.available()); testedStorageKinds(); a.open()')).toBe(false);
+    expect(unguarded("const a = await contractAdapterFor('sqlite'); await a.open();")).toBe(false);
   });
 });
