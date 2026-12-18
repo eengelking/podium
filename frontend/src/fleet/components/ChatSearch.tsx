@@ -18,7 +18,7 @@ import {
   mergedPage,
   nextCall,
   pickedOf,
-  reasonOf,
+  codeOf,
   refsOf,
   sourcesOf,
   withPage,
@@ -365,7 +365,7 @@ export function ChatSearchPane(p: SearchPaneProps) {
         cache.current = { key: readKey, reads };
         const list = sources.map((s) => reads.get(s.key) ?? freshRead());
         const failed = sources.flatMap((s, i) => (list[i]!.error !== null ? [{ source: s, err: list[i]!.error }] : []));
-        const codes = failed.map((f) => reasonOf(f.err));
+        const codes = failed.map((f) => codeOf(f.err));
         const refused = codes.some((c) => c === "needs-person" || c === "needs-named-admin") ? "secret" : codes.includes("confirm") ? "confirm" : null;
         const merged = mergedPage(list, at * size, size);
         const all = list.every((r) => r.error === null && complete(r, Number.MAX_SAFE_INTEGER));
@@ -398,7 +398,7 @@ export function ChatSearchPane(p: SearchPaneProps) {
     const ping = () => {
       if (document.visibilityState === "hidden") return;
       api.searchReading(ids).catch((err: unknown) => {
-        if (reasonOf(err) === "confirm") {
+        if (codeOf(err) === "confirm") {
           setConfirmed("");
           setLapsed(true);
         }
@@ -597,7 +597,7 @@ export function ChatSearchPane(p: SearchPaneProps) {
       </div>,
     );
   const realFailures = (found?.failed ?? []).filter((f) => {
-    const c = reasonOf(f.err);
+    const c = codeOf(f.err);
     return c !== "needs-person" && c !== "needs-named-admin" && c !== "confirm";
   });
   if (!secret && realFailures.length > 0 && found)

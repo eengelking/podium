@@ -342,8 +342,8 @@ export function kindOf(thread: string): string {
   return "Conversation";
 }
 
-/** The refusal code a route answered with, from its body's `reason`. */
-export function reasonOf(err: unknown): string | null {
+/** The refusal code a route answered with, from its body's `code`. */
+export function codeOf(err: unknown): string | null {
   const body = (err as { body?: Record<string, unknown> } | null)?.body;
-  return body && typeof body.reason === "string" ? body.reason : null;
+  return body && typeof body.code === "string" ? body.code : null;
 }

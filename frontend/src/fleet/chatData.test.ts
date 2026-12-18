@@ -623,10 +623,10 @@ describe("the calls that edit and delete a message of one's own (#1269)", () => 
   });
 
   it("throws a refusal with its status, its words and its reason, for the page to show", async () => {
-    stub(409, { ok: false, error: "Podium has already sent this message to Tester, so it can no longer be changed.", reason: "locked" });
+    stub(409, { ok: false, error: "Podium has already sent this message to Tester, so it can no longer be changed.", code: "locked" });
     const err = await chatApi.editChannelMessage("group", "m1", "x").catch((e: unknown) => e);
     expect(err).toBeInstanceOf(RespondError);
-    expect(err).toMatchObject({ status: 409, message: "Podium has already sent this message to Tester, so it can no longer be changed.", body: { reason: "locked" } });
+    expect(err).toMatchObject({ status: 409, message: "Podium has already sent this message to Tester, so it can no longer be changed.", body: { code: "locked" } });
     stub(422, { ok: false, error: "To change who is mentioned, delete this message and send a new one." });
     await expect(chatApi.editDmMessage("a", "b", "m1", "x")).rejects.toMatchObject({ status: 422, message: "To change who is mentioned, delete this message and send a new one." });
   });

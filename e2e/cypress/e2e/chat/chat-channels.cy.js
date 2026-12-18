@@ -100,11 +100,11 @@ describe('chat: public channels', () => {
     cy.signIn('Ed');
     create(CH, '', null).then((r) => {
       expect(r.status).to.eq(409);
-      expect(r.body.reason).to.eq('name-taken');
+      expect(r.body.code).to.eq('name-taken');
     });
     create('via-api-a', '', { kind: 'issue', ref: '12' }).then((r) => {
       expect(r.status).to.eq(409);
-      expect(r.body.reason).to.eq('link-taken');
+      expect(r.body.code).to.eq('link-taken');
     });
     create('via-api-b', '', { kind: 'issue', ref: '#12' }).its('status').should('eq', 409);
     create('Not Valid', '', null).its('status').should('eq', 422);
@@ -386,7 +386,7 @@ describe('chat: the 50 channels a server keeps', () => {
     Cypress._.times(50, (i) => create(`fill-${i + 1}`, '', null).its('status').should('eq', 201));
     create('one-too-many', '', null).then((r) => {
       expect(r.status).to.eq(409);
-      expect(r.body.reason).to.eq('limit-reached');
+      expect(r.body.code).to.eq('limit-reached');
       expect(r.body.error).to.contain('This server has 50 channels besides General, the most it keeps.');
     });
     cy.openConsole('#/chat');

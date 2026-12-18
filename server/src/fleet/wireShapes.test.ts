@@ -253,7 +253,7 @@ describe('the browser\'s conversation routes (#1296)', () => {
     const gone = await w.edB.delete(`${CH}/conversations/${id}/messages/${mid}`).set(H);
     expect([gone.status, shape(gone.body)]).toEqual([200, { ok: B, message: message({ editedAt: N, deletedAt: N }) }]);
     const again = await w.edB.delete(`${CH}/conversations/${id}/messages/${mid}`).set(H);
-    expect([again.status, shape(again.body)]).toEqual([409, { ok: B, error: S, reason: S }]);
+    expect([again.status, shape(again.body)]).toEqual([409, { ok: B, error: S, code: S }]);
   });
 });
 

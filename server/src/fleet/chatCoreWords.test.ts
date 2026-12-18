@@ -30,9 +30,9 @@ describe('changeRefusal', () => {
     };
     expect(await changeRefusal('not-found', words, locked)).toEqual({ ok: false, status: 404, error: 'gone' });
     expect(await changeRefusal('not-yours', words, locked)).toEqual({ ok: false, status: 403, error: 'not yours' });
-    expect(await changeRefusal('deleted', words, locked)).toEqual({ ok: false, status: 409, error: 'deleted already', reason: 'deleted' });
+    expect(await changeRefusal('deleted', words, locked)).toEqual({ ok: false, status: 409, error: 'deleted already', code: 'message-deleted' });
     expect(asked).toBe(0);
-    expect(await changeRefusal('locked', words, locked)).toEqual({ ok: false, status: 409, error: 'sent', reason: 'locked' });
+    expect(await changeRefusal('locked', words, locked)).toEqual({ ok: false, status: 409, error: 'sent', code: 'locked' });
     expect(asked).toBe(1);
   });
 });

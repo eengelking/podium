@@ -750,7 +750,7 @@ describe("the delete confirmation", () => {
 
   it("shows a refusal inside the dialog and keeps it open", async () => {
     const { chat } = await ask();
-    chat.fake.deleteChannelMessage.mockRejectedValueOnce(new RespondError(409, { ok: false, reason: "locked", error: LOCKED }));
+    chat.fake.deleteChannelMessage.mockRejectedValueOnce(new RespondError(409, { ok: false, code: "locked", error: LOCKED }));
     fireEvent.click(screen.getByRole("button", { name: "Delete message" }));
     await flush();
     expect(within(screen.getByRole("alertdialog")).getByRole("alert")).toHaveTextContent(LOCKED);

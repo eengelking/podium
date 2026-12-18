@@ -16,7 +16,7 @@ import {
   mergedPage,
   nextCall,
   pickedOf,
-  reasonOf,
+  codeOf,
   refsOf,
   sourcesOf,
   withPage,
@@ -196,8 +196,8 @@ describe("what a result shows", () => {
 
   it("names the kind of each conversation, and reads a refusal's code", () => {
     expect(["public", "public:x", "gch:3", "group:1", "convo:c1", "dm:a|b", "?"].map(kindOf)).toEqual(["Public channel", "Public channel", "Group channel", "My group", "Conversation", "Direct message", "Conversation"]);
-    expect(reasonOf({ body: { reason: "confirm" } })).toBe("confirm");
-    expect(reasonOf(new Error("x"))).toBeNull();
-    expect(reasonOf(null)).toBeNull();
+    expect(codeOf({ body: { code: "confirm" } })).toBe("confirm");
+    expect(codeOf(new Error("x"))).toBeNull();
+    expect(codeOf(null)).toBeNull();
   });
 });

@@ -192,7 +192,7 @@ The `code` of a refusal, with its status:
 | `not-pinned` | 404 | Unpinning a message that is not pinned in that conversation (#1036) |
 | `not-reading` | 409 | An Admin who is not one of a conversation's people unpinning, or reading the pins, outside a live read of it (#1036) |
 | `pinned` | 409 | Deleting a pinned message: it is unpinned first (#1036) |
-| `deleted` | 409 | Pinning a message that was deleted (#1036) |
+| `message-deleted` | 409 | Editing, deleting or pinning a message that was deleted (#1036, #1612) |
 | `bad-id` | 400 | Acknowledging a pin notice with an id that is not a whole number (#1036) |
 | `last-name` | 409 | Removing or moving the only repository name of a project |
 | `holds-memories` | 409 | Deleting a project that holds memories, counting Recently deleted |
