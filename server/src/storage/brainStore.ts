@@ -1022,6 +1022,15 @@ export function brainStoreOver(db: BrainDb): BrainStore {
       return row ? viewOf(row) : undefined;
     },
 
+    async memoryLabel(id, versionId) {
+      const row = await db.memoryRow(id);
+      if (!row) return { name: '', versionAt: null };
+      const current = row.version_id ? await db.versionRow(row.version_id) : undefined;
+      const asked = row.version_id === null || versionId === row.version_id ? current : await db.versionRow(versionId);
+      // A tombstone has no version to date, and a version of another memory is not this one's.
+      return { name: current?.name ?? '', versionAt: current && asked && asked.memory_id === id ? Number(asked.t) : null };
+    },
+
     async listMemories(f: MemoryFilter, page?: Partial<PageIn>): Promise<Paged<MemoryRow>> {
       const { page: n, pageSize } = pageIn(page ?? {});
       const filter: DbFilter = { states: f.states && f.states.length > 0 ? f.states : [...LIVE] };

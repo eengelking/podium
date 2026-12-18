@@ -1667,6 +1667,8 @@ export interface BrainStore {
   saveMemory(id: string, input: SaveMemory, now: number, limits?: Partial<BrainLimits>): Promise<{ memory: MemoryView; changed: boolean }>;
   /** A memory with its current version: a trashed one with its text, a tombstone with none. */
   memoryView(id: string): Promise<MemoryView | undefined>;
+  /** For a list that names a memory (#1667): the name of its current version and the time of the version asked for, and nothing else of either. Empty and null for a tombstone or a memory that is not there; the time is null for a version the memory does not have. */
+  memoryLabel(id: string, versionId: string): Promise<{ name: string; versionAt: number | null }>;
   /** The memories of a person or a project by when each last changed, newest first, without their text. Every state but `deleted` unless `states` says. */
   listMemories(filter: MemoryFilter, page?: Partial<PageIn>): Promise<Paged<MemoryRow>>;
   /**

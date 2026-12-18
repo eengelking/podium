@@ -88,10 +88,13 @@ export interface BrainOffersApi {
    * the person is). The row's `content` is returned as it was before, so the caller has the text to make the copy from.
    */
   decide(id: string, outcome: 'accepted' | 'declined', now: number): Promise<Offer>;
-  /** The sender takes an offer back: its row is removed, whatever its state. False for an offer that is not this sender's or is not there. */
-  withdraw(id: string, senderId: number): Promise<boolean>;
-  /** Voids this person's open offers in a project that is not one of `projectIds` (they stopped being a member), removing their text. Resolves with how many. */
-  voidOutside(recipientId: number, projectIds: number[], now: number): Promise<number>;
+  /**
+   * The sender takes an offer back while it waits (`open` or `blocked`): its row is removed. The check of the state and the removal are one step, so an answer that lands at the same moment either wins (the row stays, and this
+   * resolves `closed`) or loses (the row goes and the answer is refused). `none` for an offer that is not this sender's or is not there.
+   */
+  withdraw(id: string, senderId: number): Promise<'withdrawn' | 'closed' | 'none'>;
+  /** Voids this person's open offers in a project that is not one of `projectIds` (they stopped being a member), removing their text. Resolves with the ids it voided, in the order of their making, so the caller can take back the notice of each. */
+  voidOutside(recipientId: number, projectIds: number[], now: number): Promise<string[]>;
   /** Blocks a sender for this person, and declines the offers of that sender that wait for them. Blocking again changes nothing. Resolves with how many offers it declined. */
   block(personId: number, blockedId: number, blockedName: string, now: number): Promise<number>;
   /** Unblocks. False when the sender was not blocked. */

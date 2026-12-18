@@ -11,6 +11,7 @@ import { IconInfo, IconWarn, IconX } from "./components/Icons";
 import { Modal } from "./components/Modal";
 import { codeOf, daysLeft, hashOf, plural, refusalOf, useLive } from "./memoriesView";
 import { whenOf } from "./recordLines";
+import { dayWords } from "./requestParts";
 import type { OfferDetail, OfferSummary, OffersApi, SentOffer } from "./respondApi";
 
 /** The people the Offer dialog lists before the search box appears (a long project's members are searched, as the mockup's note says). */
@@ -369,10 +370,10 @@ function SentOffers({ api, data, now, onPage, onSize, onDone }: { api: OffersApi
         <div className="tw2">
           <table className="ptab mm-list mm-fixed" aria-label="Offers you sent" data-testid="sent-list">
             <colgroup>
-              <col className="mm-w130" />
+              <col />
               <col className="mm-w110" />
               <col className="mm-w130" />
-              <col />
+              <col className="mm-w190" />
               <col className="mm-w130" />
             </colgroup>
             <thead>
@@ -390,9 +391,12 @@ function SentOffers({ api, data, now, onPage, onSize, onDone }: { api: OffersApi
               {data.rows.map((s) => (
                 <tr key={s.id} data-testid="sent-row">
                   <td className="name">
-                    <a className="mm-open" href={hashOf({ view: "memory", id: s.memoryId })}>
-                      A memory in {s.project}
-                    </a>
+                    <div className="mm-cell">
+                      <a className={s.memoryName === "" ? "mm-open" : "mm-open mono"} href={hashOf({ view: "memory", id: s.memoryId })}>
+                        {s.memoryName === "" ? `A memory in ${s.project}` : s.memoryName}
+                      </a>
+                      {s.versionAt !== null && <span className="mm-desc">The version of {dayWords(s.versionAt)}</span>}
+                    </div>
                   </td>
                   <td className="mm-c" data-l="To">
                     {s.to.name}

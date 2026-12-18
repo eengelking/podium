@@ -1107,6 +1107,10 @@ export type ReviewApi = typeof reviewApi;
 export interface SentOffer {
   id: string;
   memoryId: string;
+  /** The name of the sender's own memory; empty once it is purged. */
+  memoryName: string;
+  /** When the version that was offered was made, and null once the memory is purged. */
+  versionAt: number | null;
   projectId: number;
   project: string;
   to: { id: number; name: string };
