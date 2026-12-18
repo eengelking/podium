@@ -240,7 +240,7 @@ function fakeChat(w: Fake = world()) {
   /** One page of a thread as the server answers it. A root nothing holds is the server's 404. */
   const threadPage = (id: string, before: string | null | undefined) => {
     const t = w.threads?.[id];
-    if (!t) throw new RespondError(404, { ok: false, error: "There is no such message to start a thread on in this place.", reason: "thread-not-found" });
+    if (!t) throw new RespondError(404, { ok: false, error: "There is no such message to start a thread on in this place.", code: "thread-not-found" });
     if (t.error) throw t.error;
     return { ok: true as const, root: structuredClone(t.root), messages: structuredClone(before ? (t.earlier ?? []) : t.replies), older: before ? null : (t.older ?? null), total: t.total ?? t.replies.length + (t.earlier?.length ?? 0) };
   };
@@ -3328,7 +3328,7 @@ describe("the New channel form", () => {
   for (const [what, status, reason, words, focus] of refused) {
     it(`shows the server's own words for ${what}, keeps the form and the draft, and focuses the field`, async () => {
       const { chat } = await openForm();
-      chat.api.createChannel.mockRejectedValueOnce(new RespondError(status, { ok: false, error: words, reason }));
+      chat.api.createChannel.mockRejectedValueOnce(new RespondError(status, { ok: false, error: words, code: reason }));
       fireEvent.change(field("Name"), { target: { value: "issue-1035" } });
       fireEvent.change(field("About (optional)"), { target: { value: "issue" } });
       fireEvent.change(field("Which one"), { target: { value: "#1035" } });
@@ -3711,7 +3711,7 @@ describe("a refusal that is not about a field (#1035)", () => {
 
   it("in edit mode puts an invalid description on the description, and a network failure in the banner", async () => {
     const chat = fakeChat(chanWorld());
-    chat.api.describeChannel.mockRejectedValueOnce(new RespondError(422, { ok: false, error: "The description is too long.", reason: "invalid" }));
+    chat.api.describeChannel.mockRejectedValueOnce(new RespondError(422, { ok: false, error: "The description is too long.", code: "invalid" }));
     page({ chat });
     await flush();
     fireEvent.click(screen.getByRole("button", { name: "Actions for mine-chan" }));
@@ -3731,7 +3731,7 @@ describe("a refusal that is not about a field (#1035)", () => {
 
   it("an unknown reason in create mode is a banner too, and a reserved name still marks the name", async () => {
     const chat = fakeChat(chanWorld());
-    chat.api.createChannel.mockRejectedValueOnce(new RespondError(409, { ok: false, error: "Something else.", reason: "mystery" }));
+    chat.api.createChannel.mockRejectedValueOnce(new RespondError(409, { ok: false, error: "Something else.", code: "mystery" }));
     page({ chat });
     await flush();
     fireEvent.click(screen.getByRole("button", { name: "New channel" }));
@@ -3741,7 +3741,7 @@ describe("a refusal that is not about a field (#1035)", () => {
     await flush();
     expect(dlg().getByRole("alert")).toHaveFocus();
     expect(anyInvalid()).toBe(0);
-    chat.api.createChannel.mockRejectedValueOnce(new RespondError(422, { ok: false, error: "general is built in.", reason: "reserved" }));
+    chat.api.createChannel.mockRejectedValueOnce(new RespondError(422, { ok: false, error: "general is built in.", code: "reserved" }));
     fireEvent.click(dlg().getByRole("button", { name: "Create channel" }));
     await flush();
     expect(dlg().getByLabelText("Name")).toHaveAttribute("aria-invalid", "true");
@@ -6081,7 +6081,7 @@ describe("an Admin reads a group channel they are not in, and its members are to
     fireEvent.click(screen.getByTestId("chat-group-confirm-read"));
     await flush();
     expect(screen.getByTestId("chat-group-admin-reading")).toBeInTheDocument();
-    chat.api.readingGroupChannel.mockRejectedValueOnce(new RespondError(409, { ok: false, error: "This read is not open any more.", reason: "confirm" }));
+    chat.api.readingGroupChannel.mockRejectedValueOnce(new RespondError(409, { ok: false, error: "This read is not open any more.", code: "confirm" }));
     const reads = chat.api.readGroupChannel.mock.calls.length;
     await act(async () => {
       vi.advanceTimersByTime(15_000);
@@ -6720,7 +6720,7 @@ describe("threads in Chat (#1608, mockup/podium-align-chat.html sections 2 and 4
     await flush();
     fireEvent.click(within(msgs()[0]!).getByTestId("chat-reply-count"));
     await flush();
-    chat.api.post.mockRejectedValueOnce(new RespondError(404, { ok: false, error: "There is no such message to start a thread on in this place.", reason: "thread-not-found" }));
+    chat.api.post.mockRejectedValueOnce(new RespondError(404, { ok: false, error: "There is no such message to start a thread on in this place.", code: "thread-not-found" }));
     const reply = within(panel()).getByRole("textbox", { name: "Reply in thread" }) as HTMLTextAreaElement;
     fireEvent.change(reply, { target: { value: "Too late" } });
     fireEvent.keyDown(reply, { key: "Enter" });

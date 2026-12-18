@@ -154,7 +154,7 @@ describe('pins in a group channel (#1036)', () => {
     for (const res of [await pin(w.b.mia, w.gc, id), await unpin(w.b.mia, w.gc, id), await pins(w.b.mia, w.gc), await strip(w.b.mia, w.gc)]) expect(res.status).toBe(404);
     const secret = await pin(w.b.secret, w.gc, id);
     expect(secret.status).toBe(403);
-    expect(secret.body.reason).toBe('needs-person');
+    expect(secret.body.code).toBe('needs-person');
     expect((await unpin(w.b.secret, w.gc, id)).status).toBe(403);
     // An archived channel is answered no such conversation, for its members too.
     await w.people.deleteGroup(w.crew.id, w.now());
@@ -166,13 +166,13 @@ describe('pins in a group channel (#1036)', () => {
     const elsewhere = await say(w.b.ed, w.general, 'a line in General');
     const out = await pin(w.b.ed, w.gc, elsewhere);
     expect(out.status).toBe(404);
-    expect(out.body).toMatchObject({ ok: false, reason: 'not-found' });
+    expect(out.body).toMatchObject({ ok: false, code: 'not-found' });
     expect((await pin(w.b.ed, w.gc, 'x'.repeat(65))).status).toBe(404);
     const gone = await say(w.b.ed, w.gc, 'soon gone');
     expect((await w.b.ed.delete(`${w.gc}/messages/${gone}`).set(H)).status).toBe(200);
     const dead = await pin(w.b.alex, w.gc, gone);
     expect(dead.status).toBe(409);
-    expect(dead.body.reason).toBe('deleted');
+    expect(dead.body.code).toBe('message-deleted');
     expect(await w.fleet.chat.core.store.pins.get(elsewhere)).toBeNull();
   });
 
@@ -182,12 +182,12 @@ describe('pins in a group channel (#1036)', () => {
     expect((await pin(w.b.sam, w.gc, id)).status).toBe(201);
     const theirs = await unpin(w.b.alex, w.gc, id);
     expect(theirs.status).toBe(403);
-    expect(theirs.body.reason).toBe('not-yours');
+    expect(theirs.body.code).toBe('not-yours');
     const out = await unpin(w.b.sam, w.gc, id);
     expect(out.status).toBe(200);
     expect(out.body).toMatchObject({ ok: true, notice: expect.any(Number), told: 0 });
     expect((await gcItem(w.b.ed, w, id)).pinned).toBeNull();
-    expect((await unpin(w.b.sam, w.gc, id)).body.reason).toBe('not-pinned');
+    expect((await unpin(w.b.sam, w.gc, id)).body.code).toBe('not-pinned');
     for (const b of [w.b.ed, w.b.alex]) {
       expect(await notices(b)).toEqual([expect.objectContaining({ messageId: id, byName: 'Sam', byAdmin: false, yours: false, severity: 'info', text: 'Sam unpinned a message in the group channel crew.' })]);
     }
@@ -209,7 +209,7 @@ describe('pins in a group channel (#1036)', () => {
     for (const b of [w.b.mia, w.b.sam]) {
       const res = await ack(b, owed!.id);
       expect(res.status).toBe(404);
-      expect(res.body).toMatchObject({ ok: false, reason: 'not-found', error: 'There is no such notice.' });
+      expect(res.body).toMatchObject({ ok: false, code: 'not-found', error: 'There is no such notice.' });
       expect(await ack(b, owed!.id + 1000)).toMatchObject({ status: 404 });
     }
     // Ed, who is owed it, closes it; Alex still has it.
@@ -225,10 +225,10 @@ describe('pins in a group channel (#1036)', () => {
     // Outside a live read the Admin reads nothing and pins nothing.
     for (const res of [await pins(w.b.root, w.gc), await strip(w.b.root, w.gc)]) {
       expect(res.status).toBe(409);
-      expect(res.body.reason).toBe('not-reading');
+      expect(res.body.code).toBe('not-reading');
       expect(JSON.stringify(res.body)).not.toContain(PRIVATE);
     }
-    expect((await pin(w.b.root, w.gc, id)).body.reason).toBe('not-a-member');
+    expect((await pin(w.b.root, w.gc, id)).body.code).toBe('not-a-member');
     expect(await noticeTexts(w.sessions.ed())).toEqual([]);
     // The read that the warning begins tells the members; the Pinned list read inside it is noted again, so the read stays live and on record.
     expect((await w.b.root.post(`${w.gc}/read`).set(H).send({ confirm: true })).status).toBe(200);
@@ -244,7 +244,7 @@ describe('pins in a group channel (#1036)', () => {
     const told = await noticeTexts(w.sessions.ed());
     expect(told.some((t) => t.includes('Root'))).toBe(true);
     expect(told.join(' ')).not.toContain(PRIVATE);
-    expect((await pin(w.b.root, w.gc, id)).body.reason).toBe('not-a-member');
+    expect((await pin(w.b.root, w.gc, id)).body.code).toBe('not-a-member');
   });
 
   it('lets an Admin remove a pin only inside a live read, tells the pinner as a warning naming the Admin in the console and in the reporter reply, tells the others, and logs it with no text', async () => {
@@ -253,7 +253,7 @@ describe('pins in a group channel (#1036)', () => {
     expect((await pin(w.b.ed, w.gc, id)).status).toBe(201);
     const early = await unpin(w.b.root, w.gc, id);
     expect(early.status).toBe(409);
-    expect(early.body.reason).toBe('not-reading');
+    expect(early.body.code).toBe('not-reading');
     expect(await w.fleet.chat.core.store.pins.get(id)).not.toBeNull();
     expect((await w.b.root.post(`${w.gc}/read`).set(H).send({ confirm: true })).status).toBe(200);
     await w.sessions.ed(); // The read's own notice is shown and seen first, so what follows is the pin's.
@@ -294,7 +294,7 @@ describe('pins in a group channel (#1036)', () => {
     };
     const out = await unpin(w.b.root, w.gc, id);
     expect(out.status).toBe(404);
-    expect(out.body.reason).toBe('not-pinned');
+    expect(out.body.code).toBe('not-pinned');
     // Ed is told of no removal by Root, neither in the console nor in the reporter.
     expect(await notices(w.b.ed)).toEqual([]);
     expect((await noticeTexts(w.sessions.ed())).filter((t) => t.includes('pin'))).toEqual([]);
@@ -334,7 +334,7 @@ describe('pins in General and the public channels (#1036)', () => {
     expect((await pin(w.b.alex, w.general, id)).status).toBe(201);
     const del = await w.b.ed.delete(`${w.general}/messages/${id}`).set(H);
     expect(del.status).toBe(409);
-    expect(del.body).toMatchObject({ ok: false, reason: 'pinned', error: PINNED_WORDS });
+    expect(del.body).toMatchObject({ ok: false, code: 'pinned', error: PINNED_WORDS });
     const edit = await w.b.ed.patch(`${w.general}/messages/${id}`).set(H).send({ text: 'keep this, edited' });
     expect(edit.status).toBe(200);
     expect(edit.body.message).toMatchObject({ text: 'keep this, edited', canChange: true, pinned: { byName: 'Alex' } });
@@ -355,7 +355,7 @@ describe('pins in General and the public channels (#1036)', () => {
     expect((await pin(w.b.sam, base, id)).status).toBe(201);
     const del = await w.b.ed.delete(`${base}/messages/${id}`).set(H);
     expect(del.status).toBe(409);
-    expect(del.body).toMatchObject({ reason: 'pinned', error: PINNED_WORDS });
+    expect(del.body).toMatchObject({ code: 'pinned', error: PINNED_WORDS });
     // The copy Alex is asked about is still there and still waiting: a refused delete withdrew nothing.
     const copy = await w.fleet.peers.messages.message(copyId!);
     expect(copy).toMatchObject({ deletedAt: null });
@@ -421,10 +421,10 @@ describe('pins in My group, a conversation and a Direct Message (#1036)', () => 
     for (const b of [w.b.mia, w.b.root]) expect((await pin(b, base, id)).status).toBe(404);
     expect((await pins(w.b.root, base)).status).toBe(404);
     // Nor are they told what its pin holds (#1647).
-    for (const b of [w.b.mia, w.b.root]) expect((await b.get(`${CH}/pins/${id}/memory`)).body).toMatchObject({ ok: false, reason: 'not-pinned' });
+    for (const b of [w.b.mia, w.b.root]) expect((await b.get(`${CH}/pins/${id}/memory`)).body).toMatchObject({ ok: false, code: 'not-pinned' });
     const del = await w.b.ed.delete(`${base}/messages/${id}`).set(H);
     expect(del.status).toBe(409);
-    expect(del.body.reason).toBe('pinned');
+    expect(del.body.code).toBe('pinned');
     expect((await w.b.ed.patch(`${base}/messages/${id}`).set(H).send({ text: 'changed' })).body.message.pinned).toMatchObject({ byName: 'Alex' });
     expect((await pins(w.b.ed, base)).body.items[0].message.text).toBe('changed');
     expect((await unpin(w.b.alex, base, id)).status).toBe(200);
@@ -442,14 +442,14 @@ describe('pins in My group, a conversation and a Direct Message (#1036)', () => 
     expect((await w.b.ed.get(`${base}/messages`)).body.messages[0].pinned).toMatchObject({ byName: 'Ed' });
     const del = await w.b.ed.delete(`${base}/messages/${id}`).set(H);
     expect(del.status).toBe(409);
-    expect(del.body).toMatchObject({ reason: 'pinned', error: PINNED_WORDS });
+    expect(del.body).toMatchObject({ code: 'pinned', error: PINNED_WORDS });
     expect((await pins(w.b.ed, base)).body.items).toEqual([expect.objectContaining({ messageId: id, message: expect.objectContaining({ text: PRIVATE }) })]);
     // A message of another conversation is not found here.
     const general = await say(w.b.ed, w.general, 'not a direct message');
     expect((await pin(w.b.ed, base, general)).status).toBe(404);
     expect((await pin(w.b.mia, base, id)).status).toBe(404);
     // An Admin who is not reading the Direct Message is not told what its pin holds (#1647).
-    expect((await w.b.root.get(`${CH}/pins/${id}/memory`)).body).toMatchObject({ ok: false, reason: 'not-pinned' });
+    expect((await w.b.root.get(`${CH}/pins/${id}/memory`)).body).toMatchObject({ ok: false, code: 'not-pinned' });
     const out = await unpin(w.b.ed, base, id);
     expect(out.status).toBe(200);
     expect(out.body.notice).toBeNull();
@@ -518,10 +518,10 @@ describe('a pin makes a memory (#1515)', () => {
     const open = (await w.b.ed.get(`${BRAIN}/memories/${m.id}`)).body.memory;
     expect((await w.b.ed.put(`${BRAIN}/memories/${m.id}`).set(H).send({ version: open.version, body: 'Use tabs in the shop repo, width 4.' })).status).toBe(200);
     expect((await w.b.ed.get(`${CH}/pins/${id}/memory`)).body).toMatchObject({ related: true, counts: { versions: 2 } });
-    expect((await unpin(w.b.ed, group, id)).body).toMatchObject({ reason: 'choose-memory' });
+    expect((await unpin(w.b.ed, group, id)).body).toMatchObject({ code: 'choose-memory' });
     expect((await w.fleet.chat.pins.records.get(id))).not.toBeNull();
-    expect((await unpin(w.b.ed, group, id, { memory: 'ask' })).body).toMatchObject({ reason: 'bad-choice' });
-    expect((await unpin(w.b.ed, group, id, { memory: 'nonsense' })).body).toMatchObject({ reason: 'bad-choice' });
+    expect((await unpin(w.b.ed, group, id, { memory: 'ask' })).body).toMatchObject({ code: 'bad-choice' });
+    expect((await unpin(w.b.ed, group, id, { memory: 'nonsense' })).body).toMatchObject({ code: 'bad-choice' });
     expect((await unpin(w.b.ed, group, id, { memory: 'keep' })).body).toMatchObject({ ok: true, memory: 'kept' });
     expect((await w.b.ed.get(`${BRAIN}/memories/${m.id}`)).body.memory).toMatchObject({ state: 'active', heldByPin: false, source: { messageId: id } });
   });
@@ -531,9 +531,9 @@ describe('a pin makes a memory (#1515)', () => {
     const ed: ChatViewer = { name: 'Ed', actor: 'Ed', admin: false, personId: w.ed.person.id };
     const place = { kind: 'own', thread: `group:${w.ed.person.id}` } as unknown as PinPlace<unknown>;
     const out = await w.fleet.chat.pins.memoryService!.made(ed, place, 'm-1', { deleted: false, text: `the key is ${KEY}`, authorSession: null, threadOf: null }, {});
-    expect(out).toMatchObject({ ok: false, status: 422, reason: 'secret-found' });
+    expect(out).toMatchObject({ ok: false, status: 422, code: 'secret-found' });
     expect(JSON.stringify(out)).not.toContain(KEY);
-    expect(await w.fleet.chat.pins.memoryService!.made(ed, place, 'm-2', { deleted: false, text: '  \n ', authorSession: null, threadOf: null }, {})).toMatchObject({ reason: 'empty' });
+    expect(await w.fleet.chat.pins.memoryService!.made(ed, place, 'm-2', { deleted: false, text: '  \n ', authorSession: null, threadOf: null }, {})).toMatchObject({ code: 'empty' });
     expect(await memories(w.b.ed)).toEqual([]);
   });
 
@@ -541,11 +541,11 @@ describe('a pin makes a memory (#1515)', () => {
     const w = await world();
     const shop = await shopOf(w);
     const id = await say(w.b.ed, w.general, 'The shop deploys from main.');
-    expect((await pin(w.b.ed, w.general, id, {})).body).toMatchObject({ reason: 'choose-project' });
-    expect((await pin(w.b.ed, w.general, id, { memory: 'shop' })).body).toMatchObject({ reason: 'choose-project' });
+    expect((await pin(w.b.ed, w.general, id, {})).body).toMatchObject({ code: 'choose-project' });
+    expect((await pin(w.b.ed, w.general, id, { memory: 'shop' })).body).toMatchObject({ code: 'choose-project' });
     // A project the brain refuses (here, none by that id) is the brain's refusal, and nothing is pinned.
     const none = await pin(w.b.ed, w.general, id, { memory: 9999 });
-    expect(none.body).toMatchObject({ ok: false, reason: expect.any(String) });
+    expect(none.body).toMatchObject({ ok: false, code: expect.any(String) });
     expect(none.status).toBeGreaterThanOrEqual(400);
     expect(await w.fleet.chat.pins.records.get(id)).toBeNull();
     expect((await w.b.secret.get(`${CH}/pins/${id}/memory`)).status).toBe(403);
@@ -562,7 +562,7 @@ describe('a pin makes a memory (#1515)', () => {
     expect((await strip(w.b.ed, w.general)).body.items[0]).toMatchObject({ memory: 'memory', project: 'shop' });
     expect((await w.b.ed.get(`${CH}/pins/${id}/memory`)).body).toMatchObject({ holds: 'project', project: 'shop', maintainer: false });
     // Ed does not maintain shop: he keeps it, or asks for its removal; Delete is the maintainers'.
-    expect((await unpin(w.b.ed, w.general, id, { memory: 'delete' })).body).toMatchObject({ reason: 'not-a-maintainer' });
+    expect((await unpin(w.b.ed, w.general, id, { memory: 'delete' })).body).toMatchObject({ code: 'not-a-maintainer' });
     expect((await unpin(w.b.ed, w.general, id, { memory: 'ask' })).body).toMatchObject({ ok: true, memory: 'asked' });
     expect((await w.b.ed.get(`${BRAIN}/memories/${now.memoryId}`)).body.memory).toMatchObject({ state: 'active', heldByPin: false });
   });
@@ -727,9 +727,9 @@ describe('a pin makes a memory (#1515)', () => {
     expect((await w.b.root.get(`${CH}/admin/pins/departed/x/recipients`)).status).toBe(400);
     expect((await w.b.root.get(`${CH}/admin/pins/departed/${w.sam.person.id}/recipients`)).status).toBe(404);
     const assign = (to: number) => w.b.root.post(`${CH}/admin/pins/assign`).set(H).send({ from: ed, to });
-    expect((await assign(w.mia.person.id)).body).toMatchObject({ reason: 'cannot-read' });
+    expect((await assign(w.mia.person.id)).body).toMatchObject({ code: 'cannot-read' });
     await w.people.revoke(w.mia.person.id);
-    expect((await assign(w.mia.person.id)).body).toMatchObject({ reason: 'revoked' });
+    expect((await assign(w.mia.person.id)).body).toMatchObject({ code: 'revoked' });
     expect((await w.b.root.get(`${rec}?q=Mia`)).body.rows).toEqual([]);
     expect((await assign(w.sam.person.id)).body).toEqual({ ok: true, pins: 1, memories: 1 });
     // The person given them, in the console and in podium-reporter.
@@ -786,7 +786,7 @@ describe('a pin makes a memory (#1515)', () => {
     for (const b of [w.b.sam, w.b.mia, w.b.root]) {
       const res = await info(b);
       expect(res.status).toBe(404);
-      expect(res.body).toEqual({ ok: false, error: expect.any(String), reason: 'not-pinned' });
+      expect(res.body).toEqual({ ok: false, error: expect.any(String), code: 'not-pinned' });
     }
     expect(await noticeTexts(w.sessions.ed())).toEqual([]);
     // Inside the live read the warning began (which told the members), the Admin is answered and the read is noted again, so it stays live and on record.

@@ -842,7 +842,7 @@ export const chatApi = {
       "DELETE",
       `${BASE}/dm/${enc(a)}/${enc(b)}`,
     ),
-  /** Edits or deletes the viewer's own message (#1269). A refusal is a RespondError whose `message` is the server's words and whose body has its `reason` (`locked`, `deleted` or `approval` for a 409). The answer is the message as it now stands, to replace the row by its id. */
+  /** Edits or deletes the viewer's own message (#1269). A refusal is a RespondError whose `message` is the server's words and whose body has its `code` (`locked`, `message-deleted` or `approval` for a 409). The answer is the message as it now stands, to replace the row by its id. */
   editChannelMessage: (channel: string, id: string, text: string) =>
     call<{ ok: true; message: ChannelMessage }>(
       "PATCH",
@@ -875,7 +875,7 @@ export const chatApi = {
   removeLink: (a: string, b: string) =>
     call<{ ok: true }>("DELETE", "/api/fleet/respond/peers/links", { a, b }),
   /** Pause, resume, remove or open again the link of a conversation across owners (the two ids of the conversation, `person:<name>` included). */
-  /** Opens a public channel (#1035). A refusal is a RespondError whose body has the server's `error` and its `reason`. */
+  /** Opens a public channel (#1035). A refusal is a RespondError whose body has the server's `error` and its `code`. */
   createChannel: (
     name: string,
     description: string,

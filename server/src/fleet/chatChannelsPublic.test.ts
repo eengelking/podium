@@ -159,10 +159,10 @@ describe('opening a public channel', () => {
   it('refuses a name that is not valid, reserved, taken or linked, with the reason for the form', async () => {
     const w = await world();
     expect((await open(w.edB, { name: 'staging', link: { kind: 'issue', ref: '#12' } })).status).toBe(201);
-    const bad = async (body: Record<string, unknown>, status: number, reason: string, words: RegExp) => {
+    const bad = async (body: Record<string, unknown>, status: number, code: string, words: RegExp) => {
       const r = await open(w.alexB, body);
       expect(r.status, JSON.stringify(body)).toBe(status);
-      expect(r.body, JSON.stringify(body)).toMatchObject({ ok: false, reason });
+      expect(r.body, JSON.stringify(body)).toMatchObject({ ok: false, code });
       expect(r.body.error).toMatch(words);
     };
     await bad({ name: 'has space' }, 422, 'invalid', /lowercase letters, digits or hyphens/);
@@ -195,7 +195,7 @@ describe('opening a public channel', () => {
     for (let i = 0; i < 50; i++) expect((await open(w.edB, { name: `c${i}` })).status, `c${i}`).toBe(201);
     const over = await open(w.alexB, { name: 'one-too-many' });
     expect(over.status).toBe(409);
-    expect(over.body).toMatchObject({ ok: false, reason: 'limit-reached', error: 'This server has 50 channels besides General, the most it keeps. An Admin can remove one that is no longer used.' });
+    expect(over.body).toMatchObject({ ok: false, code: 'limit-reached', error: 'This server has 50 channels besides General, the most it keeps. An Admin can remove one that is no longer used.' });
     expect((await remove(w.rootB, 'c7')).status).toBe(200);
     expect((await open(w.alexB, { name: 'one-too-many' })).status).toBe(201);
   });

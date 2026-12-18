@@ -225,7 +225,7 @@ export class ChatPins {
     // The message must be in this place, read through its own store (decision 10): an id of another conversation is not found here, so it says nothing of where it is.
     const m = messageId.length <= MAX_ID ? await place.message(messageId) : null;
     if (!m) return fail(404, 'There is no such message in this conversation.', 'not-found');
-    if (m.deleted) return fail(409, 'This message has been deleted, so it cannot be pinned.', 'deleted');
+    if (m.deleted) return fail(409, 'This message has been deleted, so it cannot be pinned.', 'message-deleted');
     if (m.threadOf !== null) return replyNotPinnable();
     const there = await this.store.get(messageId);
     if (there) return { ok: true, pinned: false, pin: viewOf(there, await this.projectNames([there])) };

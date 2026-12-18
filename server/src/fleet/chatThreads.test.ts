@@ -118,8 +118,8 @@ describe('the words a reply is handed with', () => {
   it('reads a thread id that is a short string, or none, and refuses anything else with a stable code', () => {
     expect(rootOf({})).toEqual({ root: null });
     expect(rootOf({ threadOf: 'abc' })).toEqual({ root: 'abc' });
-    expect(rootOf({ threadOf: 7 })).toMatchObject({ ok: false, status: 400, reason: 'invalid-thread' });
-    expect(rootOf({ threadOf: 'x'.repeat(65) })).toMatchObject({ reason: 'invalid-thread' });
+    expect(rootOf({ threadOf: 7 })).toMatchObject({ ok: false, status: 400, code: 'invalid-thread' });
+    expect(rootOf({ threadOf: 'x'.repeat(65) })).toMatchObject({ code: 'invalid-thread' });
   });
 
   it('puts the replies after each root and counts a root with them as one when it cuts a read', async () => {
@@ -171,7 +171,7 @@ describe('a reply in General and in a public channel', () => {
     const ops = (await say(w.b.ed, 'ops', 'in ops')).body.message;
     const mine = (await say(w.b.ed, 'group', 'in my group')).body.message;
     const reply = (await say(w.b.alex, 'general', 'a reply', { threadOf: general.id })).body.message;
-    const code = async (r: Promise<{ status: number; body: { reason?: string } }>) => { const x = await r; return [x.status, x.body.reason]; };
+    const code = async (r: Promise<{ status: number; body: { code?: string } }>) => { const x = await r; return [x.status, x.body.code]; };
     // Another channel's message, My group's, a reply, an id nothing holds, and a thread id that is not an id.
     expect(await code(say(w.b.alex, 'general', 'x', { threadOf: ops.id }))).toEqual([404, 'thread-not-found']);
     expect(await code(say(w.b.alex, 'ops', 'x', { threadOf: general.id }))).toEqual([404, 'thread-not-found']);
@@ -241,7 +241,7 @@ describe('a reply in General and in a public channel', () => {
     // A reply is not pinned on its own: its thread is pinned by its root.
     const refused = await w.b.alex.put(`${CH}/channels/general/messages/${reply.id}/pin`).set(H).send({ memory: 'me' });
     expect(refused.status).toBe(400);
-    expect(refused.body.reason).toBe('reply-not-pinnable');
+    expect(refused.body.code).toBe('reply-not-pinnable');
     expect((await w.b.alex.get(`${CH}/channels/general/pins`)).body.total).toBe(0);
     const gone = await w.b.alex.delete(`${CH}/channels/general/messages/${reply.id}`).set(H).send({});
     expect(gone.body.message).toMatchObject({ text: '', threadOf: root.id, deletedAt: expect.any(Number) });
@@ -420,17 +420,17 @@ describe('a reply in a group channel', () => {
     expect(thread.root).toMatchObject({ id: root.id, replyCount: 1 });
     expect(thread.messages.map((m: { text: string }) => m.text)).toEqual(['crew reply']);
     const reply = thread.messages[0];
-    expect((await post(w.b.ed, w, 'x', { threadOf: reply.id })).body.reason).toBe('thread-of-reply');
-    expect((await post(w.b.ed, w, 'x', { threadOf: 'nothing' })).body.reason).toBe('thread-not-found');
+    expect((await post(w.b.ed, w, 'x', { threadOf: reply.id })).body.code).toBe('thread-of-reply');
+    expect((await post(w.b.ed, w, 'x', { threadOf: 'nothing' })).body.code).toBe('thread-not-found');
   });
 
   it('refuses a reply to a message of another channel and a thread of one, and a reader who is not a member', async () => {
     const w = await world();
     const root = (await post(w.b.ed, w, 'crew root')).body.message;
     const general = (await say(w.b.ed, 'general', 'general root')).body.message;
-    expect((await post(w.b.ed, w, 'x', { threadOf: general.id })).body.reason).toBe('thread-not-found');
-    expect((await say(w.b.ed, 'general', 'x', { threadOf: root.id })).body.reason).toBe('thread-not-found');
-    expect((await w.b.ed.get(`${w.gch}/messages/${general.id}/thread`)).body.reason).toBe('thread-not-found');
+    expect((await post(w.b.ed, w, 'x', { threadOf: general.id })).body.code).toBe('thread-not-found');
+    expect((await say(w.b.ed, 'general', 'x', { threadOf: root.id })).body.code).toBe('thread-not-found');
+    expect((await w.b.ed.get(`${w.gch}/messages/${general.id}/thread`)).body.code).toBe('thread-not-found');
   });
 
   it("answers an Admin who is not a member, the admin secret and a stranger with no such conversation on a group channel's thread", async () => {
@@ -511,11 +511,11 @@ describe('a reply in a conversation of people and agents', () => {
     expect(thread.messages[0]).toMatchObject({ text: 'hello back', threadOf: root.id });
     // Unread for the other person, as for a main message.
     expect((await w.b.ed.get(CH)).body.conversations[0]).toMatchObject({ unread: 1 });
-    expect((await write(w.b.ed, id, 'x', { threadOf: thread.messages[0].id })).body.reason).toBe('thread-of-reply');
-    expect((await write(w.b.ed, id, 'x', { threadOf: 'nothing' })).body.reason).toBe('thread-not-found');
+    expect((await write(w.b.ed, id, 'x', { threadOf: thread.messages[0].id })).body.code).toBe('thread-of-reply');
+    expect((await write(w.b.ed, id, 'x', { threadOf: 'nothing' })).body.code).toBe('thread-not-found');
     const other = (await open(w.b.ed, [{ kind: 'person', name: 'Sam' }], 'hello Sam')).body;
-    expect((await write(w.b.ed, id, 'x', { threadOf: other.message.id })).body.reason).toBe('thread-not-found');
-    expect((await w.b.ed.get(url(id, `/${other.message.id}/thread`))).body.reason).toBe('thread-not-found');
+    expect((await write(w.b.ed, id, 'x', { threadOf: other.message.id })).body.code).toBe('thread-not-found');
+    expect((await w.b.ed.get(url(id, `/${other.message.id}/thread`))).body.code).toBe('thread-not-found');
     expect((await w.b.mia.get(url(id, `/${root.id}/thread`))).status).toBe(404);
   });
 
@@ -575,8 +575,8 @@ describe('a reply in a Direct Message', () => {
     expect(thread).toMatchObject({ ok: true, total: 1, older: null });
     expect(thread.root).toMatchObject({ id: root.id, replyCount: 1 });
     expect(thread.messages[0]).toMatchObject({ text: 'a reply', threadOf: root.id });
-    expect((await send(w.b.ed, 'x', { threadOf: thread.messages[0].id })).body.reason).toBe('thread-of-reply');
-    expect((await send(w.b.ed, 'x', { threadOf: 'nothing' })).body.reason).toBe('thread-not-found');
+    expect((await send(w.b.ed, 'x', { threadOf: thread.messages[0].id })).body.code).toBe('thread-of-reply');
+    expect((await send(w.b.ed, 'x', { threadOf: 'nothing' })).body.code).toBe('thread-not-found');
     // The agent is handed the reply with its thread.
     expect((await deliveries(w.sessions.dev())).join('\n')).toContain("in a thread on Ed's message \"start here\"");
   });
@@ -586,7 +586,7 @@ describe('a reply in a Direct Message', () => {
     const root = (await send(w.b.ed, 'start here')).body.message;
     const other = await w.b.ed.post(dm('me', 'sess-tester')).set(H).send({ text: 'x', threadOf: root.id });
     expect(other.status).toBe(404);
-    expect(other.body.reason).toBe('thread-not-found');
+    expect(other.body.code).toBe('thread-not-found');
     expect((await w.b.ed.get(dm('me', 'sess-tester', `/${root.id}/thread`))).status).toBe(404);
     expect((await w.b.alex.get(dm('me', 'sess-dev', `/${root.id}/thread`))).status).toBe(404);
   });
@@ -664,15 +664,15 @@ describe('a reply in a Direct Message across owners', () => {
     const w = await world();
     const url = (rest = '') => `${CH}/dm/me/sess-dev/messages${rest}`;
     // Alex has no conversation with Ed's agent yet, so there is no message to reply to.
-    expect((await w.b.alex.post(url()).set(H).send({ text: 'x', threadOf: 'nothing' })).body.reason).toBe('thread-not-found');
+    expect((await w.b.alex.post(url()).set(H).send({ text: 'x', threadOf: 'nothing' })).body.code).toBe('thread-not-found');
     const first = await w.b.alex.post(url()).set(H).send({ text: 'can you help' });
     expect(first.status).toBe(202);
     const root = first.body.message;
     // A message from Alex already waits for Ed, which is that rule's answer, not a thread's.
     const waiting = await w.b.alex.post(url()).set(H).send({ text: 'and with this', threadOf: root.id });
     expect(waiting.status).toBe(409);
-    expect(waiting.body.reason).toBeUndefined();
-    expect((await w.b.alex.post(url()).set(H).send({ text: 'x', threadOf: 'nothing' })).body.reason).toBe('thread-not-found');
+    expect(waiting.body.code).toBeUndefined();
+    expect((await w.b.alex.post(url()).set(H).send({ text: 'x', threadOf: 'nothing' })).body.code).toBe('thread-not-found');
     expect((await w.b.alex.get(url(`/${root.id}/thread`))).body.total).toBe(0);
     // Nobody else reads it.
     expect((await w.b.mia.get(url(`/${root.id}/thread`))).status).toBe(404);

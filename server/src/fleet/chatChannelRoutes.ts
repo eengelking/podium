@@ -42,7 +42,7 @@ export function pinPageOf(req: Request, res: Response): { page: number; size: nu
   const page = rawPage === undefined || rawPage === '' ? 1 : typeof rawPage === 'string' && /^\d{1,4}$/.test(rawPage) ? Number(rawPage) : 0;
   const size = rawSize === undefined || rawSize === '' ? PIN_PAGE_DEFAULT : typeof rawSize === 'string' && /^\d{1,3}$/.test(rawSize) ? Number(rawSize) : 0;
   if (page >= 1 && PIN_PAGE_SIZES.includes(size)) return { page, size };
-  res.status(400).json({ ok: false, error: `page must be a whole number from 1, and size one of ${PIN_PAGE_SIZES.join(', ')}`, reason: 'invalid' });
+  res.status(400).json({ ok: false, error: `page must be a whole number from 1, and size one of ${PIN_PAGE_SIZES.join(', ')}`, code: 'invalid' });
   return null;
 }
 
@@ -51,7 +51,7 @@ export function pinStripOf(req: Request, res: Response): number | null {
   const raw = req.query.limit;
   const n = raw === undefined || raw === '' ? PIN_STRIP_DEFAULT : typeof raw === 'string' && /^\d{1,3}$/.test(raw) ? Number(raw) : 0;
   if (n >= 1 && n <= PIN_STRIP_MAX) return n;
-  res.status(400).json({ ok: false, error: `limit must be a whole number from 1 to ${PIN_STRIP_MAX}`, reason: 'invalid' });
+  res.status(400).json({ ok: false, error: `limit must be a whole number from 1 to ${PIN_STRIP_MAX}`, code: 'invalid' });
   return null;
 }
 
@@ -69,7 +69,7 @@ export function searchRequestOf(body: unknown): ChatSearchRequest {
 /** Who searches: the signed-in person and whether they are an Admin. The admin secret has no person, and the search refuses it (`needs-person`). */
 export const searchReader = (v: ChatViewer): ChatSearchReader => ({ personId: v.personId, admin: v.admin });
 
-/** Answers a search: the page (`{ ok, audience, items, total, offset, limit }`), or the refusal with its status and its code in `reason`, as Chat's other refusals carry it. */
+/** Answers a search: the page (`{ ok, audience, items, total, offset, limit }`), or the refusal with its status and its code in `code`, as every refusal carries it. */
 export function answerSearch(d: ChatBrowserDeps, req: Request, res: Response, out: ChatSearchOutcome): void {
   if (!out.ok) return void d.refuse(req, res, fail(out.status, out.error, out.code));
   res.json({ ok: true, ...out.page });

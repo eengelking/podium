@@ -201,7 +201,7 @@ describe('an Admin reads a group channel they are not in (#1490)', () => {
     // The console sends confirm: true with every ping, but it never confirmed the warning for this channel.
     const stale = await w.b.root.post(url(w, '/reading')).set(H).send({ confirm: true });
     expect(stale.status).toBe(409);
-    expect(stale.body.reason).toBe('confirm');
+    expect(stale.body.code).toBe('confirm');
     expect((await logRows(w)).some((r) => r.kind === 'chat_admin_read')).toBe(false);
     expect(await noticeTexts(w.sessions.ed())).toEqual([]);
     expect((await w.b.root.get(url(w, '/reads'))).body.adminReads).toEqual([]);
@@ -299,22 +299,22 @@ describe('an Admin searches group channels (#1490, #1036)', () => {
     const w = await world();
     const other = await w.people.createGroup('ops');
     await w.people.addToGroup(w.boss.person.id, other.id);
-    expect(await w.fleet.chat.groupChannels.noteSearch(w.viewer(w.root), [w.id], true)).toMatchObject({ ok: false, status: 409, reason: 'confirm' });
+    expect(await w.fleet.chat.groupChannels.noteSearch(w.viewer(w.root), [w.id], true)).toMatchObject({ ok: false, status: 409, code: 'confirm' });
     await w.fleet.chat.groupChannels.noteSearch(w.viewer(w.root), [w.id]);
     w.tick(20_000);
     expect(await w.fleet.chat.groupChannels.noteSearch(w.viewer(w.root), [w.id, other.id], true)).toEqual({ ok: true, channels: [w.id] });
     expect(await noticeTexts(w.sessions.boss())).toEqual([]);
     w.tick(31_000);
-    expect(await w.fleet.chat.groupChannels.noteSearch(w.viewer(w.root), [w.id], true)).toMatchObject({ ok: false, status: 409, reason: 'confirm' });
+    expect(await w.fleet.chat.groupChannels.noteSearch(w.viewer(w.root), [w.id], true)).toMatchObject({ ok: false, status: 409, code: 'confirm' });
   });
 
   it('refuses the admin secret and a person who is not an Admin, and searches nothing when a record cannot be made', async () => {
     const w = await world();
     const secret = await w.fleet.chat.groupChannels.noteSearch({ name: 'Admin', actor: 'Admin secret', admin: true, personId: null }, [w.id]);
-    expect(secret).toMatchObject({ ok: false, status: 403, reason: 'needs-named-admin' });
+    expect(secret).toMatchObject({ ok: false, status: 403, code: 'needs-named-admin' });
     expect(await w.fleet.chat.groupChannels.noteSearch({ ...w.viewer(w.mia), admin: false }, [w.id])).toMatchObject({ ok: false, status: 404 });
     vi.spyOn(w.fleet.chat.adminReads, 'note').mockRejectedValue(new Error('the store is down'));
-    expect(await w.fleet.chat.groupChannels.noteSearch(w.viewer(w.root), [w.id])).toMatchObject({ ok: false, status: 503, reason: 'not-recorded' });
+    expect(await w.fleet.chat.groupChannels.noteSearch(w.viewer(w.root), [w.id])).toMatchObject({ ok: false, status: 503, code: 'not-recorded' });
     expect(await noticeTexts(w.sessions.ed())).toEqual([]);
   });
 });

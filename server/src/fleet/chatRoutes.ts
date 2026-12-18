@@ -142,7 +142,7 @@ export function mountChatBrowserRoutes(browser: Router, d: PeerDeps, h: BrowserH
   const enabled = () => peersEnabled(fleet, d.token);
 
   const refuseWith = refuser(logger, 'chat.refused');
-  const refuse = (req: Request, res: Response, f: Fail) => refuseWith(req, res, f.status, f.error, f.reason ? { reason: f.reason } : {});
+  const refuse = (req: Request, res: Response, f: Fail) => refuseWith(req, res, f.status, f.error, f.code ? { code: f.code } : {});
 
   const viewer = async (req: Request, res: Response): Promise<ChatViewer | null> => {
     if (!enabled()) {
@@ -196,11 +196,11 @@ export function mountChatBrowserRoutes(browser: Router, d: PeerDeps, h: BrowserH
   browser.post('/chat/pin-notices/:id/acknowledge', chatHandler(async (req, res) => {
     const v = await viewer(req, res);
     if (!v) return;
-    if (v.personId === null) return void refuse(req, res, { ok: false, status: 403, error: 'The admin secret has no notices of its own. Sign in with your own name and token.', reason: 'needs-person' });
+    if (v.personId === null) return void refuse(req, res, { ok: false, status: 403, error: 'The admin secret has no notices of its own. Sign in with your own name and token.', code: 'needs-person' });
     const raw = String(req.params.id);
     const id = /^\d{1,15}$/.test(raw) ? Number(raw) : 0;
-    if (id < 1) return void refuse(req, res, { ok: false, status: 400, error: 'bad id', reason: 'bad-id' });
-    if (!(await fleet.chat.acknowledgePinNotice(v.personId, id))) return void refuse(req, res, { ok: false, status: 404, error: 'There is no such notice.', reason: 'not-found' });
+    if (id < 1) return void refuse(req, res, { ok: false, status: 400, error: 'bad id', code: 'bad-id' });
+    if (!(await fleet.chat.acknowledgePinNotice(v.personId, id))) return void refuse(req, res, { ok: false, status: 404, error: 'There is no such notice.', code: 'not-found' });
     res.json({ ok: true });
   }));
 

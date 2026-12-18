@@ -261,7 +261,7 @@ describe("the admin secret", () => {
   });
 
   it("is told the same when a route refuses it", async () => {
-    const no = new RespondError(403, { error: "The admin secret has no Chat of its own to search.", reason: "needs-person" });
+    const no = new RespondError(403, { error: "The admin secret has no Chat of its own to search.", code: "needs-person" });
     const f = fakeSearch(HITS, { public: no, "my-group": no, dm: no, conversations: no, "group-channels": no });
     render(<Pane api={f.api} query="retry" />);
     await settle();
@@ -344,7 +344,7 @@ describe("an Admin searches group channels they are not in (D14, D15, Q6)", () =
     fireEvent.click(screen.getByTestId("chat-search-ask"));
     fireEvent.click(screen.getByRole("button", { name: "Search and tell 2 members" }));
     await settle();
-    f.searchReading.mockRejectedValueOnce(new RespondError(409, { error: "This search is not open any more.", reason: "confirm" }));
+    f.searchReading.mockRejectedValueOnce(new RespondError(409, { error: "This search is not open any more.", code: "confirm" }));
     await act(async () => void vi.advanceTimersByTime(15_000));
     await settle();
     expect(screen.getByText("Your search of data-ml is not open any more.")).toBeInTheDocument();
@@ -371,7 +371,7 @@ describe("an Admin searches group channels they are not in (D14, D15, Q6)", () =
   });
 
   it("says the server's words when the search cannot be recorded, and shows nothing it did not search", async () => {
-    const f = fakeSearch(ADMIN_ROWS, { "group-channels": new RespondError(503, { error: "The group channels cannot be searched here: the search cannot be recorded, so it was not made.", reason: "not-recorded" }) });
+    const f = fakeSearch(ADMIN_ROWS, { "group-channels": new RespondError(503, { error: "The group channels cannot be searched here: the search cannot be recorded, so it was not made.", code: "not-recorded" }) });
     render(<Pane api={f.api} query="retry" ctx={ADMIN} />);
     await settle();
     pick();

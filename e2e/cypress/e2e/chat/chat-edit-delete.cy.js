@@ -191,12 +191,12 @@ describe('chat: edit and delete your own messages in My group', () => {
     idIn('group', 'Locked: review the plan.').then((id) => {
       cy.request({ method: 'PATCH', url: `${API}/channels/group/messages/${id}`, headers: H, body: { text: 'Locked: changed.' }, failOnStatusCode: false, log: false }).then((r) => {
         expect(r.status).to.eq(409);
-        expect(r.body.reason).to.eq('locked');
+        expect(r.body.code).to.eq('locked');
         expect(r.body.error).to.eq(LOCKED);
       });
       cy.request({ method: 'DELETE', url: `${API}/channels/group/messages/${id}`, headers: H, failOnStatusCode: false, log: false }).then((r) => {
         expect(r.status).to.eq(409);
-        expect(r.body.reason).to.eq('locked');
+        expect(r.body.code).to.eq('locked');
       });
     });
     msg('Locked: review the plan.').should('not.contain.text', 'changed').find('.ed-edited').should('not.exist');
@@ -456,7 +456,7 @@ describe('chat: a Direct Message you wrote to an agent', () => {
       expect(m.canChange).to.eq(false);
       cy.request({ method: 'PATCH', url: `${API}/dm/${personKey('Ed')}/${INVOICE}/messages/${m.id}`, headers: H, body: { text: 'Changed.' }, failOnStatusCode: false, log: false }).then((r) => {
         expect(r.status).to.eq(409);
-        expect(r.body.reason).to.eq('locked');
+        expect(r.body.code).to.eq('locked');
       });
       cy.request({ method: 'DELETE', url: `${API}/dm/${personKey('Ed')}/${INVOICE}/messages/${m.id}`, headers: H, failOnStatusCode: false, log: false }).its('status').should('eq', 409);
     });

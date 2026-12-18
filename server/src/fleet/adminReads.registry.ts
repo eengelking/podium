@@ -371,7 +371,6 @@ export const NOT_A_READ: Record<string, string> = {
 
 /** A content field of one type that holds nothing a person wrote, so the scan does not count it. Keyed `Type.field`. */
 export const NOT_CONTENT: Record<string, string> = {
-  'Fail.reason': "a code the server chose for a refusal, such as `name-taken`",
   'ChannelInfo.description': 'what a public channel is for, which every signed-in person reads (DECISIONS 69); empty for General and My group',
   'PublicChannel.description': 'what a public channel is for, which every signed-in person reads (DECISIONS 69)',
   'ReporterDetail.reason': "why a report was refused, in one of the server's own fixed phrases",

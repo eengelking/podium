@@ -89,12 +89,12 @@ export interface ChangeWords {
   deleted: string;
 }
 
-/** The refusal for a reason a store gives: not found (404), not the author's (403), deleted, pinned and locked (409, with the reason a form reads). */
+/** The refusal for a reason a store gives: not found (404), not the author's (403), deleted, pinned and locked (409, with the code a form reads; a deleted message is `message-deleted`). */
 export async function changeRefusal(why: ChangeRefusal, words: ChangeWords, locked: () => string | Promise<string>): Promise<Fail> {
   if (why === 'not-found') return fail(404, words.notFound);
   if (why === 'not-yours') return fail(403, words.notYours);
   if (why === 'pinned') return fail(409, PINNED_WORDS, 'pinned');
-  return why === 'deleted' ? fail(409, words.deleted, 'deleted') : fail(409, await locked(), 'locked');
+  return why === 'deleted' ? fail(409, words.deleted, 'message-deleted') : fail(409, await locked(), 'locked');
 }
 
 /** The words for a message that went to agents, which a channel and a Direct Message say the same way: it names them. */

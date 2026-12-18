@@ -1005,7 +1005,7 @@ describe('a mention\'s state is kept with the message (#1525)', () => {
     const old = await w.fleet.chat.core.store.groupChannels.post(w.id, { authorKind: 'person', authorRef: 'Ed', authorName: 'Ed', authorId: w.ed.person.id, text: '@review@alex-box old', mentions: [{ sessionId: 'sess-alex', peerKey: null, typed: 'review@alex-box', state: 'approval', why: 'Waiting for Alex to approve' }] });
     const refused = await w.b.ed.patch(path(w, `/messages/${old!.id}`)).set(H).send({ text: '@review@alex-box newer' });
     expect(refused.status).toBe(409);
-    expect(refused.body).toMatchObject({ error: 'This message is waiting for Alex to approve, so it cannot be changed now.', reason: 'approval' });
+    expect(refused.body).toMatchObject({ error: 'This message is waiting for Alex to approve, so it cannot be changed now.', code: 'approval' });
   });
 
   it('changes nothing when the copy refuses an edit, and puts the copy back when the channel row refuses after it', async () => {

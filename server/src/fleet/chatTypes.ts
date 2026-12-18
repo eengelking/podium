@@ -29,10 +29,10 @@ export interface Fail {
   ok: false;
   status: number;
   error: string;
-  /** For a form that must say which field is wrong (#1035): the store's reason, such as `name-taken`. Not in every refusal. */
-  reason?: string;
+  /** The refusal's code (a lowercase, hyphenated word such as `name-taken`), which a form reads to say which field is wrong (#1035, #1612). Not in every refusal. */
+  code?: string;
 }
-export const fail = (status: number, error: string, reason?: string): Fail => ({ ok: false, status, error, ...(reason ? { reason } : {}) });
+export const fail = (status: number, error: string, code?: string): Fail => ({ ok: false, status, error, ...(code ? { code } : {}) });
 /** A conversation that is not there, and one the viewer may not read, are answered in the same words, so nothing says which (#1051). */
 export const noConversation = (): Fail => fail(404, 'There is no such conversation.');
 /** A text with nothing in it, or nothing left once it is cleaned. */

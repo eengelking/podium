@@ -648,7 +648,7 @@ describe('the refusals of a change in a conversation', () => {
     const send = async (text: string) => (await w.edB.post(`${CH}/conversations/${id}/messages`).set(H).send({ text })).body.message.id as string;
     const patch = (b: B, mid: string, text = '@Alex@console x') => b.patch(`${CH}/conversations/${id}/messages/${mid}`).set(H).send({ text });
     const remove = (b: B, mid: string) => b.delete(`${CH}/conversations/${id}/messages/${mid}`).set(H);
-    const words = (r: { status: number; body: { error: string; reason?: string } }) => [r.status, r.body.error, r.body.reason];
+    const words = (r: { status: number; body: { error: string; code?: string } }) => [r.status, r.body.error, r.body.code];
     const quiet = await send('@Alex@console to a person only');
     expect(words(await patch(w.edB, 'cmg_00000000_000000000000000000000000'))).toEqual([404, 'There is no such message.', undefined]);
     expect(words(await remove(w.edB, 'cmg_00000000_000000000000000000000000'))).toEqual([404, 'There is no such message.', undefined]);
@@ -658,8 +658,8 @@ describe('the refusals of a change in a conversation', () => {
     expect(words(await patch(w.alexB, handed))).toEqual([403, 'You can change only your own messages.', undefined]);
     expect(words(await remove(w.alexB, quiet))).toEqual([403, 'You can change only your own messages.', undefined]);
     expect((await remove(w.edB, quiet)).status).toBe(200);
-    expect(words(await patch(w.edB, quiet))).toEqual([409, 'That message was already deleted.', 'deleted']);
-    expect(words(await remove(w.edB, quiet))).toEqual([409, 'That message was already deleted.', 'deleted']);
+    expect(words(await patch(w.edB, quiet))).toEqual([409, 'That message was already deleted.', 'message-deleted']);
+    expect(words(await remove(w.edB, quiet))).toEqual([409, 'That message was already deleted.', 'message-deleted']);
     expect(words(await patch(w.edB, handed, 'hello dev again'))).toEqual([409, HANDED, 'locked']);
     expect(words(await remove(w.edB, handed))).toEqual([409, HANDED, 'locked']);
     const view = (await page(w.edB, id)).body.messages as { id: string; canChange: boolean; changeWhy: string | null }[];

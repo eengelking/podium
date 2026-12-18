@@ -177,7 +177,7 @@ describe('Chat search, one route for each audience (#1036)', () => {
     for (const audience of AUDIENCES) {
       const res = await find(w.b.secret, audience, { query: WORD });
       expect(res.status, audience).toBe(403);
-      expect(res.body).toMatchObject({ ok: false, reason: 'needs-person' });
+      expect(res.body).toMatchObject({ ok: false, code: 'needs-person' });
       expect(res.body.items).toBeUndefined();
     }
   });
@@ -233,7 +233,7 @@ describe('Chat search, one route for each audience (#1036)', () => {
     for (const body of [{ query: WORD, limit: 101 }, { query: WORD, offset: -1 }, { query: 7 }, { query: WORD, conversation: 'crew' }, { query: WORD, author: { kind: 'person', name: 'Alex' } }, { query: WORD, from: 2, to: 1 }, { query: WORD, issue: 'soon' }]) {
       const res = await find(w.b.mia, 'public', body);
       expect(res.status, JSON.stringify(body)).toBe(400);
-      expect(res.body.reason).toBe('invalid');
+      expect(res.body.code).toBe('invalid');
     }
     // A group channel is named by its id, never its name.
     expect((await find(w.b.ed, 'group-channels', { query: WORD, conversation: 'crew' })).status).toBe(400);
@@ -276,7 +276,7 @@ describe("an Admin searches the group channels they pick (#1036, D14 to D17, #14
     // Not confirmed: nothing is searched, recorded or told.
     const unconfirmed = await find(w.b.root, 'group-channels', { query: WORD, picked: [`gch:${w.crew.id}`] });
     expect(unconfirmed.status).toBe(409);
-    expect(unconfirmed.body).toMatchObject({ ok: false, reason: 'confirm' });
+    expect(unconfirmed.body).toMatchObject({ ok: false, code: 'confirm' });
     expect(unconfirmed.body.items).toBeUndefined();
     expect(await adminReadRows(w)).toEqual([]);
     expect(await noticeTexts(w.sessions.ed())).toEqual([]);
@@ -316,7 +316,7 @@ describe("an Admin searches the group channels they pick (#1036, D14 to D17, #14
     // The search ended: a ping no longer keeps anything, and asks for the warning again.
     const late = await w.b.root.post(`${CH}/search/group-channels/reading`).set(H).send({ picked: [w.crew.id] });
     expect(late.status).toBe(409);
-    expect(late.body.reason).toBe('confirm');
+    expect(late.body.code).toBe('confirm');
   });
 
   it('searches a picked channel the Admin is a member of as a member, and leaves it out of the record', async () => {
@@ -334,15 +334,15 @@ describe("an Admin searches the group channels they pick (#1036, D14 to D17, #14
     await channels(w);
     const secret = await find(w.b.secret, 'group-channels', { query: WORD, picked: [w.crew.id], confirm: true });
     expect(secret.status).toBe(403);
-    expect(secret.body.reason).toBe('needs-named-admin');
+    expect(secret.body.code).toBe('needs-named-admin');
     expect((await w.b.secret.post(`${CH}/search/group-channels/reading`).set(H).send({ picked: [w.crew.id] })).status).toBe(403);
     const mia = await find(w.b.mia, 'group-channels', { query: WORD, picked: [w.crew.id], confirm: true });
     expect(mia.status).toBe(403);
-    expect(mia.body.reason).toBe('not-admin');
+    expect(mia.body.code).toBe('not-admin');
     for (const picked of ['crew', ['crew'], [0], [1.5], Array.from({ length: PICKED_MAX + 1 }, (_, i) => i + 1)]) {
       const res = await find(w.b.root, 'group-channels', { query: WORD, picked, confirm: true });
       expect(res.status, JSON.stringify(picked).slice(0, 40)).toBe(400);
-      expect(res.body.reason).toBe('invalid');
+      expect(res.body.code).toBe('invalid');
     }
     expect((await w.b.root.post(`${CH}/search/group-channels/reading`).set(H).send({ picked: 'crew' })).status).toBe(400);
     // A bad request and an empty one are answered before anything is recorded.
@@ -353,7 +353,7 @@ describe("an Admin searches the group channels they pick (#1036, D14 to D17, #14
     vi.spyOn(w.fleet.chat.adminReads, 'note').mockRejectedValue(new Error('the store is down'));
     const down = await find(w.b.root, 'group-channels', { query: WORD, picked: [w.crew.id], confirm: true });
     expect(down.status).toBe(503);
-    expect(down.body.reason).toBe('not-recorded');
+    expect(down.body.code).toBe('not-recorded');
     expect(JSON.stringify(down.body)).not.toContain(WORD);
     expect(await noticeTexts(w.sessions.ed())).toEqual([]);
   });

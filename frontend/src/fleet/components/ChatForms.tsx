@@ -82,7 +82,7 @@ export function ChannelModal(props: { api: ChatApi; edit: ChatChannel | null; on
       await props.onDone(r.channel, edit ? "Description saved." : `Channel ${r.channel.name} created.`);
     } catch (err) {
       const text = refusal(err, edit ? "save the description" : "create the channel");
-      const reason = err instanceof RespondError && typeof err.body.reason === "string" ? err.body.reason : "";
+      const reason = err instanceof RespondError && typeof err.body.code === "string" ? err.body.code : "";
       fail(text, fieldOf(reason, text, !!edit));
       setBusy(false);
     }
