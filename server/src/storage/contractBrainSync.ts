@@ -216,6 +216,33 @@ export function brainSyncCases(o: Openers): void {
     expect(await s.brain.syncUpload(kept.id)).toBeUndefined();
   });
 
+  onEachAdapter(o, "storing a long upload does not hold the one-at-a-time gate: another reporter's small writes are answered all along, and the whole upload is there after (#1412)", async (s) => {
+    const ed = await person(s, 'ed');
+    const dana = await person(s, 'dana');
+    const m = await personal(s, dana.id);
+    const items = Array.from({ length: 300 }, (_, i) => ({ name: `memory-${i}.md`, content: text({ name: `File ${i}`, body: `body ${i} ${'x'.repeat(5000)}` }) }));
+    // Another reporter sends a small write, over and over, from before the upload starts until it ends. Every adapter runs a transaction at a time, so one transaction that holds the whole upload lets
+    // at most the write already waiting through; the upload stored in batches lets one through between each.
+    let storing = true;
+    let answeredWhileStoring = 0;
+    const other = (async () => {
+      while (storing) {
+        await s.brain.setMirrors({ reporterKey: 'other', harness: 'claude-code', folderId: 'f' }, [{ memoryId: m.id, baseVersion: m.versionId! }], dana.id, T0 + 2);
+        if (storing) answeredWhileStoring++;
+        // A write on a database that answers from memory is promises only, which would never let the upload's own turn of the event loop come.
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+    })();
+    const saved = await s.brain.saveSyncUpload({ ...FOLDER, personId: ed.id, kind: 'import', items }, T0 + 1);
+    storing = false;
+    await other;
+    expect(answeredWhileStoring).toBeGreaterThanOrEqual(4);
+    expect(saved.items).toBe(300);
+    const up = (await s.brain.syncUpload(saved.id))!;
+    expect(up.items.map((i) => i.pos)).toEqual(Array.from({ length: 300 }, (_, i) => i));
+    expect(up.items[299]).toMatchObject({ name: 'memory-299.md', content: { name: 'File 299' } });
+  });
+
   onEachAdapter(o, 'a purge for an exposed secret removes every version a mirror names, a conflict and any upload that names the memory or holds its text, and leaves the rest (#1408, SPEC 13.9)', async (s) => {
     const ed = await person(s, 'ed');
     const secret = text({ body: 'the key is sk-1234' });
