@@ -1,8 +1,8 @@
 // The lower-right notices of an access change, the join, read and leave alert and an Admin's read of a group channel (#1433, mockup/podium-memory-notices.html views 3, 4 and 7):
 // the server's words drawn as text, the severity it chose, the X that hides one in this browser only, no X on the alert or on a live read, and each ending at its deadline.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { AccessNotices, combineReads } from "./AccessNotices";
+import { act, cleanup, fireEvent, render, renderHook, screen, within } from "@testing-library/react";
+import { AccessNotices, combineReads, useClockAt } from "./AccessNotices";
 import { NoticeCorner } from "./components/NoticeCorner";
 import { resetNoticeBoard, setListOpen } from "./components/noticeStore";
 import { accessNoticesApi, type AccessAlertView, type AccessNoticeView, type AccessNoticesApi, type GroupChannelReadEnded, type GroupChannelReadLive, type ProjectReadView } from "./respondApi";
@@ -372,5 +372,22 @@ describe("the live API", () => {
       ["POST", "/api/fleet/respond/group-notices/12/acknowledge"],
       ["GET", "/api/fleet/respond/brain/projects/3/record?page=2&pageSize=25&askPage=1&askPageSize=25"],
     ]);
+  });
+});
+
+describe("the clock a notice leaves on (#1578)", () => {
+  beforeEach(() => vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] }));
+
+  it("still fires at the deadline when the page draws again after the deadline but before its timer ran, as on a busy machine", () => {
+    vi.setSystemTime(AT);
+    const onPass = vi.fn();
+    const deadlines = [AT + 1000];
+    const hook = renderHook(({ n }) => ({ n, now: useClockAt(deadlines, 0, onPass) }), { initialProps: { n: 0 } });
+    // The deadline passes, and a draw (a fleet stream update) happens before the late timer callback has run.
+    vi.setSystemTime(AT + 1500);
+    hook.rerender({ n: 1 });
+    act(() => void vi.advanceTimersByTime(2000));
+    expect(onPass).toHaveBeenCalledTimes(1);
+    expect(hook.result.current.now).toBeGreaterThanOrEqual(AT + 1000);
   });
 });
