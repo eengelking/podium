@@ -1,12 +1,13 @@
 // SPEC 13.3, 13.7, 13.8 and 13.11, a memory offered to one member (#1405, mockup/podium-my-memories.html "Inbox"): Alex offers a personal memory of the project `shop` to Sam from the memory's page (the members of the
 // project, not Alex; the version bound; a Global memory has no Offer button and says why), Sam's Inbox shows it with the menu's count, the Overview's words and the warning that another person wrote it, the whole text as text,
 // and Save puts a copy in the offer's own project with no project to choose; Decline, Block (the sender is not told, and a later offer reaches nothing) and Unblock; the sender's Sent list says waiting and closed and never how
-// an offer ended, and Withdraw ends one that waits; a new offer arrives on the open Inbox without a reload; the cap of 20 waiting offers is named in the dialog; the admin secret reads no offer. There is no Admin read of an
-// offer, so no notice is asserted (the secret's refusal is).
+// an offer ended, and Withdraw ends one that waits; a new offer arrives on the open Inbox without a reload; the cap of 20 waiting offers is named in the dialog; the admin secret reads no offer. The member is told an offer
+// arrived in the lower-right corner and in their `podium-reporter` session (#1667), in words that hold no memory text, and both are taken back when the sender withdraws it or the member stops being a member of the
+// project. There is no Admin read of an offer, so no Admin notice is asserted (the secret's refusal is).
 // Alex is the sender, Sam and Dana are members of `shop`. Alex's agent is a session launched in `shop` (a session starts in a project only when its first report names one).
-// Not asserted here: the lower-right notice and the reporter's callout that tell a member an offer arrived (`projectRequests.test.tsx` covers the notice link; the notice words are the server's), and an offer past its 30 days.
+// Not asserted here: an offer past its 30 days, and the callout as a real harness session draws it (the reply the reporter gets is asserted; each harness's own tests draw it).
 // Order: the tests below are one story on one server; each reads what the one before it left. The file resets the server once, in `before`.
-import { as, makeProject, otherCall, send } from '../../../support/projectBrain';
+import { admin, as, makeProject, otherCall, send } from '../../../support/projectBrain';
 
 const SID = 'offers-e2e-0001';
 const ID = {};
@@ -173,6 +174,77 @@ describe('offering a memory to one member', () => {
       otherCall(w, 'Alex', 'POST', `/memories/${ID.cap_note}/offers`, { to: w.ids.Sam, version }).its('status').should('eq', 201)));
     cy.tid('inbox-row', { timeout: 20000 }).should('have.length', 1).and('contain.text', 'cap_note');
     cy.get('nav[aria-label="My memories"]').contains('a', 'Inbox').find('.n').should('have.text', '1');
+  });
+
+  it('tells a member of an offer in the lower-right corner and in their reporter, with no memory text, and takes both back when it is withdrawn or the member leaves the project', () => {
+    // Ed is a member of shop for this test only, so the other tests' lists of members are not changed. His reporter is the seeded one, so what it is told is the reply to its report.
+    const edNotices = () => send('GET', '/project-notices').its('body.notices');
+    const edLaunch = () => cy.task('fleet:launch', { id: 'offers-e2e-ed', name: 'ed-agent', from: 'idle', over: { originRepo: 'shop' } }, { log: false });
+    const callout = (res) => (res.adminNotices ?? []).map((n) => n.text).filter((t) => t.startsWith('Alex offered you a memory in shop.'));
+    cy.unlockAdmin();
+    cy.request({ url: '/api/admin/people?pageSize=100', log: false }).its('body.rows').then((rows) => {
+      w.ids.Ed = rows.find((r) => r.name === 'Ed').id;
+    });
+    cy.then(() => admin('PUT', `/people/${w.ids.Ed}/groups/${w.gid}`).its('status').should('eq', 200));
+    as(w, 'Alex');
+    cy.then(() => offer('tabs_always', 'Ed')).then((made) => {
+      ID.edOffer = made.id;
+    });
+    // In the console: a notice in the corner that names the sender and the project and not the memory, and links to the Inbox.
+    as(w, 'Ed');
+    open('#/');
+    cy.openNotices().contains('.cnote', 'Alex offered you a memory in shop.').should('contain.text', 'It waits in your Inbox for 30 days. Nothing reaches your agents until you save it.')
+      .and('not.contain.text', 'tabs_always').and('not.contain.text', 'The text of tabs_always').find('a').should('have.text', 'Open the Inbox').click();
+    cy.location('hash').should('contain', '/me/memories/inbox');
+    cy.tid('inbox-row').should('contain.text', 'tabs_always');
+    // In the reporter: the callout goes to the person in the reply to the session's report, and holds no memory text either.
+    edLaunch().then((res) => {
+      const lines = callout(res);
+      expect(lines).to.have.length(1);
+      expect(lines[0]).to.eq('Alex offered you a memory in shop. It waits in your Inbox in the console for 30 days, and nothing reaches your agents until you save it.');
+      expect(JSON.stringify(res.adminNotices)).not.to.contain('tabs_always');
+    });
+    // Withdrawn: the notice and the callout are taken back with the offer.
+    as(w, 'Alex');
+    cy.then(() => send('DELETE', `/offers/${ID.edOffer}`).its('status').should('eq', 200));
+    as(w, 'Ed');
+    cy.then(() => edNotices().should('have.length', 0));
+    edLaunch().then((res) => expect(callout(res)).to.have.length(0));
+    // An offer to a member who then leaves the project is voided, and its notice goes the next time they look, so its link never opens "No such offer".
+    as(w, 'Alex');
+    cy.then(() => offer('tabs_always', 'Ed')).then((made) => {
+      ID.edOffer = made.id;
+    });
+    as(w, 'Ed');
+    cy.then(() => edNotices().should('have.length', 1));
+    cy.unlockAdmin();
+    cy.then(() => admin('DELETE', `/people/${w.ids.Ed}/groups/${w.gid}`).its('status').should('eq', 200));
+    as(w, 'Ed');
+    cy.then(() => send('GET', '/offers').its('body.total').should('eq', 0));
+    cy.then(() => edNotices().should('have.length', 0));
+    edLaunch().then((res) => expect(callout(res)).to.have.length(0));
+    // What Alex waits on is closed, not withdrawn by anyone, and his count of waiting offers is back to what the cap test expects.
+    as(w, 'Alex');
+    open(`${INBOX}/sent`);
+    cy.tid('sent-row').first().should('contain.text', 'tabs_always').and('contain.text', 'Ed').and('contain.text', 'Closed');
+  });
+
+  it('names the memory in the Sent list, whatever became of the offer', () => {
+    as(w, 'Alex');
+    open(`${INBOX}/sent`);
+    cy.tid('sent-row').then(($rows) => expect($rows.length).to.be.greaterThan(2));
+    cy.tid('sent-row').each(($row) => {
+      cy.wrap($row).find('a.mm-open').invoke('text').should('match', /^(retry_once|tabs_always|dana_note|stale_note|cap_note)$/);
+      // The second line dates the version that was offered, the same for a row that waits and one that closed.
+      cy.wrap($row).find('.mm-cell .mm-desc').invoke('text').should('match', /^The version of [A-Z][a-z]{2} \d{1,2}$/);
+    });
+    // The one Sam saved shows its name too, and a person told nothing of how it ended: the list says Closed for every end.
+    send('GET', '/offers/sent?pageSize=100').its('body.rows').should((rows) => {
+      const saved = rows.find((r) => r.memoryId === ID.retry_once);
+      expect(saved).to.include({ memoryName: 'retry_once', state: 'closed' });
+      expect(saved.versionAt, 'the offered version is dated').to.be.a('number');
+      expect(Object.keys(saved).sort()).to.deep.eq(['at', 'expiresAt', 'id', 'memoryId', 'memoryName', 'project', 'projectId', 'state', 'to', 'versionAt']);
+    });
   });
 
   it('names the cap of 20 waiting offers in the dialog, with the next step', () => {

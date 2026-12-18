@@ -36,7 +36,9 @@ export function sqliteBrainOffersDb(db: DatabaseSync, lock: AsyncLock): BrainOff
     sentRows: (senderId, limit, offset) => lock.run(() => db.prepare(`SELECT ${OFFER} FROM brain_offers WHERE sender_id = ? ORDER BY created_at DESC, id LIMIT ? OFFSET ?`).all(senderId, limit, offset) as unknown as DbOffer[]),
     countSent: (senderId) => count('SELECT COUNT(*) AS n FROM brain_offers WHERE sender_id = ?', senderId),
     answerRow: (id, state, at) => run("UPDATE brain_offers SET state = ?, answered_at = ?, content_json = NULL WHERE id = ? AND state = 'open' AND expires_at > ?", state, at, id, at),
-    deleteSentRow: (id, senderId) => run('DELETE FROM brain_offers WHERE id = ? AND sender_id = ?', id, senderId),
+    deleteWaitingRow: (id, senderId) => run("DELETE FROM brain_offers WHERE id = ? AND sender_id = ? AND state IN ('open', 'blocked')", id, senderId),
+    openIdsOutside: async (recipientId, projectIds) =>
+      (await lock.run(() => db.prepare(`SELECT id FROM brain_offers WHERE recipient_id = ? AND state = 'open'${projectIds.length > 0 ? ` AND project_id NOT IN (${marks(projectIds.length)})` : ''} ORDER BY created_at, id`).all(recipientId, ...projectIds) as unknown as { id: string }[])).map((r) => r.id),
     voidOutsideRows: (recipientId, projectIds, at) =>
       run(`UPDATE brain_offers SET state = 'voided', answered_at = ?, content_json = NULL WHERE recipient_id = ? AND state = 'open'${projectIds.length > 0 ? ` AND project_id NOT IN (${marks(projectIds.length)})` : ''}`, at, recipientId, ...projectIds),
     declineFrom: (recipientId, senderId, at) =>

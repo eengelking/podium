@@ -44,10 +44,12 @@ export interface OfferDetail extends OfferSummary {
   versionId: string;
 }
 
-/** One offer in the sender's list. It says only whether it waits or is closed, never how it ended, and holds no text. */
+/** One offer in the sender's list. It says only whether it waits or is closed, never how it ended, and holds no text. `memoryName` is the name of the sender's own memory and `versionAt` the time of the version that was offered, both read from the memory and the same way whatever became of the offer: empty and null once the memory is purged. */
 export interface SentOffer {
   id: string;
   memoryId: string;
+  memoryName: string;
+  versionAt: number | null;
   projectId: number;
   project: string;
   to: { id: number; name: string };
@@ -97,7 +99,9 @@ export class BrainOfferService {
   /** Offers to this person in a project they have left are voided first, so they are never read or accepted after that. */
   private async fresh(a: Actor): Promise<void> {
     const voided = await this.store.voidOutside(a.personId, a.reader.memberOf, this.now());
-    if (voided > 0) this.changed();
+    // The notice of an offer that can no longer be opened goes with it (a purged memory's offers lose theirs with the memory, in the store).
+    for (const id of voided) await this.fleet.projectNotices.withdraw(`offer:${id}`);
+    if (voided.length > 0) this.changed();
   }
 
   /** An offer that waits for this person, with its text; or the refusal that says there is none. */
@@ -154,30 +158,49 @@ export class BrainOfferService {
       memoryId, versionId: view.versionId!, projectId: header.projectId, senderId: a.personId, senderName: a.name, recipientId: to.id, recipientName: to.name, content, ...(blocked ? { blocked: true } : {}),
     }, this.now());
     this.note('offer', a, memoryId, a.personId, header.projectId);
+    // The offer is stored by now and counts toward the limit, so a notice that cannot be sent is logged and never fails it: the sender is not told, and the recipient finds it in the Inbox.
     if (!blocked) {
-      const project = await this.projectName(header.projectId);
-      await this.fleet.projectNotices.tell([to.id], { ...noticeWords.offerNew(a.name, project, { label: 'Open the Inbox', page: 'offer', projectId: header.projectId, offerId: made.id }, `offer:${made.id}`), memoryId });
+      try {
+        const project = await this.projectName(header.projectId);
+        await this.fleet.projectNotices.tell([to.id], { ...noticeWords.offerNew(a.name, project, { label: 'Open the Inbox', page: 'offer', projectId: header.projectId, offerId: made.id }, `offer:${made.id}`), memoryId });
+      } catch (err) {
+        this.d.logger.warn('brain.offer_notice_failed', `podium: the notice of an offer could not be sent: ${err instanceof Error ? err.message : String(err)}`, { person_id: a.personId, to: to.id, project_id: header.projectId });
+      }
     }
     this.changed();
     this.d.logger.info('brain.offer_made', `podium: ${a.name} offered a memory to ${to.name}`, { person_id: a.personId, to: to.id, project_id: header.projectId });
-    return this.sentView(made, await this.projectName(header.projectId));
+    return this.sentView(made, await this.projectName(header.projectId), { name: content.name, versionAt: view.current.t });
   }
 
-  private sentView(o: Offer, project: string): SentOffer {
+  private sentView(o: Offer, project: string, label: { name: string; versionAt: number | null }): SentOffer {
     return {
-      id: o.id, memoryId: o.memoryId, projectId: o.projectId, project, to: { id: o.recipientId, name: o.recipientName }, at: o.createdAt, expiresAt: o.expiresAt,
+      id: o.id, memoryId: o.memoryId, memoryName: label.name, versionAt: label.versionAt, projectId: o.projectId, project, to: { id: o.recipientId, name: o.recipientName }, at: o.createdAt, expiresAt: o.expiresAt,
       state: (o.state === 'open' || o.state === 'blocked') && o.expiresAt > this.now() ? 'waiting' : 'closed',
     };
+  }
+
+  /**
+   * The name of the sender's own memory and the time of the version the offer is bound to, from the memory and never from the offer: the offer's copy is gone once it was answered and was never made for one a person blocked, so
+   * what is read from it would show how the offer ended. A trashed memory keeps its name; a purged one has none, and so is shown by its project.
+   */
+  private async memoryLabel(a: Actor, memoryId: string, versionId: string): Promise<{ name: string; versionAt: number | null }> {
+    // A name and a time only, not an open: a list of the sender's offers is not an open of each memory, so it writes no line of the log.
+    const brain = this.fleet.brainFor(a.toucher);
+    const header = await brain.memoryHeader(memoryId);
+    return header && header.kind === 'personal' && header.ownerId === a.personId ? brain.memoryLabel(memoryId, versionId) : { name: '', versionAt: null };
   }
 
   /** What the person sent, newest first. How an offer ended is not in it: `closed` is an answer, a lapse or a purge, and Podium does not say which. */
   async sent(a: Actor, query: Record<string, unknown>): Promise<Paged<SentOffer> & { limit: number }> {
     const got = await this.store.sent(a.personId, { page: Number(query.page), pageSize: Number(query.pageSize) });
     const names = new Map<number, string>();
+    const memories = new Map<string, { name: string; versionAt: number | null }>();
     const rows: SentOffer[] = [];
     for (const o of got.rows) {
       if (!names.has(o.projectId)) names.set(o.projectId, await this.projectName(o.projectId));
-      rows.push(this.sentView(o, names.get(o.projectId)!));
+      const key = `${o.memoryId}/${o.versionId}`;
+      if (!memories.has(key)) memories.set(key, await this.memoryLabel(a, o.memoryId, o.versionId));
+      rows.push(this.sentView(o, names.get(o.projectId)!, memories.get(key)!));
     }
     return { ...got, rows, limit: OFFERS_OPEN_MAX };
   }
@@ -186,8 +209,10 @@ export class BrainOfferService {
   async withdraw(a: Actor, id: string): Promise<void> {
     const o = await this.store.getOffer(id);
     if (!o || o.senderId !== a.personId) throw noOffer();
-    if (o.state !== 'open' && o.state !== 'blocked') throw new OfferError('already-decided', 'This offer is closed, so it cannot be withdrawn');
-    if (!(await this.store.withdraw(id, a.personId))) throw noOffer();
+    // The state is checked and the offer removed in one store call, so an answer that lands between the two cannot be undone by this one.
+    const out = await this.store.withdraw(id, a.personId);
+    if (out === 'none') throw noOffer();
+    if (out === 'closed') throw new OfferError('already-decided', 'This offer is closed, so it cannot be withdrawn');
     await this.fleet.projectNotices.withdraw(`offer:${id}`);
     this.note('offer-withdraw', a, o.memoryId, a.personId, o.projectId);
     this.changed();

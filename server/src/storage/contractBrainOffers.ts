@@ -73,7 +73,7 @@ export function brainOffersCases(o: Openers): void {
     // Another sender is not held back by it, and one that lapsed or was withdrawn leaves room.
     const other = await own(s, dana.id, alpha.id);
     await s.brainOffers.createOffer(offerOf(other, dana, ed, alpha.id), T0 + 32);
-    expect(await s.brainOffers.withdraw(hidden.id, ed.id)).toBe(true);
+    expect(await s.brainOffers.withdraw(hidden.id, ed.id)).toBe('withdrawn');
     const again = await s.brainOffers.createOffer(offerOf(m, ed, dana, alpha.id), T0 + 33);
     expect(again.state).toBe('open');
     await refused(s.brainOffers.createOffer(offerOf(m, ed, dana, alpha.id), T0 + 34), 'over-limit');
@@ -113,13 +113,67 @@ export function brainOffersCases(o: Openers): void {
     const alpha = await s.projects.create('alpha', T0);
     const m = await own(s, ed.id, alpha.id);
     const a = await s.brainOffers.createOffer(offerOf(m, ed, dana, alpha.id), T0);
-    expect(await s.brainOffers.withdraw(a.id, dana.id)).toBe(false);
+    expect(await s.brainOffers.withdraw(a.id, dana.id)).toBe('none');
     expect(await s.brainOffers.getOffer(a.id)).toBeDefined();
-    expect(await s.brainOffers.withdraw(a.id, ed.id)).toBe(true);
-    expect(await s.brainOffers.withdraw(a.id, ed.id)).toBe(false);
+    expect(await s.brainOffers.withdraw(a.id, ed.id)).toBe('withdrawn');
+    expect(await s.brainOffers.withdraw(a.id, ed.id)).toBe('none');
     expect(await s.brainOffers.getOffer(a.id)).toBeUndefined();
     expect((await s.brainOffers.received(dana.id, T0 + 1)).total).toBe(0);
     await refused(s.brainOffers.decide(a.id, 'accepted', T0 + 2), 'not-found');
+  });
+
+  onEachAdapter(o, 'memoryLabel reads the name of the current version and the time of a version, from the memory and not from any offer; both are empty for a tombstone or a version it does not have (#1667)', async (s) => {
+    const ed = await person(s, 'ed');
+    const other = await person(s, 'other');
+    const alpha = await s.projects.create('alpha', T0);
+    const m = await own(s, ed.id, alpha.id);
+    const elsewhere = await own(s, other.id, alpha.id);
+    expect(await s.brain.memoryLabel(m.id, m.versionId!)).toEqual({ name: 'Prefer tabs', versionAt: T0 });
+    const second = await s.brain.saveMemory(m.id, { version: m.versionId!, content: text({ name: 'Prefer spaces' }), author: { kind: 'person', id: String(ed.id), name: 'ed' } }, T0 + 1);
+    // The name is the current version's; the time is the version asked for.
+    expect(await s.brain.memoryLabel(m.id, m.versionId!)).toEqual({ name: 'Prefer spaces', versionAt: T0 });
+    expect(await s.brain.memoryLabel(m.id, second.memory.versionId!)).toEqual({ name: 'Prefer spaces', versionAt: T0 + 1 });
+    // A version of another memory, or one that is not there, gives no time.
+    expect(await s.brain.memoryLabel(m.id, elsewhere.versionId!)).toEqual({ name: 'Prefer spaces', versionAt: null });
+    expect(await s.brain.memoryLabel(m.id, 'no-such-version')).toEqual({ name: 'Prefer spaces', versionAt: null });
+    await s.brain.trashMemory(m.id, ADMIN, T0 + 2);
+    expect(await s.brain.memoryLabel(m.id, m.versionId!)).toEqual({ name: 'Prefer spaces', versionAt: T0 });
+    await s.brain.purgeExposedSecret(m.id, ADMIN, T0 + 3);
+    expect(await s.brain.memoryLabel(m.id, m.versionId!)).toEqual({ name: '', versionAt: null });
+    expect(await s.brain.memoryLabel('no-such-memory', m.versionId!)).toEqual({ name: '', versionAt: null });
+  });
+
+  onEachAdapter(o, 'withdraw is one step: it removes a waiting offer and leaves one that was answered, so an accept and a withdraw at once never leave a copy and a deleted offer (#1667)', async (s) => {
+    const ed = await person(s, 'ed');
+    const dana = await person(s, 'dana');
+    const alpha = await s.projects.create('alpha', T0);
+    const m = await own(s, ed.id, alpha.id);
+    // An answered offer is not removed by a withdraw, and the answer says so.
+    const done = await s.brainOffers.createOffer(offerOf(m, ed, dana, alpha.id), T0);
+    await s.brainOffers.decide(done.id, 'accepted', T0 + 1);
+    expect(await s.brainOffers.withdraw(done.id, ed.id)).toBe('closed');
+    expect(await s.brainOffers.getOffer(done.id)).toMatchObject({ state: 'accepted', content: null });
+    // A voided one and a lapsed one are closed too.
+    const gone = await s.brainOffers.createOffer(offerOf(m, ed, dana, alpha.id), T0 + 2);
+    await s.brainOffers.voidOutside(dana.id, [], T0 + 3);
+    expect(await s.brainOffers.withdraw(gone.id, ed.id)).toBe('closed');
+    // A blocked offer waits too, and goes.
+    const hidden = await s.brainOffers.createOffer(offerOf(m, ed, dana, alpha.id, { blocked: true }), T0 + 4);
+    expect(await s.brainOffers.withdraw(hidden.id, ed.id)).toBe('withdrawn');
+    // At once: exactly one of the two wins, and the offer is either gone (the answer was refused) or answered (the withdraw was).
+    for (let i = 0; i < 5; i++) {
+      const race = await s.brainOffers.createOffer(offerOf(m, ed, dana, alpha.id), T0 + 10 + i);
+      const [answer, take] = await Promise.allSettled([s.brainOffers.decide(race.id, 'accepted', T0 + 20 + i), s.brainOffers.withdraw(race.id, ed.id)]);
+      const row = await s.brainOffers.getOffer(race.id);
+      if (take.status === 'fulfilled' && take.value === 'withdrawn') {
+        expect(answer.status).toBe('rejected');
+        expect(row).toBeUndefined();
+      } else {
+        expect(answer.status).toBe('fulfilled');
+        expect(take).toMatchObject({ status: 'fulfilled', value: 'closed' });
+        expect(row).toMatchObject({ state: 'accepted' });
+      }
+    }
   });
 
   onEachAdapter(o, 'an offer is voided, with its text gone, when its recipient stops being a member of its project (#1405)', async (s) => {
@@ -131,13 +185,14 @@ export function brainOffersCases(o: Openers): void {
     const n = await own(s, ed.id, beta.id);
     const a = await s.brainOffers.createOffer(offerOf(m, ed, dana, alpha.id), T0);
     const b = await s.brainOffers.createOffer(offerOf(n, ed, dana, beta.id), T0 + 1);
-    expect(await s.brainOffers.voidOutside(dana.id, [beta.id], T0 + 2)).toBe(1);
+    expect(await s.brainOffers.voidOutside(dana.id, [beta.id], T0 + 2)).toEqual([a.id]);
     expect(await s.brainOffers.getOffer(a.id)).toMatchObject({ state: 'voided', content: null, answeredAt: T0 + 2 });
     expect(await s.brainOffers.getOffer(b.id)).toMatchObject({ state: 'open' });
     await refused(s.brainOffers.decide(a.id, 'accepted', T0 + 3), 'already-decided');
     // Being in no project at all voids what is left, and another person's offers are never touched.
-    expect(await s.brainOffers.voidOutside(ed.id, [], T0 + 3)).toBe(0);
-    expect(await s.brainOffers.voidOutside(dana.id, [], T0 + 3)).toBe(1);
+    expect(await s.brainOffers.voidOutside(ed.id, [], T0 + 3)).toEqual([]);
+    expect(await s.brainOffers.voidOutside(dana.id, [], T0 + 3)).toEqual([b.id]);
+    expect(await s.brainOffers.voidOutside(dana.id, [], T0 + 4)).toEqual([]);
     expect((await s.brainOffers.received(dana.id, T0 + 4)).total).toBe(0);
   });
 

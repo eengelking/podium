@@ -7,6 +7,7 @@ import { MyMemoriesPage } from "./MyMemories";
 import { hashOf, viewOf } from "./memoriesView";
 import { InboxPage, OfferDialog, useInboxCount } from "./OfferPages";
 import { RespondError, type MemoriesApi, type MemoryDetail, type MemoryOverview, type OfferDetail, type OffersApi, type OfferSummary, type SentOffer } from "./respondApi";
+import { dayWords } from "./requestParts";
 import type { RespondMe } from "./types";
 
 const NOW = 1_800_000_000_000;
@@ -20,7 +21,7 @@ const summary = (over: Partial<OfferSummary> = {}): OfferSummary => ({
   id: O1, from: { id: 7, name: "Priya" }, projectId: 3, project: "podium", at: NOW - 3_600_000, expiresAt: NOW + 29 * DAY, type: "feedback", name: "feedback_retry-once", description: "Retry a job <b>once</b>.", tags: ["jobs"], ...over,
 });
 const detailOf = (s: OfferSummary, over: Partial<OfferDetail> = {}): OfferDetail => ({ ...s, body: "Retry once.\n<script>x</script>", resources: [], versionId: "v1", ...over });
-const sentRow = (over: Partial<SentOffer> = {}): SentOffer => ({ id: "s1", memoryId: "11111111-1111-1111-1111-111111111111", projectId: 3, project: "podium", to: { id: 8, name: "Dana" }, at: NOW - DAY, expiresAt: NOW + 29 * DAY, state: "waiting", ...over });
+const sentRow = (over: Partial<SentOffer> = {}): SentOffer => ({ id: "s1", memoryId: "11111111-1111-1111-1111-111111111111", projectId: 3, memoryName: "prefer tabs", versionAt: NOW - 3 * DAY, project: "podium", to: { id: 8, name: "Dana" }, at: NOW - DAY, expiresAt: NOW + 29 * DAY, state: "waiting", ...over });
 const page = <T,>(rows: T[], total = rows.length) => ({ ok: true as const, total, page: 1, pageSize: 25, rows });
 const refused = (message: string, code = "x", status = 409) => new RespondError(status, { ok: false, error: message, code });
 
@@ -212,7 +213,7 @@ describe("Received", () => {
 
 describe("Sent", () => {
   it("shows waiting and closed and never how an offer ended", async () => {
-    const offers = fakeOffers({ sent: vi.fn(async () => ({ ...page([sentRow(), sentRow({ id: "s2", state: "closed", to: { id: 9, name: "Sam" } })]), limit: 20 })) });
+    const offers = fakeOffers({ sent: vi.fn(async () => ({ ...page([sentRow(), sentRow({ id: "s2", state: "closed", memoryName: "", versionAt: null, to: { id: 9, name: "Sam" } })]), limit: 20 })) });
     inbox(offers, { sent: true });
     const rows = await screen.findAllByTestId("sent-row");
     expect(rows).toHaveLength(2);
@@ -223,7 +224,11 @@ describe("Sent", () => {
     expect(within(rows[1]!).queryByRole("button")).toBeNull();
     expect(screen.queryByText(/Saved$/)).toBeNull();
     expect(screen.getByTestId("sent-limit").textContent).toBe("You can have 20 offers waiting at once.");
-    expect(within(rows[0]!).getByRole("link", { name: "A memory in podium" })).toHaveAttribute("href", "#/me/memories/memory/11111111-1111-1111-1111-111111111111");
+    expect(within(rows[0]!).getByRole("link", { name: "prefer tabs" })).toHaveAttribute("href", "#/me/memories/memory/11111111-1111-1111-1111-111111111111");
+    // The second line dates the version that was offered, and a purged memory has no name and no second line, so the row says where it was.
+    expect(within(rows[0]!).getByText(`The version of ${dayWords(NOW - 3 * DAY)}`)).toHaveClass("mm-desc");
+    expect(within(rows[1]!).queryByText(/The version of/)).toBeNull();
+    expect(within(rows[1]!).getByRole("link", { name: "A memory in podium" })).toBeTruthy();
     expect(screen.getByTestId("inbox-tab-sent").textContent).toBe("Sent 2, 1 waiting");
   });
   it("withdraws one after a question, and refuses in words when it cannot", async () => {

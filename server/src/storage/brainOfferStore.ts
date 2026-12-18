@@ -46,9 +46,11 @@ export interface BrainOffersDb {
   countSent(senderId: number): Promise<number>;
   /** Answers an offer that is `open` and has not lapsed at `now`: sets its state and time and removes its text. Resolves with how many (0 or 1). */
   answerRow(id: string, state: string, at: number): Promise<number>;
-  /** Deletes the offer of this sender. Resolves with how many (0 or 1). */
-  deleteSentRow(id: string, senderId: number): Promise<number>;
-  /** Voids the `open` offers of a recipient in a project that is not one of these, removing their text. Resolves with how many. */
+  /** Deletes the offer of this sender while it waits (`open` or `blocked`). Resolves with how many (0 or 1). */
+  deleteWaitingRow(id: string, senderId: number): Promise<number>;
+  /** The `open` offers of a recipient in a project that is not one of these: their ids, oldest first, then by id. */
+  openIdsOutside(recipientId: number, projectIds: number[]): Promise<string[]>;
+  /** Voids those offers, removing their text. Resolves with how many. */
   voidOutsideRows(recipientId: number, projectIds: number[], at: number): Promise<number>;
   /** Declines the `open` offers of one sender to one recipient, removing their text. Resolves with how many. */
   declineFrom(recipientId: number, senderId: number, at: number): Promise<number>;
@@ -144,11 +146,19 @@ export function brainOffersStoreOver(db: BrainOffersDb): BrainOffersApi {
       });
     },
     async withdraw(id, senderId) {
-      return (await db.deleteSentRow(id, senderId)) > 0;
+      return db.tx(async () => {
+        if ((await db.deleteWaitingRow(id, senderId)) > 0) return 'withdrawn';
+        const row = await db.offerRow(id);
+        return row && Number(row.sender_id) === senderId ? 'closed' : 'none';
+      });
     },
     async voidOutside(recipientId, projectIds, now) {
       checkTime(now);
-      return db.voidOutsideRows(recipientId, projectIds, now);
+      return db.tx(async () => {
+        const ids = await db.openIdsOutside(recipientId, projectIds);
+        if (ids.length > 0) await db.voidOutsideRows(recipientId, projectIds, now);
+        return ids;
+      });
     },
     async block(personId, blockedId, blockedName, now) {
       checkTime(now);

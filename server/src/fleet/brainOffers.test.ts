@@ -1,6 +1,6 @@
 // A memory offered to one member, over HTTP (#1405, SPEC 13.3, 13.7, 13.9, 13.11 and 13.13, DECISIONS 82): an offer is bound to the version the sender picked, read by its recipient alone and found by no tool and no search; accepting
 // makes a new personal memory of the recipient's with its source; the sender is never told how an offer ended; a block is not revealed; and a purge leaves no text in any offer.
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import express from 'express';
 import request from 'supertest';
 import { openSqliteStorage } from '../storage/sqlite/index.js';
@@ -35,12 +35,13 @@ const quiet = createLogger({ format: 'json', level: 'debug', write: () => {} });
  */
 async function setup() {
   let now = NOW;
+  const logLines: string[] = [];
   const storage = openSqliteStorage(':memory:', NOW);
   const fleet = new Fleet(storage, { ...DEFAULT_CONFIG, home: '/Users/dev', dbPath: ':memory:' }, () => now, undefined, { authOn: true });
   await fleet.init();
   const people = storage.people;
   const app = express();
-  app.use('/api/fleet', createFleetRouter(fleet, { ...standIn(app, storage), token: SECRET, people, reporters: storage.reporters, lockout: new Lockout(fleet.now), respondBridge: createRespondBridge(), logger: createLogger({ format: 'json', level: 'debug', write: () => {} }), log: () => {} }));
+  app.use('/api/fleet', createFleetRouter(fleet, { ...standIn(app, storage), token: SECRET, people, reporters: storage.reporters, lockout: new Lockout(fleet.now), respondBridge: createRespondBridge(), logger: createLogger({ format: 'json', level: 'debug', write: (line) => void logLines.push(line) }), log: () => {} }));
   closers.push(() => fleet.close());
   const crew = await people.createGroup('Crew');
   const labs = await people.createGroup('Labs');
@@ -84,7 +85,7 @@ async function setup() {
     await fleet.memoryLog.flush();
     return (await storage.brain.personLog(personId)).rows.map((r) => [r.act, r.memoryId, r.ownerId, r.personId] as const);
   };
-  return { app, storage, fleet, people, crew, labs, as, signIn, ed, dana, mara, rita, root, eve, shop, lab, mine, offer, offered, inbox, notices, log, tick, now: () => now };
+  return { logLines, app, storage, fleet, people, crew, labs, as, signIn, ed, dana, mara, rita, root, eve, shop, lab, mine, offer, offered, inbox, notices, log, tick, now: () => now };
 }
 type W = Awaited<ReturnType<typeof setup>>;
 
@@ -95,7 +96,7 @@ describe('offering a memory', () => {
   it('is bound to the version the sender picked, waits in the recipient\'s Inbox without its text, and the sender sees it waiting', async () => {
     const w = await setup();
     const { m, id, out } = await w.offered('prefer tabs');
-    expect(out.body.offer).toEqual({ id, memoryId: m.id, projectId: w.shop.id, project: 'shop', to: { id: w.mara.person.id, name: 'Mara' }, at: NOW, expiresAt: NOW + OFFER_DAYS * DAY, state: 'waiting' });
+    expect(out.body.offer).toEqual({ id, memoryId: m.id, memoryName: 'prefer tabs', versionAt: NOW, projectId: w.shop.id, project: 'shop', to: { id: w.mara.person.id, name: 'Mara' }, at: NOW, expiresAt: NOW + OFFER_DAYS * DAY, state: 'waiting' });
     expect(out.headers['cache-control']).toBe('no-store');
     // The Inbox lists what it is and who sent it, never its text.
     const box = await w.inbox('mara');
@@ -110,8 +111,8 @@ describe('offering a memory', () => {
     for (const who of ['dana', 'ed', 'rita', 'eve'] as const) expect(await w.as[who].get(`${WEB}/offers/${id}`)).toMatchObject({ status: 404, body: { code: 'not-found' } });
     expect((await w.inbox('dana')).total).toBe(0);
     const sent = await w.as.dana.get(`${WEB}/offers/sent`);
-    expect(sent.body).toMatchObject({ ok: true, total: 1, limit: OFFERS_OPEN_MAX, rows: [{ id, memoryId: m.id, to: { name: 'Mara' }, state: 'waiting' }] });
-    expect(JSON.stringify(sent.body)).not.toContain('prefer tabs');
+    expect(sent.body).toMatchObject({ ok: true, total: 1, limit: OFFERS_OPEN_MAX, rows: [{ id, memoryId: m.id, memoryName: 'prefer tabs', versionAt: NOW, to: { name: 'Mara' }, state: 'waiting' }] });
+    expect(JSON.stringify(sent.body)).not.toContain('the body of prefer tabs');
     // The offer holds the version it was bound to: a later change of the memory changes nothing in it.
     await w.storage.brain.saveMemory(m.id, { version: m.versionId!, content: text('prefer tabs', { body: 'changed' }), author: { kind: 'person', id: '1', name: 'Dana' } }, NOW + 1);
     expect((await w.as.mara.get(`${WEB}/offers/${id}`)).body.offer.body).toBe('the body of prefer tabs');
@@ -272,8 +273,11 @@ describe('accepting an offer', () => {
     const id = out.body.offer.id as string;
     for (const who of ['dana', 'ed', 'rita', 'eve'] as const) expect((await w.as[who].post(`${WEB}/offers/${id}/accept`).set(H).send({})).status).toBe(404);
     expect((await w.inbox('mara')).total).toBe(1);
+    expect((await w.notices('mara')).map((n) => n.link?.offerId)).toEqual([id]);
     await w.storage.projects.unassignGroup(w.lab.id, w.labs.id, NOW);
     expect((await w.inbox('mara')).total).toBe(0);
+    // The notice of the voided offer is taken back with it, so its link does not open "No such offer" (#1667).
+    expect(await w.notices('mara')).toEqual([]);
     expect((await w.as.mara.post(`${WEB}/offers/${id}/accept`).set(H).send({})).status).toBe(404);
     expect((await w.as.mara.get(`${WEB}/offers/${id}`)).status).toBe(404);
     expect((await w.storage.brainOffers.getOffer(id))).toMatchObject({ state: 'voided', content: null });
@@ -361,6 +365,66 @@ describe('declining, blocking and expiry', () => {
     await sweep(w.now() + 30 * DAY + 1);
     expect(await w.storage.brainOffers.getOffer(id)).toBeUndefined();
     expect(await w.storage.brainOffers.getOffer(hidden)).toBeUndefined();
+  });
+});
+
+describe('the loose ends of an offer (#1667)', () => {
+  it('names the memory in the sent list, from the memory itself in every state, so nothing shows how an offer ended or that it was blocked', async () => {
+    const w = await setup();
+    const { m } = await w.offered('prefer tabs');
+    // A person who blocked the sender gets nothing, and the sender's list reads the same as for any other.
+    const blockedOne = await w.mine(w.dana.person.id, 'blocked one');
+    const blocker = await w.offer('dana', blockedOne.id, w.ed.person.id, blockedOne.versionId!);
+    await w.as.ed.post(`${WEB}/offers/${blocker.body.offer.id}/block`).set(H);
+    const again = await w.mine(w.dana.person.id, 'to the blocker');
+    expect((await w.offer('dana', again.id, w.ed.person.id, again.versionId!)).status).toBe(201);
+    // A rename after the offer shows in every row alike, whatever happened to the offer.
+    await w.storage.brain.saveMemory(m.id, { version: m.versionId!, content: text('prefer tabs now', { body: 'changed' }), author: { kind: 'person', id: String(w.dana.person.id), name: 'Dana' } }, NOW + 1);
+    const rows = (await w.as.dana.get(`${WEB}/offers/sent`)).body.rows as { memoryName: string; versionAt: number | null; state: string }[];
+    expect(rows.map((r) => [r.memoryName, r.state]).sort()).toEqual([['blocked one', 'closed'], ['prefer tabs now', 'waiting'], ['to the blocker', 'waiting']]);
+    // The date is the offered version's, whatever the offer's state and however the memory changed since: every row has one, and the renamed memory's is still the first version's.
+    expect(rows.map((r) => r.versionAt)).toEqual(rows.map(() => expect.any(Number)));
+    expect(rows.find((r) => r.memoryName === 'prefer tabs now')!.versionAt).toBe(NOW);
+    // A memory in the trash still has its name, and a purged one has none (its offers are voided and hold no copy).
+    await w.storage.brain.trashMemory(m.id, { kind: 'person', id: String(w.dana.person.id), name: 'Dana' }, NOW + 2);
+    expect((await w.as.dana.get(`${WEB}/offers/sent`)).body.rows.map((r: { memoryName: string }) => r.memoryName)).toContain('prefer tabs now');
+    await w.storage.brain.purgeExposedSecret(m.id, { kind: 'person', id: '1', name: 'Root' }, NOW + 3);
+    const purged = (await w.as.dana.get(`${WEB}/offers/sent`)).body.rows.find((r: { memoryId: string }) => r.memoryId === m.id);
+    expect(purged).toMatchObject({ memoryName: '', versionAt: null, state: 'closed' });
+  });
+
+  it('a notice that cannot be sent does not fail the offer: it is stored, counts toward the limit, and the sender is not told', async () => {
+    const w = await setup();
+    const m = await w.mine(w.dana.person.id, 'deploys');
+    vi.spyOn(w.fleet.projectNotices, 'tell').mockRejectedValue(new Error('the store is busy'));
+    const out = await w.offer('dana', m.id, w.mara.person.id, m.versionId!);
+    expect(out.status).toBe(201);
+    expect(out.body.offer).toMatchObject({ state: 'waiting', memoryName: 'deploys', versionAt: NOW });
+    expect(JSON.stringify(out.body)).not.toContain('busy');
+    expect((await w.inbox('mara')).total).toBe(1);
+    expect((await w.as.dana.get(`${WEB}/offers/sent`)).body.total).toBe(1);
+    expect(w.logLines.join('\n')).toContain('brain.offer_notice_failed');
+  });
+
+  it('an accept and a withdraw at once never leave a memory of the recipient and a deleted offer', async () => {
+    const w = await setup();
+    let accepted = 0;
+    for (let i = 0; i < 4; i++) {
+      const { id } = await w.offered(`race ${i}`);
+      const [accept, take] = await Promise.all([w.as.mara.post(`${WEB}/offers/${id}/accept`).set(H).send({}), w.as.dana.delete(`${WEB}/offers/${id}`).set(H)]);
+      const row = await w.storage.brainOffers.getOffer(id);
+      if (accept.status === 201) {
+        expect([take.status, take.body.code]).toEqual([409, 'already-decided']);
+        expect(row).toMatchObject({ state: 'accepted' });
+        accepted++;
+      } else {
+        expect(take.status).toBe(200);
+        expect(row).toBeUndefined();
+      }
+      expect(await w.notices('mara')).toEqual([]);
+      // A copy exists exactly when its offer does: never a copy with a deleted offer.
+      expect((await ownedBy(w, w.mara.person.id)).length).toBe(accepted);
+    }
   });
 });
 
