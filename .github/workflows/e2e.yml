@@ -79,17 +79,20 @@ jobs:
     needs: changes
     if: needs.changes.outputs.run == 'true'
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","Linux","X64"]') }}
-    # Three databases at once, 3 shards each, take about 10 to 15 minutes (#1174; it was about 67 serial), and five repeats (the most the
+    # Three databases at once, 3 shards each (the defaults; the repository variables set 2 and 2) took about 10 to 15 minutes (#1174; it was about 67 serial), and five repeats (the most the
     # issue asks for) with a cold image build fit inside this. A GitHub
     # expression has no arithmetic, so the limit cannot scale with `repeat`. A shard that hangs is caught by this limit, so it is not far
     # above the longest run that is expected.
     timeout-minutes: 120
     # The self-hosted runners share one Podman host, and `scripts/e2e-up.sh down` (the last step) removes every e2e container, network and
-    # volume on it, whichever run made them. One e2e job at a time keeps it from tearing down another run's server. GitHub keeps one job
-    # pending per group: a third PR's job cancels the one already waiting, whose E2E summary then fails (cancelled) until it is re-run.
+    # volume on it, whichever run made them. One e2e job at a time keeps it from tearing down another run's server. `queue: max` lets up
+    # to 100 jobs wait in turn, first in first out, and a waiting job holds no runner. With the default (`single`) GitHub keeps one job
+    # pending per group, so a third PR's job cancelled the one already waiting and its E2E summary failed (cancelled) until it was re-run.
+    # A fork PR runs on a GitHub-hosted runner and never touches that host, so its group is its own run and it never waits in the queue.
     concurrency:
-      group: e2e-self-hosted-host
+      group: ${{ github.event.pull_request.head.repo.fork && format('e2e-fork-{0}', github.run_id) || 'e2e-self-hosted-host' }}
       cancel-in-progress: false
+      queue: max
     env:
       # The self-hosted runners are containers that reach the host's rootless Podman through the Docker CLI (there is no podman binary
       # in them), and their default buildx builder keeps a built image in its cache instead of loading it. The legacy builder loads it.
