@@ -577,8 +577,9 @@ describe('a pin makes a memory (#1515)', () => {
     expect(memoryId).toEqual(expect.any(String));
     expect((await w.b.sam.get(`${CH}/pins/${id}/memory`)).body).toMatchObject({ holds: 'project', maintainer: true });
     expect((await unpin(w.b.sam, w.general, id, { memory: 'delete' })).body).toMatchObject({ ok: true, memory: 'deleted' });
-    // A trashed project memory is not found in the list or the console; it is in its project's trash.
-    expect((await w.b.sam.get(`${BRAIN}/memories/${memoryId}`)).status).toBe(404);
+    // A trashed project memory is in its project's trash: its maintainer opens it there (#1672), and a person who does not maintain the project does not find it.
+    expect((await w.b.sam.get(`${BRAIN}/memories/${memoryId}`)).body.memory).toMatchObject({ state: 'trashed', kind: 'project' });
+    expect((await w.b.ed.get(`${BRAIN}/memories/${memoryId}`)).status).toBe(404);
     const mine = await say(w.b.ed, w.general, 'A note for me.');
     expect((await pin(w.b.ed, w.general, mine, { memory: 'me' })).status).toBe(201);
     expect(await fromPin(w.b.ed, mine)).toMatchObject({ kind: 'personal', heldByPin: true });

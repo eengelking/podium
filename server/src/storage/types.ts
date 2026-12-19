@@ -1673,7 +1673,7 @@ export interface BrainStore {
   listMemories(filter: MemoryFilter, page?: Partial<PageIn>): Promise<Paged<MemoryRow>>;
   /**
    * The memories `reader` may read, as the console lists them (#1402, SPEC 13.8): the filters and the sort are part of the query, pinned memories lead, and the page is the database's. A sort by `weight` is made over the ids
-   * the database found, by `weightOf` (the index's faded weight), at most 5000 memories deep. A memory in the trash is listed only for its own person, with `states: ['trashed']`.
+   * the database found, by `weightOf` (the index's faded weight), at most 5000 memories deep. A memory in the trash is listed only for its own person and, for a project's, the project's maintainers, with `states: ['trashed']`.
    */
   listReadable(reader: BrainReader, q: ReadableList, page?: Partial<PageIn>, weightOf?: (id: string) => number): Promise<Paged<ListedMemory>>;
   /** Pins a personal memory so that it leads its person's lists, or unpins it. Pinning one that is pinned changes nothing. It is not a change of the memory: no version, change id or `updatedAt`. Rejects with `not-found` for a memory that is not active or flagged. */

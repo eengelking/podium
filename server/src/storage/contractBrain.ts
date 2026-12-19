@@ -755,6 +755,17 @@ export function brainCases(o: Openers): void {
     await s.brain.trashMemory(c.id, ADMIN, T0 + 51);
     expect(await names({ sort: 'trashed', states: ['trashed'], kind: 'personal' })).toEqual(['c', 'a']);
     expect(await names({ sort: 'changed' })).toEqual(['g', 'b', 'shared']);
+    // A project memory in the trash is listed to the maintainers of its project and to no other member (#1672), with the person's own, newest trashed first; the trash is not mixed with a live state.
+    await s.brain.trashMemory(shared.id, ADMIN, T0 + 52);
+    expect(await names({ sort: 'trashed', states: ['trashed'] })).toEqual(['c', 'a']);
+    const maintainer = { ...reader, maintainerOf: [alpha.id] };
+    expect((await s.brain.listReadable(maintainer, { sort: 'trashed', states: ['trashed'] })).rows.map((r) => r.name)).toEqual(['shared', 'c', 'a']);
+    expect((await s.brain.listReadable(maintainer, { sort: 'trashed', states: ['trashed'], kind: 'project' })).rows.map((r) => r.name)).toEqual(['shared']);
+    expect((await s.brain.listReadable({ personId: dana.id, projectId: null, memberOf: [alpha.id], console: true }, { sort: 'trashed', states: ['trashed'] })).total).toBe(0);
+    await refused(s.brain.listReadable(maintainer, { sort: 'trashed', states: ['active', 'trashed'] }), 'invalid');
+    await refused(s.brain.listReadable(maintainer, { sort: 'trashed', states: ['active', 'trashed'], kind: 'project' }), 'invalid');
+    expect(await names({ sort: 'changed', kind: 'personal', states: ['active', 'trashed'] })).toEqual(['g', 'b', 'c', 'a']);
+    await s.brain.restoreMemory(shared.id, T0 + 53);
     await refused(s.brain.listReadable(reader, { sort: 'changed', project: -1 }), 'invalid');
     // A person who is not a member reads none of a project's memories, and another person's are never listed.
     const outsider = { personId: dana.id, projectId: null, memberOf: [], console: true };

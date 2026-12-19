@@ -235,6 +235,30 @@ describe('what a person does to their own memory', () => {
     expect((await w.as.ed.get(`${BRAIN}/trash`)).body.rows).toEqual([]);
   });
 
+  it('lists a project memory a maintainer removed in Recently deleted and the overview count, to the maintainers only, and restores it into its project (#1672)', async () => {
+    const w = await setup();
+    const url = `${BRAIN}/memories/${w.shared.id}`;
+    expect((await w.as.ed.delete(`${url}?version=${w.shared.versionId}`).set(H)).body).toMatchObject({ ok: true, id: w.shared.id });
+    // A second removal of the same memory is not found, and is not logged again.
+    expect((await w.as.ed.delete(`${url}?version=${w.shared.versionId}`).set(H)).status).toBe(404);
+    const trash = await w.as.ed.get(`${BRAIN}/trash`);
+    expect(trash.body.rows).toEqual([expect.objectContaining({ id: w.shared.id, name: 'shared deploy', kind: 'project', trashedByName: 'Ed' })]);
+    expect(trash.body.total).toBe(1);
+    expect((await w.as.ed.get(`${BRAIN}/overview`)).body.trash).toBe(1);
+    // A member who does not maintain the project, and an Admin who is not a member, do not see it, and cannot open or restore it.
+    for (const who of [w.as.dana, w.as.root]) {
+      expect((await who.get(`${BRAIN}/trash`)).body.rows).toEqual([]);
+      expect((await who.get(`${BRAIN}/overview`)).body.trash).toBe(0);
+    }
+    expect((await w.as.dana.get(url)).status).toBe(404);
+    expect((await w.as.dana.post(`${url}/restore`).set(H)).status).toBe(404);
+    expect((await w.as.ed.get(url)).body.memory).toMatchObject({ state: 'trashed', kind: 'project', endsAt: NOW + 30 * 86_400_000 });
+    expect((await w.as.ed.post(`${url}/restore`).set(H)).body).toMatchObject({ ok: true, state: 'active' });
+    expect((await w.as.ed.get(`${BRAIN}/trash`)).body.rows).toEqual([]);
+    expect((await w.as.dana.get(url)).status).toBe(200);
+    expect((await w.as.ed.get(url)).body.versions).toHaveLength(1);
+  });
+
   it('marks a memory checked, pins and unpins it so that it leads the list, and moves it to another project or to Global', async () => {
     const w = await setup();
     const url = `${BRAIN}/memories/${w.a.id}`;
