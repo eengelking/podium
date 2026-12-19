@@ -1004,7 +1004,7 @@ describe('what the console needs of a request (round 3)', () => {
     // An Admin who is a member of the project reads the reasons as a maintainer, with a line in the Admin log that says so and no reason in it.
     expect((await w.as.rita.get(`${WEB}/memories/${m.id}`)).body.flaggedBy).toHaveLength(2);
     const lines = (await w.logged()).filter(([kind]) => kind === 'project_memory_read').map(([, detail]) => detail);
-    expect(lines).toContainEqual('Rita read shop’s memories, including why one was flagged, as a maintainer');
+    expect(lines).toContainEqual('Rita read shop’s memories, including why it was flagged, as a maintainer');
     expect(JSON.stringify(await w.logged())).not.toContain('a long reason');
   });
 

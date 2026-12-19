@@ -112,7 +112,7 @@ export function openSqliteStorage(file: string, now: number = Date.now(), option
       }
     });
   const notices = accessNoticesOver(sqliteAccessNoticeDb(db, lock));
-  const projects = projectsWithAccessNotices(projectStoreOver(sqliteProjectDb(db, lock), { memoryCount: (id) => brain.projectMemoryCount(id) }), notices.core, tx);
+  const projects = projectsWithAccessNotices(projectStoreOver(sqliteProjectDb(db, lock), { memoryCount: (id) => brain.projectMemoryCount(id), requestCount: (id) => brain.projectRequestCount(id), memoryStates: (id) => brain.projectMemoryStates(id) }), notices.core, tx);
   return {
     sqliteHandle: db,
     activityHandle: () => activityOf().db,

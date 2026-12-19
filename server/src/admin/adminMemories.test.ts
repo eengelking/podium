@@ -685,12 +685,12 @@ describe("a flagged memory's reason (#1586)", () => {
     await w.storage.brain.flag(w.shared.id, w.ed.person.id, NOW + 10, undefined, 'out of date');
     const flagged = await w.admin.rita.get(`${A}/projects/${w.shop.id}/memories`);
     expect(flagged.body.rows.find((r: { id: string }) => r.id === w.shared.id).flaggedBy).toHaveLength(1);
-    expect(await lines()).toContainEqual('Rita read shop’s memories, including why one was flagged, as a maintainer');
+    expect(await lines()).toContainEqual('Rita read shop’s memories, including why it was flagged, as a maintainer');
   });
 
   const WHY_ED = 'PRIVATE-REASON-WORDS: the staging notes are out of date';
   const WHY_MARA = 'PRIVATE-REASON-WORDS: it still names the old cluster';
-  const WORDS = ', including why one was flagged';
+  const WORDS = ', including why it was flagged';
   const flagged = async () => {
     const w = await setup();
     await w.storage.brain.flag(w.secret.id, w.ed.person.id, NOW + 10, undefined, WHY_ED);

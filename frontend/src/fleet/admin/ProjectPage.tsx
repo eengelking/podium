@@ -160,6 +160,24 @@ export function ProjectPage(props: { api: AdminApi; id: number; onBack: () => vo
         </div>
       )}
 
+      {/* The mockup's summary row (#1681): what the project keeps, the requests waiting, the flagged ones, Recently deleted and its members. */}
+      <div className="sum left" data-testid="project-counts">
+        {(
+          [
+            [p.kept, "Memories"],
+            [p.requests, "Requests waiting"],
+            [p.flagged, "Flagged"],
+            [p.trashed, "Recently deleted"],
+            [p.memberCount, "Members"],
+          ] as const
+        ).map(([n, label]) => (
+          <div key={label}>
+            <span className="big mono">{n}</span>
+            <span className="cap">{label}</span>
+          </div>
+        ))}
+      </div>
+
       <Section id="project-names-h" title="Repository names" help="Sessions in a repository with one of these names belong to this project. A fork has the same name, so it is the same project. A name belongs to one project.">
         <Panel>
           <ul className="mm-rows" aria-label="Repository names" data-testid="project-names">

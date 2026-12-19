@@ -1332,6 +1332,13 @@ export function brainStoreOver(db: BrainDb): BrainStore {
 
     projectMemoryCount: (projectId) => db.countMemoryRows({ project_id: projectId, states: LIVE }),
 
+    async projectMemoryStates(projectId) {
+      const [kept, flagged, trashed] = await Promise.all((([['active', 'flagged'], ['flagged'], ['trashed']]) as BrainState[][]).map((states) => db.countMemoryRows({ project_id: projectId, states })));
+      return { kept: kept!, flagged: flagged!, trashed: trashed! };
+    },
+
+    projectRequestCount: (projectId) => db.countRequestList({ states: ['open'], project_id: projectId }),
+
     changeKnown: (id) => db.changeRow(id),
 
     latestChange: async () => (await db.latestChangeId()) ?? null,
