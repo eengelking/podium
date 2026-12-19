@@ -10,9 +10,10 @@ import { IconPin } from "./components/Icons";
 import { ProjectLogButton } from "./ProjectLog";
 import { AskToMaintain, HeldLine, NoMaintainerBar, RequestsLink, useProjectState } from "./ProjectState";
 import { MaintainerProposals } from "./ReviewPages";
+import { useOpenConflicts } from "./SyncPages";
 import { AlertLines, type AlertLine } from "./recordLines";
 import { agoOf, ChatRemovedBadge, hashOf, plural, refusalOf, ScopeBadge, StateBadge, useLive, Weight } from "./memoriesView";
-import type { AccessNoticesApi, MemoriesApi, MemoryFilters, MemoryListRow, RequestsApi, ReviewApi } from "./respondApi";
+import { syncApi, type AccessNoticesApi, type MemoriesApi, type MemoryFilters, type MemoryListRow, type RequestsApi, type ReviewApi, type SyncApi } from "./respondApi";
 
 export interface ProjectInfo {
   id: number;
@@ -41,7 +42,7 @@ const SORTS = [
 
 export type ListTarget = { global: true } | { global: false; project: ProjectInfo };
 
-export function MemoryListPage({ api, access, requests, review, target, admin, rev, accessRev, now }: { api: MemoriesApi; access: Pick<AccessNoticesApi, "record">; requests?: RequestsApi; review?: ReviewApi; target: ListTarget; admin: boolean; rev: number; accessRev: number; now: number }) {
+export function MemoryListPage({ api, access, requests, review, sync = syncApi, target, admin, rev, accessRev, now }: { api: MemoriesApi; access: Pick<AccessNoticesApi, "record">; requests?: RequestsApi; review?: ReviewApi; sync?: SyncApi; target: ListTarget; admin: boolean; rev: number; accessRev: number; now: number }) {
   const [q, setQ] = useState("");
   const [said, setSaid] = useState("");
   const [type, setType] = useState("");
@@ -63,6 +64,8 @@ export function MemoryListPage({ api, access, requests, review, target, admin, r
   // What the project says of itself: no maintainer, the person's ask, the requests that wait and the memories flags hold back (#1404).
   const project = useProjectState(requests, projectId, rev);
   const ps = project.state;
+  // The memories a sync found in conflict (#1677): their row says Conflict.
+  const conflicts = useOpenConflicts(sync, rev);
 
   const filters = useMemo(
     (): MemoryFilters => ({ ...(target.global ? { project: "global" as const } : { project: target.project.id }), ...(scope ? { kind: scope } : {}), ...(type ? { type } : {}), ...(tag ? { tag } : {}), sort, page, pageSize }),
@@ -289,7 +292,7 @@ export function MemoryListPage({ api, access, requests, review, target, admin, r
                         <ScopeBadge kind={m.kind} />
                       </td>
                       <td className="mm-c" data-l="State">
-                        <StateBadge state={m.state} flaggers={m.flaggers} hidden={m.hidden} />
+                        <StateBadge state={m.state} flaggers={m.flaggers} hidden={m.hidden} conflict={conflicts.has(m.id)} />
                       </td>
                       <td className="mm-c" data-l="Weight">
                         <Weight w={m.weight} />

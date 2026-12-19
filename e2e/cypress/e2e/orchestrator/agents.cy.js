@@ -101,9 +101,11 @@ describe('agent panel', () => {
   });
 
   it('keeps the agent activity feed empty until entries arrive after the panel opened, then shows them', () => {
+    cy.intercept("GET", "**/agents/*/activity*").as("feed");
     row('e2e-a-port').click();
     side().contains('Watching from now. Earlier activity is not kept, and nothing is kept after you close this.');
     side().contains('Nothing yet');
+    cy.wait("@feed"); // The first fetch takes the lease, and the server keeps only the entries that arrive after it, so a push before it is lost (#1572).
     cy.reportAgain('invoice', {}, { 'e2e-a-port': { activity: [{ at: AT, kind: 'tool', text: 'Edit src/invoice/totals.ts' }, { at: AT + 1, kind: 'text', text: 'Renamed sum to total.' }] } });
     side().contains('Edit src/invoice/totals.ts', { timeout: 15000 });
     side().contains('Renamed sum to total.');
@@ -112,8 +114,10 @@ describe('agent panel', () => {
   });
 
   it('shows a Bash call sent without done as running after its text, in the panel and in Expand, and ends it in place (#899)', () => {
+    cy.intercept("GET", "**/agents/*/activity*").as("feed");
     row('e2e-a-port').click();
     side().contains('Nothing yet');
+    cy.wait("@feed"); // The first fetch takes the lease, and the server keeps only the entries that arrive after it, so a push before it is lost (#1572).
     const at = AT + 100; // later than the first test's entries, which the server keeps ordered
     const text = { at, kind: 'text', text: 'Running the invoice tests now.' };
     // The reporter sends the call from its start, with no done; the same id comes back with done when it ends.

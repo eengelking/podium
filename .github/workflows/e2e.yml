@@ -31,6 +31,10 @@ on:
         description: "How many of the databases run side by side (1 = one after another). The default is all three: 9 runs at once measured about 18 of the 24 cores on the self-hosted host (#1174). Lower it if a trial shows the host struggling (docs/e2e/COVERAGE.md)."
         type: number
         default: 3
+      cpus:
+        description: "CPUs each e2e container may use (scripts/e2e-up.sh E2E_CPUS, a limit on the database, server and Cypress container of every run). The self-hosted host has 24 threads shared by four runners, and a container the runner starts through the engine socket is not under the runner own limit, so without this one run can take every core and a spec waits past its timeout. The repository variable E2E_CPUS sets it for a pull request."
+        type: number
+        default: 2
 
 permissions:
   contents: read
@@ -117,6 +121,10 @@ jobs:
           # E2E_DATABASES_AT_ONCE set the value for a pull request, which has no inputs; change them after a measured trial, not in code.
           SHARDS: ${{ inputs.shards || vars.E2E_SHARDS || 3 }}
           AT_ONCE: ${{ inputs.databases_at_once || vars.E2E_DATABASES_AT_ONCE || 3 }}
+          # What each container of a run may use (scripts/e2e-up.sh limits its database, server and Cypress containers with it). A job container
+          # the runner starts through the host engine is not under the runner own --cpus, so this is the only limit it gets. It only throttles:
+          # a lower AT_ONCE lowers the load, this stops one run from taking the host. Change the repository variable E2E_CPUS after a measured trial.
+          E2E_CPUS: ${{ inputs.cpus || vars.E2E_CPUS || 2 }}
           # The runner's /tmp is not the host's /tmp, and the engine resolves a bind mount on the host, so the script's temp folder goes in
           # the runner's temp folder, which is the same path on both. (The runner context is not available in a job-level env.)
           TMPDIR: ${{ runner.temp }}
@@ -128,8 +136,8 @@ jobs:
           for db in "${dbs[@]}"; do
             case "$db" in sqlite|postgres|mariadb) ;; *) echo "::error::unknown database $db (sqlite, postgres or mariadb)"; exit 1 ;; esac
           done
-          for n in "$SHARDS" "$AT_ONCE" "$REPEAT"; do
-            [[ "$n" =~ ^[1-9][0-9]*$ ]] || { echo "::error::shards, databases_at_once and repeat must be whole numbers of 1 or more, not \"$n\""; exit 1; }
+          for n in "$SHARDS" "$AT_ONCE" "$REPEAT" "$E2E_CPUS"; do
+            [[ "$n" =~ ^[1-9][0-9]*$ ]] || { echo "::error::shards, databases_at_once, repeat and cpus must be whole numbers of 1 or more, not \"$n\""; exit 1; }
           done
           # The host's load, CPU, I/O and memory pressure, and its container and network counts, every 10 seconds while the suite runs (#1174),
           # so the next increase in shards or databases at once is a measured one. The peaks and the whole table go in the log below.

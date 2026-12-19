@@ -11,7 +11,7 @@ import { CODE_STATUS } from './brainCall.js';
 import { Refused, checkContent, invalid, isObject } from './brainMemoryRoutes.js';
 import { contentOf, recordIn } from './brainSync.js';
 import type { BrowserHelpers, PeerDeps } from './peerRoutes.js';
-import { mergeRecords } from '../../../plugin/core/brainMerge.js';
+import { conflictParts, mergeRecords } from '../../../plugin/core/brainMerge.js';
 import type { SyncRecord, SyncRecordIn } from '../../../plugin/core/brainSync.js';
 import { BrainError, type BrainActor, type ConflictChoice, type ConflictRow } from '../storage/brainRows.js';
 
@@ -142,7 +142,8 @@ export function mountBrainSyncConsoleRoutes(browser: Router, d: PeerDeps, h: Bro
     if (!me) return;
     await attempt(res, async () => {
       const c = await conflictOf(me, idOf(req));
-      const [server, local, base] = await Promise.all([versionOf(me, c.serverVersion), versionOf(me, c.sideVersion), versionOf(me, c.baseVersion)]);
+      const [server, local, baseRow] = await Promise.all([versionOf(me, c.serverVersion), versionOf(me, c.sideVersion), fleet.brainFor({ personId: me.id }).memoryVersion(c.baseVersion)]);
+      const base = baseRow?.content;
       // The memory moved on since the conflict was opened: the current version is the one to settle against, and the stored one is what the file was compared with.
       const current = (await fleet.brainFor({ personId: me.id }).memoryView(c.memoryId))?.current?.content ?? server;
       if (!current || !local) throw new BrainError('not-found', 'No such conflict');
@@ -163,7 +164,9 @@ export function mountBrainSyncConsoleRoutes(browser: Router, d: PeerDeps, h: Bro
       res.json({
         ok: true,
         conflict: { id: c.id, memoryId: c.memoryId, machine: names.get(c.reporterKey) ?? 'A machine that is gone', harness: c.harness, folderId: c.folderId, createdAt: c.createdAt },
-        base: base ?? null, server: current, local, draft, clean, fields,
+        base: base ?? null, baseAt: baseRow?.t ?? null, server: current, local, draft, clean, fields,
+        // The conflict change by change (#1677): what the console's chooser shows, from the same rules as the draft.
+        parts: conflictParts((base as SyncRecord | undefined) ?? null, local as SyncRecordIn, current as SyncRecord),
       });
     });
   }));

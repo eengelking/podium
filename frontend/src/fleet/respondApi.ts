@@ -946,16 +946,27 @@ export interface SyncRecord {
   tags: string[];
   resources: { id?: string; name: string; description: string; content: string }[];
 }
+/** One stretch of a conflicting text, as `mergeSegments` in plugin/core/brainMerge.ts makes it (the frontend cannot import that file). */
+export type SyncTextSegment = { kind: "same"; lines: string[] } | { kind: "auto"; line: number; side: "local" | "server" | "both"; lines: string[] } | { kind: "conflict"; line: number; base: string[]; local: string[]; server: string[] };
+/** A conflict change by change (#1677): the fields both sides changed differently, the tags when there is no base, and the text as stretches. */
+export interface SyncConflictParts {
+  fields: { field: "name" | "description" | "type"; base: string | null; local: string; server: string }[];
+  tags: { local: string[]; server: string[] } | null;
+  body: SyncTextSegment[];
+}
 export interface SyncConflictDetail {
   conflict: SyncConflictRow;
   /** The version both sides were made from, and null when it was purged. */
   base: SyncRecord | null;
+  /** When that version was made, and null when it was purged. */
+  baseAt: number | null;
   server: SyncRecord;
   local: SyncRecord;
   /** The merge the shared code made: clean when no field is in conflict, otherwise the server's side with both texts between markers where lines clash. */
   draft: SyncRecord;
   clean: boolean;
   fields: string[];
+  parts: SyncConflictParts;
 }
 
 /** The console's side of a sync of the brain with memory files (#1411, SPEC 13.5 and 13.8): the lists a first or a paused sync waits with, and the conflicts. The person's own data; an Admin is refused anything but their own. */
