@@ -8,9 +8,12 @@ import "./myMemories.css";
 import { Pager } from "./admin/Pager";
 import { Panel } from "./admin/Page";
 import { ChEye } from "./components/ChatIcons";
-import { IconBack, IconCheck, IconPin, IconWarn } from "./components/Icons";
+import { IconBack, IconCheck, IconCritical, IconPin, IconWarn } from "./components/Icons";
 import { Modal } from "./components/Modal";
-import { agoOf, ChatRemovedBadge, codeOf, dayOf, daysLeft, FlagReasons, hashOf, plural, refusalOf, ScopeBadge, StateBadge, useLive, Weight } from "./memoriesView";
+import { agoOf, ChatRemovedBadge, codeOf, dayOf, daysLeft, deletedBy, deletedWhy, FlagReasons, hashOf, plural, raiseDeleted, raiseRestored, refusalOf, restoreTip, ScopeBadge, StateBadge, useLive, Weight } from "./memoriesView";
+import { diffLines, TextDiff, type DiffLine } from "./requestParts";
+import { Tip } from "./components/Tip";
+import { sayStatus } from "./components/noticeStore";
 import { OFFER_ACT_WORDS, PIN_ACT_WORDS, whenOf } from "./recordLines";
 import { chatThreadHash } from "../route";
 import { OfferDialog } from "./OfferPages";
@@ -48,6 +51,8 @@ export function MemoryPage({ api, requests, offers = offersApi, sync = syncApi, 
   const [asking, setAsking] = useState(false);
   const [moving, setMoving] = useState(false);
   const [shown, setShown] = useState<{ id: string; body: string; name: string; authorName: string; t: number } | null>(null);
+  /** Compare the two (#1679): the deleted memory against the living one that replaces it. */
+  const [compare, setCompare] = useState<{ name: string; lines: DiffLine[] } | null>(null);
   const [logOn, setLogOn] = useState(false);
   const [log, setLog] = useState<MemoryLogPage | null>(null);
   const [logErr, setLogErr] = useState("");
@@ -166,7 +171,21 @@ export function MemoryPage({ api, requests, offers = offersApi, sync = syncApi, 
       </>
     );
 
-  const back = m.project ? hashOf({ view: "project", id: m.project.id }) : hashOf({ view: "global" });
+  const compareTheTwo = async () => {
+    if (!m.duplicateOf) return;
+    try {
+      const other = (await api.get(m.duplicateOf.id)).memory;
+      setCompare({ name: other.name, lines: diffLines(m.body.split("\n"), other.body.split("\n")) });
+    } catch (e) {
+      setFail(refusalOf(e));
+    }
+  };
+  const restoreNow = () =>
+    void act(async () => {
+      await api.restore(m.id);
+      raiseRestored(m, m.project?.name ?? "Global", true);
+    });
+  const back = trashed ? hashOf({ view: "trash" }) : m.project ? hashOf({ view: "project", id: m.project.id }) : hashOf({ view: "global" });
   // The memory's own answer says how many different people flagged it (to every reader) and the limit that hides a project memory; a maintainer also reads who and when. A member never reaches a hidden memory.
   const flaggers = data.flags;
   const hidden = m.kind === "project" && data.flags >= data.flagsToHide;
@@ -187,7 +206,7 @@ export function MemoryPage({ api, requests, offers = offersApi, sync = syncApi, 
   return (
     <>
       <a className="back mm-backrow" href={back}>
-        <IconBack /> {m.project?.name ?? "Global"}
+        <IconBack /> {trashed ? "All recently deleted" : (m.project?.name ?? "Global")}
       </a>
       {data.adminReading.length > 0 && (
         <div className="read-notes above">
@@ -200,19 +219,42 @@ export function MemoryPage({ api, requests, offers = offersApi, sync = syncApi, 
         </div>
       )}
       {trashed && m.endsAt !== undefined && (
-        <div className="mm-delbar" role="region" aria-label="Deleted">
+        <div className="mm-delbar" role="region" aria-labelledby="del-h">
           <div className="mm-delh">
             <h2 id="del-h">
+              <IconCritical />
               Deleted. Gone for good on {dayOf(m.endsAt)}, in {daysLeft(m.endsAt, now)}.
             </h2>
-            <button type="button" className="btn pri" disabled={busy} onClick={() => void act(async () => { await api.restore(m.id); }, "Restored.")}>
-              Restore
-            </button>
+            <div className="row2">
+              <Tip bare text={restoreTip(m.project?.name ?? "Global", m.trashedByKind, true)}>
+                {(tip) => (
+                  <button type="button" className="btn pri" disabled={busy} aria-describedby={tip} onClick={restoreNow}>
+                    Restore
+                  </button>
+                )}
+              </Tip>
+              <a className="btn" href={back}>
+                Back to Recently deleted
+              </a>
+            </div>
           </div>
-          <p className="mm-delline hint">
-            {m.trashedByName ?? "Someone"} deleted it {agoOf(m.trashedAt ?? now, now)}. Until then you can restore it, and agents do not find it.
+          <p className="mm-delline">
+            {deletedBy(m.trashedByKind, m.trashedByName)} deleted it on {whenOf(m.trashedAt ?? now)}. <b>Why:</b> {deletedWhy(m.trashedByKind, m.trashReason)}
+            {m.duplicateOf && (
+              <>
+                {" "}
+                It duplicates{" "}
+                <a className="mm-open" href={hashOf({ view: "memory", id: m.duplicateOf.id })}>
+                  {m.duplicateOf.name}
+                </a>
+                .{" "}
+                <button type="button" className="btn sm" aria-haspopup="dialog" onClick={() => void compareTheTwo()}>
+                  Compare the two
+                </button>
+              </>
+            )}
           </p>
-          {m.trashReason && <p className="mm-delline hint">Reason: {m.trashReason}</p>}
+          <p className="mm-delline hint">Until then agents do not get it and search does not find it. After that its text and every version are purged.</p>
         </div>
       )}
       <div className="page-h">
@@ -446,32 +488,28 @@ export function MemoryPage({ api, requests, offers = offersApi, sync = syncApi, 
             </Panel>
           )}
 
-          <Panel>
-            <div className="mm-pad">
-              <h2 className="mm-h3">Votes</h2>
-              {trashed ? (
-                <p className="hint">A deleted memory is not voted on.</p>
-              ) : (
-                <>
-                  <p className="hint">
-                    {mine ? `You voted ${mine.reason}.` : "You have not voted."} {plural(data.votes.events, "vote", "votes")} so far and {plural(data.votes.uses, "use", "uses")} counted.
-                  </p>
-                  <div className="row2 mm-actrow" role="group" aria-label="Vote">
-                    {REASONS.map(([k, label, help]) => (
-                      <button key={k} type="button" className="btn mm-vote" aria-pressed={mine?.reason === k} title={help} disabled={busy} onClick={() => void act(async () => { await api.vote(m.id, k); }, `You voted ${k}. The weight follows it.`)}>
-                        {label}
-                      </button>
-                    ))}
-                    {mine && (
-                      <button type="button" className="btn" disabled={busy} onClick={() => void act(async () => { await api.withdrawVote(m.id); }, "Your vote is withdrawn.")}>
-                        Withdraw my vote
-                      </button>
-                    )}
-                  </div>
-                </>
-              )}
-            </div>
-          </Panel>
+          {!trashed && (
+            <Panel>
+              <div className="mm-pad">
+                <h2 className="mm-h3">Votes</h2>
+                <p className="hint">
+                  {mine ? `You voted ${mine.reason}.` : "You have not voted."} {plural(data.votes.events, "vote", "votes")} so far and {plural(data.votes.uses, "use", "uses")} counted.
+                </p>
+                <div className="row2 mm-actrow" role="group" aria-label="Vote">
+                  {REASONS.map(([k, label, help]) => (
+                    <button key={k} type="button" className="btn mm-vote" aria-pressed={mine?.reason === k} title={help} disabled={busy} onClick={() => void act(async () => { await api.vote(m.id, k); }, `You voted ${k}. The weight follows it.`)}>
+                      {label}
+                    </button>
+                  ))}
+                  {mine && (
+                    <button type="button" className="btn" disabled={busy} onClick={() => void act(async () => { await api.withdrawVote(m.id); }, "Your vote is withdrawn.")}>
+                      Withdraw my vote
+                    </button>
+                  )}
+                </div>
+              </div>
+            </Panel>
+          )}
 
           {data.links.length > 0 && (
             <Panel>
@@ -626,8 +664,9 @@ export function MemoryPage({ api, requests, offers = offersApi, sync = syncApi, 
               disabled={busy}
               onClick={() =>
                 void act(async () => {
-                  await api.remove(m.id, m.version);
+                  const gone = await api.remove(m.id, m.version);
                   setAsking(false);
+                  raiseDeleted(m, gone.endsAt ?? null, () => void api.restore(m.id).then(() => raiseRestored(m, m.project?.name ?? "Global"), (e) => sayStatus(refusalOf(e))));
                   if (m.kind === "project") window.location.hash = back;
                   else onGone();
                 })
@@ -684,6 +723,16 @@ export function MemoryPage({ api, requests, offers = offersApi, sync = syncApi, 
           onClose={() => (setDialog(null), dialogOpener.current?.focus())}
           onSent={done}
         />
+      )}
+      {compare && m.duplicateOf && (
+        <Modal titleId="cmp-title" title="Compare the two memories" sub={`${m.name} (deleted) and ${compare.name}`} className="sm mm-wide" wrapClass="adminv" onClose={() => setCompare(null)}>
+          <div className="sbody">
+            <p className="hint">
+              Red is only in the deleted memory. Green is only in {compare.name}, which stays.
+            </p>
+            <TextDiff lines={compare.lines} label="The deleted memory against the one that stays" />
+          </div>
+        </Modal>
       )}
       {shown && (
         <Modal titleId="ver-title" title={shown.name} sub={`The version of ${dayOf(shown.t)} by ${shown.authorName}`} className="sm mm-wide" wrapClass="adminv" onClose={() => setShown(null)}>

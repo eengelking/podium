@@ -10,7 +10,8 @@ import { Blank } from "./components/Blank";
 import { MemoryListPage, type ProjectInfo } from "./MemoryList";
 import { MemoryPage } from "./MemoryPage";
 import { ProjectLogPage } from "./ProjectLog";
-import { agoOf, daysLeft, hashOf, plural, refusalOf, useLive, useMemoriesView, type MemoriesView } from "./memoriesView";
+import { dayOf, daysLeft, deletedBy, deletedWhy, hashOf, plural, raiseRestored, refusalOf, restoreTip, useLive, useMemoriesView, type MemoriesView } from "./memoriesView";
+import { Tip } from "./components/Tip";
 import { RequestsPage } from "./RequestsPage";
 import { OFFER_ACT_WORDS } from "./recordLines";
 import { InboxPage, useInboxCount } from "./OfferPages";
@@ -325,10 +326,11 @@ function TrashPage({ api, rev, now, projects }: { api: MemoriesApi; rev: number;
     // A page that was the last and has emptied (a restore) shows the one before it.
     if (data && data.rows.length === 0 && data.total > 0 && page > 1) setPage(page - 1);
   }, [data, page]);
-  const restore = async (id: string) => {
-    setBusy(id);
+  const restore = async (m: MemoryListRow) => {
+    setBusy(m.id);
     try {
-      await api.restore(id);
+      await api.restore(m.id);
+      raiseRestored(m, projectName(m.projectId));
       await reload();
     } catch (e) {
       setErr(refusalOf(e));
@@ -339,20 +341,21 @@ function TrashPage({ api, rev, now, projects }: { api: MemoriesApi; rev: number;
   const projectName = (id: number | null) => (id === null ? "Global" : (projects.find((p) => p.id === id)?.name ?? "A project"));
   return (
     <>
-      <PageHeader title="Recently deleted" lead="Your deleted memories stay here for 30 days. Restore one and it is back as it was, and agents find it again. After that it is gone for good." />
-      <Panel>
-        {err && !data ? (
+      <PageHeader title="Recently deleted" lead="Deleted memories stay here, with all their text, for 30 days. Your agents cannot see them. Open one to read it and see why it was deleted, then restore it or let it go." />
+      {err && !data ? (
+        <Panel>
           <div className="errbox" role="alert">
             {err}
           </div>
-        ) : !data ? (
+        </Panel>
+      ) : !data ? (
+        <Panel>
           <p className="hint mm-pad">Loading…</p>
-        ) : data.total === 0 ? (
-          <div className="none">
-            <b>Nothing deleted lately</b>
-            <p className="hint">A memory you or your agents delete is kept here for 30 days.</p>
-          </div>
-        ) : (
+        </Panel>
+      ) : data.total === 0 ? (
+        <Blank title="Nothing was deleted">When you, your agent, a review or an Admin deletes a memory, it waits here for 30 days.</Blank>
+      ) : (
+        <Panel>
           <div className="mm-tbox">
             {err && (
               <div className="errbox" role="alert">
@@ -360,13 +363,20 @@ function TrashPage({ api, rev, now, projects }: { api: MemoriesApi; rev: number;
               </div>
             )}
             <div className="tw2">
-              <table className="ptab mm-list" aria-label="Recently deleted" data-testid="trash-list">
+              <table className="ptab mm-list mm-fixed" aria-label="Recently deleted" data-testid="trash-list">
+                <colgroup>
+                  <col />
+                  <col className="mm-w190" />
+                  <col className="mm-w190" />
+                  <col className="mm-w130" />
+                  <col className="mm-w190" />
+                </colgroup>
                 <thead>
                   <tr>
                     <th scope="col">Memory</th>
-                    <th scope="col">Project</th>
-                    <th scope="col">Deleted</th>
-                    <th scope="col">Gone for good in</th>
+                    <th scope="col">Deleted by</th>
+                    <th scope="col">Why</th>
+                    <th scope="col">Gone for good</th>
                     <th scope="col">
                       <span className="vh">Actions</span>
                     </th>
@@ -377,36 +387,45 @@ function TrashPage({ api, rev, now, projects }: { api: MemoriesApi; rev: number;
                     <tr key={m.id}>
                       <td className="name">
                         <div className="mm-cell">
-                          <a className="mm-open" href={hashOf({ view: "memory", id: m.id })}>
+                          <a className="mm-open mono" href={hashOf({ view: "memory", id: m.id })}>
                             {m.name}
                           </a>
                           <span className="mm-desc">{m.description}</span>
-                          {m.trashReason && <span className="mm-desc">Reason: {m.trashReason}</span>}
                         </div>
                       </td>
-                      <td className="mm-c" data-l="Project">
-                        {projectName(m.projectId)}
+                      <td className="mm-c" data-l="Deleted by">
+                        {deletedBy(m.trashedByKind, m.trashedByName)}
                       </td>
-                      <td className="mm-c muted" data-l="Deleted">
-                        {agoOf(m.trashedAt ?? null, now)}, by {m.trashedByName ?? "someone"}
+                      <td className="mm-c" data-l="Why">
+                        {deletedWhy(m.trashedByKind, m.trashReason)}
                       </td>
-                      <td className="mm-c" data-l="Gone for good in">
-                        {m.endsAt === undefined ? "" : daysLeft(m.endsAt, now)}
+                      <td className="mm-c" data-l="Gone for good">
+                        {m.endsAt === undefined ? "" : dayOf(m.endsAt)}
+                        {m.endsAt !== undefined && <span className="hint mm-dd">in {daysLeft(m.endsAt, now)}</span>}
                       </td>
-                      <td className="n">
-                        <button type="button" className="btn sm" disabled={busy !== null} onClick={() => void restore(m.id)} aria-label={`Restore ${m.name}`}>
-                          Restore
-                        </button>
+                      <td className="n mm-c">
+                        <span className="row2">
+                          <a className="btn sm" href={hashOf({ view: "memory", id: m.id })} aria-label={`Open ${m.name}`}>
+                            Open
+                          </a>
+                          <Tip bare text={restoreTip(projectName(m.projectId), m.trashedByKind, false)}>
+                            {(tip) => (
+                              <button type="button" className="btn sm" disabled={busy !== null} aria-describedby={tip} onClick={() => void restore(m)} aria-label={`Restore ${m.name}`}>
+                                Restore
+                              </button>
+                            )}
+                          </Tip>
+                        </span>
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-            <Pager id="mm-trash-pager" page={data.page} pageSize={data.pageSize} total={data.total} onPage={setPage} onSize={(s) => (setPageSize(s), setPage(1))} />
+            {(data.total > 25 || data.total > data.pageSize) && <Pager id="mm-trash-pager" page={data.page} pageSize={data.pageSize} total={data.total} onPage={setPage} onSize={(s) => (setPageSize(s), setPage(1))} />}
           </div>
-        )}
-      </Panel>
+        </Panel>
+      )}
     </>
   );
 }
