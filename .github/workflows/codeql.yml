@@ -13,12 +13,12 @@ on:
 permissions:
   contents: read
 
-# A newer push to development or main cancels the analysis still running for the older commit. Only the newest analysis of a branch is
+# A newer push to development cancels the analysis still running for the older commit (one to main never does). Only the newest analysis of a branch is
 # the baseline a PR's alerts are compared against, so a burst of merges needs one run, not one each, and the runners go to PR checks.
 # A PR run is never cancelled here (its group is its own ref), and the weekly run has a group of its own.
 concurrency:
-  group: codeql-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'push' }}
+  group: ${{ github.event_name == 'push' && github.ref == 'refs/heads/development' && 'codeql-development-push' || format('codeql-run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'push' && github.ref == 'refs/heads/development' }} # an analysis of main always finishes
 
 jobs:
   analyze:

@@ -18,7 +18,7 @@ on:
 # the runners go to PR checks.
 concurrency:
   group: sonar-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/development' }} # a scan of main always finishes (#510)
 jobs:
   # Decides whether this PR changes documentation only (scripts/ci-changed.mjs). A docs-only PR skips coverage and scan: a docs change has
   # no code to measure. The workflow still triggers on every PR on purpose, because a required check (scan) that never starts leaves the PR

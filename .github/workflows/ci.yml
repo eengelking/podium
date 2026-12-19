@@ -1,16 +1,21 @@
 name: CI
 
-# A push to development does not run this workflow. The PR that merged there already ran every job below on the same tree (feature PRs
-# are squash-merged), and nightly.yml tests development every day, so a second run only queued ahead of the next PR's checks on the shared
-# self-hosted runners. A push to main still runs everything: that is the release gate.
 on:
   pull_request:
     branches: [development, main]
   push:
-    branches: [main]
+    branches: [development, main]
 
 permissions:
   contents: read
+
+# A push to development still runs everything, because the ruleset does not require a PR to be up to date, so two PRs that each passed alone
+# can merge into a red development and this run is what shows it. But a newer push to development cancels the run still going for the older
+# commit: only the newest commit's result matters, and a burst of merges otherwise queues one full run each on the shared self-hosted runners
+# ahead of the next PR's checks. A PR run and a push to main are never cancelled (each has a group of its own, so none waits on another, and the release gate must finish).
+concurrency:
+  group: ${{ github.event_name == 'push' && github.ref == 'refs/heads/development' && 'ci-development-push' || format('ci-run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'push' && github.ref == 'refs/heads/development' }}
 
 jobs:
   # Decides whether this PR changes documentation only (scripts/ci-changed.mjs), so the jobs below that a docs change cannot affect are skipped.
