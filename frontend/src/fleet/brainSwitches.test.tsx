@@ -407,11 +407,35 @@ describe("the Memories window", () => {
     fireEvent.click(within(await openWindow()).getByRole("tab", { name: "Folders" }));
     expect(screen.getByRole("dialog")).toHaveTextContent("Sync its memory folders is Off on the Settings tab, so no memory file is read or written.");
   });
+  it("counts on the Folders tab the folders that wait for the person, with no count when none does or when no folder syncs (#1682)", async () => {
+    const a = api({ ...base, reporters: [{ ...laptop, on: true, syncDirection: "both", effective: "sync" }] }).a;
+    const first = render(<Page a={a} sync={syncApiOf([{ state: "moved" }, { state: "first" }, {}, { state: "paused" }])} />);
+    const dlg = await openWindow();
+    await waitFor(() => expect(within(dlg).getByRole("tab", { name: /^Folders\s?2$/ })).toBeInTheDocument());
+    fireEvent.click(within(dlg).getByRole("tab", { name: /^Folders\s?2$/ }));
+    await screen.findByTestId("folders");
+    // one row: no pager (mockup draws it only for a list longer than its smallest page)
+    expect(within(screen.getByRole("dialog")).queryByText(/^Showing /)).toBeNull();
+    first.unmount();
+    const none = render(<Page a={a} sync={syncApiOf([{}, { state: "paused" }])} />);
+    const d2 = await openWindow();
+    expect(within(d2).getByRole("tab", { name: "Folders" })).toBeInTheDocument();
+    none.unmount();
+    const off = render(<Page a={api({ ...base, reporters: [{ ...laptop, on: true, syncDirection: "off", effective: "sync" }] }).a} sync={syncApiOf([{ state: "moved" }])} />);
+    expect(within(await openWindow()).getByRole("tab", { name: "Folders" })).toBeInTheDocument();
+    off.unmount();
+  });
+  it("shows the pager once the folders run past the smallest page (#1682)", async () => {
+    const rows = Array.from({ length: 26 }, () => ({}));
+    render(<Page a={api({ ...base, reporters: [{ ...laptop, on: true, syncDirection: "both", effective: "sync" }] }).a} sync={syncApiOf(rows)} />);
+    fireEvent.click(within(await openWindow()).getByRole("tab", { name: "Folders" }));
+    expect(await within(screen.getByRole("dialog")).findByText("Showing 1 to 25 of 26")).toBeInTheDocument();
+  });
   it("answers Esc to a question in the Folders tab before it closes the window", async () => {
     const sync = syncApiOf([{ state: "moved" }]);
     render(<Page a={api({ ...base, reporters: [{ ...laptop, on: true, syncDirection: "pull", effective: "sync" }] }).a} sync={sync} />);
     const dlg = await openWindow();
-    fireEvent.click(within(dlg).getByRole("tab", { name: "Folders" }));
+    fireEvent.click(within(dlg).getByRole("tab", { name: /^Folders/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Re-link…" }));
     expect(screen.getByTestId("relink-ask")).toBeInTheDocument();
     fireEvent.keyDown(document, { key: "Escape" });
@@ -549,14 +573,14 @@ describe("what Memory mode says it does (#1430)", () => {
     expect(dlg).not.toHaveTextContent("load when a session starts");
   });
 
-  it("leaves Sync's words as they are, and the hint off in Sync, while the brain is off and while it is locked", async () => {
+  it("leaves Sync's words as they are, and says what agents see in Sync too, but not while the brain is off or locked (#1682)", async () => {
     const sync: BrainAccess = { ...base, reporters: [{ ...laptop, on: true, mode: "sync", effective: "sync" }] };
     const { unmount } = render(<Page a={api(sync).a} sessions={[{ harness: "claude-code", machine: { id: "m1" } }]} />);
     let dlg = await openWindow();
     expect(dlg).toHaveTextContent("Agents ask for memories with a tool. The harness keeps its own memory.");
     expect(dlg).not.toHaveTextContent("load when a session starts");
-    // agents ask with a tool in Sync: the hint about what they see belongs to Memory
-    expect(dlg).not.toHaveTextContent("Agents see your memories");
+    // the mockup draws the line under the switches whenever the brain is on and allowed, in Sync as in Memory
+    expect(dlg).toHaveTextContent("Agents see your memories of the project being worked on, your Global memories, and the project's memories if you are a member.");
     unmount();
     render(<Page a={api(base).a} />);
     dlg = await openWindow();

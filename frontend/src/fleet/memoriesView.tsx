@@ -1,7 +1,7 @@
 // What My memories' pages share (#1402, SPEC 13.8): where the page is (its address), how long ago things were, the badges, and one hook that asks the gated routes again when the stream's content-free `brain` counter moves,
 // at most once a second. Nothing here holds the text of a memory.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { IconInfo, IconX } from "./components/Icons";
+import { IconInfo, IconWarn, IconX } from "./components/Icons";
 import { Tip } from "./components/Tip";
 import { dropNotice, raiseNotice } from "./components/noticeStore";
 import { Panel, Section } from "./admin/Page";
@@ -299,7 +299,15 @@ export function ChatRemovedBadge() {
   );
 }
 
-export function StateBadge({ state, flaggers, hidden, flaggedBy }: { state: MemoryListRow["state"]; flaggers?: number; hidden?: boolean; flaggedBy?: FlagLine[] }): ReactNode {
+export function StateBadge({ state, flaggers, hidden, flaggedBy, conflict }: { state: MemoryListRow["state"]; flaggers?: number; hidden?: boolean; flaggedBy?: FlagLine[]; conflict?: boolean }): ReactNode {
+  // A sync found the file and this memory both changed (#1677): the state is Conflict until the person settles it, unless a flag or a deletion says more.
+  if (conflict && state === "active" && hidden !== true)
+    return (
+      <span className="badge serious" data-testid="conflict-badge">
+        <IconWarn />
+        Conflict
+      </span>
+    );
   if (state === "flagged" || hidden === true) {
     const count = flaggers === undefined ? "Flagged" : `${flaggers} Flagged`;
     const word = flaggedBy && flaggedBy.length > 0 ? <Tip className="tt" text={flagTip(flaggedBy)}>{count}</Tip> : count;

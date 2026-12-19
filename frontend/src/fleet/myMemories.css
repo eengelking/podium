@@ -210,3 +210,31 @@
   .adminv .mm-inbox { grid-template-columns: minmax(0, 1fr); }
   .adminv .mm-ilist { border-right: 0; border-bottom: 1px solid var(--border); }
 }
+
+/* Conflicts, three steps (#1677, mockup/podium-align-my-memories.html section 21): each change its own panel, the result line by line, the conflict bar on a memory. The mockup's rules, with its tokens. */
+.adminv .mm-pad0 { padding: 0; margin: 0; }
+.adminv .mm-row2 { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.adminv ins.mm-wd { text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 2px; background: color-mix(in srgb, var(--good) 28%, transparent); color: var(--ink); }
+.adminv .mm-hunk h3 { margin: 0; font-size: 14px; }
+.adminv .mm-hunk { padding: 12px 16px 14px; border-top: 1px solid var(--border); display: grid; gap: 8px; scroll-margin-top: 16px; }
+.adminv .mm-hunkh { display: flex; gap: 8px 12px; align-items: center; flex-wrap: wrap; }
+.adminv .mm-cside.mm-picked { border-color: var(--ink); box-shadow: inset 3px 0 0 var(--ink); }
+.adminv .mm-sideh .btn svg.i { width: 12px; height: 12px; }
+.adminv .mm-result { list-style: none; margin: 0; padding: 8px 0; font: 12px/1.6 var(--font-mono); }
+.adminv .mm-rl { display: grid; grid-template-columns: 4ch minmax(0, 1fr); gap: 8px; padding: 0 16px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.adminv .mm-ln { color: var(--muted); text-align: right; }
+.adminv .mm-rl.mm-from { background: var(--sel); box-shadow: inset 3px 0 0 var(--ink); }
+.adminv .mm-rl.mm-auto { box-shadow: inset 3px 0 0 var(--ink2); }
+.adminv .mm-rl.mm-open-hunk > span:last-child { border: 1px dashed var(--warn); border-radius: 4px; padding: 2px 8px; margin: 2px 0; }
+.adminv .mm-src { font: 600 10.5px var(--font-ui); color: var(--ink2); border: 1px solid var(--border); border-radius: 4px; padding: 0 5px; margin-right: 8px; white-space: nowrap; }
+.adminv .mm-jump { color: var(--warn-text); text-decoration: underline; text-underline-offset: 2px; font-family: var(--font-ui); }
+.adminv .mm-step-n { font-size: 12px; font-weight: 500; color: var(--ink2); margin-left: 8px; }
+.adminv .mm-changes { display: grid; gap: 16px; }
+.adminv .mm-change .mm-hunk { border-top: 0; }
+.adminv table.mm-fixed col.mm-p25 { width: 25%; }
+.adminv table.mm-fixed col.mm-p50 { width: 50%; }
+@media (max-width: 720px) {
+  /* In the stacked layout each cell is its own box, so the open conflict's row is lit as a whole and not cell by cell. */
+  .adminv table.mm-cards tr.mm-cur { background: var(--sel); }
+  .adminv table.mm-cards tr.mm-cur td { background: none; }
+}

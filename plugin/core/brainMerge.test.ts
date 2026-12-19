@@ -1,6 +1,6 @@
 // The three-way merge of a sync (#1408, SPEC 13.5 "The three-way merge"): every bullet of the rule as a table of cases, the merge's draft, and a seeded random check of the properties that make a merge safe.
 import { describe, test, expect } from 'claude-code/testing';
-import { mergeLines, mergeRecords, mergeText, type MergeResult } from './brainMerge.ts';
+import { conflictParts, mergeLines, mergeRecords, mergeSegments, mergeText, type MergeResult } from './brainMerge.ts';
 import { syncNormalizeText, type SyncRecord, type SyncRecordIn } from './brainSync.ts';
 
 const rec = (over: Partial<SyncRecord> = {}): SyncRecord => ({ type: 'feedback', name: 'Tabs', description: 'When editing', body: 'one\ntwo\nthree\nfour\nfive', tags: ['style'], resources: [], ...over });
@@ -258,5 +258,53 @@ describe('properties, over seeded random texts', () => {
         expect(out.text.endsWith('tail')).toBe(true);
       }
     }
+  });
+});
+
+describe('the parts of a conflict, for the console (#1677)', () => {
+  const base = rec({ body: 'one\ntwo\nthree\nfour\nfive\nsix' });
+  test('stretches: what is unchanged, what the merge settled by itself, and what both sides changed differently', () => {
+    // Line 2 is changed on both sides, line 6 only by the server.
+    const local = base.body.replace('two', 'TWO file');
+    const server = base.body.replace('two', 'TWO server').replace('six', 'SIX');
+    expect(mergeSegments(base.body.split('\n'), local.split('\n'), server.split('\n'))).toEqual([
+      { kind: 'same', lines: ['one'] },
+      { kind: 'conflict', line: 1, base: ['two'], local: ['TWO file'], server: ['TWO server'] },
+      { kind: 'same', lines: ['three', 'four', 'five'] },
+      { kind: 'auto', line: 5, side: 'server', lines: ['SIX'] },
+    ]);
+  });
+  test('the stretches are the very ones the merge writes between markers, whatever the texts', () => {
+    const local = 'one\nA\nthree\nfour\nfive\nsix'.split('\n');
+    const server = 'one\nB\nthree\nfour\nFIVE\nsix'.split('\n');
+    const marked = mergeLines(base.body.split('\n'), local, server);
+    const segs = mergeSegments(base.body.split('\n'), local, server);
+    expect(segs.filter((s) => s.kind === 'conflict')).toHaveLength(1);
+    expect(marked.lines.join('\n')).toBe('one\n<<<<<<< local\nA\n=======\nB\n>>>>>>> server\nthree\nfour\nFIVE\nsix');
+  });
+  test('a change both sides made the same way, or one side made alone, is merged by itself', () => {
+    const a = mergeSegments(['x', 'y', 'z'], ['x', 'Y', 'z'], ['x', 'Y', 'z']);
+    expect(a).toEqual([{ kind: 'same', lines: ['x'] }, { kind: 'auto', line: 1, side: 'both', lines: ['Y'] }, { kind: 'same', lines: ['z'] }]);
+    expect(mergeSegments(['x', 'y', 'z'], ['x', 'Y', 'z'], ['x', 'y', 'z'])[1]).toEqual({ kind: 'auto', line: 1, side: 'local', lines: ['Y'] });
+  });
+  test('with a base: only the fields both sides changed differently are changes, and tags are never one', () => {
+    const local = { ...base, name: 'file title', description: 'file says', type: 'user' as const, tags: ['a'], body: base.body.replace('two', 'file two') };
+    const server = { ...base, name: 'server title', description: 'file says', tags: ['b'], body: base.body.replace('two', 'server two') };
+    const parts = conflictParts(base, local, server);
+    expect(parts.fields).toEqual([{ field: 'name', base: 'Tabs', local: 'file title', server: 'server title' }]);
+    expect(parts.tags).toBeNull();
+    expect(parts.body.filter((s) => s.kind === 'conflict')).toHaveLength(1);
+  });
+  test('without a base: every field that differs is a change, the tags too, and the body is one change', () => {
+    const local = rec({ name: 'A', type: 'user', tags: ['a', 'b'], body: 'file\ntext' });
+    const server = rec({ name: 'B', tags: ['b', 'c'], body: 'server text' });
+    const parts = conflictParts(null, local, server);
+    expect(parts.fields.map((f) => [f.field, f.base])).toEqual([['name', null], ['type', null]]);
+    expect(parts.tags).toEqual({ local: ['a', 'b'], server: ['b', 'c'] });
+    expect(parts.body).toEqual([{ kind: 'conflict', line: 0, base: [], local: ['file', 'text'], server: ['server text'] }]);
+  });
+  test('without a base, sides that agree have nothing to choose', () => {
+    const parts = conflictParts(null, rec({ tags: ['b', 'a'] }), rec({ tags: ['a', 'b'] }));
+    expect(parts).toEqual({ fields: [], tags: null, body: [{ kind: 'same', lines: rec().body.split('\n') }] });
   });
 });

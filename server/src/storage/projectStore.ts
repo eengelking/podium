@@ -110,6 +110,10 @@ export interface ProjectDb {
 export interface ProjectOptions {
   /** The memories a project holds, Recently deleted included. There is no memory store yet, so the default holds none. */
   memoryCount?: (projectId: number) => Promise<number>;
+  /** The open requests about a project's memories (#1681). */
+  requestCount?: (projectId: number) => Promise<number>;
+  /** What a project holds by state: the memories kept, the flagged ones among them and those in Recently deleted (#1681). */
+  memoryStates?: (projectId: number) => Promise<{ kept: number; flagged: number; trashed: number }>;
 }
 
 const toProject = (r: DbProject): ProjectRow => ({ id: r.id, name: r.name, createdAt: r.created_at });
@@ -130,6 +134,8 @@ const checkTime = (t: number): void => {
 
 export function projectStoreOver(db: ProjectDb, opts: ProjectOptions = {}): ProjectStoreApi {
   const memoryCount = opts.memoryCount ?? (async () => 0);
+  const requestCount = opts.requestCount ?? (async () => 0);
+  const memoryStates = opts.memoryStates ?? (async () => ({ kept: 0, flagged: 0, trashed: 0 }));
 
   const need = async (id: number): Promise<DbProject> => {
     const p = await db.project(id);
@@ -178,7 +184,7 @@ export function projectStoreOver(db: ProjectDb, opts: ProjectOptions = {}): Proj
     const groupNames = namesOf(assigned, (r) => r.name);
     const maintainerNames = namesOf(maintainers, (r) => r.name);
     const mem = new Map(members.map((r) => [r.project_id, r.n]));
-    return Promise.all(projects.map(async (p) => ({ ...toProject(p), names: nameOf.get(p.id) ?? [], groupCount: groups.get(p.id) ?? 0, groupNames: groupNames.get(p.id) ?? [], memberCount: mem.get(p.id) ?? 0, maintainerCount: maint.get(p.id) ?? 0, maintainerNames: maintainerNames.get(p.id) ?? [], memories: await memoryCount(p.id) })));
+    return Promise.all(projects.map(async (p) => ({ ...toProject(p), names: nameOf.get(p.id) ?? [], groupCount: groups.get(p.id) ?? 0, groupNames: groupNames.get(p.id) ?? [], memberCount: mem.get(p.id) ?? 0, maintainerCount: maint.get(p.id) ?? 0, maintainerNames: maintainerNames.get(p.id) ?? [], memories: await memoryCount(p.id), requests: await requestCount(p.id), ...(await memoryStates(p.id)) })));
   };
 
   const toAsk = (r: DbAsk): MaintainAsk => ({
@@ -279,7 +285,7 @@ export function projectStoreOver(db: ProjectDb, opts: ProjectOptions = {}): Proj
 
     async list(o: ListIn<(typeof PROJECT_SORTS)[number]>): Promise<Paged<ProjectListRow>> {
       const rows = (await listRows()).filter((p) => found(o.q, [p.name, ...p.names]));
-      return pagedOf(rows, o, { name: (r) => r.name.toLowerCase(), groups: (r) => r.groupCount, members: (r) => r.memberCount, maintainers: (r) => r.maintainerCount, memories: (r) => r.memories }, 'name', byName);
+      return pagedOf(rows, o, { name: (r) => r.name.toLowerCase(), groups: (r) => r.groupCount, members: (r) => r.memberCount, maintainers: (r) => r.maintainerCount, memories: (r) => r.kept, requests: (r) => r.requests }, 'name', byName);
     },
 
     async pick(o: { q?: string; limit?: number; exclude?: number }): Promise<Picks<ProjectPick>> {
@@ -298,11 +304,11 @@ export function projectStoreOver(db: ProjectDb, opts: ProjectOptions = {}): Proj
     async get(id): Promise<ProjectDetail | undefined> {
       const p = await db.project(id);
       if (!p) return undefined;
-      const [names, assigned, members, maintainers, memories] = await Promise.all([db.names(id), db.assigned(id), db.memberCounts(), db.maintainers(id), memoryCount(id)]);
+      const [names, assigned, members, maintainers, memories, requests, states] = await Promise.all([db.names(id), db.assigned(id), db.memberCounts(), db.maintainers(id), memoryCount(id), requestCount(id), memoryStates(id)]);
       return {
         ...toProject(p), names: names.map((n) => n.name), repoNames: names.map((n) => ({ name: n.name, addedAt: n.added_at })),
         groupCount: assigned.length, groupNames: assigned.map((g) => g.name).sort(byText), memberCount: members.find((m) => m.project_id === id)?.n ?? 0,
-        maintainerCount: maintainers.length, maintainerNames: maintainers.map((m) => m.name).sort(byText), memories,
+        maintainerCount: maintainers.length, maintainerNames: maintainers.map((m) => m.name).sort(byText), memories, requests, ...states,
       };
     },
 

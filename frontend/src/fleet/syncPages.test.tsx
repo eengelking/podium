@@ -5,7 +5,8 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { MyMemoriesPage } from "./MyMemories";
 import { ConflictsPage, ImportPage, PausedPage } from "./SyncPages";
 import { hashOf, viewOf } from "./memoriesView";
-import { RespondError, type SyncFolder, type ImportItem, type ImportUpload, type MemoriesApi, type SyncApi, type SyncConflictDetail, type SyncConflictRow, type SyncRecord } from "./respondApi";
+import { RespondError, type SyncFolder, type ImportItem, type ImportUpload, type MemoriesApi, type SyncApi, type SyncConflictDetail, type SyncConflictParts, type SyncConflictRow, type SyncRecord } from "./respondApi";
+import { dropNotice, resetNoticeBoard, useNotices, useStatusLine } from "./components/noticeStore";
 
 const NOW = 1_800_000_000_000;
 const DAY = 86_400_000;
@@ -19,8 +20,9 @@ const upload = (over: Partial<ImportUpload> = {}): ImportUpload => ({
 });
 const rec = (over: Partial<SyncRecord> = {}): SyncRecord => ({ type: "feedback", name: "Prefer tabs", description: "When editing", body: "one\ntwo\nthree", tags: [], resources: [], ...over });
 const row = (over: Partial<SyncConflictRow> = {}): SyncConflictRow => ({ id: ID1, memoryId: ID2, name: "Prefer tabs", machine: "dev-laptop", harness: "claude-code", folderId: "f1", createdAt: NOW - DAY, ...over });
+const PARTS: SyncConflictParts = { fields: [], tags: null, body: [{ kind: "same", lines: ["one"] }, { kind: "conflict", line: 1, base: ["two"], local: ["two!"], server: ["TWO"] }, { kind: "same", lines: ["three"] }] };
 const detail = (over: Partial<SyncConflictDetail> = {}): SyncConflictDetail => ({
-  conflict: row(), base: rec(), server: rec({ body: "one\nTWO\nthree" }), local: rec({ body: "one\ntwo!\nthree" }), draft: rec({ body: "one\n<<<<<<< file\ntwo!\n=======\nTWO\n>>>>>>> server\nthree" }), clean: false, fields: ["body"], ...over,
+  conflict: row(), base: rec(), baseAt: NOW - 3 * DAY, server: rec({ body: "one\nTWO\nthree" }), local: rec({ body: "one\ntwo!\nthree" }), draft: rec({ body: "one\n<<<<<<< file\ntwo!\n=======\nTWO\n>>>>>>> server\nthree" }), clean: false, fields: ["body"], parts: PARTS, ...over,
 });
 
 function fakeApi(over: Partial<Record<keyof SyncApi, unknown>> = {}): SyncApi {
@@ -263,69 +265,313 @@ describe("Paused syncs", () => {
   });
 });
 
+/** The notices the corner holds right now, as the lower-right corner would draw them. */
+function Corner() {
+  const list = useNotices();
+  const status = useStatusLine();
+  return (
+    <div data-testid="corner">
+      <p data-testid="status">{status}</p>
+      {list.map((n) => (
+        <section key={n.key} aria-label={`Info: ${n.name}`}>
+          {n.body}
+          {n.actions}
+        </section>
+      ))}
+    </div>
+  );
+}
+
 describe("Conflicts", () => {
+  afterEach(() => {
+    [ID1, ID2].forEach((id) => dropNotice(`conflict-resolved-${id}`));
+    resetNoticeBoard();
+  });
+  const open = async (api = fakeApi()) => {
+    render(
+      <>
+        <ConflictsPage api={api} rev={0} selected={null} />
+        <Corner />
+      </>,
+    );
+    return { api, card: await screen.findByTestId("conflict") };
+  };
+  const step = (card: HTMLElement, name: RegExp | string) => within(card).getByRole("region", { name });
+
   it("says there are none", async () => {
     render(<ConflictsPage api={fakeApi({ conflicts: vi.fn(async () => ({ ok: true as const, conflicts: [] })) })} rev={0} selected={null} />);
     expect(await screen.findByText("No conflicts")).toBeInTheDocument();
   });
 
-  it("shows both sides with what differs and the merge draft with its markers, and does not save while a marker is left", async () => {
-    const api = fakeApi();
-    render(<ConflictsPage api={api} rev={0} selected={null} />);
-    const card = await screen.findByTestId("conflict");
+  it("draws the three steps with nothing chosen: each change says so, the result links back to it, and Save says why it waits", async () => {
+    const { card } = await open();
     expect(card).toHaveTextContent("dev-laptop synced");
-    expect(within(card).getByText("The file on dev-laptop")).toBeInTheDocument();
-    expect(within(card).getByText("The server")).toBeInTheDocument();
-    expect(card).toHaveTextContent("Both sides changed body.");
-    expect(card.querySelectorAll(".badge.soon")).toHaveLength(2);
-    // Text is drawn as text.
-    expect(within(card).getByLabelText("Text")).toHaveValue(detail().draft.body);
+    expect(card).toHaveTextContent("since the version from");
+    const one = step(card, /^1\. Choose what to keep in each change/);
+    expect(one).toHaveTextContent("0 of 1 chosen");
+    expect(one).toHaveTextContent("1 change touches the same lines on both sides.");
+    const change = within(card).getByRole("region", { name: "Change 1 of 1: line 2" });
+    expect(change).toHaveTextContent("Not chosen yet");
+    expect(change).toHaveTextContent("Both sides rewrote this line. Words in green are what each side added.");
+    expect(within(change).getByText("The file on dev-laptop")).toBeInTheDocument();
+    expect(within(change).getByText("The server")).toBeInTheDocument();
+    expect(within(change).getAllByRole("button", { name: "Keep this" })).toHaveLength(2);
+    expect(within(change).getByRole("button", { name: "Keep both, the file's first" })).toHaveAttribute("aria-pressed", "false");
+    expect(within(change).getByRole("button", { name: "Write it yourself" })).toHaveAttribute("aria-pressed", "false");
+    // The words each side added are marked (a text node in an <ins>, never markup).
+    expect([...change.querySelectorAll("ins.mm-wd")].map((n) => n.textContent)).toEqual(["two!", "TWO"]);
+    expect(within(card).getByRole("button", { name: "Keep the server's for all" })).toBeInTheDocument();
+    expect(within(card).getByRole("button", { name: "Keep the file's for all" })).toBeInTheDocument();
+    const result = within(card).getByRole("list", { name: "The result, line by line" });
+    expect(within(result).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["1one", "2Change 1 goes here. Choose it in step 1.", "3three"]);
+    expect(card).not.toHaveTextContent("<<<<<<<");
     const save = within(card).getByRole("button", { name: "Save the result" });
-    expect(save).toBeDisabled();
-    expect(card).toHaveTextContent("Remove the markers");
-    fireEvent.change(within(card).getByLabelText("Text"), { target: { value: "one\nTWO and two!\nthree" } });
-    expect(save).toBeEnabled();
-    fireEvent.change(within(card).getByLabelText("Title"), { target: { value: "Prefer tabs, always" } });
-    fireEvent.change(within(card).getByLabelText("Description"), { target: { value: "Whenever editing" } });
-    fireEvent.change(within(card).getByLabelText("Type"), { target: { value: "user" } });
+    expect(save).toHaveAttribute("aria-disabled", "true");
+    expect(card).toHaveTextContent("Choose 1 more change in step 1 first.");
+    expect(within(card).queryByRole("button", { name: "Keep the file's" })).toBeNull();
+  });
+
+  it("sends a click on Save, or on the dashed line, to the first change that is not chosen, and saves nothing", async () => {
+    const { api, card } = await open();
+    const focus = vi.spyOn(HTMLElement.prototype, "focus");
+    fireEvent.click(within(card).getByRole("button", { name: "Save the result" }));
+    expect(api.resolve).not.toHaveBeenCalled();
+    expect(focus.mock.instances.some((el) => (el as HTMLElement).closest("#hunk-0"))).toBe(true);
+    fireEvent.click(within(card).getByRole("link", { name: "Change 1 goes here. Choose it in step 1." }));
+    expect(window.location.hash).toBe("");
+    focus.mockRestore();
+  });
+
+  it("follows each choice: the badge, the pressed button, the counter, the result line and Save, and saves one new version with the Info notice", async () => {
+    const { api, card } = await open();
+    const change = within(card).getByRole("region", { name: "Change 1 of 1: line 2" });
+    fireEvent.click(within(change).getAllByRole("button", { name: "Keep this" })[0]!);
+    expect(change).toHaveTextContent("Keeping the file's");
+    expect(within(change).getByRole("button", { name: "Keeping this" })).toHaveAttribute("aria-pressed", "true");
+    expect(card).toHaveTextContent("1 of 1 chosen");
+    const result = within(card).getByRole("list", { name: "The result, line by line" });
+    expect(within(result).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["1one", "2Change 1two!", "3three"]);
+    expect(card).toHaveTextContent("Saving makes a new version from both sides.");
+    const save = within(card).getByRole("button", { name: "Save the result" });
+    expect(save).toHaveAttribute("aria-disabled", "false");
     fireEvent.click(save);
-    await waitFor(() => expect(api.resolve).toHaveBeenCalledWith(ID1, { content: expect.objectContaining({ name: "Prefer tabs, always", description: "Whenever editing", type: "user", body: "one\nTWO and two!\nthree" }) }));
-    expect(await screen.findByText(/Saved\. The memory has a new version made from both sides\./)).toBeInTheDocument();
+    await waitFor(() => expect(api.resolve).toHaveBeenCalledWith(ID1, { content: expect.objectContaining({ name: "Prefer tabs", body: "one\ntwo!\nthree" }) }));
+    await waitFor(() => expect(api.conflicts).toHaveBeenCalledTimes(2));
+    const notice = await screen.findByLabelText("Info: Conflict resolved");
+    expect(notice).toHaveTextContent("Conflict resolved. Saved as a new version. dev-laptop gets it at its next sync.");
+    expect(within(notice).getByRole("link", { name: "Open the memory" })).toHaveAttribute("href", hashOf({ view: "memory", id: ID2 }));
   });
 
-  it("keeps either side as it is, and shows a clean merge as one with nothing to remove", async () => {
-    const api = fakeApi({ conflict: vi.fn(async () => ({ ok: true as const, ...detail({ clean: true, fields: [], draft: rec({ body: "ONE\ntwo\nTHREE" }) }) })) });
+  it("keeps the server's, both with the file's first, or the person's own text, and a marker left in their text stops the save", async () => {
+    const { api, card } = await open();
+    const change = within(card).getByRole("region", { name: "Change 1 of 1: line 2" });
+    const save = within(card).getByRole("button", { name: "Save the result" });
+    fireEvent.click(within(change).getAllByRole("button", { name: "Keep this" })[1]!);
+    expect(change).toHaveTextContent("Keeping the server's");
+    fireEvent.click(within(change).getByRole("button", { name: "Keep both, the file's first" }));
+    expect(change).toHaveTextContent("Keeping both");
+    expect(within(change).getAllByRole("button", { name: "Keep this" })).toHaveLength(2);
+    expect(change.querySelectorAll(".mm-picked")).toHaveLength(2);
+    fireEvent.click(save);
+    await waitFor(() => expect(api.resolve).toHaveBeenLastCalledWith(ID1, { content: expect.objectContaining({ body: "one\ntwo!\nTWO\nthree" }) }));
+    fireEvent.click(within(change).getByRole("button", { name: "Write it yourself" }));
+    expect(change).toHaveTextContent("Your own text");
+    const own = within(change).getByLabelText("Your text for line 2");
+    expect(own).toHaveValue("TWO");
+    fireEvent.change(own, { target: { value: "<<<<<<< x" } });
+    expect(card).toHaveTextContent("Remove the markers");
+    expect(save).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(save);
+    expect(api.resolve).toHaveBeenCalledTimes(1);
+    fireEvent.change(own, { target: { value: "my own words" } });
+    fireEvent.click(save);
+    await waitFor(() => expect(api.resolve).toHaveBeenLastCalledWith(ID1, { content: expect.objectContaining({ body: "one\nmy own words\nthree" }) }));
+  });
+
+  it("the Keep for all buttons choose every change and do not save", async () => {
+    const parts: SyncConflictParts = { fields: [], tags: null, body: [{ kind: "conflict", line: 0, base: ["a"], local: ["A file"], server: ["A server"] }, { kind: "same", lines: ["mid"] }, { kind: "conflict", line: 2, base: ["c"], local: ["C file"], server: ["C server"] }] };
+    const { api, card } = await open(fakeApi({ conflict: vi.fn(async () => ({ ok: true as const, ...detail({ parts }) })) }));
+    expect(card).toHaveTextContent("2 changes touch the same lines on both sides.");
+    expect(card).toHaveTextContent("Choose 2 more changes in step 1 first.");
+    fireEvent.click(within(card).getByRole("button", { name: "Keep the server's for all" }));
+    expect(card).toHaveTextContent("2 of 2 chosen");
+    expect(card.querySelectorAll(".badge.ok")).toHaveLength(2);
+    expect(card).toHaveTextContent("Keeping the server's");
+    expect(api.resolve).not.toHaveBeenCalled();
+    fireEvent.click(within(card).getByRole("button", { name: "Keep the file's for all" }));
+    expect(card).toHaveTextContent("Keeping the file's");
+    fireEvent.click(within(card).getByRole("button", { name: "Save the result" }));
+    await waitFor(() => expect(api.resolve).toHaveBeenCalledWith(ID1, { content: expect.objectContaining({ body: "A file\nmid\nC file" }) }));
+  });
+
+  it("marks what the merge settled by itself, and says how many and on which side in the help line", async () => {
+    const parts = (side: "local" | "server" | "both", more = false): SyncConflictParts => ({ fields: [], tags: null, body: [{ kind: "auto", line: 0, side, lines: ["AUTO"] }, { kind: "conflict", line: 1, base: ["b"], local: ["f"], server: ["s"] }, ...(more ? [{ kind: "auto" as const, line: 4, side: "local" as const, lines: ["X"] }] : [])] });
+    const { card } = await open(fakeApi({ conflict: vi.fn(async () => ({ ok: true as const, ...detail({ parts: parts("server") }) })) }));
+    expect(card).toHaveTextContent("1 more change, on line 1, touched only the server's side, so it was merged by itself.");
+    const result = within(card).getByRole("list", { name: "The result, line by line" });
+    expect(within(result).getAllByRole("listitem")[0]).toHaveTextContent("1Merged by itselfAUTO");
+    cleanup();
+    for (const [side, words] of [["local", "touched only the file's side"], ["both", "was the same on both sides"]] as const) {
+      const again = await open(fakeApi({ conflict: vi.fn(async () => ({ ok: true as const, ...detail({ parts: parts(side) }) })) }));
+      expect(again.card).toHaveTextContent(words);
+      cleanup();
+    }
+    const many = await open(fakeApi({ conflict: vi.fn(async () => ({ ok: true as const, ...detail({ parts: parts("server", true) }) })) }));
+    expect(many.card).toHaveTextContent("2 more changes, on lines 1, 5, touched only one side, so they were merged by itself.");
+  });
+
+  it("swaps the lines for one textarea when the whole result is edited, takes the choices back, and never saves a marker", async () => {
+    const { api, card } = await open();
+    const change = within(card).getByRole("region", { name: "Change 1 of 1: line 2" });
+    fireEvent.click(within(change).getAllByRole("button", { name: "Keep this" })[1]!);
+    fireEvent.click(within(card).getByRole("button", { name: "Edit the whole result" }));
+    const whole = within(card).getByLabelText("The whole result");
+    expect(whole).toHaveValue("one\nTWO\nthree");
+    expect(card).toHaveTextContent("You are writing the result by hand, so the choices in step 1 no longer apply.");
+    expect(within(card).queryByRole("list", { name: "The result, line by line" })).toBeNull();
+    expect(whole).toHaveFocus();
+    fireEvent.change(whole, { target: { value: "one\n=======\nthree" } });
+    expect(card).toHaveTextContent("Remove the markers");
+    fireEvent.click(within(card).getByRole("button", { name: "Save the result" }));
+    expect(api.resolve).not.toHaveBeenCalled();
+    fireEvent.change(whole, { target: { value: "one\nby hand\nthree" } });
+    fireEvent.click(within(card).getByRole("button", { name: "Back to change by change" }));
+    expect(within(card).getByRole("list", { name: "The result, line by line" })).toBeInTheDocument();
+    fireEvent.click(within(card).getByRole("button", { name: "Edit the whole result" }));
+    fireEvent.change(within(card).getByLabelText("The whole result"), { target: { value: "one\nby hand\nthree" } });
+    fireEvent.click(within(card).getByRole("button", { name: "Save the result" }));
+    await waitFor(() => expect(api.resolve).toHaveBeenCalledWith(ID1, { content: expect.objectContaining({ body: "one\nby hand\nthree" }) }));
+  });
+
+  it("announces each choice, and pressing a choice again takes it back", async () => {
+    const { card } = await open();
+    const change = within(card).getByRole("region", { name: "Change 1 of 1: line 2" });
+    const save = within(card).getByRole("button", { name: "Save the result" });
+    fireEvent.click(within(change).getAllByRole("button", { name: "Keep this" })[0]!);
+    await waitFor(() => expect(within(card).getByTestId("conflict-live")).toHaveTextContent("Change 1: chosen. The result is updated."));
+    expect(screen.getByTestId("status")).toBeEmptyDOMElement();
+    expect(save).toHaveAttribute("aria-disabled", "false");
+    fireEvent.click(within(change).getByRole("button", { name: "Keeping this" }));
+    await waitFor(() => expect(within(card).getByTestId("conflict-live")).toHaveTextContent("Change 1: not chosen."));
+    expect(screen.getByTestId("status")).toBeEmptyDOMElement();
+    expect(change).toHaveTextContent("Not chosen yet");
+    expect(card).toHaveTextContent("0 of 1 chosen");
+    expect(save).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(within(change).getByRole("button", { name: "Keep both, the file's first" }));
+    fireEvent.click(within(change).getByRole("button", { name: "Keep both, the file's first" }));
+    expect(change).toHaveTextContent("Not chosen yet");
+    fireEvent.click(within(change).getByRole("button", { name: "Write it yourself" }));
+    fireEvent.click(within(change).getByRole("button", { name: "Write it yourself" }));
+    expect(change).toHaveTextContent("Not chosen yet");
+    fireEvent.click(within(card).getByRole("button", { name: "Keep the file's for all" }));
+    await waitFor(() => expect(within(card).getByTestId("conflict-live")).toHaveTextContent("1 change: chosen. The result is updated."));
+    expect(screen.getByTestId("status")).toBeEmptyDOMElement();
+  });
+
+  it("keeps the board's sentence for a line, and says what fits for a field", async () => {
+    const parts: SyncConflictParts = { fields: [{ field: "name", base: "T", local: "F", server: "S" }], tags: null, body: [{ kind: "conflict", line: 0, base: ["a"], local: ["b"], server: ["c"] }] };
+    const { card } = await open(fakeApi({ conflict: vi.fn(async () => ({ ok: true as const, ...detail({ parts }) })) }));
+    expect(within(document.getElementById("hunk-0")!).getByText(/Both sides changed the title\. Words in green/)).toBeInTheDocument();
+    expect(within(document.getElementById("hunk-1")!).getByText(/Both sides rewrote this line\. Words in green/)).toBeInTheDocument();
+    expect(card).toBeInTheDocument();
+  });
+
+  it("pages the table of conflicts above 25 rows, and shows no pager at 25 or fewer", async () => {
+    const many = Array.from({ length: 30 }, (_, i) => row({ id: `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`, name: `Memory ${i}` }));
+    const api = fakeApi({ conflicts: vi.fn(async () => ({ ok: true as const, conflicts: many })) });
     render(<ConflictsPage api={api} rev={0} selected={null} />);
-    const card = await screen.findByTestId("conflict");
-    expect(card).toHaveTextContent("The changes do not touch the same lines");
-    expect(within(card).getByRole("button", { name: "Save the result" })).toBeEnabled();
-    fireEvent.click(within(card).getByRole("button", { name: "Keep the file's" }));
-    await waitFor(() => expect(api.resolve).toHaveBeenCalledWith(ID1, "local"));
-    fireEvent.click(within(card).getByRole("button", { name: "Keep the server's" }));
-    await waitFor(() => expect(api.resolve).toHaveBeenLastCalledWith(ID1, "server"));
+    await screen.findByTestId("conflict");
+    expect(screen.getByText("Showing 1 to 25 of 30")).toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: /^Resolve Memory/ })).toHaveLength(24);
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(screen.getByText("Showing 26 to 30 of 30")).toBeInTheDocument();
+    expect(await screen.findByText("(open below)")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Rows per page"), { target: { value: "50" } });
+    expect(screen.getByText("Showing 1 to 30 of 30")).toBeInTheDocument();
+    cleanup();
+    render(<ConflictsPage api={fakeApi({ conflicts: vi.fn(async () => ({ ok: true as const, conflicts: many.slice(0, 25) })) })} rev={0} selected={null} />);
+    await screen.findByTestId("conflict");
+    expect(screen.queryByText(/^Showing/)).toBeNull();
   });
 
-  it("lists several, opens the one named in the address and links the others, and reads the list again after a save", async () => {
+  it("starts the whole result with a change not chosen yet as an empty line", async () => {
+    const { card } = await open();
+    fireEvent.click(within(card).getByRole("button", { name: "Edit the whole result" }));
+    expect(within(card).getByLabelText("The whole result")).toHaveValue("one\n\nthree");
+  });
+
+  it("makes a change of each field that differs, and of the tags, when the version both were made from is gone", async () => {
+    const parts: SyncConflictParts = {
+      fields: [
+        { field: "name", base: null, local: "File title", server: "Server title" },
+        { field: "description", base: null, local: "File says", server: "Server says" },
+        { field: "type", base: null, local: "user", server: "project" },
+      ],
+      tags: { local: ["a", "b"], server: ["b", "c"] },
+      body: [{ kind: "conflict", line: 0, base: [], local: ["file text"], server: ["server text"] }],
+    };
+    const { api, card } = await open(fakeApi({ conflict: vi.fn(async () => ({ ok: true as const, ...detail({ base: null, baseAt: null, parts, server: rec({ name: "Server title" }) }) })) }));
+    expect(card).toHaveTextContent("since the version both were made from");
+    expect(card).toHaveTextContent("5 changes touch the same lines on both sides.");
+    for (const [i, where] of ["title", "description", "type", "tags", "line 1"].entries()) expect(within(card).getByRole("heading", { name: `Change ${i + 1} of 5: ${where}` })).toBeInTheDocument();
+    const panel = (i: number) => document.getElementById(`hunk-${i}`) as HTMLElement;
+    // The title: keep the file's. The description: both, the file's first. The type: written by hand. The tags: both. The text: the server's.
+    fireEvent.click(within(panel(0)).getAllByRole("button", { name: "Keep this" })[0]!);
+    expect(within(panel(0)).queryByRole("button", { name: "Keep both, the file's first" })).toBeNull();
+    fireEvent.click(within(panel(1)).getByRole("button", { name: "Keep both, the file's first" }));
+    fireEvent.click(within(panel(2)).getByRole("button", { name: "Write it yourself" }));
+    fireEvent.change(within(panel(2)).getByLabelText("Your text for the type"), { target: { value: "reference" } });
+    fireEvent.click(within(panel(3)).getByRole("button", { name: "Keep both, the file's first" }));
+    fireEvent.click(within(panel(4)).getAllByRole("button", { name: "Keep this" })[1]!);
+    const result = within(card).getByRole("list", { name: "The result, line by line" });
+    expect(within(result).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Change 1Title: File title", "Change 2Description: File says Server says", "Change 3Type: reference", "Change 4Tags: a, b, c", "1Change 5server text"]);
+    fireEvent.click(within(card).getByRole("button", { name: "Save the result" }));
+    await waitFor(() => expect(api.resolve).toHaveBeenCalledWith(ID1, { content: expect.objectContaining({ name: "File title", description: "File says Server says", type: "reference", tags: ["a", "b", "c"], body: "server text" }) }));
+  });
+
+  it("writes a title and the tags by hand, and shows an unchosen field as a dashed line", async () => {
+    const parts: SyncConflictParts = { fields: [{ field: "name", base: "T", local: "F", server: "S" }], tags: { local: [], server: ["x"] }, body: [{ kind: "same", lines: ["same"] }] };
+    const { api, card } = await open(fakeApi({ conflict: vi.fn(async () => ({ ok: true as const, ...detail({ parts }) })) }));
+    expect(within(card).getAllByRole("link", { name: /goes here\. Choose it in step 1\./ })).toHaveLength(2);
+    expect(within(card).getAllByText("none").length).toBeGreaterThan(0);
+    fireEvent.click(within(document.getElementById("hunk-0")!).getByRole("button", { name: "Write it yourself" }));
+    fireEvent.change(within(card).getByLabelText("Your text for the title"), { target: { value: "My title" } });
+    fireEvent.click(within(document.getElementById("hunk-1")!).getByRole("button", { name: "Write it yourself" }));
+    fireEvent.change(within(card).getByLabelText("Your text for the tags"), { target: { value: " one, two,, one " } });
+    fireEvent.click(within(card).getByRole("button", { name: "Save the result" }));
+    await waitFor(() => expect(api.resolve).toHaveBeenCalledWith(ID1, { content: expect.objectContaining({ name: "My title", tags: ["one", "two"], body: "same" }) }));
+  });
+
+  it("a conflict with no change to choose can be saved at once", async () => {
+    const { api, card } = await open(fakeApi({ conflict: vi.fn(async () => ({ ok: true as const, ...detail({ clean: true, fields: [], parts: { fields: [], tags: null, body: [{ kind: "same", lines: ["one"] }] } }) })) }));
+    expect(card).toHaveTextContent("0 changes touch the same lines on both sides.");
+    expect(card).toHaveTextContent("0 of 0 chosen");
+    fireEvent.click(within(card).getByRole("button", { name: "Save the result" }));
+    await waitFor(() => expect(api.resolve).toHaveBeenCalled());
+  });
+
+  it("lists several in a table above the open one, links the others, and reads the list again after a save", async () => {
     const second = row({ id: ID2, name: "Second", machine: "build-box" });
     const api = fakeApi({ conflicts: vi.fn(async () => ({ ok: true as const, conflicts: [row(), second] })) });
     render(<ConflictsPage api={api} rev={0} selected={ID2} />);
-    await screen.findByTestId("conflict");
+    const card = await screen.findByTestId("conflict");
     expect(api.conflict).toHaveBeenCalledWith(ID2);
+    const table = screen.getByRole("table", { name: "Conflicts" });
+    expect(within(table).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Memory", "Where", "Found", "Open"]);
     expect(screen.getByRole("link", { name: "Resolve Prefer tabs" })).toHaveAttribute("href", hashOf({ view: "conflicts", id: ID1 }));
     expect(screen.queryByRole("link", { name: "Resolve Second" })).toBeNull();
     expect(screen.getByText("(open below)")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Keep the server's" }));
+    fireEvent.click(within(card).getByRole("button", { name: "Keep the server's for all" }));
+    fireEvent.click(within(card).getByRole("button", { name: "Save the result" }));
     await waitFor(() => expect(api.conflicts).toHaveBeenCalledTimes(2));
   });
 
   it("says a refusal and does not claim a save", async () => {
-    const api = fakeApi({ resolve: vi.fn(async () => Promise.reject(new RespondError(422, { error: "Nothing was saved: the text looks like it holds a secret (aws-key).", code: "secret-found" }))) });
-    render(<ConflictsPage api={api} rev={0} selected={null} />);
-    const card = await screen.findByTestId("conflict");
-    fireEvent.change(within(card).getByLabelText("Text"), { target: { value: "clean" } });
+    const { card } = await open(fakeApi({ resolve: vi.fn(async () => Promise.reject(new RespondError(422, { error: "Nothing was saved: the text looks like it holds a secret (aws-key).", code: "secret-found" }))) }));
+    fireEvent.click(within(card).getByRole("button", { name: "Keep the server's for all" }));
     fireEvent.click(within(card).getByRole("button", { name: "Save the result" }));
     expect(await within(card).findByRole("alert")).toHaveTextContent("looks like it holds a secret");
-    expect(screen.queryByText(/Saved\./)).toBeNull();
+    expect(screen.queryByLabelText("Info: Conflict resolved")).toBeNull();
   });
 
   it("says why a conflict or its list could not be read", async () => {

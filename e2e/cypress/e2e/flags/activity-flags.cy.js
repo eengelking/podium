@@ -55,8 +55,10 @@ describe('flags: activity feed and Bash output', () => {
 
   context('activity-output', () => {
     const openBashRow = (withOutput = true) => {
+      cy.intercept("GET", "**/agents/*/activity*").as("feed");
       open();
       side().contains('Watching from now');
+      cy.wait("@feed"); // The first fetch takes the lease, and the server keeps only the entries that arrive after it, so a push before it is lost (#1572).
       // Every report carries the reporter's options, so the one this test sets is sent again with the entry.
       push({ activity: [bash(withOutput)] }, { activityOutput: withOutput });
       side().contains('npm test -- invoice', { timeout: 20000 });

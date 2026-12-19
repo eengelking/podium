@@ -190,7 +190,7 @@ describe('admin: People\'s memories, and every read told', () => {
     readButton('Alex').click();
     confirmRead();
     cy.tid(`memory-open-${memory['feedback_prefer-tabs']}`).click();
-    cy.get('[role=alertdialog]').should('contain.text', 'Open this memory?').and('contain.text', 'This is Alex\'s memory.').and('contain.text', 'Alex is told that you opened it.');
+    cy.get('[role=alertdialog]').should('contain.text', 'Open feedback_prefer-tabs?').and('contain.text', 'This is Alex\'s memory.').and('contain.text', 'Alex is told that you opened it.');
     cy.tid('read-confirm-yes').should('have.text', 'Open and tell Alex').click();
     cy.get('h1').should('have.text', 'feedback_prefer-tabs');
     cy.tid('memory-body').should('contain.text', 'Use tabs. Never spaces in the tabs file.');

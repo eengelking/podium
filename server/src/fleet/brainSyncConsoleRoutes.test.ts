@@ -149,10 +149,17 @@ describe('conflicts', () => {
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ ok: true, clean: false, fields: ['body'], conflict: { id: c.id, memoryId: c.m.id } });
     expect(res.body.base.body).toBe('one\ntwo\nthree');
+    expect(res.body.baseAt).toEqual(expect.any(Number));
     expect(res.body.server.body).toBe('one\nTWO\nthree');
     expect(res.body.local.body).toBe('one\nTWO?\nthree');
     expect(res.body.draft.body).toContain('TWO?');
     expect(res.body.draft.body).toContain('<<<<<<<');
+    // The same conflict change by change (#1677): the line both sides changed, and the lines around it.
+    expect(res.body.parts).toEqual({
+      fields: [],
+      tags: null,
+      body: [{ kind: 'same', lines: ['one'] }, { kind: 'conflict', line: 1, base: ['two'], local: ['TWO?'], server: ['TWO'] }, { kind: 'same', lines: ['three'] }],
+    });
   });
 
   it('shows a clean merge when the two edits do not touch the same lines, and the server\'s text when the base is gone', async () => {
@@ -162,6 +169,7 @@ describe('conflicts', () => {
     expect(res.body.clean).toBe(true);
     expect(res.body.fields).toEqual([]);
     expect(res.body.draft.body).toBe('ONE\ntwo\nTHREE');
+    expect(res.body.parts.body.map((p: { kind: string }) => p.kind)).toEqual(['auto', 'same', 'auto']);
   });
 
   it("settles with either side, or a text of the person's own: a new version of two parents, and it does not open again", async () => {

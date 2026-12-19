@@ -82,7 +82,7 @@ export function projectPhrase(w: ProjectWhat, n: ProjectWords, live: boolean): s
   if (w.kind === 'log') return `${live ? 'is reading' : 'read'} ${p} memory log`;
   if (w.kind === 'memories') return `${live ? 'is reading' : 'read'} ${p} memories`;
   // A flagged memory opened with the reason its flaggers gave (#1586): the same read of the memories, and the words say the reason is part of it.
-  if (w.kind === 'flag-reason') return `${live ? 'is reading' : 'read'} ${p} memories, including why one was flagged`;
+  if (w.kind === 'flag-reason') return `${live ? 'is reading' : 'read'} ${p} memories, including why it was flagged`;
   if (w.kind === 'requests') return `${live ? 'is reading' : 'read'} ${p} requests`;
   // With no words (`query` empty), as the record every Admin reads has it: who searched and what, and not what for.
   if (w.kind === 'search') return `${live ? 'is searching' : 'searched'} ${p} memories${w.query === '' ? '' : ` for “${w.query}”`}`;

@@ -229,7 +229,7 @@ because two edits that merge cleanly can still disagree in meaning. The merged t
 A conflict is kept, never decided. The server keeps its current version as the memory's version, so every other machine is
 unchanged, and **stores the local side as a version on a side branch** whose parent is the base. The file on the machine that conflicted
 is not touched. The memory shows **Conflict** in My memories with the two texts side by side and a draft of the merge, and the
-person chooses either side or edits a merged text. The choice makes a new version whose parents are the server's current version
+person chooses, change by change, the file's side, the server's, both or a text of their own (or writes the whole merged text), and saves. The choice makes a new version whose parents are the server's current version
 and the stored local side. **The conflicted mirror's base then becomes that stored local side,** so on its next sync the file
 is the same as its base and the server has changed, which is a fast-forward. Without that step the same conflict would open
 again at every sync. If the file changed again meanwhile, the merge uses the stored side as its ancestor.

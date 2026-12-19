@@ -9,8 +9,8 @@ import { CancelButton } from "./components/CancelButton";
 import { IconCheck, IconOff, IconWarn } from "./components/Icons";
 import { Modal } from "./components/Modal";
 import { harnessesOnMachine, harnessesToShow, OPENCODE_RESTART, OPENCODE_SETTINGS_FILE, OPTION_CMD } from "./pluginOptions";
-import { FolderList, useEscape } from "./BrainFolders";
-import { syncApi, type BrainAccess, type BrainAccessLevel, type BrainReporter, type BrainSwitchesApi, type SyncApi, type SyncDirection } from "./respondApi";
+import { FolderList, foldersNeedingYou, useEscape } from "./BrainFolders";
+import { syncApi, type BrainAccess, type BrainAccessLevel, type BrainReporter, type BrainSwitchesApi, type SyncApi, type SyncDirection, type SyncFolder } from "./respondApi";
 
 const WORD: Record<BrainMode, string> = { off: "Off", sync: "Sync", memory: "Memory" };
 type Chosen = Exclude<BrainMode, "off">;
@@ -586,7 +586,7 @@ function SettingsTab({
           </div>
         </div>
       )}
-      {locked || !r.on || r.mode !== "memory" ? null : <p className="hint">Agents see your memories of the project being worked on, your Global memories, and the project's memories if you are a member.</p>}
+      {locked || !r.on ? null : <p className="hint">Agents see your memories of the project being worked on, your Global memories, and the project's memories if you are a member.</p>}
       <p className="hint">A session does the lower of these switches and the machine's own brain option.</p>
     </>
   );
@@ -606,15 +606,22 @@ function StatusTab({ r, adminOn }: { r: BrainReporter; adminOn: boolean }) {
   );
 }
 
-function FoldersTab({ r, adminOn, harnesses, api, rev, escape }: { r: BrainReporter; adminOn: boolean; harnesses: readonly string[]; api: SyncApi; rev: unknown; escape: { current: (() => boolean) | null } }) {
-  if (r.option === null) return <Nothing>No folder syncs until this machine's reporter has said what it allows.</Nothing>;
-  if (harnesses.length > 0 && !harnesses.includes("claude-code")) return <Nothing>OpenCode has no memory folder, so there is nothing to sync on this machine.</Nothing>;
-  if (!adminOn) return <Nothing>No folder syncs while the brain is turned off for this server.</Nothing>;
-  if (r.option === "off") return <Nothing>No folder syncs until this machine allows the brain.</Nothing>;
-  if (!r.on) return <Nothing>Brain is off on this machine, so no folder syncs.</Nothing>;
-  if (r.mode === "memory") return <Nothing>Memory mode does not sync folders.</Nothing>;
-  if (r.syncDirection === "off") return <Nothing>Sync its memory folders is Off on the Settings tab, so no memory file is read or written.</Nothing>;
-  return <FolderList r={r} api={api} rev={rev} escape={escape} />;
+/** Why no folder syncs on this machine, in the sentence the Folders tab says, or null when they do. */
+function noFolderSync(r: BrainReporter, adminOn: boolean, harnesses: readonly string[]): string | null {
+  if (r.option === null) return "No folder syncs until this machine's reporter has said what it allows.";
+  if (harnesses.length > 0 && !harnesses.includes("claude-code")) return "OpenCode has no memory folder, so there is nothing to sync on this machine.";
+  if (!adminOn) return "No folder syncs while the brain is turned off for this server.";
+  if (r.option === "off") return "No folder syncs until this machine allows the brain.";
+  if (!r.on) return "Brain is off on this machine, so no folder syncs.";
+  if (r.mode === "memory") return "Memory mode does not sync folders.";
+  if (r.syncDirection === "off") return "Sync its memory folders is Off on the Settings tab, so no memory file is read or written.";
+  return null;
+}
+
+function FoldersTab({ r, adminOn, harnesses, api, rev, escape, onRows }: { r: BrainReporter; adminOn: boolean; harnesses: readonly string[]; api: SyncApi; rev: unknown; escape: { current: (() => boolean) | null }; onRows: (rows: SyncFolder[]) => void }) {
+  const why = noFolderSync(r, adminOn, harnesses);
+  if (why) return <Nothing>{why}</Nothing>;
+  return <FolderList r={r} api={api} rev={rev} escape={escape} onRows={onRows} />;
 }
 
 function DirsTab() {
@@ -779,6 +786,21 @@ export function MemoriesDialog({
   const closed = useRef(onClose);
   closed.current = onClose;
   const r = state.data?.reporters.find((x) => x.key === reporterKey);
+  /** How many of this machine's folders wait for the person: the count on the Folders tab, kept by the list when it is open. */
+  const [needing, setNeeding] = useState(0);
+  const countRows = useCallback((rows: SyncFolder[]) => setNeeding(foldersNeedingYou(rows)), []);
+  const counted = r !== undefined && noFolderSync(r, adminOn, harnessesOnMachine(sessions, r.key)) === null;
+  useEffect(() => {
+    if (!counted) return setNeeding(0);
+    let live = true;
+    sync.folders().then(
+      (out) => live && countRows(out.folders.filter((f) => f.reporterKey === reporterKey)),
+      () => live && setNeeding(0),
+    );
+    return () => {
+      live = false;
+    };
+  }, [counted, sync, reporterKey, state.data, countRows]);
   useEffect(() => {
     if (!r) closed.current();
   }, [r]);
@@ -830,6 +852,7 @@ export function MemoriesDialog({
             }}
           >
             {name}
+            {id === "fold" && needing > 0 && <span className="ct">{needing}</span>}
           </button>
         ))}
       </div>
@@ -837,7 +860,7 @@ export function MemoriesDialog({
         <Alerts r={r} adminOn={adminOn} how={how} />
         {tab === "set" && <SettingsTab r={r} adminOn={adminOn} state={state} harnesses={known} ask={ask} setAsk={setAsk} go={move} />}
         {tab === "status" && <StatusTab r={r} adminOn={adminOn} />}
-        {tab === "fold" && <FoldersTab r={r} adminOn={adminOn} harnesses={known} api={sync} rev={state.data} escape={escape} />}
+        {tab === "fold" && <FoldersTab r={r} adminOn={adminOn} harnesses={known} api={sync} rev={state.data} escape={escape} onRows={countRows} />}
         {tab === "dirs" && <DirsTab />}
         {tab === "own" && <OwnTab r={r} adminOn={adminOn} harnesses={known} state={state} />}
         {tab === "maint" && <MaintainerTab r={r} adminOn={adminOn} state={state} />}
