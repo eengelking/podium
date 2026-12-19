@@ -3435,7 +3435,7 @@ function act(a, t, d) {
     case "qf-go": { const p = d.project || "podium"; S.qf = {}; Object.assign(S, { q: "", type: "", status: "", scope: "", owner: "" }); if (d.qf === "flag") S.status = "Flagged"; else S.qf[d.qf] = true; S.pg.list = 0; go("list", { project: p }); return; }
     case "chart-day": S.sort = "used"; S.dir = -1; S.qf = {}; S.pg.list = 0; go("list", { project: "podium" }); toast("Sorted by last used", "The memories your agents used most recently come first."); return;
     case "inbox-tab": S.inboxTab = d.v; break;
-    case "withdraw": { const s = S.sent.find((x) => x.id === d.id), x = byId(s.mem); confirmBox({ title: `Withdraw the offer to ${s.to}?`, text: `${s.to} no longer sees ${x.name} in their Inbox. Your memory does not change, and you can offer it again.`, yes: "Withdraw", onYes: () => { s.withdrawn = true; closeDialog(); toast("Withdrawn", `${s.to} no longer sees it.`); } }); return; }
+    case "withdraw": { const s = S.sent.find((x) => x.id === d.id), x = byId(s.mem); confirmBox({ title: `Withdraw the offer to ${s.to}?`, text: `${esc(s.to)} no longer sees ${esc(x.name)} in their Inbox. Your memory does not change, and you can offer it again.`, yes: "Withdraw", onYes: () => { s.withdrawn = true; closeDialog(); toast("Withdrawn", `${s.to} no longer sees it.`); } }); return; }
     case "dup-compare": { const dup = byId(m.trashed.dupOf); dialog(() => modal("Compare the two memories", `${esc(m.name)} (deleted) and ${esc(dup.name)}`, `<p class="hint">Red is only in the deleted memory. Green is only in ${esc(dup.name)}, which stays.</p>${diffView(m.body, dup.body, "The deleted memory against the one that stays")}`, btn("Close", "dlg-close", "pri"), true)); return; }
     case "conf-pick": S.sel.conf = d.id; go("conflicts"); $("#conf-h")?.setAttribute("tabindex", "-1"); $("#conf-h")?.focus(); return;
     case "pg": S.pg[d.pg] = (S.pg[d.pg] || 0) + +d.dir; { const k = focusKey(t); render(); refocus(k); if (!document.activeElement || document.activeElement === document.body) $(`[data-pg="${d.pg}"]:not([disabled])`)?.focus(); } return;
@@ -3558,7 +3558,7 @@ function act(a, t, d) {
       if (to === R.tag) { S.tagRename = null; render(); return; }
       const hit = ALL.filter((x) => mine(x) && !x.trashed && x.tags.includes(R.tag)); const merge = allTags().has(to);
       const doIt = () => { hit.forEach((x) => { x.tags = [...new Set(x.tags.map((tg) => (tg === R.tag ? to : tg)))]; logVersion(x, `Tag ${R.tag} renamed to ${to}`); }); S.tagRename = null; if (DLG) closeDialog(false); render(); toast(merge ? "Tags merged" : "Tag renamed", `${R.tag} is now ${to} on ${hit.length} of your memories.`); };
-      if (merge) confirmBox({ title: `Merge ${R.tag} into ${to}?`, text: `${to} is already in use. ${hit.length} of your memories with ${R.tag} get ${to} instead, each as a new version.`, yes: `Merge into ${to}`, warn: `Merging ${R.tag} into ${to} cannot be reversed. The two tags become one, and they cannot be told apart again.`, onYes: doIt }); else doIt(); return; }
+      if (merge) confirmBox({ title: `Merge ${R.tag} into ${to}?`, text: `${esc(to)} is already in use. ${hit.length} of your memories with ${esc(R.tag)} get ${esc(to)} instead, each as a new version.`, yes: `Merge into ${to}`, warn: `Merging ${esc(R.tag)} into ${esc(to)} cannot be reversed. The two tags become one, and they cannot be told apart again.`, onYes: doIt }); else doIt(); return; }
     case "tag-del": { const hit = ALL.filter((x) => mine(x) && !x.trashed && x.tags.includes(d.tag)); confirmBox({ title: `Delete the tag ${d.tag}?`, text: `It comes off ${hit.length} of your ${hit.length === 1 ? "memory" : "memories"}, each as a new version. Other members' memories keep it.`, yes: "Delete tag", bad: true,
       onYes: () => { hit.forEach((x) => { x.tags = x.tags.filter((tg) => tg !== d.tag); logVersion(x, `Tag ${d.tag} removed`); }); closeDialog(); toast("Tag deleted", `${d.tag} is off ${hit.length} of your memories.`); } }); return; }
     // bulk actions on the selected rows
@@ -3757,7 +3757,7 @@ window.replayVote = (dir) => { if (S.view !== "memory" || byId(S.id)?.trashed) {
    A frame holds a scenario id (data-scn). It is drawn once, at load, by calling the page's own functions with a state set up, inside sandbox(),
    which puts every memory and every setting back afterwards. A dialog or a notice is the real one: capture() runs the page's own action while
    CAPT collects what it would open. Nothing in a frame is wired: a frame is a drawing, the live frame is the page. */
-const CHROME_SRC = LIVE.querySelector(".app").outerHTML; // the console around the page, before anything is drawn into it
+const CHROME_SRC = LIVE.querySelector(".app").cloneNode(true); // the console around the page, before anything is drawn into it, kept as a node and cloned per frame
 
 // Several frames hold the same ids, so each frame's ids, labels and anchors get its own prefix.
 function scope(html, p) {
@@ -3809,7 +3809,7 @@ const FLAGGED = () => ID("feedback_feature-flags-start-off"), INV = () => ID("pr
 
 // The console around the page (top bar, banner, the two side panes), with the page inside it. Same changes as pane() and wallOptions() make.
 function chromeHtml(o) {
-  const box = document.createElement("div"); box.innerHTML = CHROME_SRC;
+  const box = document.createElement("div"); box.append(CHROME_SRC.cloneNode(true));
   const app = box.firstElementChild, q = (s) => app.querySelector(s);
   q("#lv-nav").innerHTML = o.nav; q("#page").innerHTML = o.page;
   if (o.opts) { q("#wallopts").classList.add("open"); q("#wallopts-body").hidden = false; const pill = q(".edge-tab-opts"); pill.classList.remove("edge-tab-shut"); pill.setAttribute("aria-expanded", "true"); pill.setAttribute("aria-label", "Hide wall options"); pill.innerHTML = '<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 1.5 7 5 3.5 8.5"></path></svg>'; }
