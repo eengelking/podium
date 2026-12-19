@@ -75,7 +75,11 @@ describe("the database table", () => {
     expect([...started].sort(), "sonar.yml's coverage job must start every kind that has a test server").toEqual(servers.map((a) => a.kind).sort());
     expect(coverage, "the coverage job must use the fork-safe runs-on").toMatch(forkSafeRunner);
     expect(coverage, "the coverage job has no service container: a published port is not reachable from the runners").not.toMatch(/^\s*services:/m);
-    expect(coverage).not.toMatch(/PODIUM_TEST_ONLY/);
+    // The one step that limits the run is a push to development's, which runs on SQLite only (the full run is its own step and sets no limit).
+    const limited = coverage.split(/\n      - /).filter((s) => /PODIUM_TEST_ONLY/.test(s));
+    expect(limited).toHaveLength(1);
+    expect(limited[0]).toMatch(/PODIUM_TEST_ONLY: sqlite\n/);
+    expect(limited[0]).toMatch(/if: \$\{\{ github\.event_name == 'push' && github\.ref == 'refs\/heads\/development' \}\}/);
   });
 
   it("gives the Nightly's test job every test server at the tested version, and leaves no adapter out (#1178)", () => {

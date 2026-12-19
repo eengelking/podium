@@ -221,7 +221,7 @@ describe('the server gate', () => {
   });
 });
 
-// Every registered adapter's tests run on every merge to development and main, and a release runs the browser suite on every database (#1008).
+// Every registered adapter's tests run on every PR and every merge to main, and each night on development (nightly.yml), and a release runs the browser suite on every database (#1008).
 // Adding an adapter without its CI job, or without its e2e run, fails here and not at the first release that depends on it.
 describe('the CI jobs for the registered adapters', () => {
   const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
@@ -235,10 +235,10 @@ describe('the CI jobs for the registered adapters', () => {
   };
 
   /**
-   * The one condition an adapter's job may carry: it is skipped on a docs-only PR into development (the `changes` job, scripts/ci-changed.mjs),
-   * and runs in every other case, including when `changes` itself fails (`!cancelled()`), because a skipped job counts as passing for a required check.
+   * The one condition an adapter's job may carry: it is skipped on a docs-only PR into development (the `changes` job, scripts/ci-changed.mjs)
+   * and on a push to development (nightly.yml runs every adapter every night, and a release PR runs them again), and runs in every other case, including when `changes` itself fails (`!cancelled()`), because a skipped job counts as passing for a required check.
    */
-  const ADAPTER_JOB_IF = "${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}";
+  const ADAPTER_JOB_IF = "${{ !cancelled() && needs.changes.outputs.docs_only != 'true' && !(github.event_name == 'push' && github.ref == 'refs/heads/development') }}";
   /** A line of `if:` with a trailing comment dropped and the white space collapsed. */
   const normalised = (s: string): string => s.replace(/\s+#.*$/, '').replace(/\s+/g, ' ').trim();
 
@@ -284,10 +284,10 @@ describe('the CI jobs for the registered adapters', () => {
   it('allow no condition on an adapter job but the docs-only one, and that one only with needs: changes', () => {
     const stub = { name: 'stub', serverVar: 'PODIUM_TEST_STUB' };
     const job = (head: string): Record<string, string> => ({ 'test-stub': `    name: Test stub\n${head}    runs-on: ubuntu-latest\n    env:\n      PODIUM_TEST_STUB: x\n` });
-    const ok = "    needs: changes\n    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }} # a comment\n";
+    const ok = "    needs: changes\n    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' && !(github.event_name == 'push' && github.ref == 'refs/heads/development') }} # a comment\n";
     expect(jobProblem(job(''), stub)).toBeNull();
     expect(jobProblem(job(ok), stub)).toBeNull();
-    expect(jobProblem(job(ok.replace(' && ', '  &&  ')), stub)).toBeNull();
+    expect(jobProblem(job(ok.replace(' && needs', '  &&  needs')), stub)).toBeNull();
     // Any other condition fails with the usual message.
     for (const bad of ["    if: github.event_name == 'push'\n", "    if: needs.changes.outputs.docs_only != 'true'\n", "    if: ${{ needs.changes.outputs.docs_only != 'true' }}\n", "    if: ${{ !cancelled() }}\n", "    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'false' }}\n", "    if: >-\n      ${{ !cancelled() }}\n"]) {
       expect(jobProblem(job(`    needs: changes\n${bad}`), stub), bad).toMatch(/must run on every pull request and push/);

@@ -9,8 +9,9 @@ on:
 permissions:
   contents: read
 
-# A push to development still runs everything, because the ruleset does not require a PR to be up to date, so two PRs that each passed alone
-# can merge into a red development and this run is what shows it. But a newer push to development cancels the run still going for the older
+# A push to development still runs the tests and the build (not the PostgreSQL and MariaDB jobs, which nightly.yml covers), because the ruleset
+# does not require a PR to be up to date, so two PRs that each passed alone can merge into a red development and this run is what shows it.
+# But a newer push to development cancels the run still going for the older
 # commit: only the newest commit's result matters, and a burst of merges otherwise queues one full run each on the shared self-hosted runners
 # ahead of the next PR's checks. A PR run and a push to main are never cancelled (each has a group of its own, so none waits on another, and the release gate must finish).
 concurrency:
@@ -114,8 +115,9 @@ jobs:
   test-postgres:
     name: Test with PostgreSQL
     needs: changes
-    # !cancelled(): if the changes job itself fails these jobs still run, because a skipped job would count as passing for a required check
-    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }} # skipped only on a docs-only PR
+    # !cancelled(): if the changes job itself fails this job still runs, because a skipped job would count as passing for a required check.
+    # Skipped on a docs-only PR, and on a push to development, whose database runs are left to nightly.yml (the PR already ran them, and a release PR runs them again).
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' && !(github.event_name == 'push' && github.ref == 'refs/heads/development') }}
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","Linux","X64"]') }}
     timeout-minutes: 40 # three test attempts of up to 10 minutes, plus install
     env:
@@ -150,8 +152,9 @@ jobs:
   test-mariadb:
     name: Test with MariaDB 11.4
     needs: changes
-    # !cancelled(): if the changes job itself fails these jobs still run, because a skipped job would count as passing for a required check
-    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }} # skipped only on a docs-only PR
+    # !cancelled(): if the changes job itself fails this job still runs, because a skipped job would count as passing for a required check.
+    # Skipped on a docs-only PR, and on a push to development, whose database runs are left to nightly.yml (the PR already ran them, and a release PR runs them again).
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' && !(github.event_name == 'push' && github.ref == 'refs/heads/development') }}
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","Linux","X64"]') }}
     timeout-minutes: 60 # three test attempts of up to 15 minutes, plus install
     env:
