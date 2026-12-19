@@ -2,7 +2,7 @@
 # Epic: <what this delivers, in one line>
 
 **Type:** enhancement (tracking issue; no code of its own)
-**Reference:** <spec pages, DECISIONS entries, the accepted mockup, related and superseded issues>
+**Reference:** <spec pages, DECISIONS entries, the Mockups section below, related and superseded issues>
 
 ## Context
 
@@ -40,6 +40,17 @@ another, in the order given, because they share something that cannot be edited 
 before the issues that use them.> A change to this table is made in this issue the same day.
 
 Not scheduled yet: <ideas that came up and are not planned.>
+
+## Mockups
+
+The accepted mockup is the source of truth. Every file is in `mockup/`. Where an element has an alignment board (`podium-align-*`),
+the board is the one to build to; an older page for the same element is history. Every mockup the epic or a child names is a row,
+and a new one is added the same day as the issue that cites it. <An epic with no UI says "none".>
+
+| Mockup | Shows | Status | Issues that cite it |
+|---|---|---|---|
+| `podium-align-<element>.html` | <the element and the states it draws> | Alignment board, draft or accepted | #TBD |
+| `podium-<element>.html` | <the element> | Mockup, superseded by `podium-align-<element>.html` | #TBD |
 
 ## Requirements
 
