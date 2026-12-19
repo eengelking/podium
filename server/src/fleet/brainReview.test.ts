@@ -572,7 +572,8 @@ describe("approving a proposal about the starter's own memory", () => {
     const merge = await make(a, { change: 'merge', target: b.id });
     const flag = await make(c, { change: 'flag', note: 'the build uses spaces' });
     expect((await w.decide('dana', del, { outcome: 'approve' })).status).toBe(200);
-    expect((await w.storage.brain.memoryView(d.id))!.state).toBe('trashed');
+    // Recently deleted says who: the review, with the reason it gave (#1679).
+    expect(await w.storage.brain.memoryView(d.id)).toMatchObject({ state: 'trashed', trashedBy: expect.stringMatching(/^review:/), trashedByName: 's2', trashReason: 'because' });
     expect((await w.decide('dana', merge, { outcome: 'approve' })).status).toBe(200);
     expect((await w.storage.brain.edgesOf(a.id)).map((e) => [e.kind, e.fromId, e.toId])).toEqual([['supersedes', b.id, a.id]]);
     expect((await w.decide('dana', flag, { outcome: 'approve' })).status).toBe(200);
