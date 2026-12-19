@@ -1,10 +1,13 @@
 name: CI
 
+# A push to development does not run this workflow. The PR that merged there already ran every job below on the same tree (feature PRs
+# are squash-merged), and nightly.yml tests development every day, so a second run only queued ahead of the next PR's checks on the shared
+# self-hosted runners. A push to main still runs everything: that is the release gate.
 on:
   pull_request:
     branches: [development, main]
   push:
-    branches: [development, main]
+    branches: [main]
 
 permissions:
   contents: read

@@ -13,10 +13,12 @@ on:
 # Permissions are set on each job, not for the workflow: the two jobs need different ones (githubactions:S8264).
 
 # A newer push to a PR cancels the scan still running for the older one. Two overlapping scans finish in any order, and the one that
-# finishes last becomes the PR's analysis, so an older commit's result could replace the newer one's (#822).
+# finishes last becomes the PR's analysis, so an older commit's result could replace the newer one's (#822). The same holds for a push to
+# development or main: only the newest scan is the baseline a PR is compared against, so a burst of merges runs one scan, not one each, and
+# the runners go to PR checks.
 concurrency:
   group: sonar-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: true
 jobs:
   # Decides whether this PR changes documentation only (scripts/ci-changed.mjs). A docs-only PR skips coverage and scan: a docs change has
   # no code to measure. The workflow still triggers on every PR on purpose, because a required check (scan) that never starts leaves the PR
