@@ -16,7 +16,7 @@ Copy the shape of `claudecode.md` or `opencode.md`:
 
 1. **Variables and cost**: `LIVE`, `B`, `SOCK`, `T`, a port nothing else uses, the model, and what a run costs.
 2. **Start**: the exact `up` command, where the plugin loads from (`dist-dev/<harness>`), and which flags turn on the Admin flag and reporter option for C12 to C14.
-3. **Isolation**: the scratch home, the harness's config folder, any background service and how to avoid it, sign-in, and where consent and the respond level are set (plugin options, environment, a file), including how to turn answering off for one run.
+3. **Isolation**: the scratch home, the harness's config folder, any background service and how to avoid it, sign-in, and where consent, the respond level and the `brain` option are set (plugin options, environment, a file), including how to turn answering off for one run.
 4. **First-run prompts**: trust prompts, mode toggles, and how to make a tool call raise a permission ask.
 5. **Wiring (C1)**: where `/podium` output shows, the keys to send, the expected `reporterName`.
 6. **Scenario notes**: a row per scenario that reads differently here (prompt wording, key to press, screen text, how a message is shown at the terminal).
