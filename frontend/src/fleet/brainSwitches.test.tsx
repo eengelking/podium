@@ -320,11 +320,11 @@ describe("the Memories window", () => {
     const brain = within(dlg).getByRole("group", { name: "Brain on laptop" });
     expect(within(brain).getAllByRole("button").map((b) => b.textContent)).toEqual(["Off", "Read", "Read and write"]);
     expect(within(brain).getByRole("button", { name: "Read", pressed: true })).toBeInTheDocument();
-    expect(dlg).toHaveTextContent("Agents search and open your memories and the project's. They cannot save, change, delete, check, vote or flag.");
+    expect(dlg).toHaveTextContent("Agents search and open your memories and the project's. They cannot save, vote or ask for a change.");
     fireEvent.click(within(brain).getByRole("button", { name: "Read and write" }));
     await waitFor(() => expect(x.calls).toContain("access m1 readwrite false"));
     await waitFor(() => expect(within(brain).getByRole("button", { name: "Read and write", pressed: true })).toBeInTheDocument());
-    expect(dlg).toHaveTextContent("Agents search, open, save, change, delete, check, vote and flag, on your own memories.");
+    expect(dlg).toHaveTextContent("Agents search, open and save your memories, vote and flag, and ask maintainers to change project memories.");
     expect(within(dlg).getByRole("status")).toHaveTextContent("Brain on laptop: Read and write.");
     // Off keeps the access chosen, and choosing one again turns the brain on in the same call.
     fireEvent.click(within(brain).getByRole("button", { name: "Off" }));

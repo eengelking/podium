@@ -80,8 +80,8 @@ have to allow it.
 
 | Choice | What a session on this machine does |
 |---|---|
-| **Read** | Agents search and open your memories and the project's. They cannot save, change, delete, check, vote or flag. |
-| **Read and write** | Agents can also save, change, delete, check, vote and flag, on your own memories. |
+| **Read** | Agents search and open your memories and the project's. They cannot save, vote or ask for a change. |
+| **Read and write** | Agents can also save your memories, vote and flag, and ask maintainers to change project memories. |
 | **Sync** | Agents ask for memories with a tool, while the harness keeps its own memory. In Claude Code the reporter also keeps your memories and the project's memory folder in step, as described below. OpenCode has no built-in memory files, so it does not sync them and the sync direction does not apply to it (#1410). |
 | **Memory** | The brain takes the place of the harness's own memory. A session loads summaries of your memories and the project's when it starts, and every prompt you send is searched. |
 
