@@ -13,6 +13,9 @@ interface P {
   groups: { id: number; name: string; people: number }[];
   maint: { id: number; name: string; admin: boolean; by: string | null }[];
   memories: number;
+  requests?: number;
+  flagged?: number;
+  trashed?: number;
 }
 
 function server(projects: P[], opts: { memberCount?: number; viewerMember?: boolean; viewerId?: number | null } = {}) {
@@ -20,7 +23,7 @@ function server(projects: P[], opts: { memberCount?: number; viewerMember?: bool
   const errors: Record<string, [number, string]> = {};
   const row = (p: P) => ({
     id: p.id, name: p.name, createdAt: 1, names: p.names, groupCount: p.groups.length, groupNames: p.groups.map((g) => g.name), memberCount: opts.memberCount ?? p.groups.reduce((n, g) => n + g.people, 0),
-    maintainerCount: p.maint.length, maintainerNames: p.maint.map((m) => m.name), memories: p.memories, viewerMember: opts.viewerMember ?? false,
+    maintainerCount: p.maint.length, maintainerNames: p.maint.map((m) => m.name), memories: p.memories, kept: p.memories - (p.trashed ?? 0), flagged: p.flagged ?? 0, trashed: p.trashed ?? 0, requests: p.requests ?? 0, viewerMember: opts.viewerMember ?? false,
   });
   const page = <T,>(rows: T[]) => ({ total: rows.length, page: 1, pageSize: 25, rows });
   const api = (async (method: string, path: string, body?: unknown) => {
@@ -85,14 +88,14 @@ const manage = async (name: string) => fireEvent.click(await screen.findByRole("
 
 describe("the project list", () => {
   it("lists projects with their repository names and counts, and says what an empty list means", async () => {
-    const s = server([shop()]);
+    const s = server([shop({ requests: 3 })]);
     const { onCount } = mount(s);
     const table = await screen.findByRole("table", { name: "Memory projects" });
     expect(within(table).getByText("shop-web")).toBeInTheDocument();
     const cells = within(table).getAllByRole("cell").map((c) => c.textContent);
-    // Project and its names, Groups, Members, Maintainers, Memories, Actions.
+    // Project and its names, Groups, Maintainers, Memories, Requests, Actions (the mockup's order; no Members count column, #1681).
     // The groups and the maintainers are named, and the project's name is the button that opens it.
-    expect(cells).toEqual(["shopshop, shop-web", "Web", "2", "dee", "0", "Manage"]);
+    expect(cells).toEqual(["shopshop, shop-web", "Web", "dee", "0", "3", "ManageMemories"]);
     expect(within(table).getByRole("button", { name: "shop" })).toBeInTheDocument();
     expect(screen.queryByText("You are a member")).toBeNull();
     await waitFor(() => expect(onCount).toHaveBeenCalledWith(1));
@@ -112,10 +115,11 @@ describe("the project list", () => {
 
   it("names three groups and counts the rest, and offers a Sort by select for the stacked layout, both directions", async () => {
     const s = server([shop({ groups: ["A", "B", "C", "D", "E"].map((n, i) => ({ id: i + 1, name: n, people: 1 })) })]);
-    const { onPaging } = mount(s, { sort: "members", dir: "desc" });
+    const { onPaging } = mount(s, { sort: "requests", dir: "desc" });
     expect(await screen.findByText("A, B, C and 2 more")).toBeInTheDocument();
     const sort = screen.getByLabelText("Sort by") as HTMLSelectElement;
-    expect(sort.value).toBe("members:desc");
+    expect(sort.value).toBe("requests:desc");
+    expect([...sort.options].map((o) => o.text)).not.toContain("Members, most first");
     expect([...sort.options].map((o) => o.text)).toContain("Memories, most first");
     expect([...sort.options].map((o) => o.text)).toContain("Project, Z to A");
     fireEvent.change(sort, { target: { value: "name:desc" } });
@@ -126,8 +130,9 @@ describe("the project list", () => {
     const s = server([shop({ maint: [] })]);
     const { onPaging } = mount(s);
     expect(await screen.findByText("No maintainer")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /Members/ }));
-    expect(onPaging).toHaveBeenCalledWith({ sort: "members", dir: "asc", page: 1 });
+    fireEvent.click(screen.getByRole("button", { name: /Requests/ }));
+    expect(onPaging).toHaveBeenCalledWith({ sort: "requests", dir: "asc", page: 1 });
+    expect(screen.queryByRole("button", { name: /Members/ })).toBeNull();
   });
 
   it("adds a project by a typed name, refuses a bad one before asking, and shows the server's refusal", async () => {
@@ -150,6 +155,14 @@ describe("the project list", () => {
 });
 
 describe("one project", () => {
+  it("shows the mockup's summary row: Memories, Requests waiting, Flagged, Recently deleted and Members (#1681)", async () => {
+    // Six memories, one in Recently deleted, two of the rest flagged: the page keeps five.
+    mount(server([shop({ requests: 4, memories: 6, trashed: 1, flagged: 2 })]));
+    await manage("shop");
+    // The one group holds 2 people, so the project has 2 members.
+    expect(await screen.findByTestId("project-counts")).toHaveTextContent("5Memories4Requests waiting2Flagged1Recently deleted2Members");
+  });
+
   it("adds a repository name, and removes one after asking, never the last", async () => {
     const s = server([shop()]);
     mount(s);
@@ -336,6 +349,20 @@ describe("one project", () => {
     await waitFor(() => expect(s.calls).toContain("GET /brain/projects/1/log"));
     fireEvent.click(await screen.findByRole("button", { name: "Back" }));
     expect(await screen.findByTestId("project-rename")).toBeInTheDocument();
+  });
+
+  it("opens a project's memories from its row, with a Memories button next to Manage that names a dialog only for an Admin who is not a member, and comes back to the list (#1681)", async () => {
+    const s = server([shop()]);
+    mount(s);
+    const button = await screen.findByRole("button", { name: "Open shop's memories" });
+    expect(button).toHaveAttribute("aria-haspopup", "dialog");
+    fireEvent.click(button);
+    await waitFor(() => expect(s.calls).toContain("GET /brain/projects/1/memories"));
+    fireEvent.click(await screen.findByRole("button", { name: "Back" }));
+    expect(await screen.findByRole("table", { name: "Memory projects" })).toBeInTheDocument();
+    cleanup();
+    mount(server([shop()], { viewerMember: true }));
+    expect(await screen.findByRole("button", { name: "Open shop's memories" })).not.toHaveAttribute("aria-haspopup");
   });
 
   it("opens a member's memories with no question, so the button does not say it opens a dialog", async () => {

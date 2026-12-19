@@ -76,10 +76,11 @@ describe('projects', () => {
     expect((await agent.post(P).set(H).send({ name: 'shop' })).status).toBe(409);
     expect((await agent.post(P).set(H).send({ name: 'bad name' })).body).toMatchObject({ ok: false, code: 'invalid' });
     const list = (await agent.get(`${P}?q=sho&sort=members&dir=desc`).set(H)).body;
-    expect(list).toMatchObject({ total: 1, rows: [{ id, name: 'Shop', names: ['Shop'], memories: 0 }] });
+    expect(list).toMatchObject({ total: 1, rows: [{ id, name: 'Shop', names: ['Shop'], memories: 0, kept: 0, flagged: 0, trashed: 0, requests: 0 }] });
+    expect((await agent.get(`${P}?sort=requests&dir=desc`).set(H)).status).toBe(200);
     expect((await agent.get(`${P}?sort=nope`).set(H)).status).toBe(400);
     expect((await agent.put(`${P}/${id}`).set(H).send({ name: 'Store' })).body).toMatchObject({ ok: true, name: 'Store' });
-    expect((await agent.get(`${P}/${id}`).set(H)).body).toMatchObject({ name: 'Store', names: ['Shop'] });
+    expect((await agent.get(`${P}/${id}`).set(H)).body).toMatchObject({ name: 'Store', names: ['Shop'], memberCount: 0, kept: 0, flagged: 0, trashed: 0, requests: 0 });
     expect((await agent.get(`${P}/pick?q=st`).set(H)).body).toEqual({ total: 1, rows: [{ id, name: 'Store' }] });
     expect((await agent.delete(`${P}/${id}`).set(H)).body).toEqual({ ok: true });
     expect((await agent.delete(`${P}/${id}`).set(H)).status).toBe(404);

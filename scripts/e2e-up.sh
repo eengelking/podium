@@ -47,8 +47,9 @@ Environment:
                     mode-600 file in a temp folder, passed to the containers through env files, and printed nowhere. CI sets it
                     and masks it.
   E2E_CPUS / E2E_MEMORY
-                    Limit the server and Cypress containers (for example E2E_CPUS=2 E2E_MEMORY=4g, the size of a GitHub runner), to
-                    reproduce a slow machine. Default: unlimited. A tmpfs data folder (up to 1g, about 400 MB used) counts against a
+                    Limit the database, server and Cypress containers (for example E2E_CPUS=2 E2E_MEMORY=4g, the size of a GitHub
+                    runner), to reproduce a slow machine or to keep one run from taking a shared host (the E2E workflow sets
+                    E2E_CPUS=2). Default: unlimited. A tmpfs data folder (up to 1g, about 400 MB used) counts against a
                     container's memory limit, so give E2E_MEMORY at least 2g with a database server.
   E2E_DB            One of: @DB_KINDS@ (default sqlite; the list is scripts/db-adapters.mjs). With a database server (postgres,
                     mariadb) its container runs beside the server on the same private network, the server gets PODIUM_DB=<kind>://...

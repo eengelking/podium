@@ -93,7 +93,7 @@ function hunksOf(base: string[], side: string[]): Hunk[] {
 }
 
 /** Whether two lists of lines are one text. */
-const same = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
+const sameLines = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
 
 /** The lines of `base[from, to)` as one side has them, with that side's hunks in the range applied. */
 function region(base: string[], hunks: Hunk[], from: number, to: number): string[] {
@@ -125,13 +125,21 @@ export function mergeText(base: string, local: string, server: string): { text: 
   return { text: r.lines.join('\n'), conflict: r.conflict };
 }
 
-/** The merge of lines: `mergeText` is this for texts. A conflicting stretch is written as both sides between `<<<<<<< local`, `=======` and `>>>>>>> server`. */
-export function mergeLines(base: string[], local: string[], server: string[]): TextMerge {
+/** One stretch of a merged text, for the console's change-by-change view of a conflict (#1677). `same` is unchanged on both sides, `auto` a change the merge made by itself (`side` says whose it was, `both` when both made it the same), `conflict` lines both sides changed differently; `line` is its first line in the base (0-based). */
+export type TextSegment =
+  | { kind: 'same'; lines: string[] }
+  | { kind: 'auto'; line: number; side: 'local' | 'server' | 'both'; lines: string[] }
+  | { kind: 'conflict'; line: number; base: string[]; local: string[]; server: string[] };
+
+/** The merge of lines as stretches: the one place the clusters are found, so `mergeLines` and the console's chooser can never disagree about what conflicts. */
+export function mergeSegments(base: string[], local: string[], server: string[]): TextSegment[] {
   const mine = hunksOf(base, local);
   const theirs = hunksOf(base, server);
   const all = [...mine.map((h) => ({ h, side: 'local' as const })), ...theirs.map((h) => ({ h, side: 'server' as const }))].sort((x, y) => x.h.start - y.h.start || x.h.end - y.h.end);
-  const out: string[] = [];
-  let conflict = false;
+  const out: TextSegment[] = [];
+  const same = (lines: string[]): void => {
+    if (lines.length > 0) out.push({ kind: 'same', lines });
+  };
   let at = 0;
   let n = 0;
   while (n < all.length) {
@@ -145,20 +153,32 @@ export function mergeLines(base: string[], local: string[], server: string[]): T
       group.push(all[n]!);
       n++;
     }
-    out.push(...base.slice(at, from));
+    same(base.slice(at, from));
     at = to;
     const a = group.filter((g) => g.side === 'local').map((g) => g.h);
     const c = group.filter((g) => g.side === 'server').map((g) => g.h);
     const ra = region(base, a, from, to);
     const rc = region(base, c, from, to);
-    if (c.length === 0) out.push(...ra);
-    else if (a.length === 0 || same(ra, rc)) out.push(...rc);
+    if (c.length === 0) out.push({ kind: 'auto', line: from, side: 'local', lines: ra });
+    else if (a.length === 0) out.push({ kind: 'auto', line: from, side: 'server', lines: rc });
+    else if (sameLines(ra, rc)) out.push({ kind: 'auto', line: from, side: 'both', lines: rc });
+    else out.push({ kind: 'conflict', line: from, base: base.slice(from, to), local: ra, server: rc });
+  }
+  same(base.slice(at));
+  return out;
+}
+
+/** The merge of lines: `mergeText` is this for texts. A conflicting stretch is written as both sides between `<<<<<<< local`, `=======` and `>>>>>>> server`. */
+export function mergeLines(base: string[], local: string[], server: string[]): TextMerge {
+  const out: string[] = [];
+  let conflict = false;
+  for (const s of mergeSegments(base, local, server)) {
+    if (s.kind !== 'conflict') out.push(...s.lines);
     else {
       conflict = true;
-      out.push('<<<<<<< local', ...ra, '=======', ...rc, '>>>>>>> server');
+      out.push('<<<<<<< local', ...s.local, '=======', ...s.server, '>>>>>>> server');
     }
   }
-  out.push(...base.slice(at));
   return { lines: out, conflict };
 }
 
@@ -250,4 +270,26 @@ export function mergeRecords({ base, local, server }: MergeInput): MergeResult {
   const resources = mergeResources(base.resources, local.resources, server.resources, conflicts);
   const record: SyncRecordIn = { type, name, description, body: body.text, tags, resources };
   return conflicts.length === 0 ? { merged: record } : { conflicts, draft: record };
+}
+
+/** What the console's chooser needs to show a conflict change by change (#1677, SPEC 13.8): the fields both sides changed differently, the tags when there is no base to merge them from, and the body as stretches. */
+export interface ConflictParts {
+  /** `base` is null when the version both sides were made from was purged: then every field that differs is a change. */
+  fields: { field: 'name' | 'description' | 'type'; base: string | null; local: string; server: string }[];
+  /** Tags merge on their own whenever there is a base, so this is only set when there is none and the two sides differ. */
+  tags: { local: string[]; server: string[] } | null;
+  body: TextSegment[];
+}
+
+/** The parts of a conflict, from the same rules as `mergeRecords` (a field is a change when `field()` says the two sides disagree). Without a base, every field that differs is a change and the body is one. */
+export function conflictParts(base: SyncRecord | null, local: SyncRecordIn, server: SyncRecord): ConflictParts {
+  const fields: ConflictParts['fields'] = [];
+  for (const f of ['name', 'description', 'type'] as const) {
+    if (base ? !field<string>(base[f], local[f], server[f])[1] : local[f] !== server[f]) fields.push({ field: f, base: base ? base[f] : null, local: local[f], server: server[f] });
+  }
+  const l = normalize(local.body).split('\n');
+  const s = normalize(server.body).split('\n');
+  if (base) return { fields, tags: null, body: mergeSegments(normalize(base.body).split('\n'), l, s) };
+  const tags = local.tags.length === server.tags.length && local.tags.every((t) => server.tags.includes(t)) ? null : { local: [...local.tags], server: [...server.tags] };
+  return { fields, tags, body: sameLines(l, s) ? [{ kind: 'same', lines: s }] : [{ kind: 'conflict', line: 0, base: [], local: l, server: s }] };
 }

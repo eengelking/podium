@@ -41,7 +41,7 @@ export function Choice<T extends string | number>(props: { label: string; value:
 }
 
 /** `id` names the heading so the section is a labelled region. */
-export function Section({ id, title, help, children }: { id: string; title: string; help?: ReactNode; children: ReactNode }) {
+export function Section({ id, title, help, tools, children }: { id: string; title: ReactNode; help?: ReactNode; tools?: ReactNode; children: ReactNode }) {
   return (
     <section className="asec" aria-labelledby={id}>
       <div className="asec-h">
@@ -49,6 +49,7 @@ export function Section({ id, title, help, children }: { id: string; title: stri
           <h2 id={id}>{title}</h2>
           {help && <p className="hint">{help}</p>}
         </div>
+        {tools && <div className="mm-row2">{tools}</div>}
       </div>
       {children}
     </section>

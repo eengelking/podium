@@ -54,6 +54,12 @@ export interface ProjectListRow extends ProjectRow {
   maintainerNames: string[];
   /** The memories the project holds, Recently deleted included. */
   memories: number;
+  /** The requests about the project's memories that are still open (#1681). */
+  requests: number;
+  /** The memories the project keeps (not in Recently deleted), the ones among them that are flagged, and the ones in Recently deleted (#1681). `memories` is kept plus Recently deleted. */
+  kept: number;
+  flagged: number;
+  trashed: number;
 }
 
 export interface ProjectDetail extends ProjectListRow {
@@ -163,7 +169,7 @@ export interface SessionStart {
   now: number;
 }
 
-export const PROJECT_SORTS = ['name', 'groups', 'members', 'maintainers', 'memories'] as const;
+export const PROJECT_SORTS = ['name', 'groups', 'members', 'maintainers', 'memories', 'requests'] as const;
 export const PROJECT_GROUP_SORTS = ['name', 'people'] as const;
 export const MAINTAINER_SORTS = ['name', 'since'] as const;
 export const RULE_SORTS = ['directory', 'project'] as const;

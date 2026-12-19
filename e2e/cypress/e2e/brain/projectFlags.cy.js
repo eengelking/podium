@@ -160,15 +160,15 @@ describe('project maintainers, asks and flags', () => {
     open('#/admin');
     cy.get('nav[aria-label="Admin sections"]', { timeout: 15000 });
     cy.adminPage('Memory projects');
-    cy.get('button[aria-label="Manage shop"]').click();
-    cy.tid('project-open-memories').click();
+    // The row's own Memories button, beside Manage (#1681), asks first like the project page's Open memories.
+    cy.get('button[aria-label="Open shop\'s memories"]').click();
     cy.tid('read-confirm-yes').click();
     cy.get('table[aria-label="Memories of shop"]').should('contain.text', 'deploy_notes');
     // A member's tip is not here: a reason in the list would be read before anyone is told.
     cy.get('table[aria-label="Memories of shop"] [role=tooltip]').should('not.exist');
     cy.tid(`memory-open-${ID.deploy}`).click();
-    cy.get('[role=alertdialog]').should('contain.text', 'including why it was flagged');
-    cy.tid('read-confirm-see').should('contain.text', 'including why one was flagged');
+    cy.get('[role=alertdialog]').should('contain.text', 'Open deploy_notes?').and('contain.text', 'including why it was flagged');
+    cy.tid('read-confirm-see').should('contain.text', 'including why it was flagged');
     cy.tid('read-confirm-yes').click();
     cy.tid('read-banner').should('contain.text', 'Reading “deploy_notes” in shop as an Admin who is not a member, including why it was flagged. You cannot add or edit.');
     cy.get('section[aria-labelledby="sec-why"]').should('contain.text', 'Maintainers and Admins who read this memory see it. Members see only the count. You cannot clear a flag.').within(() => {

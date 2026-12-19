@@ -22,8 +22,8 @@ export const personMemoryShowsReason = (thread: string): boolean => thread.start
 const MEMORY_READ_LIVE = 'is reading your memories';
 const MEMORY_READ_PAST = 'read your memories';
 /** What follows those words when the read shows why a flagged memory was flagged (#1586). */
-export const WHY_WORDS = ', including why one was flagged';
-/** The words of a read of a person's own memories: "is reading your memories", with ", including why one was flagged" when the thread shows the reason. */
+export const WHY_WORDS = ', including why it was flagged';
+/** The words of a read of a person's own memories: "is reading your memories", with ", including why it was flagged" when the thread shows the reason. */
 export const memoryReadWords = (thread: string, live: boolean): string => `${live ? MEMORY_READ_LIVE : MEMORY_READ_PAST}${personMemoryShowsReason(thread) ? WHY_WORDS : ''}`;
 
 /** The records of an Admin's delete or purge are owed to each person told on a thread of their own (`mact:<people.id>`), apart from `act:`, which Chat's overview marks seen. */

@@ -76,7 +76,7 @@ export async function openPostgresStorage(target: string, now: number = Date.now
   const brain = brainStoreOver({ ...pgBrainDb(main), ...pgBrainSyncDb(main) });
   const tx: Storage['tx'] = (fn) => main.tx(fn);
   const notices = accessNoticesOver(pgAccessNoticeDb(main));
-  const projects = projectsWithAccessNotices(projectStoreOver(pgProjectDb(main), { memoryCount: (id) => brain.projectMemoryCount(id) }), notices.core, tx);
+  const projects = projectsWithAccessNotices(projectStoreOver(pgProjectDb(main), { memoryCount: (id) => brain.projectMemoryCount(id), requestCount: (id) => brain.projectRequestCount(id), memoryStates: (id) => brain.projectMemoryStates(id) }), notices.core, tx);
   return {
     activity: (opts) => activityOf().build(opts),
     fleet: pgFleet(main),

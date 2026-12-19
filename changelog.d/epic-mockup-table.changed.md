@@ -1,0 +1,1 @@
+The `podium-epic-create` skill and its epic template now give every epic a Mockups table (file, what it shows, status, the issues that cite it), and `podium-epic-work` reads it to find the mockup to build to and keeps it current after a merge.

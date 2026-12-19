@@ -102,7 +102,7 @@ function MemoryLog({ api, id, project, member, onLocked }: { api: AdminApi; id: 
   );
 }
 
-export function AdminMemoryPage(props: { api: AdminApi; id: string; scope: MemoryScope; backLabel: string; onBack: () => void; onStop: () => void; onLocked: () => void }) {
+export function AdminMemoryPage(props: { api: AdminApi; id: string; name: string; scope: MemoryScope; backLabel: string; onBack: () => void; onStop: () => void; onLocked: () => void }) {
   const { api, id, scope, onLocked } = props;
   const owner = scope.kind === "person" ? scope.person : scope.project;
   const keep = () => (scope.kind === "person" ? api("POST", `/brain/people/${scope.person.id}/reading`, undefined, { background: true }) : api("POST", `/brain/projects/${scope.project.id}/reading`, { what: "memories" }, { background: true }));
@@ -127,7 +127,7 @@ export function AdminMemoryPage(props: { api: AdminApi; id: string; scope: Memor
         {told.need && (
           <ConfirmReadDialog
             id="memory-confirm"
-            title="Open this memory?"
+            title={`Open ${props.name}?`}
             text={
               scope.kind === "person" ? (
                 <>

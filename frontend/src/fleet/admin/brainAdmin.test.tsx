@@ -293,7 +293,7 @@ describe("People's memories", () => {
     render(<PeopleMemoriesTab api={s.api} onLocked={noop} />);
     await readSam();
     fireEvent.click(screen.getByTestId("memory-open-m1"));
-    const dialog = await screen.findByRole("alertdialog", { name: "Open this memory?" });
+    const dialog = await screen.findByRole("alertdialog", { name: "Open feedback_m1?" });
     expect(within(dialog).getByText("Sam is told")).toBeInTheDocument();
     await yes();
     expect(await screen.findByTestId("memory-body")).toHaveTextContent("<b>not markup</b>");
@@ -581,7 +581,7 @@ describe("a project's memories and log", () => {
     mount(s);
     await yes();
     fireEvent.click(await screen.findByTestId("memory-open-p1"));
-    const dialog = await screen.findByRole("alertdialog", { name: "Open this memory?" });
+    const dialog = await screen.findByRole("alertdialog", { name: "Open feedback_p1?" });
     expect(within(dialog).getByText(/Ed and Kim are told that you opened this memory\./)).toBeInTheDocument();
     await yes();
     expect(await screen.findByTestId("memory-body")).toBeInTheDocument();
@@ -1007,7 +1007,7 @@ describe("why a memory was flagged (#1586)", () => {
     mountProject(s);
     await yes();
     fireEvent.click(await screen.findByTestId("memory-open-p1"));
-    const dialog = await screen.findByRole("alertdialog", { name: "Open this memory?" });
+    const dialog = await screen.findByRole("alertdialog", { name: "Open feedback_p1?" });
     expect(within(dialog).getByText(/Ed and Kim are told that you opened this memory, including why it was flagged\./)).toBeInTheDocument();
     await yes();
     expect(await screen.findByTestId("read-banner")).toHaveTextContent("Reading “feedback_api” in podium as an Admin who is not a member, including why it was flagged. You cannot add or edit.");
@@ -1037,7 +1037,7 @@ describe("why a memory was flagged (#1586)", () => {
     mountProject(s);
     await yes();
     fireEvent.click(await screen.findByTestId("memory-open-p1"));
-    const dialog = await screen.findByRole("alertdialog", { name: "Open this memory?" });
+    const dialog = await screen.findByRole("alertdialog", { name: "Open feedback_p1?" });
     expect(dialog).not.toHaveTextContent("including why it was flagged");
     await yes();
     await screen.findByTestId("memory-body");
@@ -1061,7 +1061,7 @@ describe("why a memory was flagged (#1586)", () => {
     render(<PeopleMemoriesTab api={s.api} onLocked={noop} />);
     await readSam();
     fireEvent.click(screen.getByTestId("memory-open-m1"));
-    const dialog = await screen.findByRole("alertdialog", { name: "Open this memory?" });
+    const dialog = await screen.findByRole("alertdialog", { name: "Open feedback_m1?" });
     expect(dialog).toHaveTextContent("Sam is told that you opened it, including why it was flagged. The Admin log records it, never the text.");
     await yes();
     expect(await screen.findByTestId("read-banner")).toHaveTextContent("Reading Sam's memories as an Admin, including why it was flagged.");

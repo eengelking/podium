@@ -1733,6 +1733,10 @@ export interface BrainStore {
   sweepBrain(now: number, o?: SweepOptions): Promise<BrainSweep>;
   /** The memories a project holds that are not tombstones, Recently deleted included. */
   projectMemoryCount(projectId: number): Promise<number>;
+  /** The requests about a project's memories that are still open (#1681). */
+  projectRequestCount(projectId: number): Promise<number>;
+  /** What a project holds by state (#1681): `kept` is its active and flagged memories, `flagged` the flagged ones, `trashed` those in Recently deleted. */
+  projectMemoryStates(projectId: number): Promise<{ kept: number; flagged: number; trashed: number }>;
   /** Whether the server knows a change id, so that it can tell whether it knows the last one a mirror saw. */
   changeKnown(id: string): Promise<boolean>;
   /**

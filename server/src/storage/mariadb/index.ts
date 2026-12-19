@@ -87,7 +87,7 @@ function storageOver(main: MariaDbConn, activityDb: MariaDbConn, lock: SinglePro
   const brain = brainStoreOver({ ...mariaBrainDb(main), ...mariaBrainSyncDb(main) });
   const tx: Storage['tx'] = (fn) => main.tx(fn);
   const notices = accessNoticesOver(mariaAccessNoticeDb(main));
-  const projects = projectsWithAccessNotices(projectStoreOver(mariaProjectDb(main), { memoryCount: (id) => brain.projectMemoryCount(id) }), notices.core, tx);
+  const projects = projectsWithAccessNotices(projectStoreOver(mariaProjectDb(main), { memoryCount: (id) => brain.projectMemoryCount(id), requestCount: (id) => brain.projectRequestCount(id), memoryStates: (id) => brain.projectMemoryStates(id) }), notices.core, tx);
   return {
     activity: (opts) => activityOf().build(opts),
     fleet: mariaFleet(main),
