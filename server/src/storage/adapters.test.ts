@@ -253,7 +253,7 @@ describe('the CI jobs for the registered adapters', () => {
     const [name, text] = job;
     const conditions = [...text.matchAll(/^    if:(.*)$/gm)].map((m) => normalised(m[1] ?? ''));
     if (conditions.length === 0) return null;
-    if (conditions.length > 1 || conditions[0] !== ADAPTER_JOB_IF) return `${a.name}: the job "${name}" must run on every pull request and push; the only condition it may have is ${ADAPTER_JOB_IF}`;
+    if (conditions.length > 1 || conditions[0] !== ADAPTER_JOB_IF) return `${a.name}: the job "${name}" must run on every pull request and every push except one to development; the only condition it may have is ${ADAPTER_JOB_IF}`;
     return /^    needs: changes\s*$/m.test(text) ? null : `${a.name}: the job "${name}" has the docs-only condition, so it must have "needs: changes"`;
   };
 
@@ -263,7 +263,7 @@ describe('the CI jobs for the registered adapters', () => {
     expect(on).toMatch(/push:\s+branches: \[development, main\]/);
   });
 
-  it('have a job for each adapter that needs a server, which sets its server variable and is not conditional beyond the docs-only skip', () => {
+  it('have a job for each adapter that needs a server, which sets its server variable and is not conditional beyond the docs-only skip and the push to development', () => {
     const all = jobs(ci);
     for (const a of adapters.filter((x) => x.serverVar)) expect(jobProblem(all, a), `${a.name}`).toBeNull();
   });
@@ -272,7 +272,7 @@ describe('the CI jobs for the registered adapters', () => {
     expect(jobProblem(jobs(ci), { name: 'stub', serverVar: 'PODIUM_TEST_STUB' })).toMatch(/no job in ci\.yml sets PODIUM_TEST_STUB.*ruleset/s);
   });
 
-  it('skip an adapter job only on a docs-only PR into development: the changes job says false for every other event', () => {
+  it('skip an adapter job only on a docs-only PR into development and on a push to development: the changes job says false for every other event', () => {
     const changes = jobs(ci)['changes'] ?? '';
     expect(changes).toMatch(/docs_only: \$\{\{ steps\.classify\.outputs\.docs_only \|\| 'false' \}\}/);
     // The script runs only for a pull request into development; the else branch says false, and nothing else can say true.
@@ -281,7 +281,7 @@ describe('the CI jobs for the registered adapters', () => {
     expect(changes).not.toMatch(/docs_only=true/);
   });
 
-  it('allow no condition on an adapter job but the docs-only one, and that one only with needs: changes', () => {
+  it('allow no condition on an adapter job but the docs-only and push-to-development one, and that one only with needs: changes', () => {
     const stub = { name: 'stub', serverVar: 'PODIUM_TEST_STUB' };
     const job = (head: string): Record<string, string> => ({ 'test-stub': `    name: Test stub\n${head}    runs-on: ubuntu-latest\n    env:\n      PODIUM_TEST_STUB: x\n` });
     const ok = "    needs: changes\n    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' && !(github.event_name == 'push' && github.ref == 'refs/heads/development') }} # a comment\n";
@@ -290,7 +290,7 @@ describe('the CI jobs for the registered adapters', () => {
     expect(jobProblem(job(ok.replace(' && needs', '  &&  needs')), stub)).toBeNull();
     // Any other condition fails with the usual message.
     for (const bad of ["    if: github.event_name == 'push'\n", "    if: needs.changes.outputs.docs_only != 'true'\n", "    if: ${{ needs.changes.outputs.docs_only != 'true' }}\n", "    if: ${{ !cancelled() }}\n", "    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'false' }}\n", "    if: >-\n      ${{ !cancelled() }}\n"]) {
-      expect(jobProblem(job(`    needs: changes\n${bad}`), stub), bad).toMatch(/must run on every pull request and push/);
+      expect(jobProblem(job(`    needs: changes\n${bad}`), stub), bad).toMatch(/must run on every pull request and every push except one to development/);
     }
     // The right condition without needs: changes (or with another needs) fails.
     const cond = ok.split('\n')[1] + '\n';

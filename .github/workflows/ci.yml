@@ -21,8 +21,8 @@ concurrency:
 jobs:
   # Decides whether this PR changes documentation only (scripts/ci-changed.mjs), so the jobs below that a docs change cannot affect are skipped.
   # Every workflow still triggers on every PR on purpose: a required check that never starts leaves the PR waiting forever, while a job skipped
-  # with `if:` reports as skipped, which GitHub counts as passing for a required check. Only a PR into development can be docs only: a push, a
-  # PR into main (a release or a hotfix) and every other event run everything. test-and-build (npm test on SQLite, the docs checks, the build)
+  # with `if:` reports as skipped, which GitHub counts as passing for a required check. Only a PR into development can be docs only: a push to main, a
+  # PR into main (a release or a hotfix) and every other event run everything, and so does a push to development, except its two database jobs. test-and-build (npm test on SQLite, the docs checks, the build)
   # never waits on this job and always runs.
   changes:
     name: Which files changed
@@ -75,7 +75,7 @@ jobs:
         run: scripts/ci-retry.sh --name "Test" --timeout 15m -- npm test
         env:
           # This job has no database server. It says so, and the run prints that PostgreSQL and MariaDB were NOT RUN; the "Test with PostgreSQL"
-          # and "Test with MariaDB 11.4" jobs below run them, and every adapter with a server has a job of its own, which a test in
+          # and "Test with MariaDB 11.4" jobs below run them (not on a push to development), and every adapter with a server has a job of its own, which a test in
           # server/src/storage/adapters.test.ts requires (#1008).
           PODIUM_TEST_ONLY: sqlite
 

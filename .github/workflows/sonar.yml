@@ -62,7 +62,7 @@ jobs:
   # the lcov files. The runners are containers on a shared Podman host, where a service container's published port is not reachable as
   # localhost, so there are no `services:`: scripts/ci-in-containers.sh starts each database as a container on a private network and runs the
   # server's tests in a container on it, with each database's URL (host: its name) in its test server variable (scripts/db-adapters.mjs holds the
-  # images, each on the one version tested). Coverage needs every adapter's tests in one run, so both are started. The frontend's tests need
+  # images, each on the one version tested). Coverage needs every adapter's tests in one run, so both are started (except on a push to development, below). The frontend's tests need
   # no database and run on the runner.
   coverage:
     needs: changes
