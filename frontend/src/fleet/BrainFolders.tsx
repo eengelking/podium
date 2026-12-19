@@ -2,7 +2,7 @@
 // (everything or the pinned ones, with the size of the index each makes), and where it stands: waiting for its first sync, paused, not found where it was (re-linked here, never guessed), with no project, or up to date.
 // It is the person's own: the server lists only their folders and refuses the admin secret. A folder shows once the machine has planned a sync for it, so there is none to show before the first session.
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
-import { Pager } from "./admin/Pager";
+import { Pager, PAGE_SIZES } from "./admin/Pager";
 import { CancelButton } from "./components/CancelButton";
 import { IconWarn } from "./components/Icons";
 import { refusalOf } from "./memoriesView";
@@ -57,8 +57,11 @@ function State({ f, onRelink }: { f: SyncFolder; onRelink: () => void }) {
   );
 }
 
-/** The folders of one machine. `escape` is where the window asks whether Esc closed a question here first. */
-export function FolderList({ r, api, rev, escape }: { r: BrainReporter; api: SyncApi; rev: unknown; escape: { current: (() => boolean) | null } }) {
+/** How many folders wait for the person: one not found where it was, or one whose first sync waits (the count on the Folders tab, mockup `folderNeeds`). */
+export const foldersNeedingYou = (rows: readonly Pick<SyncFolder, "state">[]): number => rows.filter((f) => f.state === "moved" || f.state === "first").length;
+
+/** The folders of one machine. `escape` is where the window asks whether Esc closed a question here first. `onRows` is told each list read, so the window's tab count follows it. */
+export function FolderList({ r, api, rev, escape, onRows }: { r: BrainReporter; api: SyncApi; rev: unknown; escape: { current: (() => boolean) | null }; onRows?: (rows: SyncFolder[]) => void }) {
   const [rows, setRows] = useState<SyncFolder[] | null>(null);
   const [projects, setProjects] = useState<{ id: number; name: string }[]>([]);
   const [err, setErr] = useState("");
@@ -70,12 +73,14 @@ export function FolderList({ r, api, rev, escape }: { r: BrainReporter; api: Syn
   const load = useCallback(async () => {
     try {
       const out = await api.folders();
-      setRows(out.folders.filter((f) => f.reporterKey === r.key));
+      const mine = out.folders.filter((f) => f.reporterKey === r.key);
+      setRows(mine);
       setProjects(out.projects);
+      onRows?.(mine);
     } catch (e) {
       setErr(refusalOf(e));
     }
-  }, [api, r.key]);
+  }, [api, r.key, onRows]);
   useEffect(() => {
     void load();
   }, [load, rev]);
@@ -115,7 +120,9 @@ export function FolderList({ r, api, rev, escape }: { r: BrainReporter; api: Syn
       </div>
     );
   const sorted = [...rows].sort((a, b) => ORDER[a.state] - ORDER[b.state] || a.label.localeCompare(b.label) || a.folderId.localeCompare(b.folderId));
-  const shown = sorted.slice((page - 1) * pageSize, page * pageSize);
+  // No pager under the smallest page, so a page left past the end by a shrinking list is read as the first.
+  const paged = sorted.length > PAGE_SIZES[0]!;
+  const shown = paged ? sorted.slice((page - 1) * pageSize, page * pageSize) : sorted;
   return (
     <>
       <p className="mm-what mm-gap0">Each memory folder on this machine, mapped to the project of its repository. Only your own memories are written; a project memory never is.</p>
@@ -263,7 +270,8 @@ export function FolderList({ r, api, rev, escape }: { r: BrainReporter; api: Syn
           </tbody>
         </table>
       </div>
-      <Pager id="folders" page={page} pageSize={pageSize} total={sorted.length} onPage={setPage} onSize={(n) => (setPageSize(n), setPage(1))} />
+      {/* The pager shows only for a list longer than its smallest page (mockup `pager`). */}
+      {paged && <Pager id="folders" page={page} pageSize={pageSize} total={sorted.length} onPage={setPage} onSize={(n) => (setPageSize(n), setPage(1))} />}
       <p className="hint mm-gap">Include Global memories writes your Global memories into that folder too. Off by default.</p>
       {err && (
         <div className="err" role="alert">

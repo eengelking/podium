@@ -459,7 +459,7 @@ function ReportersTable({ children }: { children: React.ReactNode }) {
     // A scrolling region takes focus so the keyboard can scroll it (accessibility.html).
     <div className="mm-tbox">
       <div className="tw2 scroll" tabIndex={0} role="region" aria-label="Table of your reporters" /* NOSONAR S6845: a focusable scroll region, by design */>
-      <table className="ptab mm-list mm-namefirst">
+      <table className="ptab mm-list mm-namefirst mm-reporters">
         <thead>
           <tr>
             <th>State</th>
