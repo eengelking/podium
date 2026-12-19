@@ -1,0 +1,1 @@
+The `podium-epic-work` and `podium-epic-create` skills now keep an epic's What column to one short sentence on one line, and a merged issue's hand-off record (what it built, what it left out, its schema steps) goes in a `## Hand-off` section of the issue's own body instead of the epic's row.

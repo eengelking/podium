@@ -33,8 +33,8 @@ another, in the order given, because they share something that cannot be edited 
 
 | Wave | Issue | What | Depends on | Parallel? | DONE |
 |---|---|---|---|---|---|
-| 1 | #TBD | <what it delivers> | none | Yes | |
-| 2 | #TBD | <what it delivers> | #TBD | Serial (`db`) | |
+| 1 | #TBD | <what it delivers, one short sentence on one line> | none | Yes | |
+| 2 | #TBD | <what it delivers, one short sentence on one line> | #TBD | Serial (`db`) | |
 
 **Gates that are not issues.** <For example: the maintainer accepts the mockups before UI work; a spike must record its findings
 before the issues that use them.> A change to this table is made in this issue the same day.
