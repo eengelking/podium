@@ -1,0 +1,25 @@
+name: Nightly trigger
+
+# Starts the nightly every day (#1708). GitHub runs a `schedule:` trigger from the workflow file on the default branch (`main`), so a
+# schedule on nightly.yml itself ran `main`'s copy of the workflow against `development`'s code, and went red whenever the two differed.
+# This file holds only the schedule and starts nightly.yml on `development`, so the run uses `development`'s copy. It is the one workflow
+# that must reach `main` for that to work, and it is small on purpose: it has nothing to keep in step with the code under test.
+# Run the nightly by hand with `gh workflow run nightly.yml --ref development`, or from the Actions tab.
+
+on:
+  schedule:
+    - cron: '0 6 * * *' # 06:00 UTC every day
+
+permissions:
+  actions: write
+
+jobs:
+  start:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Start the nightly on development
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh workflow run nightly.yml --ref development

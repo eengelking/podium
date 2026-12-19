@@ -2,15 +2,13 @@ name: Nightly
 
 # A daily snapshot of `development` for testers (#528). It publishes the tag `nightly-YYYY-MM-DD` and a GitHub prerelease that
 # carries a source tarball of the tested commit and the two reporters' zips (#835, #857), then removes every earlier nightly, so one exists at a time. There is no registry.
-# A `schedule:` trigger only runs from the workflow file on the default branch, so this file takes effect when it reaches `main`;
-# it checks out `development` by name. The reporter's zip is built by the same scripts as a release's. A nightly never changes the tracked
+# A `schedule:` trigger only runs from the workflow file on the default branch, so the schedule is in nightly-trigger.yml (#1708), which
+# starts this file on `development` and so runs `development`'s copy; this file has none of its own. It checks out `development` by name. The reporter's zip is built by the same scripts as a release's. A nightly never changes the tracked
 # dist/ (#983): that holds a release's build and moves only with a merge to `main`. Unlike a release's, a nightly's zips carry the dev
 # stamp, so a nightly reporter names the commit it was built from and can be told from the release of the same number (#1394,
 # DECISIONS 84): the one exception to #983's rule that a stamped build is never zipped, asked for here and nowhere else. Run it by hand from the Actions tab with `workflow_dispatch`.
 
 on:
-  schedule:
-    - cron: '0 6 * * *' # 06:00 UTC every day
   workflow_dispatch:
 
 permissions:
