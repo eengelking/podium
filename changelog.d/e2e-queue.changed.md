@@ -1,0 +1,1 @@
+The E2E job's queue on the shared self-hosted host now holds up to 100 waiting jobs in turn (`queue: max`) instead of one, so a third PR's E2E no longer cancels the one already waiting and fails its `E2E summary` until it is re-run. Only one E2E job still runs on the host at a time.

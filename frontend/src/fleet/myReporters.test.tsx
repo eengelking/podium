@@ -512,7 +512,7 @@ describe("Waiting for you", () => {
 });
 
 describe("Your reporters", () => {
-  it("lists state, machine, system, messaging, version, last report and live orchestrators", async () => {
+  it("lists machine, state, system, messaging, version and last report, in the mockup's order, with no live orchestrators column (#1698)", async () => {
     page();
     await flush();
     const table = within(screen.getByRole("region", { name: "Table of your reporters" }));
@@ -523,7 +523,12 @@ describe("Your reporters", () => {
     expect(mac).toHaveTextContent("macOS 26.1");
     expect(within(mac).getByText("On")).toHaveClass("badge", "ok");
     expect(mac).toHaveTextContent("40 s ago");
-    expect(mac.querySelector("td.n.mono")).toHaveTextContent("1");
+    // The mockup's order: Machine, State, System, Messaging, Brain, Reporter version, Last report, Admin may respond, Memories; no Live orchestrators column.
+    const heads = Array.from(table.getByText("ed-mbp").closest("table")!.querySelectorAll("thead th")).map((th) => th.textContent);
+    expect(heads).toEqual(["Machine", "State", "System", "Messaging", "Brain", "Reporter version", "Last report", "Admin may respond", "Memories"]);
+    expect(within(mac).getAllByRole("cell")).toHaveLength(9);
+    expect(within(mac).getAllByRole("cell")[0]).toHaveTextContent("ed-mbp");
+    expect(within(mac).getAllByRole("cell")[1]).toHaveTextContent("Reporting");
     const win = table.getByText("win-lab").closest("tr")!;
     const offWord = within(win).getByText("Off on the machine");
     expect(offWord.closest(".badge")).toHaveClass("badge", "off");
@@ -673,7 +678,7 @@ describe("Revoked reporters (#684)", () => {
     expect(brainTip).toHaveTextContent("cannot use the brain");
     expect(tip).toHaveTextContent("Connect it again: see how in To connect this machine again, below the table.");
     expect(row).toHaveTextContent("Refused 2 h ago");
-    expect(row.querySelector("td.n.mono")).toHaveTextContent("0");
+    expect(within(row).getAllByRole("cell")).toHaveLength(9);
     // The switch cannot be turned on while nothing reaches the machine.
     const sw = within(row).getByRole("switch", { name: "Admin may respond on office-pc" });
     expect(sw).toBeDisabled();

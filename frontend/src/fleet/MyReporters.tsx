@@ -275,13 +275,13 @@ function Owner({ data, peers, api, brain, bs, brainOn, onMemories, onGo, now, se
                 {data.reporters.map((r) => {
                   return (
                     <tr key={r.key}>
-                      <td className="mm-c" data-l="State">
-                        <StateBadge r={r} serverTime={data.serverTime} serverStartedAt={data.serverStartedAt} />
-                      </td>
                       <td className="name">
                         <span className="pm-name strong" title={r.machine}>
                           {r.machine}
                         </span>
+                      </td>
+                      <td className="mm-c" data-l="State">
+                        <StateBadge r={r} serverTime={data.serverTime} serverStartedAt={data.serverStartedAt} />
                       </td>
                       <td className="mm-c" data-l="System">
                         <SystemTag os={r.os} />
@@ -321,7 +321,6 @@ function Owner({ data, peers, api, brain, bs, brainOn, onMemories, onGo, now, se
                           Admin may respond on {r.machine}:
                         </span>
                       </td>
-                      <td className="n mono mm-c" data-l="Live orchestrators">{r.live.length}</td>
                       <td className="n">
                         {bs && <MemoriesButton machine={r.machine} onOpen={(el) => onMemories(r.key, el)} />}
                       </td>
@@ -462,8 +461,8 @@ function ReportersTable({ children }: { children: React.ReactNode }) {
       <table className="ptab mm-list mm-namefirst mm-reporters">
         <thead>
           <tr>
-            <th>State</th>
             <th>Machine</th>
+            <th>State</th>
             <th>System</th>
             <th>Messaging</th>
             <th>Brain</th>
@@ -472,7 +471,6 @@ function ReportersTable({ children }: { children: React.ReactNode }) {
             <th className="c" id="pm-adm-h">
               Admin may respond
             </th>
-            <th className="n">Live orchestrators</th>
             <th>
               <span className="vh">Memories</span>
             </th>
@@ -496,15 +494,15 @@ function RefusedRows({ read }: { read: RefusedRead }) {
         const name = refusedName(r);
         return (
           <tr key={r.source}>
+            <td className="name">
+              <span className={r.machineName === null ? "pm-name strong mono" : "pm-name strong"} title={`${name}, from ${r.source}`}>
+                {name}
+              </span>
+            </td>
             <td className="mm-c" data-l="State">
               <span className="badge bad">
                 <IconWarn />
                 Revoked
-              </span>
-            </td>
-            <td className="name">
-              <span className={r.machineName === null ? "pm-name strong mono" : "pm-name strong"} title={`${name}, from ${r.source}`}>
-                {name}
               </span>
             </td>
             <td className="muted mm-c" data-l="System">Unknown</td>
@@ -534,7 +532,6 @@ function RefusedRows({ read }: { read: RefusedRead }) {
                 <span>Off</span>
               </div>
             </td>
-            <td className="n mono mm-c" data-l="Live orchestrators">0</td>
             <td />
           </tr>
         );

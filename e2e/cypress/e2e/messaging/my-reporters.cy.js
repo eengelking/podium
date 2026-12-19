@@ -37,20 +37,21 @@ describe('my reporters', () => {
       cy.get('select[id="g-e2e0000pi001-e2e0000mbp01"]').should('have.value', 'ask');
     });
 
-    it('lists the three reporters of this person with system, messaging, version and live orchestrators', () => {
+    it('lists the three reporters of this person with machine first, then state, system, messaging, version and no live orchestrators column (#1698)', () => {
       cy.get('table.ptab tbody tr').should('have.length', 3);
-      // The cells, in order: State, Machine, System, Messaging, Brain (#1395), Reporter version, Last report, Admin may respond (#1251), Live orchestrators, Memories.
+      // The cells, in order: Machine, State, System, Messaging, Brain (#1395), Reporter version, Last report, Admin may respond (#1251), Memories (#1698, the mockup's order).
       cy.readFile('/repo/package.json').then((pkg) => cy.contains('table.ptab tr', 'ed-mbp').find('td').should(($td) => {
         const cell = (i) => $td.eq(i).text().trim();
-        expect(cell(0)).to.contain('Reporting');
+        expect(cell(0)).to.contain('ed-mbp');
+        expect(cell(1)).to.contain('Reporting');
         expect(cell(2)).to.contain('macOS 26.1');
         expect(cell(3)).to.contain('On');
         // The seeded server has the Admin's Brain flag off, so the word is Off and its note says why.
         expect(cell(4)).to.contain('Turned off by your Admin');
         expect(cell(5)).to.eq(pkg.version);
         expect(cell(7)).to.contain('Off');
-        expect(cell(8)).to.eq('8');
-        expect(cell(9)).to.contain('Memories');
+        expect(cell(8)).to.contain('Memories');
+        expect($td).to.have.length(9);
       }));
       cy.contains('table.ptab tr', 'build-pi').should('contain.text', 'Debian 12, arm64');
       cy.contains('Showing 1 to 3 of 3');

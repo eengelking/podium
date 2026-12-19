@@ -491,8 +491,8 @@ function SettingsTab({
   const brainText = !r.on
     ? "Agents there have no memory tools. The harness keeps its own memory, and no file is read or written."
     : r.access === "read"
-      ? "Agents search and open your memories and the project's. They cannot save, change, delete, check, vote or flag."
-      : "Agents search, open, save, change, delete, check, vote and flag, on your own memories.";
+      ? "Agents search and open your memories and the project's. They cannot save, vote or ask for a change."
+      : "Agents search, open and save your memories, vote and flag, and ask maintainers to change project memories.";
   const modeText = !r.on ? "Sync or Memory, once Brain is on." : r.mode === "memory" ? memoryModeWords(harnesses) : "Agents ask for memories with a tool. The harness keeps its own memory.";
   const modeWhy = locked ? "" : !r.on ? "Turn Brain on first." : r.option === "sync" ? "Memory is not allowed there." : "";
   const mem = r.on && r.mode === "memory";

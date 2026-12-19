@@ -70,7 +70,7 @@ describe('brain: the switches that turn it on', () => {
     cy.get('[role=dialog]').should('contain.text', 'Turn Brain on first.');
     group('Brain on ed-mbp').find('button').then(($b) => expect([...$b].map((b) => b.textContent)).to.deep.eq(['Off', 'Read', 'Read and write']));
     group('Brain on ed-mbp').contains('button', /^Read$/).click().should('have.attr', 'aria-pressed', 'true');
-    cy.get('[role=dialog]').should('contain.text', 'Agents search and open your memories and the project\'s. They cannot save, change, delete, check, vote or flag.');
+    cy.get('[role=dialog]').should('contain.text', 'Agents search and open your memories and the project\'s. They cannot save, vote or ask for a change.');
     // In Sync, agents ask with a tool: the words about what Memory mode does (#1430) are not there yet, and the line about what agents see is, as in the mockup (#1682).
     cy.get('[role=dialog]').should('contain.text', 'Agents ask for memories with a tool. The harness keeps its own memory.').and('contain.text', 'Agents see your memories of the project being worked on');
     group('Mode on ed-mbp').contains('button', 'Memory').click().should('have.attr', 'aria-pressed', 'true');
@@ -103,7 +103,7 @@ describe('brain: the switches that turn it on', () => {
     cy.get('#brain-panel').should('contain.text', 'You are not a maintainer of any project, so there is nothing to allow.');
     cy.get('[role=dialog]').contains('[role=tab]', 'Settings').click();
     group('Brain on ed-mbp').contains('button', 'Read and write').click().should('have.attr', 'aria-pressed', 'true');
-    cy.get('[role=dialog]').should('contain.text', 'Agents search, open, save, change, delete, check, vote and flag, on your own memories.');
+    cy.get('[role=dialog]').should('contain.text', 'Agents search, open and save your memories, vote and flag, and ask maintainers to change project memories.');
     mine().should('include', { on: true, access: 'readwrite', canWrite: true });
     group('Brain on ed-mbp').contains('button', /^Off$/).click();
     mine().should('include', { on: false, access: 'readwrite', canWrite: false });
