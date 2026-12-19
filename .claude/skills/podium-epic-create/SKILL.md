@@ -5,7 +5,7 @@ description: How to file a new Podium epic and its child issues so that orchestr
 
 # Creating an epic
 
-An epic tells an orchestrator three things without anyone being present: **what is decided** (the design basis), **what can start** (waves, dependencies, shared resources) and **what already happened** (the row for each finished child). `podium-epic-work` reads it and writes to it, and `node scripts/epic-status.mjs` parses it. So the shape matters, and it is the one epic #1032 and its sub-epic #1391 settled on. Filing an epic and its children is not authorization to start any of them (`CLAUDE.md`, Do Not).
+An epic tells an orchestrator three things without anyone being present: **what is decided** (the design basis), **what can start** (waves, dependencies, shared resources) and **what already happened** (which children are done, with their PR). `podium-epic-work` reads it and writes to it, and `node scripts/epic-status.mjs` parses it. So the shape matters, and it is the one epic #1032 and its sub-epic #1391 settled on. Filing an epic and its children is not authorization to start any of them (`CLAUDE.md`, Do Not).
 
 For turning a spec into a dependency-ordered list in the first place, use `/eengelking:spec-writing`. For the body of one child, start from `/eengelking:github-issue-filing`'s template and add what this skill says. Voice: `/eengelking:documentation-voice-guide`.
 
@@ -29,7 +29,7 @@ For turning a spec into a dependency-ordered list in the first place, use `/eeng
 5. **Compute the waves.** A child with no dependencies is wave 1; any other is one more than the highest wave among its dependencies. Within a wave, list in the order they should run. Count the longest chain and name it as the critical path, so the maintainer sees what sets the length.
 6. **File the epic first,** from `resources/epic-template.md`, with the table rows as `#TBD` and the labels `epic` plus the area labels and the milestone. This gives you the epic number the children need.
 7. **File each child** from `resources/child-template.md`, in wave order, with `**Part of:** #<epic>`, `**Depends on:** #a, #b` (or `none`), its labels (`db`, `ui`, `mod`, `server`, the milestone label), and the milestone. The `Depends on:` line is the one the epic's table must match, so write it once, exactly. Do not paste the epic's rules into a child: link them.
-8. **Fill the epic.** Edit the table with the real numbers, the Checklist (one `- [ ] #N (vX.Y, what)` line per child, and a final `documentation-sync` pass line), and the Parallel column. Re-read it with `gh issue view` and check that no `#TBD` or `<placeholder>` is left.
+8. **Fill the epic.** Edit the table with the real numbers (the What cell is one short sentence on one line: detail belongs in the issue, and a merged issue's hand-off goes in its own body, `/podium-epic-work`), the Checklist (one `- [ ] #N (vX.Y, what)` line per child, and a final `documentation-sync` pass line), and the Parallel column. Re-read it with `gh issue view` and check that no `#TBD` or `<placeholder>` is left.
 9. **Check it parses:** `node scripts/epic-status.mjs <epic>` must list every child as READY or BLOCKED (for a new epic none is DONE), with no drift. If it finds no table, the column headings are wrong.
 10. **Tell the maintainer:** the epic and its children, the waves and critical path, the shared resources that force an order, and every open point. Stop there. Do not start a child.
 

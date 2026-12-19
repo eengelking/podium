@@ -1,14 +1,15 @@
 # The hand-off record
 
-What an agent writes into its epic row after its PR merges. The reader is the next agent, who has none of your context and will
-build on this row without opening your PR. Write what they would otherwise have to dig out of the diff, and keep it to the
-cell: the PR holds the rest.
+What an agent writes into its own issue after its PR merges, as a `## Hand-off` section at the end of the issue's body (a body, not
+a comment, because a comment is missed). The epic's row for the issue stays one short sentence on one line, and holds none of
+this. The reader is the next agent, who has none of your context and will build on this issue without opening your PR. Write what
+they would otherwise have to dig out of the diff, and keep it to the section: the PR holds the rest.
 
 ## Fields
 
 Use the ones that apply, in this order. Leave out a field that has nothing to say, rather than writing "none".
 
-1. **`(done, PR #M)`** first, so the row reads as finished at a glance.
+1. **`(done, PR #M)`** first, so the section reads as finished at a glance (the epic's row ends with the same words).
 2. **Built:** what now exists, named as things a reader can grep for: the tables and steps, the routes, the files and
    components, the tools. Not a list of commits.
 3. **Schema steps:** the migration number per adapter, because the next `db` issue needs the highest ones (`SQLite 87,
@@ -21,20 +22,22 @@ Use the ones that apply, in this order. Leave out a field that has nothing to sa
    passed.
 7. **A decision made on the way:** only one the maintainer made, with the date.
 
-## Examples (from epic #1032)
+## Examples (from epic #1032, written before hand-offs moved out of the epic)
 
-A row that built a schema and left things out:
+These were What cells; today the same text is a `## Hand-off` section, and the cell is one line, such as `Weight, votes and flags (schema) (done, PR #1560)`.
+
+A hand-off that built a schema and left things out:
 
 > `Weight, votes and flags (schema) (done, PR #1560). The notice to maintainers of a flag on a project memory is not built: it is
 > part of #1404 (a comment there has the details). Nothing calls BrainWeights.opened() until podium_brain_get (#1398) does`
 
-A row with no schema change that says so, and names what it is not:
+A hand-off with no schema change that says so, and names what it is not:
 
 > `Derived references (done, PR #1594). The brain_version_refs table, its write and the reference search filter already existed,
 > so no schema changed. It adds the extractor (server/src/storage/brainReferences.ts ...). Left out: a path in { } or _italics_,
 > a reference right after a colon, IPv6 addresses`
 
-A row that records an exclusion as a result:
+A hand-off that records an exclusion as a result:
 
 > `Sync with OpenCode's files (done as a recorded exclusion, PR #1641, decided 2026-12-15). OpenCode 2.2.5 has no built-in memory
 > files, so there is nothing to sync ... a later OpenCode version with memory files would reopen it under a new issue. No schema
@@ -43,5 +46,5 @@ A row that records an exclusion as a result:
 ## Keep it true
 
 - Facts only, as of the merge. Do not write "will" for something another issue owns; name the issue.
-- If your row grows past a short paragraph, put the detail in the issue's closing comment and link it from the row.
-- Fix the rows downstream if your merge made their text wrong. A stale "waits for the db slot" costs the next agent a stop.
+- If your hand-off grows past a short list, keep the essentials in the section and link the PR for the rest.
+- Fix the rows downstream if your merge made their text wrong, and keep each one a single line. A stale "waits for the db slot" costs the next agent a stop.

@@ -516,6 +516,8 @@ describe("Your reporters", () => {
     page();
     await flush();
     const table = within(screen.getByRole("region", { name: "Table of your reporters" }));
+    // its machine column gives way (admin.css), so the Memories buttons stay inside the panel at 1440 px (#1682)
+    expect(table.getByText("ed-mbp").closest("table")).toHaveClass("mm-reporters");
     const mac = table.getByText("ed-mbp").closest("tr")!;
     expect(mac).toHaveTextContent("Reporting");
     expect(mac).toHaveTextContent("macOS 26.1");
