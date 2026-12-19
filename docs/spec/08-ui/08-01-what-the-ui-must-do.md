@@ -1256,8 +1256,8 @@ Built (#415). A console page, `#/me/reporters`, for a signed-in person. The rule
     proposal is matched to its Grid cell and Board card by reporter key, not by machine name, and says what the
     pair has today. An orchestrator's request says what allowing gives, or that it changes nothing when the pair
     already has as much, since allowing never lowers a right.
-  - **Your reporters**: state, machine, system, Messaging (On, or Off on the machine, with how to turn it on
-    there in words, for both Claude Code and the Claude desktop app), version, last report, Admin may respond (#1251: a centered `.sw` switch in each row, off by default, "Admin may respond on <machine>: On" in the page's status line, a failed save put back with the page's own error), live orchestrators. State uses Admin > Reporters' badge, words and note
+  - **Your reporters**: machine, state, system, Messaging (On, or Off on the machine, with how to turn it on
+    there in words, for both Claude Code and the Claude desktop app), version, last report, Admin may respond (#1251: a centered `.sw` switch in each row, off by default, "Admin may respond on <machine>: On" in the page's status line, a failed save put back with the page's own error), then the Memories button (#1698: the mockup's order, and no live orchestrators column; the Grid's row headings give each reporter's live count). State uses Admin > Reporters' badge, words and note
     (Reporting, Idle, Silent, Not since restart) from the server's `state`, and Last report is `lastSeenAt` counted
     from the server's `serverTime`. Version is drawn as on Admin > Reporters from the server's `compat`, so an
     outdated reporter is flagged whether or not it has a live session.
