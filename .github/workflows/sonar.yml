@@ -62,7 +62,7 @@ jobs:
   # the lcov files. The runners are containers on a shared Podman host, where a service container's published port is not reachable as
   # localhost, so there are no `services:`: scripts/ci-in-containers.sh starts each database as a container on a private network and runs the
   # server's tests in a container on it, with each database's URL (host: its name) in its test server variable (scripts/db-adapters.mjs holds the
-  # images, each on the one version tested). Coverage needs every adapter's tests in one run, so both are started. The frontend's tests need
+  # images, each on the one version tested). Coverage needs every adapter's tests in one run, so both are started (except on a push to development, below). The frontend's tests need
   # no database and run on the runner.
   coverage:
     needs: changes
@@ -91,9 +91,19 @@ jobs:
       # was too tight: a pass of both took about 10.5 minutes, the server suite alone takes about 10 minutes on the runner, and a
       # slow runner pushed the pair past 12 and timed out attempts after the tests had passed.
       - name: Test with coverage (server)
+        if: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/development') }} # a push to development has its own step below
         env:
           CI_RUNTIME: ${{ github.event.pull_request.head.repo.fork && 'docker' || 'podman' }} # Podman on the self-hosted runners, Docker on a fork's
         run: scripts/ci-in-containers.sh --kinds "postgres mariadb" -- scripts/ci-retry.sh --name "Test with coverage, server" --timeout 18m -- npm run test:coverage -w server
+
+      # A push to development runs the server tests on SQLite only: the PostgreSQL and MariaDB suites were proven on the PR (and run again on the release PR into
+      # main and every night in nightly.yml), and starting both servers here queued behind PR checks on the shared runners. The scan still runs, so the
+      # development baseline for new issues stays current; its coverage figure for the two adapters' files reads low until the next scan of main.
+      - name: Test with coverage (server, SQLite only, a push to development)
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/development' }}
+        env:
+          PODIUM_TEST_ONLY: sqlite
+        run: scripts/ci-retry.sh --name "Test with coverage, server, SQLite only" --timeout 18m -- npm run test:coverage -w server
 
       # A cancelled job can be killed before the script cleans up, and the engine keeps running what it started. This step runs after a cancel too.
       - name: Remove this job's test containers
