@@ -1048,8 +1048,13 @@ export function brainStoreOver(db: BrainDb): BrainStore {
       const states = q.states && q.states.length > 0 ? q.states : ['active', 'flagged'];
       if (q.project !== undefined && q.project !== null) checkId(q.project, 'A project');
       const hideAt = (await limitsFor()).flagsToHide;
+      // Recently deleted (#1672): a trashed memory is listed to its own person and, for a project's, to the project's maintainers only. A list of the trash alone is read through those two, so a member who does not maintain
+      // the project, and a memory shared into a conversation, are not in it.
+      const scope = scopeOf(reader, hideAt);
+      if (states.every((s) => s === 'trashed')) (scope.member_of = scope.maintainer_of, scope.shared_threads = []);
+      else if (states.includes('trashed') && q.kind !== 'personal') throw new BrainError('invalid', 'The trash is listed on its own, or for personal memories');
       const by: DbList = {
-        scope: scopeOf(reader, hideAt),
+        scope,
         states,
         sort: q.sort === 'weight' ? 'changed' : q.sort,
         ...(q.kind === undefined ? {} : { kind: q.kind }),

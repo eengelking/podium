@@ -247,6 +247,21 @@ describe('project requests', () => {
     cy.tid('memory-list').should('contain.text', 'release_checklist').and('not.contain.text', 'deploy_notes');
   });
 
+  it('lists a removed project memory in Recently deleted and the count for its maintainer only, who restores it (#1672)', () => {
+    as(w, 'Sam');
+    open('#/me/memories/trash');
+    cy.contains('b', 'Nothing deleted lately').should('exist');
+    cy.get('nav[aria-label="My memories"]').contains('a', 'Recently deleted').find('.n').should('have.text', '0');
+    otherCall(w, 'Sam', 'GET', `/memories/${ID.deploy}`).its('status').should('eq', 404);
+    as(w, 'Alex');
+    open('#/me/memories/trash');
+    cy.get('[data-testid=trash-list]').should('contain.text', 'deploy_notes');
+    cy.get('nav[aria-label="My memories"]').contains('a', 'Recently deleted').find('.n').should('have.text', '1');
+    cy.get('button[aria-label="Restore deploy_notes"]').click();
+    cy.contains('b', 'Nothing deleted lately').should('exist');
+    open(page());
+    cy.tid('memory-list').should('contain.text', 'deploy_notes');
+  });
 
   it('shows another member only their own requests, and none when they sent none', () => {
     as(w, 'Kim');

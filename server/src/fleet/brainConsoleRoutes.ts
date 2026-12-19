@@ -130,7 +130,7 @@ export function mountBrainConsoleRoutes(browser: Router, d: PeerDeps, h: Browser
   };
 
   /**
-   * A memory the person may open: their own (in the trash too, to restore it) or a project's they are a member of. Another person's, one that is not there and an id that is none are one `not-found`. A project memory an
+   * A memory the person may open: their own (in the trash too, to restore it) or a project's they are a member of (a removed one only to its maintainers, #1672). Another person's, one that is not there and an id that is none are one `not-found`. A project memory an
    * Admin who is not a member asks for is refused, so that the confirmation of Admin > Memories is the only way in.
    */
   const reachable = async (who: Me, memoryId: string, write = false): Promise<MemoryRow> => {
@@ -147,7 +147,8 @@ export function mountBrainConsoleRoutes(browser: Router, d: PeerDeps, h: Browser
       if (who.viewer.admin) throw notMember();
       throw new BrainError('not-found', 'No such memory');
     }
-    if (header.state === 'trashed') throw new BrainError('not-found', 'No such memory');
+    // A removed project memory is in Recently deleted, and only its maintainers see it there (#1672).
+    if (header.state === 'trashed' && !(who.reader.maintainerOf ?? []).includes(header.projectId)) throw new BrainError('not-found', 'No such memory');
     // A project memory that flags have hidden is not found for a member who does not maintain the project, until the flags are cleared (#1404).
     if (!(who.reader.maintainerOf ?? []).includes(header.projectId) && (await fleet.brainFor({ personId: who.id }).isHidden(header.id))) throw new BrainError('not-found', 'No such memory');
     return header;
@@ -173,7 +174,7 @@ export function mountBrainConsoleRoutes(browser: Router, d: PeerDeps, h: Browser
     for (const p of mine) {
       rows.push({ id: p.id, name: p.name, maintainer: p.maintainer === true, personal: await count({ sort: 'changed', kind: 'personal', project: p.id }), shared: await count({ sort: 'changed', kind: 'project', project: p.id }) });
     }
-    res.json({ ok: true, projects: rows, global: await count({ sort: 'changed', kind: 'personal', project: null }), trash: await count({ sort: 'trashed', states: ['trashed'], kind: 'personal' }) });
+    res.json({ ok: true, projects: rows, global: await count({ sort: 'changed', kind: 'personal', project: null }), trash: await count({ sort: 'trashed', states: ['trashed'] }) });
     });
   }));
 
@@ -255,7 +256,7 @@ export function mountBrainConsoleRoutes(browser: Router, d: PeerDeps, h: Browser
     const who = await viewer(req, res);
     if (!who) return;
     await attempt(res, async () => {
-    const page = await fleet.brainFor({ personId: who.id }).listReadable(who.reader, { sort: 'trashed', states: ['trashed'], kind: 'personal' }, pageOf(req));
+    const page = await fleet.brainFor({ personId: who.id }).listReadable(who.reader, { sort: 'trashed', states: ['trashed'] }, pageOf(req));
     res.json({ ok: true, total: page.total, page: page.page, pageSize: page.pageSize, rows: page.rows.map(rowOf(await fleet.brainFor({ personId: who.id }).brainLimits())) });
     });
   }));
@@ -397,6 +398,8 @@ export function mountBrainConsoleRoutes(browser: Router, d: PeerDeps, h: Browser
     const version = req.query.version;
     if (typeof version !== 'string' || version === '') throw invalid('A delete names the version it was made from: open the memory and send its version');
     if (header.kind === 'project') {
+      // A memory already in the trash is not removed or logged a second time (#1672).
+      if (header.state === 'trashed') throw new BrainError('not-found', 'No such memory');
       await requests.apply(consoleActorOf(who), header.projectId!, { action: 'remove', memoryId: header.id, version });
       return void res.json({ ok: true, id: header.id, trashedAt: fleet.now(), endsAt: null });
     }
@@ -410,7 +413,15 @@ export function mountBrainConsoleRoutes(browser: Router, d: PeerDeps, h: Browser
     const who = await viewer(req, res);
     if (!who) return;
     await attempt(res, async () => {
-    const header = await own(who, id(req));
+    const header = await reachable(who, id(req), true);
+    // A project memory comes back by its maintainer, who acts as one and is logged as for a removal (#1672); a member who does not maintain the project never reaches it here.
+    if (header.kind === 'project') {
+      const actor = consoleActorOf(who);
+      await requests.mustMaintain(actor, header.projectId!);
+      const back = await fleet.brainFor({ personId: who.id }).restoreMemory(header.id, fleet.now());
+      await requests.loggedAct(actor, header.projectId!, 'restored a project memory');
+      return void res.json({ ok: true, id: back.id, state: back.state });
+    }
     const row = await fleet.brainFor({ personId: who.id }).restoreMemory(header.id, fleet.now());
     res.json({ ok: true, id: row.id, state: row.state });
     });
