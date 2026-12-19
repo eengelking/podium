@@ -610,6 +610,8 @@
 .adminv .mm-filter { flex: 1 1 240px; max-width: 360px; }
 /* The Admin menu takes the rail's width from the page, so a table stacks by its own width and not only by the window's. */
 .adminv .mm-tbox { container-type: inline-size; }
+/* The reporters table's machine column gives way to the others, so its Memories buttons stay inside the panel at 1440 px (#1682). */
+.adminv .mm-list.mm-reporters td.name { min-width: 0; }
 .adminv .tool.mm-sortsel { display: none; }
 @container (max-width: 900px) {
   .adminv .tool.mm-sortsel { display: flex; }
