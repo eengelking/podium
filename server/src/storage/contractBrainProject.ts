@@ -32,12 +32,16 @@ export function brainProjectCases(o: Openers): void {
       s.brain.openRequest({ action: 'add', memoryId: null, projectId: alpha.id, requesterId: sam.id, requesterName: 'sam', content: text({ name: 'New one', body: 'proposed text' }), ...over }, now);
     // An add makes a project memory with no owner, by the request, asked by the requester and approved by the maintainer.
     const add = await ask();
-    const added = await s.brain.decideRequest(add.id, 'approved', ADMIN, T0 + 2);
+    // The Admin's project list counts it while it is open, and not once it is decided (#1681).
+    expect(await s.brain.projectRequestCount(alpha.id)).toBe(1);
+    expect((await s.projects.get(alpha.id))?.requests).toBe(1);
+    const added =await s.brain.decideRequest(add.id, 'approved', ADMIN, T0 + 2);
     expect(added).toMatchObject({ state: 'approved', content: null, decidedBy: 'person:1', decidedAt: T0 + 2 });
     const made = added.applied!;
     expect(made).toMatchObject({ kind: 'project', ownerId: null, projectId: alpha.id, state: 'active', writtenBy: `request:${add.id}`, writtenByName: 'sam', approvedBy: 'person:1', approvedAt: T0 + 2, sourceMemory: null });
     expect(made.current).toMatchObject({ authorKind: 'request', askedBy: `person:${sam.id}`, approvedBy: 'person:1', content: { name: 'New one', body: 'proposed text' } });
     expect(seen).toEqual([[made.id]]);
+    expect(await s.brain.projectRequestCount(alpha.id)).toBe(0);
     await refused(s.brain.decideRequest(add.id, 'approved', ADMIN, T0 + 3), 'invalid');
     expect(await s.brain.projectMemoryCount(alpha.id)).toBe(1);
     // An update makes a new version over the one the request was made from.
@@ -54,6 +58,12 @@ export function brainProjectCases(o: Openers): void {
     const remove = await ask({ action: 'remove', memoryId: other.id, content: undefined }, T0 + 8);
     const removed = await s.brain.decideRequest(remove.id, 'approved', ADMIN, T0 + 9);
     expect(removed.applied).toMatchObject({ id: other.id, state: 'trashed', trashedBy: 'person:1' });
+    // The project's page counts what it keeps apart from Recently deleted, and the flagged among them (#1681).
+    expect(await s.brain.projectMemoryStates(alpha.id)).toEqual({ kept: 1, flagged: 0, trashed: 1 });
+    await s.brain.flagMemory(made.id, true, T0 + 9);
+    expect(await s.brain.projectMemoryStates(alpha.id)).toEqual({ kept: 1, flagged: 1, trashed: 1 });
+    expect(await s.projects.get(alpha.id)).toMatchObject({ memories: 2, kept: 1, flagged: 1, trashed: 1 });
+    await s.brain.flagMemory(made.id, false, T0 + 9);
     // A rejection and a withdrawal apply nothing.
     const keep = await ask({ action: 'remove', memoryId: made.id, content: undefined }, T0 + 10);
     expect((await s.brain.decideRequest(keep.id, 'rejected', ADMIN, T0 + 11, { reason: WHY })).applied).toBeNull();

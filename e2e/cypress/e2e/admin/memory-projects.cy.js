@@ -40,6 +40,12 @@ describe('admin: memory projects', () => {
     cy.get('#project-new').clear().type('docs');
     cy.tid('project-add').click();
     table('Memory projects').find('tbody tr').should('have.length', 2);
+    // The columns are the mockup's (#1681): no Members count, a Requests count, and Manage beside Memories on each row.
+    table('Memory projects').find('thead th').then(($th) => expect([...$th].map((t) => t.textContent.replace(/[↑↓]/g, '').trim())).to.deep.equal(['Project', 'Groups', 'Maintainers', 'Memories', 'Requests', 'Actions']));
+    table('Memory projects').contains('tr', 'Shop').find('td[data-l="Requests"]').should('contain.text', '0');
+    // The Memories button of a row names a dialog for an Admin who is not a member (the read itself is in projectFlags.cy.js, which signs in as a person).
+    cy.get('button[aria-label="Open Shop\'s memories"]').should('have.attr', 'aria-haspopup', 'dialog');
+    cy.contains('Its memories are: if you are not a member, opening them tells the maintainers.');
   });
 
   it('adds a repository name, refuses one another project has, moves one and keeps a project its last name', () => {
@@ -80,6 +86,9 @@ describe('admin: memory projects', () => {
     // The line under the group counts the people in it and names them.
     rows('Assigned groups').contains('li', 'crew').should('contain.text', '1 person: Ed');
     cy.contains('You are not a member of this project.');
+    // The summary row counts the group's one person as the project's one member (#1681).
+    // Its five tiles are the mockup's, in its order; a project with no memory has none kept, none flagged and none in Recently deleted.
+    cy.tid('project-counts').should('have.text', '0Memories0Requests waiting0Flagged0Recently deleted1Members');
     // The same group again is greyed in the list.
     cy.get('#project-group').click().type('crew');
     cy.contains('[role=option]', 'Already assigned');

@@ -24,7 +24,7 @@ const MEMBER_SORTS: SortChoice[] = [...BASE_SORTS, { value: "used:desc", text: "
 const RANKED: SortChoice[] = [{ value: "relevance:desc", text: "Best match first" }];
 const NONE: ReadonlySet<string> = new Set();
 
-type View = { k: "list" } | { k: "log" } | { k: "memory"; id: string };
+type View = { k: "list" } | { k: "log" } | { k: "memory"; id: string; name: string };
 
 export function ProjectMemoriesPage(props: { api: AdminApi; project: { id: number; name: string }; start: "memories" | "log"; onBack: () => void; onLocked: () => void }) {
   const { api, project, onLocked } = props;
@@ -36,10 +36,10 @@ export function ProjectMemoriesPage(props: { api: AdminApi; project: { id: numbe
   };
   if (view.k === "memory")
     return (
-      <AdminMemoryPage api={api} id={view.id} scope={{ kind: "project", project }} backLabel={`All memories of ${project.name}`} onBack={() => setView({ k: "list" })} onStop={stop} onLocked={onLocked} />
+      <AdminMemoryPage api={api} id={view.id} name={view.name} scope={{ kind: "project", project }} backLabel={`All memories of ${project.name}`} onBack={() => setView({ k: "list" })} onStop={stop} onLocked={onLocked} />
     );
   if (view.k === "log") return <ProjectLogPage api={api} project={project} onBack={props.onBack} onStop={stop} onLocked={onLocked} />;
-  return <MemoriesList api={api} project={project} confirmed={asked} onOpened={() => setAsked(true)} onOpen={(id) => setView({ k: "memory", id })} onLog={() => setView({ k: "log" })} onBack={props.onBack} onStop={stop} onLocked={onLocked} />;
+  return <MemoriesList api={api} project={project} confirmed={asked} onOpened={() => setAsked(true)} onOpen={(id, name) => setView({ k: "memory", id, name })} onLog={() => setView({ k: "log" })} onBack={props.onBack} onStop={stop} onLocked={onLocked} />;
 }
 
 const backTo = (label: string, onBack: () => void) => (
@@ -57,7 +57,7 @@ function toldLine(told: { names: string[]; more: number }, what: string): string
   return `${toldNames(told)} ${told.names.length + told.more > 1 ? "are" : "is"} told while you read, in the console and in their session, and a line stays in the project's ${what}.`;
 }
 
-function MemoriesList(props: { api: AdminApi; project: { id: number; name: string }; confirmed: boolean; onOpened: () => void; onOpen: (id: string) => void; onLog: () => void; onBack: () => void; onStop: () => void; onLocked: () => void }) {
+function MemoriesList(props: { api: AdminApi; project: { id: number; name: string }; confirmed: boolean; onOpened: () => void; onOpen: (id: string, name: string) => void; onLog: () => void; onBack: () => void; onStop: () => void; onLocked: () => void }) {
   const { api, project, onLocked } = props;
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
@@ -167,7 +167,7 @@ function MemoriesList(props: { api: AdminApi; project: { id: number; name: strin
             sorts={searching ? RANKED : d.member ? MEMBER_SORTS : BASE_SORTS}
             sortable={NONE}
             onSort={(next) => (setBy({ sort: next.sort, dir: "desc" }), setPage(1))}
-            onAct={(m, act) => (act === "open" ? props.onOpen(m.id) : setRemoving({ m, purge: act === "purge" }))}
+            onAct={(m, act) => (act === "open" ? props.onOpen(m.id, m.name) : setRemoving({ m, purge: act === "purge" }))}
           />
         )}
         {searching && d.search?.more && (

@@ -15,9 +15,9 @@ import { lockOn401, useList } from "./useList";
 const SORTS: { k: string; label: string; num: boolean }[] = [
   { k: "name", label: "Project", num: false },
   { k: "groups", label: "Groups", num: false },
-  { k: "members", label: "Members", num: true },
   { k: "maintainers", label: "Maintainers", num: false },
   { k: "memories", label: "Memories", num: true },
+  { k: "requests", label: "Requests", num: true },
 ];
 const sortOptions = SORTS.flatMap((c) => {
   const first = c.num ? "desc" : "asc";
@@ -46,7 +46,7 @@ export function ProjectsTab(props: ProjectPaging & { api: AdminApi; onPaging: (p
     if (total !== undefined) onCount(total);
   }, [total, onCount]);
 
-  if (openId !== null && reading) return <ProjectMemoriesPage api={api} project={reading} start={reading.start} onBack={() => setReading(null)} onLocked={onLocked} />;
+  if (reading) return <ProjectMemoriesPage api={api} project={reading} start={reading.start} onBack={() => setReading(null)} onLocked={onLocked} />;
   if (openId !== null) return <ProjectPage api={api} id={openId} onBack={() => setOpenId(null)} onRead={(start, name) => setReading({ id: openId, name, start })} onChanged={list.reload} onLocked={onLocked} />;
 
   const create = async (e: FormEvent) => {
@@ -92,7 +92,7 @@ export function ProjectsTab(props: ProjectPaging & { api: AdminApi; onPaging: (p
           )}
         </Panel>
       </Section>
-      <Section id="project-list-h" title="Projects" help="A project's name and its counts are not private. Its memories are, and an Admin who is not a member cannot read them yet.">
+      <Section id="project-list-h" title="Projects" help="A project's name and its counts are not private. Its memories are: if you are not a member, opening them tells the maintainers.">
         <Panel>
           {list.error && (
             <div className="err" role="alert">
@@ -124,18 +124,18 @@ export function ProjectsTab(props: ProjectPaging & { api: AdminApi; onPaging: (p
                     <colgroup>
                       <col />
                       <col />
-                      <col className="sg-c-num" />
                       <col />
                       <col className="sg-c-num" />
-                      <col className="sg-c-acts" />
+                      <col className="sg-c-num" />
+                      <col className="mm-w190" />
                     </colgroup>
                     <thead>
                       <tr>
                         <SortTh label="Project" k="name" by={by} onSort={onSort} />
                         <SortTh label="Groups" k="groups" by={by} onSort={onSort} />
-                        <SortTh label="Members" k="members" by={by} onSort={onSort} num />
                         <SortTh label="Maintainers" k="maintainers" by={by} onSort={onSort} />
                         <SortTh label="Memories" k="memories" by={by} onSort={onSort} num />
+                        <SortTh label="Requests" k="requests" by={by} onSort={onSort} num />
                         <th scope="col">
                           <span className="vh">Actions</span>
                         </th>
@@ -165,9 +165,6 @@ export function ProjectsTab(props: ProjectPaging & { api: AdminApi; onPaging: (p
                           <td className="mm-c" data-l="Groups">
                             {p.groupCount ? fewNames(p.groupNames) : <span className="hint">None, so no members</span>}
                           </td>
-                          <td className="mm-c mm-num" data-l="Members">
-                            {p.memberCount}
-                          </td>
                           <td className="mm-c" data-l="Maintainers">
                             {p.maintainerCount ? (
                               fewNames(p.maintainerNames)
@@ -179,12 +176,18 @@ export function ProjectsTab(props: ProjectPaging & { api: AdminApi; onPaging: (p
                             )}
                           </td>
                           <td className="mm-c mm-num" data-l="Memories">
-                            <span className="mono">{p.memories}</span>
+                            <span className="mono">{p.kept}</span>
+                          </td>
+                          <td className="mm-c mm-num" data-l="Requests">
+                            <span className="mono">{p.requests}</span>
                           </td>
                           <td className="n mm-c">
                             <div className="acts">
                               <button type="button" className="btn sm" aria-label={`Manage ${p.name}`} data-testid={`project-manage-${p.name}`} onClick={() => setOpenId(p.id)}>
                                 Manage
+                              </button>
+                              <button type="button" className="btn sm" aria-label={`Open ${p.name}'s memories`} aria-haspopup={p.viewerMember ? undefined : "dialog"} data-testid={`project-memories-${p.name}`} onClick={() => setReading({ id: p.id, name: p.name, start: "memories" })}>
+                                Memories
                               </button>
                             </div>
                           </td>

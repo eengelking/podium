@@ -25,7 +25,7 @@ const SORTS: SortChoice[] = [
 ];
 const SORTABLE: ReadonlySet<string> = new Set(["state", "changed"]);
 
-type View = { k: "people" } | { k: "person"; person: { id: number; name: string } } | { k: "memory"; person: { id: number; name: string }; id: string };
+type View = { k: "people" } | { k: "person"; person: { id: number; name: string } } | { k: "memory"; person: { id: number; name: string }; id: string; name: string };
 
 /** The page's own words for a read that ended on the Admin's say: the person's notice clears by itself, and the record line stays. */
 const stopped = () => sayDone("memory-read-stopped", "You stopped reading", "The notice clears for them in about 30 seconds. The record line stays.");
@@ -41,6 +41,7 @@ export function PeopleMemoriesTab({ api, onLocked }: { api: AdminApi; onLocked: 
       <AdminMemoryPage
         api={api}
         id={view.id}
+        name={view.name}
         scope={{ kind: "person", person: view.person }}
         backLabel={`All of ${view.person.name}'s memories`}
         onBack={() => setView({ k: "person", person: view.person })}
@@ -55,7 +56,7 @@ export function PeopleMemoriesTab({ api, onLocked }: { api: AdminApi; onLocked: 
         person={view.person}
         confirmed={asked.has(view.person.id)}
         onOpened={() => setAsked((s) => (s.has(view.person.id) ? s : new Set(s).add(view.person.id)))}
-        onOpen={(id) => setView({ k: "memory", person: view.person, id })}
+        onOpen={(id, name) => setView({ k: "memory", person: view.person, id, name })}
         onBack={toPeople}
         onStop={() => (stopped(), toPeople())}
         onLocked={onLocked}
@@ -148,7 +149,7 @@ function PersonMemoriesPage(props: {
   person: { id: number; name: string };
   confirmed: boolean;
   onOpened: () => void;
-  onOpen: (id: string) => void;
+  onOpen: (id: string, name: string) => void;
   onBack: () => void;
   onStop: () => void;
   onLocked: () => void;
@@ -220,7 +221,7 @@ function PersonMemoriesPage(props: {
               sorts={SORTS}
               sortable={SORTABLE}
               onSort={onSort}
-              onAct={(m, act) => (act === "open" ? props.onOpen(m.id) : setRemoving({ m, purge: act === "purge" }))}
+              onAct={(m, act) => (act === "open" ? props.onOpen(m.id, m.name) : setRemoving({ m, purge: act === "purge" }))}
             />
             <Pager id="person-memories-pager" page={d.page} pageSize={d.pageSize} total={d.total} onPage={setPage} onSize={(s) => (setPageSize(s), setPage(1))} />
           </>

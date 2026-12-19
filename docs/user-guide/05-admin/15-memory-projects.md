@@ -28,8 +28,8 @@ and hyphens, up to 100. Two unrelated repositories with the same name are one pr
 
 ## The list
 
-**Projects** lists each project with its repository names, and how many groups, members, maintainers and memories it has. Search matches a project's
-name or any of its repository names, and the list sorts by name, groups, members, maintainers or memories. A row says **You are a member** when
+**Projects** lists each project with its repository names, its groups and maintainers, and how many memories it keeps and how many requests wait. Search matches a project's
+name or any of its repository names, and the list sorts by name, groups, maintainers, memories or requests. Each row has **Manage**, and **Memories**, which opens the project's memories without going through its page. A row says **You are a member** when
 you are one. A project with no group says **None, so no members**.
 
 To add a project, type a name under **Add a project** (letters, digits and hyphens, up to 60) and press **Add project**. It is a project of that name and
@@ -37,7 +37,7 @@ finds sessions by it. A name that already belongs to a project is refused, and t
 
 ## One project
 
-Open a project to see its sections.
+Open a project to see its sections. At the top, a row of counts shows the memories it keeps, the requests waiting, the flagged memories, the ones in Recently deleted, and its members.
 
 - **Repository names.** The names that find this project. **Move…** sends a name to another project, picked by search, for a fork or a renamed
   repository you want to keep together. A name belongs to one project. A project keeps at least one name, so its last one cannot be removed or moved.
