@@ -119,6 +119,32 @@ export function projectCases(o: Openers): void {
     expect(await s.projects.memoryCount(alpha.id)).toBe(0);
   });
 
+  onEachAdapter(o, 'sorts the list by the open requests of a project, and by the memories it keeps, not counting those in Recently deleted (#1681)', async (s) => {
+    const sam = await person(s, 'sam');
+    const by = { kind: 'person', id: String(sam.id), name: 'sam' } as const;
+    const body = (name: string) => ({ type: 'project' as const, name, description: 'd', body: 'b', tags: [], resources: [] });
+    const [a, b, c, d] = [await s.projects.create('alpha', T0), await s.projects.create('beta', T0), await s.projects.create('gamma', T0), await s.projects.create('delta', T0)];
+    const names = async (q: Parameters<Storage['projects']['list']>[0]) => (await s.projects.list(q)).rows.map((r) => r.name);
+    let t = T0 + 1;
+    const add = async (projectId: number, name: string) => (await s.brain.actProject({ action: 'add', projectId, content: body(name) }, by, t++)).memory!;
+    // Alpha has two open requests, gamma two, delta one and beta none: a tie keeps the name order whichever way the list is sorted.
+    for (const [p, n] of [[a, 2], [c, 2], [d, 1]] as const) {
+      for (let i = 0; i < n; i++) await s.brain.openRequest({ action: 'add', memoryId: null, projectId: p.id, requesterId: sam.id, requesterName: 'sam', content: body(`ask${i}`) }, t++);
+    }
+    expect(await names({ sort: 'requests', dir: 'desc' })).toEqual(['alpha', 'gamma', 'delta', 'beta']);
+    expect(await names({ sort: 'requests', dir: 'asc' })).toEqual(['beta', 'delta', 'alpha', 'gamma']);
+    expect((await s.projects.list({ sort: 'requests', dir: 'desc' })).rows.map((r) => r.requests)).toEqual([2, 2, 1, 0]);
+    // Alpha keeps one memory and has three in Recently deleted (four held); beta keeps two. By what a project keeps, beta is first, though alpha holds more.
+    await add(a.id, 'kept');
+    for (const n of ['x', 'y', 'z']) await s.brain.actProject({ action: 'remove', memoryId: (await add(a.id, n)).id }, by, t++);
+    await add(b.id, 'one');
+    await add(b.id, 'two');
+    expect((await s.projects.list({ sort: 'memories', dir: 'desc', q: '' })).rows.map((r) => [r.name, r.memories, r.kept, r.trashed])).toEqual([
+      ['beta', 2, 2, 0], ['alpha', 4, 1, 3], ['delta', 0, 0, 0], ['gamma', 0, 0, 0],
+    ]);
+    expect(await names({ sort: 'memories', dir: 'asc' })).toEqual(['delta', 'gamma', 'alpha', 'beta']);
+  });
+
   onEachAdapter(o, 'makes a person a member of every project assigned to any of their groups, and a person added to an assigned group a member (#1396)', async (s) => {
     const p = await s.projects.create('shop', T0);
     const q = await s.projects.create('docs', T0);
