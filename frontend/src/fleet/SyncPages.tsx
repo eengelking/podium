@@ -1,15 +1,16 @@
 // The sync of the brain with memory files, in My memories (#1411, SPEC 13.5 and 13.8, mockup/podium-my-memories.html "Import", "Paused syncs" and "Conflicts"): the first sync of a folder as a dry run that nothing leaves until the
 // person approves it, a sync that stopped before a mass change, and a memory that changed in two places at once. It is the person's own data and the routes refuse anyone else, an Admin included. A file's name, its
 // scan result (a pattern's name, never the matched text) and what it would become are shown; the text of the files is drawn as text.
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Pager } from "./admin/Pager";
-import { PageHeader, Panel, Section } from "./admin/Page";
+import { useCallback, useRef, useState } from "react";
+import { Pager, PAGE_SIZES } from "./admin/Pager";
+import { PageHeader, Panel } from "./admin/Page";
 import { Blank } from "./components/Blank";
 import { IconWarn } from "./components/Icons";
+import { ConflictCard } from "./ConflictCard";
 import { Modal } from "./components/Modal";
 import { daysLeft, hashOf, plural, refusalOf, useLive } from "./memoriesView";
 import { whenOf } from "./recordLines";
-import type { ImportItem, ImportUpload, SyncApi, SyncConflictDetail, SyncConflictRow, SyncFolder, SyncRecord } from "./respondApi";
+import type { ImportItem, ImportUpload, SyncApi, SyncConflictRow, SyncFolder } from "./respondApi";
 
 /** The harness's own name for the person. */
 const harnessName = (h: string): string => (h === "claude-code" ? "Claude Code" : h === "opencode" ? "OpenCode" : h);
@@ -29,6 +30,20 @@ export function useSyncCounts(api: SyncApi, rev: number, on: boolean): { imports
   }, [api, on]);
   useLive(rev, load, String(on));
   return n;
+}
+
+/** The memories that have an open conflict, by memory id (#1677): a list row says "Conflict" and a memory's page carries the bar. A list that cannot be read marks nothing; the Conflicts page says why. */
+export function useOpenConflicts(api: SyncApi, rev: number): Map<string, SyncConflictRow> {
+  const [rows, setRows] = useState<Map<string, SyncConflictRow>>(new Map());
+  const load = useCallback(async () => {
+    try {
+      setRows(new Map((await api.conflicts()).conflicts.map((c) => [c.memoryId, c])));
+    } catch {
+      setRows(new Map());
+    }
+  }, [api]);
+  useLive(rev, load, "open-conflicts");
+  return rows;
 }
 
 /** The dialogs of this area ask first and put the focus on their safe button. */
@@ -424,34 +439,6 @@ function PausedCard({ u, api, reload }: { u: ImportUpload; api: SyncApi; reload:
   );
 }
 
-const TYPES: SyncRecord["type"][] = ["user", "feedback", "project", "reference"];
-const MARKER = /^(<{7}|={7}|>{7})/m;
-
-/** Both sides of one field, with a mark where they differ. */
-function Side({ label, rec, other }: { label: string; rec: SyncRecord; other: SyncRecord }) {
-  const field = (name: string, a: string, b: string, pre = false) => (
-    <div className="f">
-      <span className="mm-flabel">
-        {name}
-        {a !== b && <span className="badge soon mm-differs">differs</span>}
-      </span>
-      {pre ? <pre className="mm-text">{a || " "}</pre> : <span>{a || " "}</span>}
-    </div>
-  );
-  return (
-    <div className="mm-cside">
-      <div className="mm-sideh">
-        <b>{label}</b>
-      </div>
-      {field("Title", rec.name, other.name)}
-      {field("Description", rec.description, other.description)}
-      {field("Type", rec.type, other.type)}
-      {field("Tags", rec.tags.join(", ") || "none", other.tags.join(", ") || "none")}
-      {field("Text", rec.body, other.body, true)}
-    </div>
-  );
-}
-
 /** The conflicts of a sync: a memory that changed on the machine and on the server at once, in lines that touch. Agents get the server's version until the person settles it, and a settled conflict does not return. */
 export function ConflictsPage({ api, rev, selected }: { api: SyncApi; rev: number; selected: string | null }) {
   const [list, setList] = useState<SyncConflictRow[] | null>(null);
@@ -465,7 +452,11 @@ export function ConflictsPage({ api, rev, selected }: { api: SyncApi; rev: numbe
     }
   }, [api]);
   const reload = useLive(rev, load, "conflicts");
-  const open = list ? (list.find((c) => c.id === selected) ?? list[0] ?? null) : null;
+  const [paging, setPaging] = useState({ page: 1, pageSize: PAGE_SIZES[0]! });
+  const pages = list ? Math.max(1, Math.ceil(list.length / paging.pageSize)) : 1;
+  const page = Math.min(paging.page, pages);
+  const shown = list ? list.slice((page - 1) * paging.pageSize, page * paging.pageSize) : [];
+  const open = list ? (list.find((c) => c.id === selected) ?? shown[0] ?? null) : null;
   return (
     <>
       <PageHeader title="Conflicts" lead="A memory changed in two places at once, and the changes touch the same lines, so Podium cannot combine them by itself. You choose what it should say." />
@@ -482,7 +473,13 @@ export function ConflictsPage({ api, rev, selected }: { api: SyncApi; rev: numbe
           {list.length > 1 && (
             <Panel>
               <div className="tw2">
-                <table className="ptab mm-list mm-cards" aria-label="Conflicts">
+                <table className="ptab mm-list mm-fixed mm-cards" aria-label="Conflicts">
+                  <colgroup>
+                    <col className="mm-p50" />
+                    <col className="mm-p25" />
+                    <col className="mm-p25" />
+                    <col className="mm-w110" />
+                  </colgroup>
                   <thead>
                     <tr>
                       <th scope="col">Memory</th>
@@ -494,7 +491,7 @@ export function ConflictsPage({ api, rev, selected }: { api: SyncApi; rev: numbe
                     </tr>
                   </thead>
                   <tbody>
-                    {list.map((c) => (
+                    {shown.map((c) => (
                       <tr key={c.id} className={c.id === open?.id ? "mm-cur" : undefined}>
                         <td className="name">
                           {c.name}
@@ -518,139 +515,12 @@ export function ConflictsPage({ api, rev, selected }: { api: SyncApi; rev: numbe
                   </tbody>
                 </table>
               </div>
+              {list.length > PAGE_SIZES[0]! && <Pager id="conflicts" page={page} pageSize={paging.pageSize} total={list.length} onPage={(n) => setPaging({ ...paging, page: n })} onSize={(n) => setPaging({ page: 1, pageSize: n })} />}
             </Panel>
           )}
           {open && <ConflictCard key={open.id} row={open} api={api} onDone={reload} />}
         </>
       )}
     </>
-  );
-}
-
-function ConflictCard({ row, api, onDone }: { row: SyncConflictRow; api: SyncApi; onDone: () => Promise<void> }) {
-  const [d, setD] = useState<SyncConflictDetail | null>(null);
-  const [err, setErr] = useState("");
-  const [draft, setDraft] = useState<SyncRecord | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [saved, setSaved] = useState("");
-  useEffect(() => {
-    let live = true;
-    api
-      .conflict(row.id)
-      .then((r) => {
-        if (!live) return;
-        setD(r);
-        setDraft(r.draft);
-      })
-      .catch((e) => live && setErr(refusalOf(e)));
-    return () => {
-      live = false;
-    };
-  }, [api, row.id]);
-  const settle = async (choice: "server" | "local" | { content: SyncRecord }, said: string) => {
-    setBusy(true);
-    setErr("");
-    try {
-      await api.resolve(row.id, choice);
-      setSaved(said);
-      await onDone();
-    } catch (e) {
-      setErr(refusalOf(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-  if (!d || !draft) {
-    return err ? (
-      <div className="errbox" role="alert">
-        {err}
-      </div>
-    ) : (
-      <p className="hint">Loading…</p>
-    );
-  }
-  const marked = MARKER.test(draft.body) || MARKER.test(draft.description) || MARKER.test(draft.name);
-  const set = (to: Partial<SyncRecord>) => setDraft({ ...draft, ...to });
-  return (
-    <div className="mm-steps" data-testid="conflict">
-      <section className="panel" aria-labelledby="conf-h">
-        <div className="dhead">
-          <div>
-            <h2 id="conf-h">
-              <a className="mm-open" href={hashOf({ view: "memory", id: row.memoryId })}>
-                {d.server.name}
-              </a>
-            </h2>
-            <p className="hint">
-              {row.machine} synced {whenOf(row.createdAt)}. Its file and the server both changed this memory since the version it was made from. Until you save, agents get the server's version and the file stays as it is.
-            </p>
-          </div>
-        </div>
-      </section>
-      <Section id="conf-sides" title="1. The two sides" help={d.clean ? "The changes do not touch the same lines, and the merge below combines them." : `Both sides changed ${d.fields.join(" and ")}. Marked parts differ.`}>
-        <Panel>
-          <div className="mm-sides">
-            <Side label={`The file on ${row.machine}`} rec={d.local} other={d.server} />
-            <Side label="The server" rec={d.server} other={d.local} />
-          </div>
-          <div className="mm-acts">
-            <button type="button" className="btn sm" disabled={busy} onClick={() => void settle("local", "Saved the file's version.")}>
-              Keep the file's
-            </button>
-            <button type="button" className="btn sm" disabled={busy} onClick={() => void settle("server", "Kept the server's version.")}>
-              Keep the server's
-            </button>
-          </div>
-        </Panel>
-      </Section>
-      <Section id="conf-merge" title="2. Check the result" help={d.clean ? "The merge made by Podium's own rules. Change it if it is not what you mean." : "Where the sides touch the same lines, both are kept between markers. Edit the text so that it says what it should, and remove the markers."}>
-        <Panel>
-          <div className="mm-pad">
-            <div className="f">
-              <label htmlFor="cf-name">Title</label>
-              <input id="cf-name" className="field" value={draft.name} onChange={(e) => set({ name: e.target.value })} />
-            </div>
-            <div className="f mm-gap">
-              <label htmlFor="cf-desc">Description</label>
-              <input id="cf-desc" className="field" value={draft.description} onChange={(e) => set({ description: e.target.value })} />
-            </div>
-            <div className="f mm-gap">
-              <label htmlFor="cf-type">Type</label>
-              <select id="cf-type" className="field mm-short" value={draft.type} onChange={(e) => set({ type: e.target.value as SyncRecord["type"] })}>
-                {TYPES.map((t) => (
-                  <option key={t}>{t}</option>
-                ))}
-              </select>
-            </div>
-            <div className="f mm-gap">
-              <label htmlFor="cf-body">Text</label>
-              <textarea id="cf-body" className="field mm-tall" value={draft.body} onChange={(e) => set({ body: e.target.value })} />
-            </div>
-          </div>
-        </Panel>
-      </Section>
-      <Section id="conf-save" title="3. Save" help="">
-        <Panel>
-          <div className="mm-acts mm-savebar">
-            <button type="button" className="btn pri" disabled={busy || marked} aria-describedby="c-need" onClick={() => void settle({ content: draft }, "Saved. The memory has a new version made from both sides.")}>
-              Save the result
-            </button>
-            <span className="hint" id="c-need">
-              {marked ? "Remove the markers (<<<<<<<, ======= and >>>>>>>) from the text first." : `The result becomes the memory's new version, on the server and, at its next sync, in the file on ${row.machine}.`}
-            </span>
-          </div>
-          {saved && (
-            <p className="hint mm-pad" role="status">
-              {saved}
-            </p>
-          )}
-          {err && (
-            <div className="errbox" role="alert">
-              {err}
-            </div>
-          )}
-        </Panel>
-      </Section>
-    </div>
   );
 }

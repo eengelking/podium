@@ -14,6 +14,7 @@ import { agoOf, ChatRemovedBadge, codeOf, dayOf, daysLeft, FlagReasons, hashOf, 
 import { OFFER_ACT_WORDS, PIN_ACT_WORDS, whenOf } from "./recordLines";
 import { chatThreadHash } from "../route";
 import { OfferDialog } from "./OfferPages";
+import { useOpenConflicts } from "./SyncPages";
 import { offersApi, syncApi, type MemoriesApi, type MemoryDetail, type MemoryLogEntry, type MemoryLogPage, type OffersApi, type RequestsApi, type SyncApi } from "./respondApi";
 import type { ProjectInfo } from "./MemoryList";
 import { AskToMaintain, decidersOf, NoMaintainerBar, useProjectState } from "./ProjectState";
@@ -81,6 +82,8 @@ export function MemoryPage({ api, requests, offers = offersApi, sync = syncApi, 
     }
   }, [sync, id]);
   useLive(rev, loadMerge, id);
+  // A sync found the file and this memory both changed (#1677): the page says so and goes to the conflict.
+  const conflict = useOpenConflicts(sync, rev).get(id) ?? null;
 
   const loadLog = useCallback(async () => {
     if (!logOn) return;
@@ -220,7 +223,7 @@ export function MemoryPage({ api, requests, offers = offersApi, sync = syncApi, 
           <h1 className="mono">{m.name}</h1>
           <p className="lead">{m.description}</p>
           <p className="mm-badges">
-            <ScopeBadge kind={m.kind} /> <StateBadge state={m.state} flaggers={flaggers > 0 ? flaggers : undefined} hidden={hidden} flaggedBy={data.flaggedBy} /> <span className="badge off">{m.type}</span>
+            <ScopeBadge kind={m.kind} /> <StateBadge state={m.state} flaggers={flaggers > 0 ? flaggers : undefined} hidden={hidden} flaggedBy={data.flaggedBy} conflict={conflict !== null} /> <span className="badge off">{m.type}</span>
             {m.kind === "project" && <span className="chip">Version {versionNumber}</span>}
             {m.pinned && (
               <span className="badge off">
@@ -238,6 +241,16 @@ export function MemoryPage({ api, requests, offers = offersApi, sync = syncApi, 
           <button type="button" className="btn sm" disabled={busy} onClick={() => void act(async () => { await sync.mergeSeen(m.id); setMerged(null); }, "Noted. The notice is gone.")}>
             I have looked at it
           </button>
+        </div>
+      )}
+      {conflict && !trashed && (
+        <div className="warnbar" role="status" data-testid="conflict-bar">
+          <span className="tx">
+            <b>A sync found a conflict.</b> The file on {conflict.machine} and this memory both changed. Agents get the version here until you choose.
+          </span>
+          <a className="btn sm" href={hashOf({ view: "conflicts", id: conflict.id })}>
+            Resolve the conflict
+          </a>
         </div>
       )}
       {shared && ps && <NoMaintainerBar state={ps} />}

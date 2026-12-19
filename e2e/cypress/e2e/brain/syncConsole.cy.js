@@ -98,7 +98,7 @@ describe('Sync in the console', () => {
     cy.get('[data-testid=paused-card]').should('not.exist');
   });
 
-  it('shows a conflict with both sides and a merge draft, keeps Save off while a marker is left, and a resolved conflict does not return', () => {
+  it('settles a conflict change by change: Save waits until every change is chosen, the saved result is the choice, a notice offers the memory and the conflict leaves the list', () => {
     cy.signIn('Alex');
     cy.asReporter('POST', `/api/fleet/sessions/${sid}/brain/memories`, { type: 'user', name: 'prefer-spaces', description: 'About spaces', body: 'one\ntwo\nthree', global: true, anyway: true }, 'Alex').then((made) => {
       expect(made.status, JSON.stringify(made.body)).to.eq(201);
@@ -108,15 +108,20 @@ describe('Sync in the console', () => {
       sync('conflicts', { ...FOLDER, memoryId: id, base: made.body.version, record: file('prefer-spaces', 'one\ntwo, edited in the file\nthree', { type: 'user', description: 'About spaces' }) }).its('status').should('eq', 200);
       cy.openConsole('#/me/memories/conflicts');
       cy.get('h1').should('contain.text', 'Conflicts');
-      cy.tid('conflict').should('contain.text', 'alex-laptop synced').and('contain.text', 'Both sides changed body.');
-      cy.tid('conflict').contains('The file on alex-laptop').should('exist');
-      cy.tid('conflict').find('#cf-body').should('have.value', 'one\n<<<<<<< local\ntwo, edited in the file\n=======\nTWO\n>>>>>>> server\nthree');
-      cy.tid('conflict').contains('button', 'Save the result').should('be.disabled');
-      cy.tid('conflict').contains('Remove the markers').should('exist');
-      cy.get('#cf-body').clear().type('one\nTWO and two, edited in the file\nthree');
-      cy.tid('conflict').contains('button', 'Save the result').should('be.enabled').click();
+      cy.tid('conflict').should('contain.text', 'alex-laptop synced').and('contain.text', 'The file on alex-laptop').and('contain.text', 'Not chosen yet');
+      cy.tid('conflict').contains('button', 'Save the result').should('have.attr', 'aria-disabled', 'true');
+      cy.tid('conflict').contains('Choose 1 more change in step 1 first.').should('exist');
+      // Choosing the file's side keeps its words in the result; nothing is saved by choosing.
+      cy.tid('conflict').contains('.mm-cside', 'The file on alex-laptop').contains('button', 'Keep this').click();
+      cy.tid('conflict').contains('button', 'Keeping this').should('have.attr', 'aria-pressed', 'true');
+      cy.tid('conflict').contains('button', 'Save the result').should('have.attr', 'aria-disabled', 'false');
+      cy.tid('conflict').contains('two, edited in the file').should('exist');
+      cy.request(`${SYNC}/conflicts`).its('body.conflicts').should('have.length', 1);
+      cy.tid('conflict').contains('button', 'Save the result').click();
+      cy.contains('Conflict resolved').should('exist');
+      cy.contains('a', 'Open the memory').should('exist');
       cy.contains('No conflicts').should('exist');
-      cy.request(`${brain}/memories/${id}`).its('body.memory.body').should('eq', 'one\nTWO and two, edited in the file\nthree');
+      cy.request(`${brain}/memories/${id}`).its('body.memory.body').should('eq', 'one\ntwo, edited in the file\nthree');
       cy.request(`${SYNC}/conflicts`).its('body.conflicts').should('have.length', 0);
     });
   });

@@ -164,11 +164,11 @@ function Body(props: Props & { view: MemoriesView; overview: MemoryOverview; inb
   };
   switch (view.view) {
     case "global":
-      return <MemoryListPage api={api} access={props.access} target={{ global: true }} admin={props.admin} rev={props.rev} accessRev={props.accessRev} now={props.now} />;
+      return <MemoryListPage api={api} access={props.access} sync={props.sync ?? syncApi} target={{ global: true }} admin={props.admin} rev={props.rev} accessRev={props.accessRev} now={props.now} />;
     case "project": {
       const p = projects.find((x) => x.id === view.id);
       return p ? (
-        <MemoryListPage key={p.id} api={api} requests={requests} review={props.review ?? reviewApi} access={props.access} target={{ global: false, project: p }} admin={props.admin} rev={props.rev} accessRev={props.accessRev} now={props.now} />
+        <MemoryListPage key={p.id} api={api} requests={requests} review={props.review ?? reviewApi} sync={props.sync ?? syncApi} access={props.access} target={{ global: false, project: p }} admin={props.admin} rev={props.rev} accessRev={props.accessRev} now={props.now} />
       ) : (
         <NotYours go={go({ view: "overview" })} />
       );

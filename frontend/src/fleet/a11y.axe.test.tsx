@@ -487,7 +487,7 @@ describe("axe on the console's pages (#636)", () => {
         setFolder: vi.fn(async () => ({ ok: true })),
         relink: vi.fn(async () => ({ ok: true, folderId: "f1" })),
         conflicts: vi.fn(async () => ({ ok: true, conflicts: [{ id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", memoryId: "m1", name: "Prefer tabs", machine: "ed-mbp", harness: "claude-code", folderId: "f1", createdAt: NOW - 3600_000 }] })),
-        conflict: vi.fn(async () => ({ ok: true, conflict: { id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", memoryId: "m1", machine: "ed-mbp", harness: "claude-code", folderId: "f1", createdAt: NOW }, base: rec("one\ntwo"), server: rec("one\nTWO"), local: rec("one\ntwo!"), draft: rec("one\n<<<<<<< file\ntwo!\n=======\nTWO\n>>>>>>> server"), clean: false, fields: ["body"] })),
+        conflict: vi.fn(async () => ({ ok: true, conflict: { id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", memoryId: "m1", machine: "ed-mbp", harness: "claude-code", folderId: "f1", createdAt: NOW }, base: rec("one\ntwo"), baseAt: NOW - 86_400_000, server: rec("one\nTWO"), local: rec("one\ntwo!"), draft: rec("one\n<<<<<<< file\ntwo!\n=======\nTWO\n>>>>>>> server"), clean: false, fields: ["body"], parts: { fields: [], tags: null, body: [{ kind: "same", lines: ["one"] }, { kind: "conflict", line: 1, base: ["two"], local: ["two!"], server: ["TWO"] }] } })),
         resolve: vi.fn(async () => ({ ok: true })),
         merges: vi.fn(async () => ({ ok: true, merges: [{ memoryId: "11111111-1111-1111-1111-111111111111", versionId: "v2", createdAt: NOW }] })),
         mergeSeen: vi.fn(async () => ({ ok: true, cleared: true })),
@@ -512,10 +512,15 @@ describe("axe on the console's pages (#636)", () => {
       expect(await violations(document.body, [])).toEqual([]);
     });
 
-    it("Conflicts with one open: both sides, the merge draft with its markers and the save that waits", async () => {
+    it("Conflicts with one open, in its three steps: nothing chosen with the save that waits, one chosen, and the whole result by hand", async () => {
       render(<main aria-label="My memories"><ConflictsPage api={syncOf()} rev={0} selected={null} /></main>);
       await screen.findByTestId("conflict");
-      expect(screen.getByRole("button", { name: "Save the result" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Save the result" })).toHaveAttribute("aria-disabled", "true");
+      expect(await violations(document.body, [])).toEqual([]);
+      fireEvent.click(screen.getAllByRole("button", { name: "Keep this" })[0]!);
+      fireEvent.click(screen.getByRole("button", { name: "Write it yourself" }));
+      expect(await violations(document.body, [])).toEqual([]);
+      fireEvent.click(screen.getByRole("button", { name: "Edit the whole result" }));
       expect(await violations(document.body, [])).toEqual([]);
     });
 
