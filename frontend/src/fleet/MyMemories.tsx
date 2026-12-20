@@ -76,7 +76,7 @@ export function MyMemoriesPage(props: Props) {
   else if (!brainOn) body = <Blank title="The brain is off">An Admin has turned the brain off for this server, so nothing is saved or shown here.</Blank>;
   else if (err && !overview) body = <div className="errbox" role="alert">Could not load your memories: {err}</div>;
   else if (!overview) body = <p className="hint">Loading…</p>;
-  else body = <Body {...props} view={view} overview={overview} inbox={inboxCount} admin={me.admin} meId={me.id} meName={me.name ?? ""} />;
+  else body = <Body {...props} view={view} overview={overview} inbox={inboxCount} admin={me.admin} meId={me.id} meName={me.name ?? ""} refresh={loadOverview} />;
 
   return (
     <main className="adminv" aria-label="My memories">
@@ -89,7 +89,18 @@ export function MyMemoriesPage(props: Props) {
         <div className="shell">
           <Nav view={view} overview={overview} waiting={waiting} review={reviewCount} inbox={inboxCount} />
           <div className="apage">
-            <div className="apage-in">{body}</div>
+            <div className="apage-in">
+              {overview.indexing === true && (
+                <div className="panel">
+                  <div className="warnbar" role="status" data-testid="reindexing">
+                    <span className="tx">
+                      <b>The brain is being re-indexed.</b> Search is back shortly. Every list still shows all its memories.
+                    </span>
+                  </div>
+                </div>
+              )}
+              {body}
+            </div>
           </div>
         </div>
       ) : (
@@ -155,7 +166,7 @@ function Nav({ view, overview, waiting, review, inbox }: { view: MemoriesView; o
   );
 }
 
-function Body(props: Props & { view: MemoriesView; overview: MemoryOverview; inbox: number; admin: boolean; meId: number | null; meName: string }) {
+function Body(props: Props & { view: MemoriesView; overview: MemoryOverview; inbox: number; admin: boolean; meId: number | null; meName: string; refresh: () => Promise<void> }) {
   const { view, overview, api } = props;
   const requests = props.requests ?? requestsApi;
   const projects: ProjectInfo[] = overview.projects.map((p) => ({ id: p.id, name: p.name, maintainer: p.maintainer }));
@@ -164,11 +175,11 @@ function Body(props: Props & { view: MemoriesView; overview: MemoryOverview; inb
   };
   switch (view.view) {
     case "global":
-      return <MemoryListPage api={api} access={props.access} sync={props.sync ?? syncApi} target={{ global: true }} admin={props.admin} rev={props.rev} accessRev={props.accessRev} now={props.now} />;
+      return <MemoryListPage api={api} access={props.access} sync={props.sync ?? syncApi} target={{ global: true }} admin={props.admin} rev={props.rev} accessRev={props.accessRev} now={props.now} indexing={overview.indexing === true} />;
     case "project": {
       const p = projects.find((x) => x.id === view.id);
       return p ? (
-        <MemoryListPage key={p.id} api={api} requests={requests} review={props.review ?? reviewApi} sync={props.sync ?? syncApi} access={props.access} target={{ global: false, project: p }} admin={props.admin} rev={props.rev} accessRev={props.accessRev} now={props.now} />
+        <MemoryListPage key={p.id} api={api} requests={requests} review={props.review ?? reviewApi} sync={props.sync ?? syncApi} access={props.access} offers={props.offers ?? offersApi} target={{ global: false, project: p }} admin={props.admin} rev={props.rev} accessRev={props.accessRev} now={props.now} indexing={overview.indexing === true} onRenamed={() => void props.refresh()} />
       ) : (
         <NotYours go={go({ view: "overview" })} />
       );

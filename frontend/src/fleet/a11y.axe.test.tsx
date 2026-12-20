@@ -30,8 +30,9 @@ import { MyReportersPage } from "./MyReporters";
 import { MemoryPane } from "./components/MemoryPane";
 import { FolderList } from "./BrainFolders";
 import { MemoryPage } from "./MemoryPage";
+import { MemoryListPage } from "./MemoryList";
 import { ConflictsPage, ImportPage, PausedPage } from "./SyncPages";
-import type { MemoriesApi, MemoryDetail, SyncApi, SyncFolder } from "./respondApi";
+import type { MemoriesApi, MemoryDetail, OffersApi, ReviewApi, SyncApi, SyncFolder } from "./respondApi";
 import { RequestReadsProvider } from "./requestReads";
 import { RespondProvider } from "./useRespond";
 import type { RespondApi, PeersApi, RequestReadRecord } from "./respondApi";
@@ -545,6 +546,22 @@ describe("axe on the console's pages (#636)", () => {
       await screen.findByTestId("merge-notice");
       expect(await violations(container, [])).toEqual([]);
     });
+  });
+
+  it("a project's memory list with its filters, quick filters, selection bar, tags in place and Actions menu open (#1674)", async () => {
+    const NOW = 1_800_000_000_000;
+    const syncOf = () => ({ conflicts: vi.fn(async () => ({ ok: true, conflicts: [] })), imports: vi.fn(async () => ({ ok: true, uploads: [] })), folders: vi.fn(async () => ({ ok: true, folders: [], projects: [] })) }) as unknown as SyncApi;
+    const offers = { inbox: vi.fn(async () => ({ ok: true, total: 0, page: 1, pageSize: 100, rows: [] })) } as unknown as OffersApi;
+    const review = { proposals: vi.fn(async () => ({ ok: true, total: 0, page: 1, pageSize: 100, counts: { open: 0, decided: 0 }, rows: [] })) } as unknown as ReviewApi;
+    const mk = (i: number, over: object = {}) => ({ id: `0000000${i}-0000-0000-0000-000000000000`, kind: "personal", projectId: 3, type: "feedback", state: "active", name: `Memory ${i}`, description: "About it", tags: ["style"], pinned: i === 0, updatedAt: NOW - i * 86_400_000, lastUsed: i % 2 ? null : NOW - 3_600_000, checkedAt: i === 1 ? NOW : null, weight: 3 - i / 10, writtenByName: "Ed", mine: i !== 2, version: "v1", ...over });
+    const rows = [mk(0), mk(1), mk(2, { state: "flagged", flaggers: 2 }), mk(3, { changeWaiting: true })];
+    const api = { listAll: vi.fn(async () => ({ ok: true, total: rows.length, truncated: false, rows })), search: vi.fn(), edit: vi.fn() } as unknown as MemoriesApi;
+    const { container } = render(<div className="adminv"><MemoryListPage api={api} access={{ record: vi.fn() }} sync={syncOf()} offers={offers} review={review} target={{ global: false, project: { id: 3, name: "podium", maintainer: false } }} admin={false} rev={0} accessRev={0} now={NOW} /></div>);
+    await screen.findByTestId("memory-list");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select Memory 0" }));
+    fireEvent.click(within(screen.getByText("Memory 0").closest("tr")!).getByText("Actions"));
+    fireEvent.click(within(screen.getByText("Memory 1").closest("tr")!).getByRole("button", { name: /add or remove tags/ }));
+    expect(await violations(container, [])).toEqual([]);
   });
 
   it("the Memory tab of the Activity window, with its searches, a long one and the pager (#1428)", async () => {

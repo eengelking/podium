@@ -22,7 +22,7 @@ const syncOf = (over: Partial<Record<keyof SyncApi, unknown>> = {}) => ({ confli
 
 describe("the state Conflict in a list", () => {
   const list = (rows: MemoryListRow[], sync: SyncApi) => {
-    const api = { list: vi.fn(async () => ({ ok: true, total: rows.length, page: 1, pageSize: 50, sort: "changed", rows })) } as unknown as MemoriesApi;
+    const api = { listAll: vi.fn(async () => ({ ok: true, total: rows.length, truncated: false, rows })) } as unknown as MemoriesApi;
     return render(<MemoryListPage api={api} access={{ record: vi.fn() }} sync={sync} target={{ global: true }} admin={false} rev={0} accessRev={0} now={NOW} />);
   };
 
@@ -34,6 +34,8 @@ describe("the state Conflict in a list", () => {
     expect(badge.closest("tr")).toHaveTextContent("Prefer tabs");
     const other = screen.getByText("Other").closest("tr")!;
     expect(within(other).getByText("Active")).toBeInTheDocument();
+    // The state is a shape and a word: the conflict one has its shape.
+    expect(badge.querySelector("svg")).not.toBeNull();
   });
 
   it("leaves a flagged or deleted state as it is, and marks nothing when the conflicts cannot be read", async () => {

@@ -299,4 +299,19 @@ describe('project requests', () => {
     open('#/');
     cy.openNotices().contains('.cnote', 'Dana (an Admin) is reading your memories', { timeout: 20000 }).should('exist');
   });
+
+  // Last, because it changes the project's name.
+  it('renames the project from its list: the dialog keeps the name rule, a wrong name stays open with its error, and the new name is the page\'s', () => {
+    as(w, 'Alex');
+    open(page());
+    cy.contains('button', 'Rename project').click();
+    cy.get('[role=dialog]').should('contain.text', 'Rename shop').and('contain.text', 'Letters, digits and hyphens, at most 60.');
+    cy.get('#rn-name').clear().type('not allowed!');
+    cy.contains('[role=dialog] button', 'Rename').click();
+    cy.get('[role=dialog] [role=alert]').should('exist');
+    cy.get('#rn-name').clear().type('shop-renamed');
+    cy.contains('[role=dialog] button', 'Rename').click();
+    cy.get('[role=dialog]').should('not.exist');
+    cy.get('h1').should('contain.text', 'shop-renamed');
+  });
 });

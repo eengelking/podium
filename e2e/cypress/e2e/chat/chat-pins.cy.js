@@ -66,7 +66,7 @@ describe('chat: pins in General', () => {
     cy.setFlags({ brain: true });
     cy.signIn('Ed');
     cy.openConsole('#/me/memories/global');
-    cy.tid('memory-source').should('have.text', 'Pinned in General');
+    // The list has no Source column (the board does not draw one); the memory's own page says where it came from.
     cy.contains('a.mm-open', FIRST).click();
     // Delete is off, with its reason in words beside it and read with it.
     cy.tid('memory-delete').should('have.attr', 'aria-disabled', 'true').and('have.attr', 'aria-describedby', 'mm-del-why').and('not.have.attr', 'title');

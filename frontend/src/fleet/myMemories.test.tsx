@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MyMemoriesPage } from "./MyMemories";
 import { hashOf, viewOf, agoOf, daysLeft } from "./memoriesView";
+import { resetNoticeBoard, useNotices } from "./components/noticeStore";
 import { RespondError, type MemoriesApi, type MemoryDetail, type MemoryListRow, type MemoryOverview, type ProjectRecordLine } from "./respondApi";
 import type { RespondMe } from "./types";
 
@@ -34,6 +35,10 @@ function fakeApi(over: Partial<Record<keyof MemoriesApi, unknown>> = {}): Memori
   return {
     overview: ok(OVERVIEW),
     list: vi.fn(async () => ({ ok: true, total: 2, page: 1, pageSize: 50, sort: "changed", rows: [row({ pinned: true }), row({ id: "33333333-3333-3333-3333-333333333333", kind: "project", name: "Shared deploy", state: "flagged", lastUsed: NOW - DAY })] })),
+    listAll: vi.fn(async () => ({ ok: true, total: 2, truncated: false, rows: [row({ pinned: true, mine: true, version: "v1" }), row({ id: "33333333-3333-3333-3333-333333333333", kind: "project", name: "Shared deploy", state: "flagged", lastUsed: NOW - DAY, mine: false })] })),
+    copy: ok({ ok: true, id: "x", projectId: 3 }),
+    flag: ok({ ok: true, state: "flagged" }),
+    renameProject: ok({ ok: true, id: 3, name: "podium-shop" }),
     search: vi.fn(async () => ({ ok: true, more: false, cursor: null, rows: [row({ name: "Found one" }), row({ id: "44444444-4444-4444-4444-444444444444", projectId: 5, name: "Other project" })] })),
     trash: vi.fn(async () => ({ ok: true, total: 1, page: 1, pageSize: 50, sort: "trashed", rows: [row({ state: "trashed", trashedAt: NOW - DAY, trashedByName: "Ed", endsAt: NOW + 29 * DAY })] })),
     get: ok(detail()),
@@ -54,8 +59,9 @@ function fakeApi(over: Partial<Record<keyof MemoriesApi, unknown>> = {}): Memori
 
 const access = () => ({ record: vi.fn(async (..._a: unknown[]) => ({ ok: true as const, serverTime: NOW, project: "podium", total: 0, page: 1, pageSize: 25, rows: [] as ProjectRecordLine[], asks: { total: 0, page: 1, pageSize: 25, rows: [] } })) });
 
-function show(hash: string, api: MemoriesApi = fakeApi(), me: RespondMe | null = ME, extra: { rev?: number; accessApi?: ReturnType<typeof access>; brainOn?: boolean } = {}) {
+function show(hash: string, api: MemoriesApi = fakeApi(), me: RespondMe | null = ME, extra: { rev?: number; accessApi?: ReturnType<typeof access>; brainOn?: boolean; overview?: MemoryOverview } = {}) {
   window.location.hash = hash;
+  if (extra.overview) (api as unknown as { overview: unknown }).overview = vi.fn(async () => extra.overview);
   const accessApi = extra.accessApi ?? access();
   const ui = (rev: number) => <MyMemoriesPage me={me} brainOn={extra.brainOn ?? true} api={api} access={accessApi} rev={rev} accessRev={0} now={NOW} />;
   const r = render(ui(extra.rev ?? 0));
@@ -65,7 +71,10 @@ function show(hash: string, api: MemoriesApi = fakeApi(), me: RespondMe | null =
 beforeEach(() => {
   window.location.hash = "";
 });
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  resetNoticeBoard();
+});
 
 describe("the address of each view", () => {
   it("round-trips every view and reads anything else as the overview", () => {
@@ -154,75 +163,493 @@ describe("the overview", () => {
   });
 });
 
+/** The lower-right notices a change raises, drawn where a test can read them. */
+function NoticeProbe() {
+  const notices = useNotices();
+  return (
+    <div data-testid="notices">
+      {notices.map((n) => (
+        <div key={n.key}>
+          {n.body}
+          {n.actions}
+        </div>
+      ))}
+    </div>
+  );
+}
+const ID1 = "11111111-1111-1111-1111-111111111111";
+const ID2 = "33333333-3333-3333-3333-333333333333";
+const ID3 = "66666666-6666-6666-6666-666666666666";
+/** The rows a project's list is given: yours (pinned, checked), a project memory of someone else's that is flagged, and a project memory of yours with a change waiting. */
+const listRows = (): MemoryListRow[] => [
+  row({ pinned: true, mine: true, version: "v1", weight: 4.2, checkedAt: NOW - DAY, lastUsed: NOW - 3 * DAY, tags: ["style", "api"] }),
+  row({ id: ID2, kind: "project", name: "Shared deploy", state: "flagged", flaggers: 2, mine: false, version: "v9", weight: 1.5, lastUsed: null, updatedAt: NOW - 20 * DAY, votedDown: true, tags: [] }),
+  row({ id: ID3, kind: "project", name: "Release notes", mine: true, changeWaiting: true, version: "v3", weight: 3, lastUsed: NOW - DAY, tags: ["docs"] }),
+];
+const withList = (rows: MemoryListRow[] = listRows(), over: Partial<Record<keyof MemoriesApi, unknown>> = {}) => fakeApi({ listAll: vi.fn(async () => ({ ok: true, total: rows.length, truncated: false, rows })), ...over });
+const bigList = (n: number): MemoryListRow[] => Array.from({ length: n }, (_, i) => row({ id: `00000000-0000-0000-0000-${String(i).padStart(12, "0")}`, name: `Memory ${String(i).padStart(3, "0")}`, weight: n - i, mine: true, version: "v1", tags: [] }));
+const table = async () => within(await screen.findByTestId("memory-list"));
+const names = async () => (await table()).getAllByRole("link").map((a) => a.textContent);
+const rowOf = async (name: string) => (await screen.findByRole("link", { name })).closest("tr")!;
+const menuOf = async (name: string) => {
+  const tr = await rowOf(name);
+  fireEvent.click(within(tr).getByText("Actions"));
+  return within(tr);
+};
+
 describe("a project's list", () => {
-  it("asks for the filters and the sort in the query, shows a pin, who wrote a project memory and its state as a word, and pages", async () => {
-    const { api } = show("#/me/memories/project/3");
-    const table = await screen.findByTestId("memory-list");
-    expect(api.list).toHaveBeenCalledWith(expect.objectContaining({ project: 3, sort: "changed", page: 1, pageSize: 50 }));
-    expect(within(table).getByText("Pinned:")).toBeInTheDocument();
-    expect(within(table).getByText("by worker")).toBeInTheDocument();
-    expect(within(table).getByText("Flagged")).toBeInTheDocument();
-    expect(within(table).getByRole("link", { name: "Prefer tabs" })).toHaveAttribute("href", "#/me/memories/memory/11111111-1111-1111-1111-111111111111");
-    fireEvent.change(screen.getByLabelText("Type"), { target: { value: "user" } });
+  it("reads the whole list once, shows a pin, who wrote another person's memory, a state in a word and Never and Nov 25 as the board words them, with no pager for a few rows", async () => {
+    const { api } = show("#/me/memories/project/3", withList());
+    const t = await table();
+    expect(api.listAll).toHaveBeenCalledWith({ project: 3 });
+    expect(t.getByText("Pinned:")).toBeInTheDocument();
+    expect(t.getAllByText(/^by /).map((e) => e.textContent)).toEqual(["by worker"]);
+    expect(t.getByText("2 Flagged").closest(".badge")).toHaveStyle({ whiteSpace: "" });
+    expect(t.getByText("Checked")).toBeInTheDocument();
+    expect(t.getByText("Change waiting")).toBeInTheDocument();
+    expect(t.getByRole("link", { name: "Prefer tabs" })).toHaveAttribute("href", `#/me/memories/memory/${ID1}`);
+    expect(t.getByText("Never")).toBeInTheDocument();
+    expect(t.getByText("3 days ago")).toBeInTheDocument();
+    expect(t.getAllByText("Jan 13")).toHaveLength(2);
+    expect(t.getByText("Dec 26")).toBeInTheDocument();
+    // Active is plain: no dot, and the board's three scope words with their shapes.
+    expect(t.getAllByText("Project memory")).toHaveLength(2);
+    expect(t.getByText("Personal").closest(".badge")!.querySelector("svg")).not.toBeNull();
+    expect(screen.queryByLabelText("Rows per page")).toBeNull();
+    expect(screen.queryByRole("columnheader", { name: "Source" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Rename project" })).toBeInTheDocument();
+  });
+  it("sorts by Weight, heaviest first (pinned leads), and a header sorts its column and turns it round", async () => {
+    show("#/me/memories/project/3", withList());
+    expect(await names()).toEqual(["Prefer tabs", "Release notes", "Shared deploy"]);
+    const head = screen.getByRole("columnheader", { name: /Weight/ });
+    expect(head).toHaveAttribute("aria-sort", "descending");
+    fireEvent.click(within(screen.getByRole("columnheader", { name: /^Memory/ })).getByRole("button"));
+    expect(await names()).toEqual(["Prefer tabs", "Release notes", "Shared deploy"]);
+    expect(screen.getByRole("columnheader", { name: /^Memory/ })).toHaveAttribute("aria-sort", "ascending");
+    fireEvent.click(within(screen.getByRole("columnheader", { name: /^Memory/ })).getByRole("button"));
+    expect(await names()).toEqual(["Shared deploy", "Release notes", "Prefer tabs"]);
+    fireEvent.click(within(screen.getByRole("columnheader", { name: /Last used/ })).getByRole("button"));
+    expect(await names()).toEqual(["Release notes", "Prefer tabs", "Shared deploy"]);
+    // The narrow layout's own Sort by select does the same.
+    fireEvent.change(screen.getByLabelText("Sort by"), { target: { value: "changed" } });
+    expect(screen.getByRole("columnheader", { name: /Changed/ })).toHaveAttribute("aria-sort", "descending");
+  });
+  it("filters by State, Type, Scope and Written by, counts the quick filters, says what matched, and clears", async () => {
+    show("#/me/memories/project/3", withList());
+    await table();
+    expect(screen.getByRole("button", { name: /Not checked in 90 days\s*2/ })).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByRole("button", { name: /Voted down\s*1/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Never used\s*1/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Changed since your last visit/ })).toBeNull();
+    expect(screen.getByText(/Search looks in the title, description, text and tags/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("State"), { target: { value: "Flagged" } });
+    expect(await names()).toEqual(["Shared deploy"]);
+    expect(screen.getByText(/1 of 3 memories match\./)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Clear search and filters" }));
+    expect(await names()).toHaveLength(3);
+    fireEvent.change(screen.getByLabelText("Written by"), { target: { value: "others" } });
+    expect(await names()).toEqual(["Shared deploy"]);
+    fireEvent.change(screen.getByLabelText("Written by"), { target: { value: "mine" } });
     fireEvent.change(screen.getByLabelText("Scope"), { target: { value: "project" } });
-    fireEvent.change(screen.getByLabelText("Sort by"), { target: { value: "weight" } });
-    await waitFor(() => expect(api.list).toHaveBeenLastCalledWith(expect.objectContaining({ project: 3, type: "user", kind: "project", sort: "weight" })), { timeout: 3000 });
+    expect(await names()).toEqual(["Release notes"]);
+    fireEvent.change(screen.getByLabelText("Scope"), { target: { value: "" } });
+    fireEvent.change(screen.getByLabelText("Written by"), { target: { value: "" } });
+    fireEvent.change(screen.getByLabelText("Type"), { target: { value: "user" } });
+    expect(await screen.findByText("No memory matches")).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole("button", { name: "Clear search and filters" })[1]!);
+    fireEvent.click(screen.getByRole("button", { name: /Voted down/ }));
+    expect(screen.getByRole("button", { name: /Voted down/ })).toHaveAttribute("aria-pressed", "true");
+    expect(await names()).toEqual(["Shared deploy"]);
+    expect(screen.getByText(/1 of 3 memories match, voted down\./)).toBeInTheDocument();
   });
-  it("says in a Source column where a memory made from a pin came from, by place and never by message (#1515)", async () => {
-    const pinned = (id: string, removedAt: number | null, heldByPin: boolean) => row({ id, source: { messageId: `m-${id}`, thread: "public:general", at: NOW - DAY, removedAt }, heldByPin, shared: false, sourceWhere: "General" });
-    const list = vi.fn(async () => ({ ok: true, total: 4, page: 1, pageSize: 50, sort: "changed", rows: [pinned("a1", null, true), pinned("a2", null, false), pinned("a3", NOW, false), row({ id: "a4" }), row({ id: "a5", source: { removedAt: null }, heldByPin: true })] }));
-    show("#/me/memories/project/3", fakeApi({ list }));
-    const table = await screen.findByTestId("memory-list");
-    expect(within(table).getByRole("columnheader", { name: "Source" })).toBeInTheDocument();
-    // The last: a reader who does not read the conversation is told only that it came from a pin (#1647).
-    expect(within(table).getAllByTestId("memory-source").map((c) => c.textContent)).toEqual(["Pinned in General", "Was pinned in General", "Chat removed", "Saved directly", "Pinned in a conversation you do not read"]);
-    // Chat removed is the board's badge: an info shape, the words and the off colour.
-    expect(within(table).getByTestId("memory-chat-removed")).toHaveClass("badge", "off");
-    expect(within(table).getByTestId("memory-chat-removed").querySelector("svg")).not.toBeNull();
+  it("is Global without the Scope and Written by filters, Rename project and the Scope word Project memory", async () => {
+    show("#/me/memories/global", withList([row({ projectId: null, mine: true, version: "v1" })]));
+    const t = await table();
+    expect(screen.queryByLabelText("Scope")).toBeNull();
+    expect(screen.queryByLabelText("Written by")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Rename project" })).toBeNull();
+    expect(t.getByText("Global")).toBeInTheDocument();
+    expect(screen.getByLabelText("State")).toBeInTheDocument();
   });
-  it("filters by a tag a row's chip names, and clears the filters", async () => {
-    const { api } = show("#/me/memories/project/3");
-    fireEvent.click((await screen.findAllByRole("button", { name: "style" }))[0]!);
-    await waitFor(() => expect(api.list).toHaveBeenLastCalledWith(expect.objectContaining({ tag: "style" })), { timeout: 3000 });
-    fireEvent.click(await screen.findByRole("button", { name: "Clear search and filters" }));
-    await waitFor(() => expect(api.list).toHaveBeenLastCalledWith(expect.not.objectContaining({ tag: "style" })), { timeout: 3000 });
+  it("shows the pager only above 25 rows, with rows per page 25, 50 and 100", async () => {
+    show("#/me/memories/project/3", withList(bigList(26)));
+    expect(await screen.findByText("Showing 1 to 26 of 26")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Rows per page"), { target: { value: "25" } });
+    expect(await screen.findByText("Showing 1 to 25 of 26")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(await screen.findByText("Showing 26 to 26 of 26")).toBeInTheDocument();
+    cleanup();
+    show("#/me/memories/project/3", withList(bigList(25)));
+    await table();
+    expect(screen.queryByLabelText("Rows per page")).toBeNull();
   });
-  it("searches through the POST route, keeps the rows of this project, and the words are in no address", async () => {
-    const { api } = show("#/me/memories/project/3");
-    await screen.findByTestId("memory-list");
-    fireEvent.change(screen.getByLabelText("Search"), { target: { value: "tabs" } });
-    await screen.findByText("Found one", {}, { timeout: 3000 });
-    expect(api.search).toHaveBeenCalledWith(expect.objectContaining({ query: "tabs", limit: 25 }));
-    expect(screen.queryByText("Other project")).toBeNull();
-    expect(window.location.hash).not.toContain("tabs");
+  it("searches through the POST route for this project, marks the words, shows the line of the text, mixes in #tags, and the words are in no address", async () => {
+    const search = vi.fn(async () => ({ ok: true as const, more: false, cursor: null, rows: [{ ...row({ id: ID1 }), snippet: "…the idempotency key is sent…" }, row({ id: "44444444-4444-4444-4444-444444444444", projectId: 5, name: "Other project" })] }));
+    const { api } = show("#/me/memories/project/3", withList(listRows(), { search }));
+    await table();
+    fireEvent.change(screen.getByLabelText("Search"), { target: { value: "#api idempotency" } });
+    await screen.findByText(/In the text:/);
+    expect(api.search).toHaveBeenCalledWith({ query: "idempotency", limit: 50, project: 3, tags: ["api"] });
+    expect(await names()).toEqual(["Prefer tabs"]);
+    expect(document.querySelector(".mm-snip mark.mm-hit")).toHaveTextContent("idempotency");
+    expect(screen.getByText(/1 of 3 memories match, tagged/)).toHaveTextContent("tagged api and with “idempotency”.");
+    expect(window.location.hash).not.toContain("idempotency");
+    // The tag that matched is the whole chip in the search tone.
+    expect(screen.getAllByRole("button", { name: /Show memories tagged api, matches your search/ })[0]).toHaveClass("mm-on");
+    cleanup();
+    show("#/me/memories/project/3", withList());
+    await table();
+    fireEvent.change(screen.getByLabelText("Search"), { target: { value: "#docs" } });
+    expect(await names()).toEqual(["Release notes"]);
   });
-  it("follows a search's cursor for more, and pages the list", async () => {
-    const search = vi.fn(async (b: { cursor?: string }) => (b.cursor ? { ok: true as const, more: false, cursor: null, rows: [row({ id: "55555555-5555-5555-5555-555555555555", name: "Second page" })] } : { ok: true as const, more: true, cursor: "c1", rows: [row({ name: "First page" })] }));
-    const api = fakeApi({ search });
-    show("#/me/memories/project/3", api);
-    await screen.findByTestId("memory-list");
+  it("follows a search's cursor for more", async () => {
+    const search = vi.fn(async (b: { cursor?: string }) => (b.cursor ? { ok: true as const, more: false, cursor: null, rows: [row({ id: ID3 })] } : { ok: true as const, more: true, cursor: "c1", rows: [row({ id: ID1 })] }));
+    show("#/me/memories/project/3", withList(listRows(), { search }));
+    await table();
     fireEvent.change(screen.getByLabelText("Search"), { target: { value: "page" } });
     fireEvent.click(await screen.findByRole("button", { name: "Show more" }, { timeout: 3000 }));
-    expect(await screen.findByText("Second page")).toBeInTheDocument();
-    expect(screen.getByText("First page")).toBeInTheDocument();
+    await waitFor(async () => expect(await names()).toEqual(["Prefer tabs", "Release notes"]));
     expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
-    fireEvent.change(screen.getByLabelText("Search"), { target: { value: "" } });
-    fireEvent.change(await screen.findByLabelText("Rows per page"), { target: { value: "25" } });
-    await waitFor(() => expect(api.list).toHaveBeenLastCalledWith(expect.objectContaining({ pageSize: 25, page: 1 })), { timeout: 3000 });
   });
-
+  it("turns the search off while the brain is re-indexed, and says when it is back, or when the search is refused for it", async () => {
+    show("#/me/memories/project/3", withList(), ME, { overview: { ...OVERVIEW, indexing: true } });
+    await table();
+    expect(screen.getByTestId("reindexing")).toHaveTextContent("The brain is being re-indexed.");
+    expect(screen.getByLabelText("Search")).toBeDisabled();
+    expect(screen.getByText("Search is back when the index is rebuilt.")).toBeInTheDocument();
+    cleanup();
+    const search = vi.fn(async () => Promise.reject(new RespondError(503, { error: "indexing", code: "indexing" })));
+    show("#/me/memories/project/3", withList(listRows(), { search }));
+    await table();
+    fireEvent.change(screen.getByLabelText("Search"), { target: { value: "tabs" } });
+    expect(await screen.findByText("Search is back when the index is rebuilt.")).toBeInTheDocument();
+    expect(await names()).toHaveLength(3);
+  });
   it("says there is nothing, and what a Global memory is", async () => {
-    show("#/me/memories/global", fakeApi({ list: vi.fn(async () => ({ ok: true, total: 0, page: 1, pageSize: 50, sort: "changed", rows: [] })) }));
+    show("#/me/memories/global", withList([]));
     expect(await screen.findByText("No memories yet")).toBeInTheDocument();
     expect(screen.getByText(/A Global memory is a preference about you/)).toBeInTheDocument();
+    cleanup();
+    show("#/me/memories/project/3", withList([]));
+    expect(await screen.findByText(/Your agents save memories here once the brain is on/)).toBeInTheDocument();
   });
   it("is refused with the server's own words", async () => {
-    show("#/me/memories/project/3", fakeApi({ list: vi.fn(async () => Promise.reject(new RespondError(403, { error: "you are not a member of this project", code: "not-a-member" }))) }));
+    show("#/me/memories/project/3", withList([], { listAll: vi.fn(async () => Promise.reject(new RespondError(403, { error: "you are not a member of this project", code: "not-a-member" }))) }));
     expect(await screen.findByRole("alert")).toHaveTextContent("not a member");
   });
   it("is not drawn for a project that is not the person's", async () => {
     show("#/me/memories/project/99");
     expect(await screen.findByText("Not one of your projects")).toBeInTheDocument();
+  });
+  it("picks a tag in a search to pick with the number of memories each has, and writes it into the search", async () => {
+    show("#/me/memories/project/3", withList());
+    await table();
+    const box = screen.getByRole("combobox", { name: "Tag" });
+    fireEvent.click(box);
+    const list = screen.getByRole("listbox", { name: "tags" });
+    expect(within(list).getAllByRole("option").map((o) => o.textContent)).toEqual(["All tagsNo tag filter", "api1 memory", "docs1 memory", "style1 memory"]);
+    expect(list).toHaveTextContent("Showing 3 of 3");
+    fireEvent.change(box, { target: { value: "zzz" } });
+    expect(list).toHaveTextContent("No tag matches “zzz”.");
+    fireEvent.change(box, { target: { value: "do" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(screen.getByLabelText("Search")).toHaveValue("#docs");
+    expect(box).toHaveValue("docs");
+    expect(await names()).toEqual(["Release notes"]);
+    // Open on the one picked, so two Ups reach All tags.
+    fireEvent.click(box);
+    fireEvent.keyDown(box, { key: "ArrowUp" });
+    fireEvent.keyDown(box, { key: "ArrowUp" });
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(screen.getByLabelText("Search")).toHaveValue("");
+    fireEvent.click(box);
+    fireEvent.keyDown(box, { key: "Escape" });
+    expect(box).toHaveAttribute("aria-expanded", "false");
+  });
+  it("marks an Admin's read on the project memories' rows", async () => {
+    show("#/me/memories/project/3", withList([row({ id: ID2, kind: "project", mine: false, name: "Shared deploy", adminReading: true })]));
+    expect((await table()).getByTestId("admin-reading")).toHaveTextContent("An Admin is reading it");
+  });
+});
+
+describe("the strip of what needs the person in a project", () => {
+  const sync = (over: Partial<Record<string, unknown>> = {}) => ({
+    conflicts: vi.fn(async () => ({ ok: true, conflicts: [{ id: "c1", memoryId: ID1, name: "x", machine: "m", harness: "h", folderId: "f1", createdAt: NOW }] })),
+    imports: vi.fn(async () => ({ ok: true, uploads: [{ id: "u1", kind: "import", reporterKey: "k", folderId: "f1", machine: "m", memoryMode: false, harness: "h", createdAt: NOW, endsAt: NOW, items: [] }, { id: "u2", kind: "pause", reporterKey: "k", folderId: "f1", machine: "m", memoryMode: false, harness: "h", createdAt: NOW, endsAt: NOW, items: [] }, { id: "u3", kind: "pause", reporterKey: "k", folderId: "other", machine: "m", memoryMode: false, harness: "h", createdAt: NOW, endsAt: NOW, items: [] }] })),
+    folders: vi.fn(async () => ({ ok: true, folders: [{ reporterKey: "k", folderId: "f1", projectId: 3 }, { reporterKey: "k", folderId: "other", projectId: 5 }], projects: [] })),
+    merges: vi.fn(async () => ({ merges: [] })),
+    ...over,
+  });
+  it("has one button for each kind that waits, with its count, and leads to the page that handles it", async () => {
+    const offers = { inbox: vi.fn(async () => ({ ok: true, total: 2, page: 1, pageSize: 100, rows: [{ projectId: 3 }, { projectId: 3 }, { projectId: 5 }] })) };
+    const review = { proposals: vi.fn(async () => ({ ok: true, total: 1, page: 1, pageSize: 100, counts: { open: 1, decided: 0 }, rows: [{ projectId: 3 }] })) };
+    const requests = { project: vi.fn(async () => ({ ok: true, project: { id: 3, name: "podium" }, you: { member: true, maintainer: true, actsAsMaintainer: true, admin: false, canAsk: false, canSendRequests: true, canDecide: true }, maintainers: { count: 1, names: ["Ed"] }, noMaintainer: false, requests: { pending: 4 }, held: 0, ask: { state: "none" }, limits: { flagsToHide: 3 } })) };
+    window.location.hash = "#/me/memories/project/3";
+    render(<MyMemoriesPage me={ME} brainOn api={withList()} access={access()} sync={sync() as never} offers={offers as never} review={review as never} requests={requests as never} rev={0} accessRev={0} now={NOW} />);
+    const strip = await screen.findByRole("region", { name: "Needs you in podium" });
+    await waitFor(() => expect(within(strip).getAllByRole("link")).toHaveLength(6), { timeout: 4000 });
+    expect(within(strip).getAllByRole("link").map((a) => a.textContent)).toEqual(["4 requests to decide", "2 offers in your Inbox", "1 conflict to resolve", "An import to check", "1 paused sync", "1 review proposal"]);
+    expect(within(strip).getByRole("link", { name: "4 requests to decide" })).toHaveAttribute("href", "#/me/memories/project/3/requests");
+    expect(within(strip).getByRole("link", { name: "1 conflict to resolve" })).toHaveAttribute("href", "#/me/memories/conflicts");
+    expect(within(strip).getByRole("link", { name: "1 paused sync" })).toHaveAttribute("href", "#/me/memories/paused");
+  });
+  it("is not there when nothing waits", async () => {
+    const quiet = sync({ conflicts: vi.fn(async () => ({ ok: true, conflicts: [] })), imports: vi.fn(async () => ({ ok: true, uploads: [] })) });
+    const offers = { inbox: vi.fn(async () => ({ ok: true, total: 0, page: 1, pageSize: 100, rows: [] })) };
+    const review = { proposals: vi.fn(async () => ({ ok: true, total: 0, page: 1, pageSize: 100, counts: { open: 0, decided: 0 }, rows: [] })) };
+    window.location.hash = "#/me/memories/project/3";
+    render(<MyMemoriesPage me={ME} brainOn api={withList()} access={access()} sync={quiet as never} offers={offers as never} review={review as never} rev={0} accessRev={0} now={NOW} />);
+    await table();
+    await waitFor(() => expect(review.proposals).toHaveBeenCalled());
+    expect(screen.queryByRole("region", { name: /Needs you in/ })).toBeNull();
+  });
+});
+
+describe("the row's Actions", () => {
+  it("for a memory of yours: Open, Edit, Pin, Mark as checked, Share…, Vote up, Vote down… and a critical Delete…; Global has no Share…", async () => {
+    show("#/me/memories/project/3", withList());
+    const m = await menuOf("Prefer tabs");
+    expect(m.getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Open", "Edit", "Unpin", "Mark as checked", "Share…", "Vote up", "Vote down…", "Delete…"]);
+    expect(m.getByRole("menuitem", { name: "Delete…" })).toHaveClass("dng");
+    cleanup();
+    show("#/me/memories/global", withList([row({ projectId: null, mine: true, version: "v1" })]));
+    expect((await menuOf("Prefer tabs")).getAllByRole("menuitem").map((i) => i.textContent)).not.toContain("Share…");
+  });
+  it("for another person's memory: Open, Copy to my memories, Vote up, Vote down… and Flag…", async () => {
+    show("#/me/memories/project/3", withList());
+    expect((await menuOf("Shared deploy")).getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Open", "Copy to my memories", "Vote up", "Vote down…", "Flag…"]);
+  });
+  it("pins, marks checked, votes up and copies, and says so in a notice; Open and Edit go to the memory; a right click opens the menu", async () => {
+    const { api } = show("#/me/memories/project/3", withList());
+    fireEvent.click((await menuOf("Prefer tabs")).getByRole("menuitem", { name: "Unpin" }));
+    await waitFor(() => expect(api.pin).toHaveBeenCalledWith(ID1, false));
+    fireEvent.click((await menuOf("Prefer tabs")).getByRole("menuitem", { name: "Mark as checked" }));
+    await waitFor(() => expect(api.checked).toHaveBeenCalledWith(ID1));
+    fireEvent.click((await menuOf("Prefer tabs")).getByRole("menuitem", { name: "Vote up" }));
+    await waitFor(() => expect(api.vote).toHaveBeenCalledWith(ID1, "up"));
+    fireEvent.click((await menuOf("Shared deploy")).getByRole("menuitem", { name: "Copy to my memories" }));
+    await waitFor(() => expect(api.copy).toHaveBeenCalledWith(ID2));
+    fireEvent.click((await menuOf("Prefer tabs")).getByRole("menuitem", { name: "Edit" }));
+    expect(window.location.hash).toBe(`#/me/memories/memory/${ID1}`);
+    window.location.hash = "#/me/memories/project/3";
+    const tr = await rowOf("Release notes");
+    fireEvent.contextMenu(tr);
+    expect(tr.querySelector("details")).toHaveProperty("open", true);
+  });
+  it("tells what a failed action was refused for", async () => {
+    show("#/me/memories/project/3", withList(listRows(), { pin: vi.fn(async () => Promise.reject(new RespondError(403, { error: "This is a project memory", code: "not-a-maintainer" }))) }));
+    fireEvent.click((await menuOf("Prefer tabs")).getByRole("menuitem", { name: "Unpin" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("This is a project memory");
+  });
+  it("votes down with a reason, flags with the app's dialog, and deletes after asking, with an Undo", async () => {
+    const { api } = show("#/me/memories/project/3", withList());
+    render(<NoticeProbe />);
+    fireEvent.click((await menuOf("Prefer tabs")).getByRole("menuitem", { name: "Vote down…" }));
+    const vd = await screen.findByRole("dialog", { name: /Vote down/ });
+    fireEvent.click(within(vd).getByRole("radio", { name: /Unsafe/ }));
+    fireEvent.click(within(vd).getByRole("button", { name: "Vote down" }));
+    await waitFor(() => expect(api.vote).toHaveBeenCalledWith(ID1, "unsafe"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    fireEvent.click((await menuOf("Shared deploy")).getByRole("menuitem", { name: "Flag…" }));
+    const fl = await screen.findByRole("dialog");
+    fireEvent.click(within(fl).getByRole("button", { name: "Flag" }));
+    await waitFor(() => expect(api.flag).toHaveBeenCalledWith(ID2, "wrong"));
+    fireEvent.click((await menuOf("Prefer tabs")).getByRole("menuitem", { name: "Delete…" }));
+    const del = await screen.findByRole("alertdialog", { name: "Delete Prefer tabs?" });
+    expect(del).toHaveTextContent("Your agents stop getting it now.");
+    fireEvent.click(within(del).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(api.remove).toHaveBeenCalledWith(ID1, "v1"));
+    expect(await within(screen.getByTestId("notices")).findByText(/in Recently deleted until/)).toBeInTheDocument();
+    const undo = await screen.findByRole("button", { name: "Undo: restore them" });
+    fireEvent.click(undo);
+    await waitFor(() => expect(api.restore).toHaveBeenCalledWith(ID1));
+  });
+  it("shares a memory with the project, or offers it to one member, and refuses to say Done when nothing went", async () => {
+    const requests = { send: vi.fn(async () => ({ ok: true })), project: vi.fn(async () => Promise.reject(new Error("x"))) };
+    const offers = { members: vi.fn(async () => ({ ok: true, project: { id: 3, name: "podium" }, members: [{ id: 7, name: "Priya" }, { id: 8, name: "Sam" }] })), offer: vi.fn(async () => ({ ok: true })), inbox: vi.fn(async () => ({ ok: true, total: 0, page: 1, pageSize: 100, rows: [] })) };
+    window.location.hash = "#/me/memories/project/3";
+    render(<MyMemoriesPage me={ME} brainOn api={withList()} access={access()} requests={requests as never} offers={offers as never} rev={0} accessRev={0} now={NOW} />);
+    fireEvent.click((await menuOf("Prefer tabs")).getByRole("menuitem", { name: "Share…" }));
+    let dlg = await screen.findByRole("dialog", { name: "Share Prefer tabs" });
+    expect(dlg).toHaveTextContent("Making it a project memory cannot be undone.");
+    fireEvent.click(within(dlg).getByRole("button", { name: "Make it a project memory" }));
+    await waitFor(() => expect(requests.send).toHaveBeenCalledWith(3, { action: "add", sourceMemory: ID1, version: "v1" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    fireEvent.click((await menuOf("Prefer tabs")).getByRole("menuitem", { name: "Share…" }));
+    dlg = await screen.findByRole("dialog", { name: "Share Prefer tabs" });
+    fireEvent.click(within(dlg).getByRole("radio", { name: /One member/ }));
+    const who = await within(dlg).findByRole("combobox", { name: "Member of podium" });
+    await waitFor(() => expect(who).toHaveValue("Priya"));
+    fireEvent.click(who);
+    fireEvent.click(within(dlg).getByRole("option", { name: "Sam" }));
+    fireEvent.click(within(dlg).getByRole("button", { name: "Share 1 with Sam" }));
+    await waitFor(() => expect(offers.offer).toHaveBeenCalledWith(ID1, 8, "v1"));
+  });
+});
+
+describe("the selected rows", () => {
+  const pick = async (...ns: string[]) => {
+    for (const n of ns) fireEvent.click(within(await rowOf(n)).getByRole("checkbox", { name: `Select ${n}` }));
+  };
+  it("selects rows and all on the page, says how many and how many are other people's, and clears the selection", async () => {
+    show("#/me/memories/project/3", withList());
+    await table();
+    expect(screen.queryByRole("region", { name: "Selected memories" })).toBeNull();
+    await pick("Prefer tabs", "Shared deploy");
+    const bar = screen.getByRole("region", { name: "Selected memories" });
+    expect(bar).toHaveTextContent("2 selected, 1 of them other people's");
+    expect(within(bar).getAllByRole("button").map((b) => b.textContent)).toEqual(["Add tags…", "Remove tags…", "Share…", "Delete…", "Clear selection"]);
+    expect(within(bar).getByRole("button", { name: "Add tags…" })).toHaveAccessibleDescription("Adds tags to the ones that are yours. Each gets a new version.");
+    fireEvent.click(within(bar).getByRole("button", { name: "Clear selection" }));
+    expect(screen.queryByRole("region", { name: "Selected memories" })).toBeNull();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select all 3 on this page" }));
+    expect(screen.getByRole("region", { name: "Selected memories" })).toHaveTextContent("3 selected");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select all 3 on this page" }));
+    expect(screen.queryByRole("region", { name: "Selected memories" })).toBeNull();
+  });
+  it("adds tags to the ones that are yours, skipping the others and the project memories, with a new version each", async () => {
+    const { api } = show("#/me/memories/project/3", withList());
+    await table();
+    await pick("Prefer tabs", "Shared deploy", "Release notes");
+    fireEvent.click(screen.getByRole("button", { name: "Add tags…" }));
+    const dlg = await screen.findByRole("dialog", { name: /Add tags/ });
+    expect(dlg).toHaveTextContent("To 1 memory of yours");
+    expect(dlg).toHaveTextContent("Skipped, 1 memory: other people's. Only an owner changes a memory's tags.");
+    expect(dlg).toHaveTextContent("Skipped, 1 memory: project memories.");
+    const add = within(dlg).getByRole("button", { name: "Add to 1" });
+    const input = within(dlg).getByRole("combobox", { name: "Tags for the selected memories" });
+    fireEvent.click(add);
+    expect(dlg).toHaveTextContent("Type a tag first.");
+    fireEvent.change(input, { target: { value: "Bad!" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(await within(dlg).findByRole("alert")).toHaveTextContent("“bad!” has “!”");
+    fireEvent.change(input, { target: { value: "review" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    fireEvent.click(add);
+    await waitFor(() => expect(api.edit).toHaveBeenCalledWith(ID1, { version: "v1", tags: ["style", "api", "review"] }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+  it("removes tags, each with how many it is on, and only after one is chosen", async () => {
+    const { api } = show("#/me/memories/project/3", withList());
+    await table();
+    await pick("Prefer tabs");
+    fireEvent.click(screen.getByRole("button", { name: "Remove tags…" }));
+    const dlg = await screen.findByRole("dialog", { name: /Remove tags/ });
+    expect(within(dlg).getByRole("button", { name: "Remove" })).toBeDisabled();
+    fireEvent.click(within(dlg).getByRole("checkbox", { name: /api/ }));
+    expect(dlg).toHaveTextContent("on 1");
+    fireEvent.click(within(dlg).getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(api.edit).toHaveBeenCalledWith(ID1, { version: "v1", tags: ["style"] }));
+  });
+  it("deletes the ones that are yours and says which it skips", async () => {
+    const { api } = show("#/me/memories/project/3", withList());
+    await table();
+    await pick("Prefer tabs", "Shared deploy");
+    fireEvent.click(screen.getByRole("button", { name: "Delete…" }));
+    const dlg = await screen.findByRole("alertdialog", { name: "Delete 1 memory?" });
+    expect(dlg).toHaveTextContent("Skipped, 1 memory: other people's. Flag one instead if it is wrong.");
+    fireEvent.click(within(dlg).getByRole("button", { name: "Delete 1" }));
+    await waitFor(() => expect(api.remove).toHaveBeenCalledWith(ID1, "v1"));
+  });
+  it("shares the ones that are yours with one member, and tells when none can be shared", async () => {
+    const offers = { members: vi.fn(async () => ({ ok: true, project: { id: 3, name: "podium" }, members: [{ id: 7, name: "Priya" }] })), offer: vi.fn(async () => ({ ok: true })), inbox: vi.fn(async () => ({ ok: true, total: 0, page: 1, pageSize: 100, rows: [] })) };
+    window.location.hash = "#/me/memories/project/3";
+    render(<MyMemoriesPage me={ME} brainOn api={withList()} access={access()} offers={offers as never} rev={0} accessRev={0} now={NOW} />);
+    await table();
+    await pick("Prefer tabs", "Release notes");
+    fireEvent.click(screen.getByRole("button", { name: "Share…" }));
+    const dlg = await screen.findByRole("dialog", { name: "Share the selected memories" });
+    expect(dlg).toHaveTextContent("Skipped, 1 memory: project memories already.");
+    fireEvent.click(within(dlg).getByRole("radio", { name: /One member/ }));
+    await waitFor(() => expect(within(dlg).getByRole("button", { name: "Share 1 with Priya" })).toBeEnabled());
+    fireEvent.click(within(dlg).getByRole("button", { name: "Share 1 with Priya" }));
+    await waitFor(() => expect(offers.offer).toHaveBeenCalledWith(ID1, 7, "v1"));
+  });
+});
+
+describe("the tags of a row, in place", () => {
+  it("opens the editor from + Tag, adds with a space, comma or Enter, takes the last off with Backspace, saves a new version and cancels with Escape", async () => {
+    const { api } = show("#/me/memories/project/3", withList());
+    const tr = await rowOf("Prefer tabs");
+    expect(within(tr).queryByRole("button", { name: /add or remove tags/ })).not.toBeNull();
+    expect(within(await rowOf("Shared deploy")).queryByRole("button", { name: /Add a tag/ })).toBeNull();
+    fireEvent.click(within(tr).getByRole("button", { name: "Tag: add or remove tags for Prefer tabs" }));
+    const input = within(tr).getByRole("combobox", { name: "Tags for Prefer tabs" });
+    expect(tr).toHaveTextContent("2 of 10");
+    expect(tr).toHaveTextContent("Space, comma or Enter adds a tag.");
+    fireEvent.change(input, { target: { value: "do" } });
+    expect(within(tr).getByRole("option", { name: /docs/ })).toBeInTheDocument();
+    fireEvent.change(input, { target: { value: "brand-new" } });
+    expect(within(tr).getByRole("option", { name: /New tag brand-new/ })).toBeInTheDocument();
+    fireEvent.keyDown(input, { key: "," });
+    fireEvent.change(input, { target: { value: "Bad!" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(await within(tr).findByRole("alert")).toHaveTextContent("has “!”");
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(within(tr).queryByRole("alert")).toBeNull();
+    fireEvent.change(input, { target: { value: "style" } });
+    fireEvent.keyDown(input, { key: " " });
+    expect(await within(tr).findByRole("alert")).toHaveTextContent("style is already a tag here.");
+    fireEvent.keyDown(input, { key: "Escape" });
+    fireEvent.keyDown(input, { key: "Backspace" });
+    // What is left is what it began with: nothing is saved, and the editor closes.
+    fireEvent.click(within(tr).getByRole("button", { name: "Save tags" }));
+    await waitFor(() => expect(within(tr).queryByRole("combobox")).toBeNull());
+    expect(api.edit).not.toHaveBeenCalled();
+  });
+  it("saves what was typed, refuses with the server's words, and Escape cancels", async () => {
+    const edit = vi.fn(async () => Promise.reject(new RespondError(409, { error: "The memory has a newer version", code: "version-mismatch" })));
+    show("#/me/memories/project/3", withList(listRows(), { edit }));
+    const tr = await rowOf("Prefer tabs");
+    fireEvent.click(within(tr).getByRole("button", { name: "Tag: add or remove tags for Prefer tabs" }));
+    const input = within(tr).getByRole("combobox", { name: "Tags for Prefer tabs" });
+    fireEvent.change(input, { target: { value: "extra" } });
+    fireEvent.click(within(tr).getByRole("button", { name: "Save tags" }));
+    expect(await within(tr).findByRole("alert")).toHaveTextContent("newer version");
+    fireEvent.keyDown(input, { key: "Escape" });
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(within(tr).queryByRole("combobox")).toBeNull();
+    expect(edit).toHaveBeenCalledWith(ID1, { version: "v1", tags: ["style", "api", "extra"] });
+  });
+  it("says 10 of 10 when a memory holds the most, and a tag button lists the memories that have it", async () => {
+    const full = Array.from({ length: 10 }, (_, i) => `t${i}`);
+    show("#/me/memories/project/3", withList([row({ mine: true, version: "v1", tags: full })]));
+    const tr = await rowOf("Prefer tabs");
+    fireEvent.click(within(tr).getByRole("button", { name: "Show memories tagged t3" }));
+    expect(screen.getByLabelText("Search")).toHaveValue("#t3");
+    fireEvent.click(within(tr).getByRole("button", { name: "Tag: add or remove tags for Prefer tabs" }));
+    expect(tr).toHaveTextContent("10 of 10 tags, the most a memory holds. Remove one to add another.");
+    const input = within(tr).getByRole("combobox");
+    fireEvent.change(input, { target: { value: "more" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(await within(tr).findByRole("alert")).toHaveTextContent("at most 10 tags");
+    fireEvent.change(input, { target: { value: "x".repeat(41) } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    fireEvent.click(within(tr).getByRole("button", { name: "Remove tag t0" }));
+    expect(tr).toHaveTextContent("9 of 10");
+  });
+});
+
+describe("Rename project", () => {
+  it("opens a dialog with the name rule, keeps it open with the server's words under the field when the name is wrong, and renames", async () => {
+    const renameProject = vi.fn(async (_id: number, name: string) => (name === "bad name" ? Promise.reject(new RespondError(400, { error: "A project name is letters, digits and hyphens, at most 60.", code: "invalid" })) : { ok: true as const, id: 3, name }));
+    const api = withList(listRows(), { renameProject });
+    show("#/me/memories/project/3", api);
+    await table();
+    fireEvent.click(screen.getByRole("button", { name: "Rename project" }));
+    const dlg = await screen.findByRole("dialog", { name: "Rename podium" });
+    expect(dlg).toHaveTextContent("Letters, digits and hyphens, at most 60. Everyone in the project sees the new name.");
+    const field = within(dlg).getByLabelText("Project name");
+    fireEvent.change(field, { target: { value: "bad name" } });
+    fireEvent.click(within(dlg).getByRole("button", { name: "Rename" }));
+    expect(await within(dlg).findByRole("alert")).toHaveTextContent("letters, digits and hyphens");
+    expect(field).toHaveAttribute("aria-invalid", "true");
+    fireEvent.change(field, { target: { value: "podium-shop" } });
+    fireEvent.click(within(dlg).getByRole("button", { name: "Rename" }));
+    await waitFor(() => expect(renameProject).toHaveBeenLastCalledWith(3, "podium-shop"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect((api.overview as ReturnType<typeof vi.fn>).mock.calls.length).toBeGreaterThan(1));
   });
 });
 
@@ -480,28 +907,28 @@ describe("live updates", () => {
       await act(async () => {
         await vi.advanceTimersByTimeAsync(10);
       });
-      const first = (api.list as ReturnType<typeof vi.fn>).mock.calls.length;
+      const first = (api.listAll as ReturnType<typeof vi.fn>).mock.calls.length;
       expect(first).toBeGreaterThan(0);
       await act(async () => {
         await vi.advanceTimersByTimeAsync(600_000);
       });
-      expect((api.list as ReturnType<typeof vi.fn>).mock.calls.length).toBe(first);
+      expect((api.listAll as ReturnType<typeof vi.fn>).mock.calls.length).toBe(first);
       // The first signal after a quiet while is answered at once; the ones that follow inside the second are one more read when it ends.
       rerender(1);
       await act(async () => {
         await vi.advanceTimersByTimeAsync(10);
       });
-      expect((api.list as ReturnType<typeof vi.fn>).mock.calls.length).toBe(first + 1);
+      expect((api.listAll as ReturnType<typeof vi.fn>).mock.calls.length).toBe(first + 1);
       rerender(2);
       rerender(3);
       await act(async () => {
         await vi.advanceTimersByTimeAsync(300);
       });
-      expect((api.list as ReturnType<typeof vi.fn>).mock.calls.length).toBe(first + 1);
+      expect((api.listAll as ReturnType<typeof vi.fn>).mock.calls.length).toBe(first + 1);
       await act(async () => {
         await vi.advanceTimersByTimeAsync(1_000);
       });
-      expect((api.list as ReturnType<typeof vi.fn>).mock.calls.length).toBe(first + 2);
+      expect((api.listAll as ReturnType<typeof vi.fn>).mock.calls.length).toBe(first + 2);
     } finally {
       vi.useRealTimers();
     }
