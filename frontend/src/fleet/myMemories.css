@@ -259,7 +259,8 @@
 .adminv .mm-fs legend, .sg-adm .mm-fs legend { font-size: 12px; color: var(--ink2); font-weight: 500; padding: 0; margin-bottom: 6px; }
 :is(.adminv, .sg-adm) .mm-choice { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--border); border-radius: 6px; cursor: pointer; }
 :is(.adminv, .sg-adm) .mm-choice > span { display: grid; gap: 2px; min-width: 0; }
-:is(.adminv, .sg-adm) .mm-choice .hint { margin: 0; }
+:is(.adminv, .sg-adm) .mm-choice .hint { margin: 0; font-weight: 400; }
+:is(.adminv, .sg-adm) .mm-choice > .mm-titled { font-weight: 700; }
 :is(.adminv, .sg-adm) .mm-choice input { accent-color: var(--ink); margin: 2px 0 0; width: 15px; height: 15px; flex: none; }
 :is(.adminv, .sg-adm) .mm-choice.mm-on { border-color: var(--ink); background: var(--sel); }
 :is(.adminv, .sg-adm) .mm-sharemem { margin: 4px 0 0 25px; max-width: 320px; }
@@ -281,7 +282,7 @@ mark.mm-hit { background: color-mix(in srgb, var(--warn) 30%, transparent); colo
 .adminv .chip.mm-tagadd { min-height: 24px; padding: 0 7px; gap: 3px; color: var(--muted); background: none; border-style: dashed; }
 .adminv .chip.mm-tagadd:hover { color: var(--ink); border-color: var(--axis); background: var(--hover); }
 .adminv .chip.mm-tagadd svg.i { width: 11px; height: 11px; }
-.adminv .mm-tagrest { flex: 1 1 24px; align-self: stretch; min-width: 24px; min-height: 22px; cursor: text; }
+.adminv .mm-tagrest { flex: 1 1 24px; align-self: stretch; min-width: 24px; min-height: 22px; padding: 0; border: 0; background: none; cursor: text; }
 .adminv .mm-tagbox { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; width: 100%; min-height: 32px; padding: 3px 4px; background: var(--raised); border: 1px solid var(--border); border-radius: 6px; cursor: text; box-sizing: border-box; }
 .adminv .mm-tagbox:focus-within { outline: 2px solid var(--sonnet); outline-offset: 1px; }
 .adminv .mm-tagbox.mm-bad { border-color: var(--crit-text); }

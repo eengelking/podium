@@ -31,6 +31,7 @@ export function RenameDialog({ api, project, onClose, onDone }: { api: MemoriesA
   const [name, setName] = useState(project.name);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
+  const field = useRef<HTMLInputElement>(null);
   const send = async () => {
     if (busy) return;
     setBusy(true);
@@ -44,7 +45,7 @@ export function RenameDialog({ api, project, onClose, onDone }: { api: MemoriesA
     }
   };
   return (
-    <Modal titleId="rn-title" title={`Rename ${project.name}`} className="sm mm-form" wrapClass="adminv" onClose={onClose}>
+    <Modal titleId="rn-title" title={`Rename ${project.name}`} className="sm mm-form" wrapClass="adminv" initialFocus={field} onClose={onClose}>
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -54,7 +55,7 @@ export function RenameDialog({ api, project, onClose, onDone }: { api: MemoriesA
         <div className="sbody">
           <div className="f">
             <label htmlFor="rn-name">Project name</label>
-            <input id="rn-name" className="field" value={name} maxLength={60} autoFocus aria-describedby="rn-help" aria-invalid={err !== ""} onChange={(e) => (setName(e.target.value), setErr(""))} />
+            <input id="rn-name" className="field" value={name} maxLength={60} ref={field} aria-describedby="rn-help" aria-invalid={err !== ""} onChange={(e) => (setName(e.target.value), setErr(""))} />
             <span className="hint" id="rn-help">
               Letters, digits and hyphens, at most 60. Everyone in the project sees the new name. The repository name still finds it.
             </span>
@@ -136,7 +137,7 @@ export function BulkTagDialog({ api, rows, counts, global, onClose, onDone }: { 
 /** Remove tags from the selected memories of yours: the tags on them, each with how many it is on. */
 export function BulkUntagDialog({ api, rows, global, onClose, onDone }: { api: MemoriesApi; rows: MemoryListRow[]; global: boolean; onClose: () => void; onDone: (said: Said) => void }) {
   const s = bulkScope(rows, global);
-  const tags = useMemo(() => [...new Set(s.own.flatMap((m) => m.tags))].sort(), [s.own]);
+  const tags = useMemo(() => [...new Set(s.own.flatMap((m) => m.tags))].sort((a, b) => a.localeCompare(b)), [s.own]);
   const [rm, setRm] = useState<Set<string>>(new Set());
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -247,8 +248,8 @@ export function ShareDialog({ requests, offers = offersApi, rows, project, globa
           <legend>Share with</legend>
           <label className={`mm-choice${to === "project" ? " mm-on" : ""}`}>
             <input type="radio" name="share-to" checked={to === "project"} onChange={() => setTo("project")} />
-            <span>
-              <b>Everyone in {project?.name ?? "the project"}</b>
+            <span className="mm-titled">
+              Everyone in {project?.name ?? "the project"}
               <span className="hint">
                 {many(s.shareable.length, "memory becomes a project memory", "memories become project memories")}. Members and their agents read {s.shareable.length === 1 ? "it" : "them"} and get each change you approve. A project memory stays one: it cannot be made
                 personal again or moved to another project.
@@ -257,8 +258,8 @@ export function ShareDialog({ requests, offers = offersApi, rows, project, globa
           </label>
           <label className={`mm-choice${to === "member" ? " mm-on" : ""}`}>
             <input type="radio" name="share-to" checked={to === "member"} onChange={() => setTo("member")} />
-            <span>
-              <b>One member</b>
+            <span className="mm-titled">
+              One member
               <span className="hint">They get a copy of each to save or decline. Your later edits do not reach their copy. You can withdraw them from Inbox &gt; Sent until they save them.</span>
             </span>
           </label>

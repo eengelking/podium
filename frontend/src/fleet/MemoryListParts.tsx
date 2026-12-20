@@ -330,7 +330,7 @@ export function TagField({ ctx, tags, label, canEdit, counts, hit, onFilter, onS
             {tags.length ? <span className="mm-addw">Tag</span> : "Add a tag"}
           </button>
         )}
-        {canEdit && <span className="mm-tagrest" aria-hidden="true" onClick={start} />}
+        {canEdit && <button type="button" className="mm-tagrest" aria-hidden="true" tabIndex={-1} onClick={start} />}
       </div>
     );
   }
