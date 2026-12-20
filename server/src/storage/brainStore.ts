@@ -2394,7 +2394,7 @@ export function brainStoreOver(db: BrainDb): BrainStore {
     },
 
     async versionAuthors(versionIds) {
-      const ids = [...new Set(versionIds)].sort();
+      const ids = [...new Set(versionIds)].sort(byCodeUnit);
       const out: { versionId: string; kind: BrainActorKind; id: string; name: string }[] = [];
       for (let i = 0; i < ids.length; i += VERSION_AUTHORS_AT_ONCE) {
         for (const r of await db.versionAuthorRows(ids.slice(i, i + VERSION_AUTHORS_AT_ONCE))) out.push({ versionId: r.id, kind: r.author_kind as BrainActorKind, id: r.author_id, name: r.author_name });
