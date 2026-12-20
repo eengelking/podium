@@ -301,6 +301,7 @@ describe("Received", () => {
     const field = within(editor).getByRole("combobox", {
       name: "Tags for feedback_retry-once",
     });
+    expect(document.activeElement).toBe(field);
     fireEvent.focus(field);
     expect(within(editor).getByText("3 memories")).toBeTruthy();
     fireEvent.click(within(editor).getByText("queue"));

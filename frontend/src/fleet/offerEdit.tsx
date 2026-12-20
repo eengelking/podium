@@ -1,6 +1,6 @@
 // The parts of the Inbox that change a copy before it is saved (#1676, mockup/podium-align-my-memories.html sections 19 and 20): the count under a field, the tag editor (a form field while the offer is edited, and a line with a dashed
 // "+ Tag" that opens it in place), and the search to pick of projects the Save dialog asks. Every name and tag is a text node: a tag is another person's words until it is saved, and nothing here is markup.
-import { useId, useMemo, useRef, useState, type KeyboardEvent, type MutableRefObject, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type MutableRefObject, type ReactNode } from "react";
 import "./chat.css";
 import { IconWarn, IconX } from "./components/Icons";
 import { Tip } from "./components/Tip";
@@ -72,6 +72,9 @@ export function TagEditor({ tags, onChange, used, label, autoFocus }: { tags: st
   const [focus, setFocus] = useState(Boolean(autoFocus));
   const [at, setAt] = useState(-1);
   const input = useRef<HTMLInputElement | null>(null);
+  useEffect(() => {
+    if (autoFocus) input.current?.focus();
+  }, [autoFocus]);
   const [said, setSaid] = useState("");
   const typed = text.trim().replace(/^#/, "").toLowerCase();
   const options = useMemo(() => {
@@ -156,7 +159,6 @@ export function TagEditor({ tags, onChange, used, label, autoFocus }: { tags: st
           spellCheck={false}
           enterKeyHint="done"
           value={text}
-          autoFocus={autoFocus}
           onFocus={() => setFocus(true)}
           onBlur={() => setFocus(false)}
           onChange={(e) => (setText(e.target.value), setErr(""), setAt(-1))}
