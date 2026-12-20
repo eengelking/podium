@@ -417,7 +417,8 @@ export class BrainReviewService {
       await brain.addEdge({ kind: 'supersedes', fromId: p.targetMemory!, toId: p.memoryId, by: a.author }, now);
       return { applied: { memoryId: p.memoryId, version: p.baseVersion }, requestId: null };
     }
-    const trashed = await brain.trashMemory(p.memoryId, a.author, now, p.baseVersion);
+    // Recently deleted names the review and the reason it gave, and the approver stays in the proposal's own record (#1679).
+    const trashed = await brain.trashMemory(p.memoryId, this.reviewActor(p), now, p.baseVersion, p.reason || undefined);
     return { applied: { memoryId: p.memoryId, version: trashed.versionId }, requestId: null };
   }
 

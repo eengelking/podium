@@ -112,6 +112,23 @@ export function mountBrainConsoleRoutes(browser: Router, d: PeerDeps, h: Browser
     return { ...s, sourceWhere: await fleet.chat.pinWhere(m.sourceThread, who.id) };
   };
 
+  /**
+   * Who deleted a memory, as a kind the page words (#1679): `you`, `agent` (your agent), `review` (a review proposal you approved), `admin` (an Administrator who deleted a person's own memory, which is what the person is told of) or `person`
+   * (anyone else, named: another maintainer, their agent or review, or an Administrator acting as a maintainer of the project). It is read from the actor the store kept, so nothing is stored for it. An agent or a review changes a person's own memory
+   * only for its owner, so it is the viewer's only on a personal memory of theirs; on a project memory the store does not say whose agent it was, so it is shown as a named person. A restore never changes a memory's kind, so an `admin` delete is of a memory that is personal
+   * and comes back personal. `admins` caches the Administrator check for one request.
+   */
+  const deleterKind = async (viewerId: number, m: Pick<MemoryRow, 'trashedBy' | 'kind' | 'ownerId'>, admins: Map<number, boolean>): Promise<'you' | 'agent' | 'review' | 'admin' | 'person' | undefined> => {
+    if (m.trashedBy === null) return undefined;
+    const [kind, id] = m.trashedBy.split(':');
+    if (kind === 'agent' || kind === 'review') return m.kind === 'personal' && m.ownerId === viewerId ? kind : 'person';
+    if (id === String(viewerId)) return 'you';
+    if (m.kind !== 'personal') return 'person';
+    const who = Number(id);
+    if (!admins.has(who)) admins.set(who, await fleet.storage.people.isAdministrator(who));
+    return admins.get(who) ? 'admin' : 'person';
+  };
+
   /** The memory as its list row: no body. The weight is the index's, faded to now. */
   const rowOf = (limits: BrainLimits, maintained: readonly number[] = []) => (m: ListedMemory) => ({
     id: m.id, version: m.versionId, kind: m.kind, projectId: m.projectId, type: m.type, state: m.state, name: m.name, description: m.description, tags: m.tags, pinned: m.pinnedAt !== null, createdAt: m.createdAt, updatedAt: m.updatedAt,
@@ -295,7 +312,11 @@ export function mountBrainConsoleRoutes(browser: Router, d: PeerDeps, h: Browser
     if (!who) return;
     await attempt(res, async () => {
     const page = await fleet.brainFor({ personId: who.id }).listReadable(who.reader, { sort: 'trashed', states: ['trashed'] }, pageOf(req));
-    res.json({ ok: true, total: page.total, page: page.page, pageSize: page.pageSize, rows: page.rows.map(rowOf(await fleet.brainFor({ personId: who.id }).brainLimits())) });
+    const row = rowOf(await fleet.brainFor({ personId: who.id }).brainLimits());
+    const rows = [];
+    const admins = new Map<number, boolean>();
+    for (const m of page.rows) rows.push({ ...row(m), trashedByKind: await deleterKind(who.id, m, admins) });
+    res.json({ ok: true, total: page.total, page: page.page, pageSize: page.pageSize, rows });
     });
   }));
 
@@ -343,7 +364,11 @@ export function mountBrainConsoleRoutes(browser: Router, d: PeerDeps, h: Browser
     const view = await brain.memoryView(header.id);
     if (!view?.current) throw new BrainError('not-found', 'No such memory');
     const c = view.current.content;
-    const edges = header.state === 'trashed' ? [] : await brain.edgesOf(header.id);
+    const allEdges = await brain.edgesOf(header.id);
+    const edges = header.state === 'trashed' ? [] : allEdges;
+    // A deleted memory that a living one replaces is the duplicate the page offers to compare (#1679).
+    const replacedBy = header.state === 'trashed' ? allEdges.find((e) => e.kind === 'supersedes' && e.toId === header.id) : undefined;
+    const duplicateOf = replacedBy ? (await fleet.brainSearch.summaries(who.reader, [replacedBy.fromId]))[0] : undefined;
     const otherOf = (e: { fromId: string; toId: string }): string => (e.fromId === header.id ? e.toId : e.fromId);
     const linked = new Map((await fleet.brainSearch.summaries(who.reader, [...new Set(edges.map(otherOf))].slice(0, 100))).map((s) => [s.id, s]));
     const versions = await brain.memoryVersions(header.id);
@@ -366,7 +391,7 @@ export function mountBrainConsoleRoutes(browser: Router, d: PeerDeps, h: Browser
         resources: c.resources.map((r) => ({ id: r.id, name: r.name, description: r.description, content: r.content })),
         references: view.current.references,
         weight: round2(fleet.brainSearch.index.weightAt(view.id, fleet.now())),
-        ...(view.trashedAt === null ? {} : { trashedAt: view.trashedAt, trashedByName: view.trashedByName, endsAt: trashEndsAt(view.trashedAt, await brain.brainLimits()), ...(view.trashReason === null ? {} : { trashReason: view.trashReason }) }),
+        ...(view.trashedAt === null ? {} : { trashedAt: view.trashedAt, trashedByName: view.trashedByName, trashedByKind: await deleterKind(who.id, view, new Map()), endsAt: trashEndsAt(view.trashedAt, await brain.brainLimits()), ...(view.trashReason === null ? {} : { trashReason: view.trashReason }), ...(duplicateOf ? { duplicateOf: { id: duplicateOf.id, name: duplicateOf.name } } : {}) }),
       },
       links: edges.flatMap((e) => {
         const s = linked.get(otherOf(e));

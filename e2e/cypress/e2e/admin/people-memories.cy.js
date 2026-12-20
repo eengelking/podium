@@ -256,9 +256,10 @@ describe('admin: People\'s memories, and every read told', () => {
     cy.openConsole('#/me/memories/trash');
     cy.get('[data-testid=trash-list]').should('contain.text', 'feedback_prefer-tabs').and('not.contain.text', 'user_short-commits');
     // The Admin's typed reason is kept with the memory, so Alex sees it in the list and on the memory's page (#1584).
-    cy.get('[data-testid=trash-list]').should('contain.text', `Reason: ${DELETE_WHY}`);
+    cy.get('[data-testid=trash-list]').should('contain.text', DELETE_WHY).and('contain.text', 'An Admin, Dana');
     cy.contains('a.mm-open', 'feedback_prefer-tabs').click();
-    cy.get('[role=region][aria-label=Deleted]').should('contain.text', `Reason: ${DELETE_WHY}`);
+    cy.contains('[role=region]', 'Deleted. Gone for good').should('contain.text', `Why: ${DELETE_WHY}`).and('contain.text', 'An Admin, Dana deleted it');
+    cy.get('[role=region] a.btn').contains('Back to Recently deleted').should('exist');
   });
 
   it('shows the typed reason of a deleted memory in the Admin\'s read of the person\'s list, and not on a memory still live', () => {

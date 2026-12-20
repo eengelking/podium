@@ -293,6 +293,10 @@ describe('notifications: three runners cleared at once are one window of three',
       cy.then(() => cy.request({ method: 'POST', url: `/api/fleet/respond/chat/dm/${seeded().sessions[key]}/${personKey('Ed')}/messages`, headers: H, body: { text: 'Report when you are done.' }, log: false }).its('status').should('eq', 202));
     }
     for (const key of Object.keys(RUNNERS)) cy.reportAgain(key, { status: 'done', endReason: 'clear' });
+    // The server concludes each one on its own, once it has lingered (2 s here). A page open while they conclude reads them one at a time, and a notice that
+    // arrives leaves the one already shown in place, so the popup would not start on the first (#1567). All three are waited for here, so the test's page reads them in one answer.
+    cy.openConsole('#/history');
+    cy.noticeBell({ timeout: 30000 }).should('contain.text', '3 notices');
   });
 
   it('is seen away from the wall, as one popup that pages through the three', () => {

@@ -23,6 +23,8 @@ const BRAIN = '/api/fleet/respond/brain';
 const AGENT = { kind: 'agent', id: '7', name: 'worker' } as const;
 const text = (name: string, type: BrainContentIn['type'] = 'feedback', over: Partial<BrainContentIn> = {}): BrainContentIn => ({ type, name, description: `about ${name}`, body: `the body of ${name}`, tags: [], resources: [], ...over });
 
+const make = (w: Awaited<ReturnType<typeof setup>>, name: string) => w.storage.brain.createMemory({ kind: 'personal', ownerId: w.ed.person.id, projectId: w.shop.id, content: text(name), author: AGENT }, NOW + 5);
+
 async function setup() {
   const storage = openSqliteStorage(':memory:', NOW);
   const fleet = new Fleet(storage, { ...DEFAULT_CONFIG, home: '/Users/dev', dbPath: ':memory:' }, () => NOW, undefined, { authOn: true });
@@ -283,6 +285,44 @@ describe('what a person does to their own memory', () => {
     expect((await w.as.dana.post(`${url}/restore`).set(H)).status).toBe(404);
     expect((await w.as.ed.post(`${url}/restore`).set(H)).body).toMatchObject({ ok: true, state: 'active' });
     expect((await w.as.ed.get(`${BRAIN}/trash`)).body.rows).toEqual([]);
+  });
+
+  it('says who deleted each memory in Recently deleted: you, your agent, an Admin, a review, or another person (#1679)', async () => {
+    const w = await setup();
+    const own = { kind: 'person', id: String(w.ed.person.id), name: 'Ed' } as const;
+    const agentRow = await w.storage.brain.trashMemory(w.a.id, AGENT, NOW + 10);
+    const review = await w.storage.brain.trashMemory(w.g.id, { kind: 'review', id: 'run1', name: 'worker' }, NOW + 11, undefined, 'It says the same as another memory.');
+    const admin = await make(w, 'by an admin');
+    await w.storage.brain.trashMemory(admin.id, { kind: 'person', id: String(w.rita.person.id), name: 'Rita' }, NOW + 12, undefined, 'held a password hint');
+    const mine = await make(w, 'by me');
+    await w.storage.brain.trashMemory(mine.id, own, NOW + 13);
+    const other = await make(w, 'by a person');
+    await w.storage.brain.trashMemory(other.id, { kind: 'person', id: String(w.dana.person.id), name: 'Dana' }, NOW + 14);
+    expect(agentRow.state).toBe('trashed');
+    expect(review.trashReason).toBe('It says the same as another memory.');
+    const kinds = Object.fromEntries((await w.as.ed.get(`${BRAIN}/trash`)).body.rows.map((r: { id: string; trashedByKind: string }) => [r.id, r.trashedByKind]));
+    expect(kinds).toEqual({ [w.a.id]: 'agent', [w.g.id]: 'review', [admin.id]: 'admin', [mine.id]: 'you', [other.id]: 'person' });
+    // The page of one deleted memory says the same.
+    expect((await w.as.ed.get(`${BRAIN}/memories/${admin.id}`)).body.memory).toMatchObject({ trashedByKind: 'admin', trashedByName: 'Rita', trashReason: 'held a password hint' });
+    expect((await w.as.ed.get(`${BRAIN}/memories/${w.a.id}`)).body.memory).toMatchObject({ trashedByKind: 'agent' });
+    // A deleted memory that a living one replaces names it, for Compare the two; one nothing replaces names none.
+    expect((await w.as.ed.get(`${BRAIN}/memories/${w.a.id}`)).body.memory).not.toHaveProperty('duplicateOf');
+    const keeper = await make(w, 'keeper');
+    await w.storage.brain.addEdge({ kind: 'supersedes', fromId: keeper.id, toId: other.id, by: own }, NOW + 20);
+    expect((await w.as.ed.get(`${BRAIN}/memories/${other.id}`)).body.memory).toMatchObject({ duplicateOf: { id: keeper.id, name: 'keeper' } });
+  });
+
+  it("does not call another maintainer's agent, review or Admin-as-maintainer delete of a project memory yours or an Admin's (#1679)", async () => {
+    const w = await setup();
+    const one = await w.storage.brain.createMemory({ kind: 'project', projectId: w.shop.id, content: text('by an agent'), author: AGENT }, NOW + 5);
+    const two = await w.storage.brain.createMemory({ kind: 'project', projectId: w.shop.id, content: text('by a review'), author: AGENT }, NOW + 6);
+    const three = await w.storage.brain.createMemory({ kind: 'project', projectId: w.shop.id, content: text('by an admin maintainer'), author: AGENT }, NOW + 7);
+    await w.storage.brain.trashMemory(one.id, { kind: 'agent', id: '99', name: 'dana-agent' }, NOW + 10);
+    await w.storage.brain.trashMemory(two.id, { kind: 'review', id: 'run9', name: 'dana-review' }, NOW + 11);
+    await w.storage.brain.trashMemory(three.id, { kind: 'person', id: String(w.rita.person.id), name: 'Rita' }, NOW + 12);
+    const rows = (await w.as.ed.get(`${BRAIN}/trash`)).body.rows as { id: string; trashedByKind: string }[];
+    expect(Object.fromEntries(rows.map((r) => [r.id, r.trashedByKind]))).toEqual({ [one.id]: 'person', [two.id]: 'person', [three.id]: 'person' });
+    expect((await w.as.ed.get(`${BRAIN}/memories/${three.id}`)).body.memory).toMatchObject({ trashedByKind: 'person' });
   });
 
   it('lists a project memory a maintainer removed in Recently deleted and the overview count, to the maintainers only, and restores it into its project (#1672)', async () => {

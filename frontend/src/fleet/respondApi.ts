@@ -533,6 +533,9 @@ interface MemorySource {
   removedAt: number | null;
 }
 
+/** Who deleted a memory: you, your agent, a review you approved, an Admin, or another person (a maintainer). */
+export type TrashedByKind = "you" | "agent" | "review" | "admin" | "person";
+
 export interface MemoryListRow {
   id: string;
   /** Where a memory made from a pin came from (#1515): the message and its thread, when, and the "chat removed" mark. Absent from an older server and on a memory not made from a pin. */
@@ -556,6 +559,8 @@ export interface MemoryListRow {
   writtenByName: string;
   trashedAt?: number;
   trashedByName?: string | null;
+  /** Who deleted it, as a kind (#1679). */
+  trashedByKind?: TrashedByKind;
   trashReason?: string;
   endsAt?: number;
   /** How many different people flagged a project memory, and whether that holds it back from members: sent to the project's maintainers only (#1404). */
@@ -636,8 +641,11 @@ export interface MemoryDetail {
     weight: number;
     trashedAt?: number;
     trashedByName?: string | null;
+    trashedByKind?: TrashedByKind;
     trashReason?: string;
     endsAt?: number;
+    /** The living memory that replaces this deleted one, which Compare the two sets it against (#1679). */
+    duplicateOf?: { id: string; name: string };
   };
   links: { id: string; kind: "related" | "supersedes"; direction: "to" | "from"; memoryId: string; name: string; description: string }[];
   versions: { id: string; t: number; authorKind: string; authorName: string; current: boolean }[];

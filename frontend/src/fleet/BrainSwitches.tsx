@@ -801,9 +801,11 @@ export function MemoriesDialog({
       live = false;
     };
   }, [counted, sync, reporterKey, state.data, countRows]);
+  // Closed only when a read has answered without the machine: the button can be pressed before the first read is back, and the window then waits for it.
+  const gone = state.data !== null && !r;
   useEffect(() => {
-    if (!r) closed.current();
-  }, [r]);
+    if (gone) closed.current();
+  }, [gone]);
   if (!r) return null;
   const harnesses = harnessesToShow(harnessesOnMachine(sessions, r.key));
   const known = harnessesOnMachine(sessions, r.key);

@@ -3,9 +3,10 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { IconInfo, IconWarn, IconX } from "./components/Icons";
 import { Tip } from "./components/Tip";
+import { dropNotice, raiseNotice } from "./components/noticeStore";
 import { Panel, Section } from "./admin/Page";
 import { whenOf } from "./recordLines";
-import { RespondError, type MemoryListRow } from "./respondApi";
+import { RespondError, type MemoryListRow, type TrashedByKind } from "./respondApi";
 
 const MEMORIES_HASH = "#/me/memories";
 
@@ -152,6 +153,81 @@ export const dayOf = (t: number): string => new Date(t).toLocaleDateString("en-U
 export function daysLeft(endsAt: number, now: number): string {
   const d = Math.max(0, Math.ceil((endsAt - now) / DAY));
   return d === 1 ? "1 day" : `${d} days`;
+}
+
+/** Who deleted a memory, in the words of the board's Recently deleted (#1679): "You", "Your agent main", "An Admin, Dana", "You, approving a review proposal". */
+export function deletedBy(kind: TrashedByKind | undefined, name: string | null | undefined): string {
+  const who = name || "Someone";
+  if (kind === "you") return "You";
+  if (kind === "agent") return `Your agent ${who}`;
+  if (kind === "review") return "You, approving a review proposal";
+  if (kind === "admin") return `An Admin, ${who}`;
+  return who;
+}
+
+/** Why it was deleted: the reason the deleter gave, or, when none was kept, what the kind says. */
+export function deletedWhy(kind: TrashedByKind | undefined, reason: string | undefined): string {
+  if (reason) return reason;
+  return kind === "agent" ? "Your agent gave no reason." : kind === "you" ? "Deleted in the console." : "No reason was given.";
+}
+
+/** The tip on Restore: where it goes back to, and, for an Admin's delete, that it comes back personal. */
+export function restoreTip(projectName: string, kind: TrashedByKind | undefined, onPage: boolean): string {
+  return `Puts it back in ${projectName} as it was${onPage ? ", with its history" : ""}.${kind === "admin" ? " It comes back personal, because an Admin deleted it." : ""}`;
+}
+
+const MEMORY_NOTICE_LIFE_MS = 30_000;
+
+/** The lower-right notice after a restore (#1679, #1506): the memory is back in its project, with Open it when the person is not on its page. */
+export function raiseRestored(m: { id: string; name: string; trashedByKind?: TrashedByKind }, project: string, onPage = false): void {
+  const id = "memory-restored";
+  raiseNotice(
+    {
+      id,
+      severity: "info",
+      name: "Restored",
+      reply: true,
+      autoHideMs: 8000,
+      onClose: () => dropNotice(id),
+      body: (
+        <>
+          <b>Restored</b> {m.name} is back in {project}
+          {m.trashedByKind === "admin" ? ", personal, because an Admin deleted it" : ""}.
+        </>
+      ),
+      actions: onPage ? undefined : (
+        <a className="btn sm" href={hashOf({ view: "memory", id: m.id })} onClick={() => dropNotice(id)}>
+          Open it
+        </a>
+      ),
+    },
+    MEMORY_NOTICE_LIFE_MS,
+  );
+}
+
+/** The lower-right notice after a delete (#1679): where it went, until when, and Undo: restore it. */
+export function raiseDeleted(m: { id: string; name: string }, endsAt: number | null, undo: () => void): void {
+  const id = "memory-deleted";
+  raiseNotice(
+    {
+      id,
+      severity: "info",
+      name: "Deleted",
+      reply: true,
+      onClose: () => dropNotice(id),
+      body: (
+        <>
+          <b>Deleted</b> {m.name} is in Recently deleted{endsAt === null ? "" : ` until ${dayOf(endsAt)}`}.
+        </>
+      ),
+      actions: (
+        <button type="button" className="btn sm" onClick={() => (dropNotice(id), undo())}>
+          Undo: restore it
+        </button>
+      ),
+    },
+    MEMORY_NOTICE_LIFE_MS,
+  );
 }
 
 export const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;

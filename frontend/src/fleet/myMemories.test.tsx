@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MyMemoriesPage } from "./MyMemories";
 import { hashOf, viewOf, agoOf, daysLeft } from "./memoriesView";
-import { resetNoticeBoard, useNotices } from "./components/noticeStore";
+import { resetNoticeBoard, useNotices, useStatusLine } from "./components/noticeStore";
 import { RespondError, type MemoriesApi, type MemoryDetail, type MemoryListRow, type MemoryOverview, type ProjectRecordLine } from "./respondApi";
 import type { RespondMe } from "./types";
 
@@ -68,8 +68,25 @@ function show(hash: string, api: MemoriesApi = fakeApi(), me: RespondMe | null =
   return { api, accessApi, rerender: (rev: number) => r.rerender(ui(rev)) };
 }
 
+/** The lower-right notices, drawn where a test can read them. */
+function Notices() {
+  const status = useStatusLine();
+  return (
+    <div data-testid="notices">
+      {status && <p role="status">{status}</p>}
+      {useNotices().map((n) => (
+        <div key={n.key}>
+          {n.body}
+          {n.actions}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 beforeEach(() => {
   window.location.hash = "";
+  resetNoticeBoard();
 });
 afterEach(() => {
   cleanup();
@@ -816,6 +833,28 @@ describe("a memory's page", () => {
     await waitFor(() => expect(window.location.hash).toBe("#/me/memories/trash"));
   });
 
+  it("offers Undo: restore it after a delete, and says it is restored", async () => {
+    const api = fakeApi();
+    show(`#/me/memories/memory/${id}`, api);
+    render(<Notices />);
+    fireEvent.click(await screen.findByRole("button", { name: "Delete…" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
+    const notices = await screen.findByTestId("notices");
+    await waitFor(() => expect(notices).toHaveTextContent("Prefer tabs is in Recently deleted until"));
+    fireEvent.click(within(notices).getByRole("button", { name: "Undo: restore it" }));
+    await waitFor(() => expect(api.restore).toHaveBeenCalledWith(id));
+    await waitFor(() => expect(notices).toHaveTextContent("Prefer tabs is back in podium."));
+  });
+  it("says why an Undo that was refused did not restore", async () => {
+    const api = fakeApi({ restore: vi.fn(async () => Promise.reject(new RespondError(404, { error: "No such memory", code: "not-found" }))) });
+    show(`#/me/memories/memory/${id}`, api);
+    render(<Notices />);
+    fireEvent.click(await screen.findByRole("button", { name: "Delete…" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
+    fireEvent.click(await within(await screen.findByTestId("notices")).findByRole("button", { name: "Undo: restore it" }));
+    expect(await within(screen.getByTestId("notices")).findByRole("status")).toHaveTextContent("No such memory");
+  });
+
   it("shows a deleted memory with the day it is gone and a Restore", async () => {
     const api = fakeApi({ get: vi.fn(async () => detail({ state: "trashed", trashedAt: NOW - DAY, trashedByName: "Ed", endsAt: NOW + 29 * DAY })) });
     show(`#/me/memories/memory/${id}`, api);
@@ -867,31 +906,117 @@ describe("a memory's page", () => {
 });
 
 describe("Recently deleted and My log", () => {
-  it("lists what is in the trash with the days left and restores one", async () => {
+  const trashed = (over: Partial<MemoryListRow> & Partial<MemoryDetail["memory"]> = {}) => ({ state: "trashed", trashedAt: NOW - DAY, trashedByName: "Ed", trashedByKind: "you", endsAt: NOW + 29 * DAY, ...over }) as const;
+  const trashApi = (rows: MemoryListRow[], total = rows.length) => fakeApi({ trash: vi.fn(async () => ({ ok: true, total, page: 1, pageSize: 50, sort: "trashed", rows })) });
+
+  it("lists what is in the trash as the board draws it: who, why, the day it is gone, Open and Restore, and restores one with a notice", async () => {
     const api = fakeApi();
     show("#/me/memories/trash", api);
+    render(<Notices />);
+    expect(await screen.findByText(/Deleted memories stay here, with all their text, for 30 days\./)).toBeInTheDocument();
     const table = await screen.findByTestId("trash-list");
-    expect(within(table).getByText("29 days")).toBeInTheDocument();
+    expect(within(table).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Memory", "Deleted by", "Why", "Gone for good", "Actions"]);
+    expect(within(table).getByText("in 29 days")).toBeInTheDocument();
+    expect(within(table).getByRole("link", { name: "Open Prefer tabs" })).toHaveAttribute("href", "#/me/memories/memory/11111111-1111-1111-1111-111111111111");
+    expect(within(table).getByText("Puts it back in podium as it was.")).toBeInTheDocument();
     fireEvent.click(within(table).getByRole("button", { name: "Restore Prefer tabs" }));
     await waitFor(() => expect(api.restore).toHaveBeenCalled());
+    const notice = await screen.findByTestId("notices");
+    await waitFor(() => expect(notice).toHaveTextContent("Prefer tabs is back in podium."));
+    expect(within(notice).getByRole("link", { name: "Open it" })).toHaveAttribute("href", "#/me/memories/memory/11111111-1111-1111-1111-111111111111");
   });
-  it("shows the reason an Admin gave on a deleted memory, in the list and on its page, and nothing when there is none", async () => {
-    const gave = { state: "trashed", trashedAt: NOW - DAY, trashedByName: "Dana", trashReason: "held a supplier's price", endsAt: NOW + 29 * DAY } as const;
+  it("says who deleted each memory and why, for each kind of deleter, and what a restore does after an Admin's delete", async () => {
+    const rows = [
+      row(trashed({ id: "a", name: "by-agent", trashedByKind: "agent", trashedByName: "main", trashReason: "No longer true." })),
+      row(trashed({ id: "b", name: "by-admin", trashedByKind: "admin", trashedByName: "Dana", trashReason: "Held a password hint." })),
+      row(trashed({ id: "c", name: "by-review", trashedByKind: "review", trashedByName: "main", trashReason: "Says the same as another." })),
+      row(trashed({ id: "d", name: "by-me", trashedByKind: "you" })),
+      row(trashed({ id: "e", name: "by-agent-silent", trashedByKind: "agent", trashedByName: "main" })),
+      row(trashed({ id: "f", name: "by-other", trashedByKind: "person", trashedByName: null })),
+    ];
+    const api = trashApi(rows);
+    show("#/me/memories/trash", api);
+    render(<Notices />);
+    const table = await screen.findByTestId("trash-list");
+    for (const t of ["Your agent main", "An Admin, Dana", "You, approving a review proposal", "You", "Someone", "No longer true.", "Held a password hint.", "Says the same as another.", "Deleted in the console.", "Your agent gave no reason."]) expect(within(table).getAllByText(t).length).toBeGreaterThan(0);
+    expect(within(table).getByText("Puts it back in podium as it was. It comes back personal, because an Admin deleted it.")).toBeInTheDocument();
+    fireEvent.click(within(table).getByRole("button", { name: "Restore by-admin" }));
+    await waitFor(() => expect(screen.getByTestId("notices")).toHaveTextContent("by-admin is back in podium, personal, because an Admin deleted it."));
+  });
+  it("shows the pager only past 25 rows", async () => {
+    show("#/me/memories/trash", trashApi([row(trashed())], 25));
+    await screen.findByTestId("trash-list");
+    expect(screen.queryByText(/Rows per page/)).toBeNull();
+    cleanup();
+    show("#/me/memories/trash", trashApi([row(trashed())], 26));
+    expect(await screen.findByText(/Rows per page/)).toBeInTheDocument();
+  });
+  it("shows the pager when the page size is 10 and there are 20 rows, though 20 is under 25", async () => {
+    const api = fakeApi({ trash: vi.fn(async () => ({ ok: true, total: 20, page: 1, pageSize: 10, sort: "trashed", rows: [row(trashed())] })) });
+    show("#/me/memories/trash", api);
+    expect(await screen.findByText(/Rows per page/)).toBeInTheDocument();
+  });
+  it("shows the reason an Admin gave on a deleted memory, in the list and on its page", async () => {
+    const gave = trashed({ trashedByName: "Dana", trashedByKind: "admin", trashReason: "held a supplier's price" });
     const api = fakeApi({ trash: vi.fn(async () => ({ ok: true, total: 1, page: 1, pageSize: 50, sort: "trashed", rows: [row(gave)] })), get: vi.fn(async () => detail(gave)) });
     show("#/me/memories/trash", api);
-    expect(await screen.findByText("Reason: held a supplier's price")).toBeInTheDocument();
+    expect(await screen.findByText("held a supplier's price")).toBeInTheDocument();
     cleanup();
     show("#/me/memories/memory/11111111-1111-1111-1111-111111111111", api);
-    expect(await screen.findByText("Reason: held a supplier's price")).toBeInTheDocument();
-    cleanup();
-    show("#/me/memories/trash", fakeApi());
-    await screen.findByTestId("trash-list");
-    expect(screen.queryByText(/^Reason: /)).toBeNull();
+    const bar = await screen.findByRole("region", { name: /Deleted\. Gone for good/ });
+    expect(bar).toHaveTextContent("An Admin, Dana deleted it on");
+    expect(bar).toHaveTextContent("Why: held a supplier's price");
+    expect(bar).toHaveTextContent("Until then agents do not get it and search does not find it. After that its text and every version are purged.");
+    expect(within(bar).getByRole("link", { name: "Back to Recently deleted" })).toHaveAttribute("href", "#/me/memories/trash");
+    expect(screen.getByRole("link", { name: /All recently deleted/ })).toBeInTheDocument();
+    expect(screen.queryByText("A deleted memory is not voted on.")).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Votes" })).toBeNull();
   });
-  it("says nothing is deleted, and lists the person's own log", async () => {
-    show("#/me/memories/trash", fakeApi({ trash: vi.fn(async () => ({ ok: true, total: 0, page: 1, pageSize: 50, sort: "trashed", rows: [] })) }));
-    expect(await screen.findByText("Nothing deleted lately")).toBeInTheDocument();
+  it("offers Compare the two for a deleted duplicate, red for what is only in the deleted one and green for what stays", async () => {
+    const dup = detail({ ...trashed(), body: "same\nonly deleted", duplicateOf: { id: "22222222-2222-2222-2222-222222222222", name: "Other" } });
+    const get = vi.fn(async (id: string) => (id === "22222222-2222-2222-2222-222222222222" ? detail({ id, name: "Other", body: "same\nonly kept" }) : dup));
+    show("#/me/memories/memory/11111111-1111-1111-1111-111111111111", fakeApi({ get }));
+    const bar = await screen.findByRole("region", { name: /Deleted\. Gone for good/ });
+    expect(bar).toHaveTextContent("It duplicates Other.");
+    fireEvent.click(within(bar).getByRole("button", { name: "Compare the two" }));
+    const diff = await screen.findByRole("group", { name: "The deleted memory against the one that stays" });
+    expect(diff).toHaveTextContent("only deleted");
+    expect(diff).toHaveTextContent("only kept");
+    expect(screen.getByText(/Red is only in the deleted memory\. Green is only in Other, which stays\./)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Close (Esc)" }));
+    expect(screen.queryByRole("group", { name: "The deleted memory against the one that stays" })).toBeNull();
+  });
+  it("says why Compare the two failed, and offers none for a memory nothing replaces", async () => {
+    const dup = detail({ ...trashed(), duplicateOf: { id: "22222222-2222-2222-2222-222222222222", name: "Other" } });
+    const get = vi.fn(async (id: string) => (id === "22222222-2222-2222-2222-222222222222" ? Promise.reject(new RespondError(404, { error: "No such memory", code: "not-found" })) : dup));
+    show("#/me/memories/memory/11111111-1111-1111-1111-111111111111", fakeApi({ get }));
+    fireEvent.click(await screen.findByRole("button", { name: "Compare the two" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("No such memory");
     cleanup();
+    show("#/me/memories/memory/11111111-1111-1111-1111-111111111111", fakeApi({ get: vi.fn(async () => detail(trashed())) }));
+    await screen.findByRole("region", { name: /Deleted\. Gone for good/ });
+    expect(screen.queryByRole("button", { name: "Compare the two" })).toBeNull();
+  });
+  it("restores from a deleted memory's page with the tip and a notice with no Open it, and says nothing is deleted when it is empty", async () => {
+    const api = fakeApi({ get: vi.fn(async () => detail(trashed({ trashedByKind: "admin", trashedByName: "Dana" }))) });
+    show("#/me/memories/memory/11111111-1111-1111-1111-111111111111", api);
+    render(<Notices />);
+    const bar = await screen.findByRole("region", { name: /Deleted\. Gone for good/ });
+    expect(within(bar).getByText("Puts it back in podium as it was, with its history. It comes back personal, because an Admin deleted it.")).toBeInTheDocument();
+    fireEvent.click(within(bar).getByRole("button", { name: "Restore" }));
+    await waitFor(() => expect(api.restore).toHaveBeenCalled());
+    const notice = await screen.findByTestId("notices");
+    await waitFor(() => expect(notice).toHaveTextContent("Prefer tabs is back in podium, personal, because an Admin deleted it."));
+    expect(within(notice).queryByRole("link", { name: "Open it" })).toBeNull();
+    cleanup();
+    show("#/me/memories/trash", trashApi([], 0));
+    expect(await screen.findByText("Nothing was deleted")).toBeInTheDocument();
+    expect(screen.getByText("When you, your agent, a review or an Admin deletes a memory, it waits here for 30 days.")).toBeInTheDocument();
+    cleanup();
+    show("#/me/memories/trash", fakeApi({ trash: vi.fn(async () => Promise.reject(new RespondError(500, { error: "broken", code: "x" }))) }));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+  });
+  it("lists the person's own log", async () => {
     show("#/me/memories/log");
     const log = await screen.findByTestId("my-log");
     expect(within(log).getByText("You, in the console")).toBeInTheDocument();

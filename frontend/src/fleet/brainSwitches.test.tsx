@@ -263,6 +263,26 @@ describe("the Memories window", () => {
     fireEvent.click(within(await openWindow()).getByRole("button", { name: "Read" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not save the change: The server said no. Nothing changed.");
   });
+  it("opened before the first read has answered, waits for it and then shows the window, rather than closing itself", async () => {
+    const { a } = api(base);
+    let answer: (d: BrainAccess) => void = () => undefined;
+    a.access = vi.fn(() => new Promise<BrainAccess>((resolve) => (answer = resolve)));
+    // My reporters draws the Memories button from its own list of reporters, so a person can press it before the brain's read is back.
+    render(<Page a={a} tab="set" />);
+    expect(screen.queryByRole("dialog", { name: /Memories on laptop/ })).toBeNull();
+    await act(async () => answer(base));
+    expect(await screen.findByRole("dialog", { name: /Memories on laptop/ })).toBeInTheDocument();
+  });
+
+  it("closes itself when the machine it is about is gone from a read", async () => {
+    const { a } = api(base);
+    const { rerender } = render(<Page a={a} />);
+    await openWindow();
+    a.access = vi.fn(async () => ({ ...base, reporters: [] }));
+    rerender(<Page a={a} rev={1} />);
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: /Memories on laptop/ })).toBeNull());
+  });
+
   it("closes with Close and puts the focus back on the button that opened it", async () => {
     render(<Page a={api(base).a} />);
     const opener = await screen.findByRole("button", { name: "Memories on laptop" });
