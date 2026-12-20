@@ -1,0 +1,202 @@
+/* The Inbox and what it edits before a copy is saved (#1676, mockup/podium-align-my-memories.html sections 19 and 20). The mockup's rules, with its tokens; every colour is a token. */
+.adminv .of-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.adminv .of-count i {
+  display: block;
+  width: 56px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--grid);
+  overflow: hidden;
+  flex: none;
+  position: relative;
+}
+.adminv .of-count i::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: inherit;
+  background: var(--ink2);
+  border-radius: 0 3px 3px 0;
+}
+.adminv .of-count.of-near {
+  color: var(--warn-text);
+}
+.adminv .of-count.of-near i::after {
+  background: var(--warn);
+}
+.adminv .of-count.of-over {
+  color: var(--crit-text);
+  font-weight: 600;
+}
+.adminv .of-count.of-over i::after {
+  background: var(--crit);
+}
+.adminv .tip.mm-tipw {
+  display: inline-flex;
+}
+.adminv .mm-tags:has(.mm-tagbox) {
+  display: block;
+  width: 100%;
+}
+.adminv .chip.mm-tagadd {
+  min-height: 24px;
+  padding: 0 7px;
+  gap: 3px;
+  color: var(--muted);
+  background: none;
+  border-style: dashed;
+}
+.adminv .chip.mm-tagadd:hover {
+  color: var(--ink);
+  border-color: var(--axis);
+  background: var(--hover);
+}
+.adminv .chip.mm-tagadd svg.i {
+  width: 11px;
+  height: 11px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}
+.adminv .mm-tagbox {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+  width: 100%;
+  min-height: 32px;
+  padding: 3px 4px;
+  background: var(--raised);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: text;
+  box-sizing: border-box;
+}
+.adminv .mm-tagbox:focus-within {
+  outline: 2px solid var(--sonnet);
+  outline-offset: 1px;
+}
+.adminv .mm-tagbox.mm-bad {
+  border-color: var(--crit-text);
+}
+.adminv .mm-tagin {
+  flex: 1 1 100px;
+  min-width: 100px;
+  min-height: 24px;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  padding: 0 4px;
+}
+.adminv .mm-tagin:focus-visible {
+  outline: none;
+}
+.adminv .mm-sug {
+  margin: 4px 0 0;
+  padding: 4px;
+  list-style: none;
+  background: var(--raised);
+  border: 1px solid var(--axis);
+  border-radius: 8px;
+  max-height: 220px;
+  overflow: visible;
+}
+.adminv .mm-sug[hidden] {
+  display: none;
+}
+.adminv .mm-sug li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  color: var(--ink);
+  min-height: 24px;
+  align-items: center;
+}
+.adminv .mm-sug li:hover,
+.adminv .mm-sug li[aria-selected="true"] {
+  background: var(--sel);
+}
+.adminv .mm-sug li[aria-selected="true"] {
+  box-shadow: inset 2px 0 0 var(--ink);
+}
+.adminv .mm-sn {
+  color: var(--muted);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+.adminv .mm-taghelp {
+  margin-top: 4px;
+  max-width: none;
+}
+.adminv .mm-tagacts {
+  margin-top: 6px;
+}
+.adminv .mm-tagline {
+  display: grid;
+  gap: 6px;
+  padding-top: 0;
+}
+.adminv .mm-tagerr {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  margin: 4px 0 0;
+  color: var(--crit-text);
+  font-size: 12px;
+}
+.adminv .mm-tagerr svg.i {
+  margin-top: 1px;
+  flex: none;
+}
+.adminv .mm-ibody {
+  padding: 12px 16px;
+  display: grid;
+  gap: 12px;
+}
+.adminv .mm-ibody .mm-quote {
+  margin: 0;
+}
+.adminv .mm-idesc {
+  margin: 0;
+  color: var(--ink2);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.adminv .of-edit .f + .f {
+  margin-top: 12px;
+}
+.adminv .of-edit .f > .hint {
+  display: block;
+  margin-top: 4px;
+}
+.adminv .of-edit .hint:last-child {
+  margin-top: 12px;
+}
+.adminv .callout.mm-ask.mm-gap {
+  margin-top: 12px;
+}
+.adminv .mm-idet .warnbar {
+  margin: 0;
+}
+.adminv .of-sentlimit {
+  margin: 0;
+  padding: 10px 16px;
+  border-top: 1px solid var(--grid);
+}
+/* The list pane (F31): wide enough for a row's name and meta on two lines, and for the pager. The narrow layout stacks it as the Review page's does. */
+.adminv .mm-inbox.of-inbox { grid-template-columns: minmax(280px, 400px) minmax(0, 1fr); }
+@media (max-width: 720px) {
+  .adminv .mm-inbox.of-inbox { grid-template-columns: minmax(0, 1fr); }
+}

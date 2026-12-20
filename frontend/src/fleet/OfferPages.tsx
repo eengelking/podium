@@ -2,22 +2,71 @@
 // Save, Decline and Block, Withdraw for an offer the person sent, the Blocked senders, and the Offer dialog on one of the person's own memories. The text of an offer is another person's: it is drawn as a text node, never as
 // markup, and nothing in it is followed. There is no Admin read of an offer: the routes refuse the admin secret, so an Admin sees only their own Inbox, and there is nothing here to tell anyone about.
 // The sender is never told how an offer ended, so Sent has waiting and closed and nothing else. Every list reads again when the stream's content-free `brain` counter moves (at most once a second).
-// Saving an offer makes a copy in the offer's own project: there is no project to choose (SPEC 13.3), which is where the mockup's "Save to" differs from the spec.
+// The text of an offer is read as Markdown in a quote box (the renderer builds elements, never markup). Saving asks which project the copy goes to (the offer's own first, Global for a user or feedback memory), and the person may change the
+// description, the tags and the text of their copy first (#1676, mockup/podium-align-my-memories.html sections 19 and 20). What the person did is told in the lower-right notice.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { Pager } from "./admin/Pager";
+import { Pager, PAGE_SIZES } from "./admin/Pager";
 import { PageHeader, Panel } from "./admin/Page";
 import { Blank } from "./components/Blank";
-import { IconInfo, IconWarn, IconX } from "./components/Icons";
+import { Markdown } from "./components/Markdown";
+import { IconClock, IconOff, IconWarn, IconX } from "./components/Icons";
 import { Modal } from "./components/Modal";
-import { codeOf, daysLeft, hashOf, plural, refusalOf, useLive } from "./memoriesView";
+import { dropNotice, raiseNotice } from "./components/noticeStore";
+import { Tip } from "./components/Tip";
+import { codeOf, hashOf, plural, refusalOf, useLive } from "./memoriesView";
 import { whenOf } from "./recordLines";
 import { dayWords } from "./requestParts";
+import { BODY_MAX, Count, DESC_MAX, ProjectPick, TagEditor, TagLine, TipButton, type ProjectChoice, type TagCount } from "./offerEdit";
 import type { OfferDetail, OfferSummary, OffersApi, SentOffer } from "./respondApi";
+import "./offerPages.css";
+
+/** How long a confirmation stays in the corner before it goes by itself. */
+const TOLD_LIFE_MS = 20_000;
+
+/** A confirmation of what the person just did, in the lower-right notice: its title in bold, the line, and a link when there is somewhere to go. The words are the mockup's. */
+export function tellOf(id: string, title: string, text: string, go?: { label: string; href: string }): void {
+  raiseNotice(
+    {
+      id,
+      severity: "info",
+      name: title,
+      reply: true,
+      onClose: () => dropNotice(id),
+      body: (
+        <>
+          <b>{title}.</b> {text}
+        </>
+      ),
+      actions: go ? (
+        <a className="btn sm" href={go.href} onClick={() => dropNotice(id)}>
+          {go.label}
+        </a>
+      ) : undefined,
+    },
+    TOLD_LIFE_MS,
+  );
+}
+
+/** What the person has changed in their copy of one offer, kept while they look at others. `editing` is the form open; `edited` is set by Done editing and is what the list row says. */
+interface Draft {
+  description: string;
+  tags: string[];
+  body: string;
+  editing: boolean;
+  edited: boolean;
+}
+
+/** "2 hours ago", "yesterday", "3 days ago": how long ago an offer came, in the words of the mockup. */
+function sinceWords(at: number, now: number): string {
+  const hours = Math.floor((now - at) / 3_600_000);
+  if (hours < 1) return "less than an hour ago";
+  if (hours < 20) return `${hours} ${hours === 1 ? "hour" : "hours"} ago`;
+  if (hours < 48) return "yesterday";
+  return `${Math.round(hours / 24)} days ago`;
+}
 
 /** The people the Offer dialog lists before the search box appears (a long project's members are searched, as the mockup's note says). */
 const SEARCH_FROM = 8;
-
-const tagsOf = (text: string): string[] => [...new Set(text.split(",").map((t) => t.trim().toLowerCase()).filter(Boolean))];
 
 /** The count the menu shows beside Inbox: the offers that wait for the person. Not shown as zero while it cannot be read. */
 export function useInboxCount(api: OffersApi, rev: number, on: boolean): number {
@@ -35,7 +84,25 @@ export function useInboxCount(api: OffersApi, rev: number, on: boolean): number 
 }
 
 /** A yes-or-no question with a button that does it, and the refusal in words when it fails. */
-function Ask({ id, title, sub, text, yes, bad, onYes, onClose }: { id: string; title: string; sub?: string; text: ReactNode; yes: string; bad?: boolean; onYes: () => Promise<void>; onClose: () => void }) {
+function Ask({
+  id,
+  title,
+  sub,
+  text,
+  yes,
+  bad,
+  onYes,
+  onClose,
+}: {
+  id: string;
+  title: string;
+  sub?: string;
+  text: ReactNode;
+  yes: string;
+  bad?: boolean;
+  onYes: () => Promise<void>;
+  onClose: () => void;
+}) {
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const no = useRef<HTMLButtonElement>(null);
@@ -63,11 +130,11 @@ function Ask({ id, title, sub, text, yes, bad, onYes, onClose }: { id: string; t
         )}
       </div>
       <div className="sfoot">
-        <button ref={no} type="button" className="btn" onClick={onClose}>
-          Cancel
-        </button>
         <button type="button" className={bad ? "btn bad" : "btn pri"} disabled={busy} data-testid="offer-ask-yes" onClick={() => void go()}>
           {yes}
+        </button>
+        <button ref={no} type="button" className="btn" onClick={onClose}>
+          Cancel
         </button>
       </div>
     </Modal>
@@ -80,10 +147,22 @@ export function InboxPage({ api, rev, now, selected, sent: startOnSent }: { api:
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
   const [sentPage, setSentPage] = useState(1);
-  const [received, setReceived] = useState<{ total: number; page: number; pageSize: number; rows: OfferSummary[] } | null>(null);
-  const [sent, setSent] = useState<{ total: number; page: number; pageSize: number; rows: SentOffer[]; limit: number } | null>(null);
+  const [received, setReceived] = useState<{
+    total: number;
+    page: number;
+    pageSize: number;
+    rows: OfferSummary[];
+  } | null>(null);
+  const [sent, setSent] = useState<{
+    total: number;
+    page: number;
+    pageSize: number;
+    rows: SentOffer[];
+    limit: number;
+  } | null>(null);
   const [err, setErr] = useState("");
-  const [said, setSaid] = useState<ReactNode>("");
+  const [drafts, setDrafts] = useState<Record<string, Draft>>({});
+  const [used, setUsed] = useState<TagCount[]>([]);
   const [blockedOpen, setBlockedOpen] = useState(false);
   const blockedOpener = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
@@ -102,6 +181,17 @@ export function InboxPage({ api, rev, now, selected, sent: startOnSent }: { api:
   }, [api, page, pageSize, sentPage]);
   const reload = useLive(rev, load, `${page}|${pageSize}|${sentPage}`);
   useEffect(() => {
+    // The tags the person has used are the tag editor's suggestions; without them it still takes a typed tag.
+    let live = true;
+    api
+      .tags()
+      .then((r) => live && setUsed(r.tags))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [api]);
+  useEffect(() => {
     // A page that was the last and has emptied (an answer, a withdrawal) shows the one before it.
     if (received && received.rows.length === 0 && received.total > 0 && page > 1) setPage(page - 1);
     if (sent && sent.rows.length === 0 && sent.total > 0 && sentPage > 1) setSentPage(sentPage - 1);
@@ -110,11 +200,10 @@ export function InboxPage({ api, rev, now, selected, sent: startOnSent }: { api:
   const tabs = (
     <span className="seg" role="group" aria-label="Offers">
       <button type="button" aria-pressed={tab === "received"} data-testid="inbox-tab-received" onClick={() => setTab("received")}>
-        Received {received?.total ?? 0}
+        Received ({received?.total ?? 0})
       </button>
       <button type="button" aria-pressed={tab === "sent"} data-testid="inbox-tab-sent" onClick={() => setTab("sent")}>
-        Sent {sent?.total ?? 0}
-        {waiting > 0 ? `, ${waiting} waiting` : ""}
+        Sent ({waiting} waiting)
       </button>
     </span>
   );
@@ -126,12 +215,14 @@ export function InboxPage({ api, rev, now, selected, sent: startOnSent }: { api:
       </div>
     );
   } else if (!received || !sent) body = <p className="hint">Loading…</p>;
-  else if (tab === "sent") body = <SentOffers api={api} data={sent} now={now} onPage={setSentPage} onSize={(s) => (setPageSize(s), setPage(1), setSentPage(1))} onDone={(words) => (setSaid(words), void reload())} />;
+  else if (tab === "sent") body = <SentOffers api={api} data={sent} now={now} onPage={setSentPage} onSize={(s) => (setPageSize(s), setPage(1), setSentPage(1))} onDone={() => void reload()} />;
   else if (received.rows.length === 0) body = <Blank title="No offers">When a member of one of your projects offers you a memory, it shows here for 30 days.</Blank>;
   else {
     const pick = received.rows.find((o) => o.id === selected) ?? received.rows[0]!;
+    const draft = drafts[pick.id];
+    const setDraft = (id: string, next: Draft) => setDrafts((cur) => ({ ...cur, [id]: next }));
     body = (
-      <div className="panel mm-inbox">
+      <div className="panel mm-inbox of-inbox">
         <nav className="mm-ilist" aria-label="Offers">
           <p className="mm-ilh" data-testid="inbox-count">
             {plural(received.total, "offer", "offers")}
@@ -142,15 +233,18 @@ export function InboxPage({ api, rev, now, selected, sent: startOnSent }: { api:
                 <a className="mm-irow" href={hashOf({ view: "inbox", id: o.id })} aria-current={o.id === pick.id ? "true" : undefined} data-testid="inbox-row">
                   <span className="mm-iname">{o.name}</span>
                   <span className="mm-imeta">
-                    {o.from.name}, {whenOf(o.at)}. {o.type}
+                    {o.from.name}, {sinceWords(o.at, now)}. {o.type}
+                    {drafts[o.id]?.edited ? ". Edited by you" : ""}
                   </span>
                 </a>
               </li>
             ))}
           </ul>
-          <Pager id="inbox-pager" page={received.page} pageSize={received.pageSize} total={received.total} onPage={setPage} onSize={(s) => (setPageSize(s), setPage(1), setSentPage(1))} />
+          {received.total > PAGE_SIZES[0]! && (
+            <Pager id="inbox-pager" page={received.page} pageSize={received.pageSize} total={received.total} onPage={setPage} onSize={(s) => (setPageSize(s), setPage(1), setSentPage(1))} />
+          )}
         </nav>
-        <ReceivedOffer key={pick.id} api={api} row={pick} now={now} onDone={(words) => (setSaid(words), void reload())} />
+        <ReceivedOffer key={pick.id} api={api} row={pick} now={now} draft={draft} used={used} onDraft={(next) => setDraft(pick.id, next)} onDone={() => void reload()} />
       </div>
     );
   }
@@ -158,7 +252,11 @@ export function InboxPage({ api, rev, now, selected, sent: startOnSent }: { api:
     <>
       <PageHeader
         title="Inbox"
-        lead={tab === "sent" ? "Memories you offered to one member. They can save or decline one until it expires, and you can withdraw one until then." : "Memories other members offered to you. Nothing here reaches your agents until you save it."}
+        lead={
+          tab === "sent"
+            ? "Memories you offered to one member. They can save or decline one until it expires, and you can withdraw one until then."
+            : "Memories other members offered to you. Nothing here reaches your agents until you save it."
+        }
         actions={
           <div className="row2">
             {tabs}
@@ -177,11 +275,6 @@ export function InboxPage({ api, rev, now, selected, sent: startOnSent }: { api:
           </div>
         }
       />
-      {said && (
-        <p className="hint" role="status" data-testid="inbox-said">
-          {said}
-        </p>
-      )}
       {err && received && (
         <div className="errbox" role="alert">
           {err}
@@ -193,13 +286,29 @@ export function InboxPage({ api, rev, now, selected, sent: startOnSent }: { api:
   );
 }
 
-/** The offer picked: who wrote it, the whole text under the warning, and Save, Edit before saving, Decline and Block. */
-function ReceivedOffer({ api, row, now, onDone }: { api: OffersApi; row: OfferSummary; now: number; onDone: (words: ReactNode) => void }) {
+/** The offer picked: who wrote it, the whole text under the warning, and Save, Edit before saving, Decline and Block. The person's changes to their copy (`draft`) are kept by the page, so they stay while another offer is read. */
+function ReceivedOffer({
+  api,
+  row,
+  now,
+  draft,
+  used,
+  onDraft,
+  onDone,
+}: {
+  api: OffersApi;
+  row: OfferSummary;
+  now: number;
+  draft: Draft | undefined;
+  used: TagCount[];
+  onDraft: (draft: Draft) => void;
+  onDone: () => void;
+}) {
   const [d, setD] = useState<OfferDetail | null>(null);
   const [err, setErr] = useState("");
   const [asking, setAsking] = useState<null | "save" | "decline" | "block">(null);
-  const [edit, setEdit] = useState<{ description: string; tags: string; body: string } | null>(null);
   const opener = useRef<HTMLButtonElement | null>(null);
+  const descField = useRef<HTMLInputElement | null>(null);
   useEffect(() => {
     let live = true;
     api
@@ -216,8 +325,20 @@ function ReceivedOffer({ api, row, now, onDone }: { api: OffersApi; row: OfferSu
   };
   const close = () => (setAsking(null), opener.current?.focus());
   const from = row.from.name;
-  const description = edit ? edit.description : row.description;
-  const tags = edit ? tagsOf(edit.tags) : row.tags;
+  /** What the person's copy holds now: their changes where there are any, the offer's own words otherwise. */
+  const base = (): Draft =>
+    draft ?? {
+      description: d?.description ?? row.description,
+      tags: [...(d?.tags ?? row.tags)],
+      body: d?.body ?? "",
+      editing: false,
+      edited: false,
+    };
+  const cur = base();
+  const editing = Boolean(draft?.editing);
+  const description = draft ? draft.description : row.description;
+  const tags = draft ? draft.tags : row.tags;
+  const text = draft ? draft.body : (d?.body ?? "");
   return (
     <section className="mm-idet" aria-labelledby="off-h" data-testid="inbox-detail">
       <div className="dhead">
@@ -226,14 +347,13 @@ function ReceivedOffer({ api, row, now, onDone }: { api: OffersApi; row: OfferSu
             {row.name}
           </h2>
           <p className="hint">
-            From {from} in {row.project}, {whenOf(row.at)}. A {row.type} memory. It leaves your Inbox in {daysLeft(row.expiresAt, now)} if you do nothing.
+            From {from} in {row.project}, {sinceWords(row.at, now)}. A {row.type} memory. It leaves your Inbox on {dayWords(row.expiresAt)} if you do nothing.
           </p>
         </div>
       </div>
       <div className="warnbar" role="note" data-testid="inbox-warning">
-        <IconWarn className="wicon" />
         <span className="tx">
-          <b>Written by another person.</b> Text like this can try to steer your agents. Read all of it before you save it. It is shown as plain text, and nothing in it is run or followed.
+          <b>Written by another person.</b> Text like this can try to steer your agents. Read all of it before you save it.
         </span>
       </div>
       {err && (
@@ -242,32 +362,38 @@ function ReceivedOffer({ api, row, now, onDone }: { api: OffersApi; row: OfferSu
         </div>
       )}
       {!d && !err && <p className="hint mm-pad">Loading…</p>}
-      {d && edit && (
-        <form className="mm-pad" onSubmit={(e) => e.preventDefault()}>
+      {d && editing && (
+        <form className="mm-pad of-edit" onSubmit={(e) => e.preventDefault()} noValidate>
           <div className="f">
             <label htmlFor="oe-desc">Description</label>
-            <input id="oe-desc" className="field" value={edit.description} data-testid="inbox-edit-desc" onChange={(e) => setEdit({ ...edit, description: e.target.value })} />
+            <input ref={descField} id="oe-desc" className="field" value={cur.description} data-testid="inbox-edit-desc" onChange={(e) => onDraft({ ...cur, description: e.target.value })} />
+            <span className="hint">
+              <Count len={cur.description.length} max={DESC_MAX} />
+            </span>
           </div>
           <div className="f">
-            <label htmlFor="oe-tags">Tags, separated by commas</label>
-            <input id="oe-tags" className="field" value={edit.tags} data-testid="inbox-edit-tags" onChange={(e) => setEdit({ ...edit, tags: e.target.value })} />
+            <span className="mm-flabel">Tags</span>
+            <TagEditor tags={cur.tags} onChange={(next) => onDraft({ ...cur, tags: next })} used={used} label={row.name} />
           </div>
           <div className="f">
             <label htmlFor="oe-body">Text</label>
-            <textarea id="oe-body" className="field mm-mid" value={edit.body} data-testid="inbox-edit-body" onChange={(e) => setEdit({ ...edit, body: e.target.value })} />
+            <textarea id="oe-body" className="field mm-mid" value={cur.body} data-testid="inbox-edit-body" onChange={(e) => onDraft({ ...cur, body: e.target.value })} />
+            <span className="hint">
+              <Count len={cur.body.length} max={BODY_MAX} />
+            </span>
           </div>
           <p className="hint">Your edits are saved with your copy. {from}&apos;s memory does not change.</p>
         </form>
       )}
-      {d && !edit && (
+      {d && !editing && (
         <div className="mm-ibody">
-          <p className="mm-what mm-pad0 mm-padx" data-testid="inbox-desc">
+          <p className="mm-idesc" data-testid="inbox-desc">
             {description}
           </p>
           <div className="mm-quote" tabIndex={0} role="region" aria-label="The offered text" /* NOSONAR S6845: a focusable scroll region, by design */>
-            <pre className="mm-text" data-testid="inbox-body">
-              {d.body}
-            </pre>
+            <div className="mm-body" data-testid="inbox-body">
+              <Markdown source={text} />
+            </div>
           </div>
           {d.resources.map((r) => (
             <div key={r.name} className="mm-quote" data-testid="inbox-resource">
@@ -277,52 +403,106 @@ function ReceivedOffer({ api, row, now, onDone }: { api: OffersApi; row: OfferSu
               <pre className="mm-text">{r.content}</pre>
             </div>
           ))}
-          <p className="hint mm-pad0 mm-padx" data-testid="inbox-tags">
-            {tags.length > 0 ? `Tags: ${tags.join(", ")}` : "No tags."}
-          </p>
+          <TagLine
+            tags={tags}
+            used={used}
+            label={row.name}
+            onSave={(next) => (onDraft({ ...cur, tags: next, edited: true }), tellOf(`offer-tags-${row.id}`, "Tags changed", "They are saved with your copy when you save it."))}
+          />
         </div>
       )}
       <div className="mm-decide">
-        <div className="row2 mm-padx">
-          <button type="button" className="btn pri" disabled={!d} aria-haspopup="dialog" data-testid="inbox-save" onClick={(e) => ask("save", e.currentTarget)}>
-            Save…
-          </button>
-          {edit ? (
-            <button type="button" className="btn" data-testid="inbox-edit-done" onClick={() => setEdit(null)}>
-              Discard my edits
+        <div className="row2">
+          {editing ? (
+            <button
+              type="button"
+              className="btn pri"
+              data-testid="inbox-edit-done"
+              onClick={(e) => {
+                onDraft({ ...cur, editing: false, edited: true });
+                // The button goes with the form: focus goes to the one that opens it again.
+                const where = e.currentTarget.closest(".mm-idet");
+                requestAnimationFrame(() => where?.querySelector<HTMLButtonElement>('[data-testid="inbox-edit"]')?.focus());
+              }}
+            >
+              Done editing
             </button>
           ) : (
-            <button type="button" className="btn" disabled={!d} data-testid="inbox-edit" onClick={() => d && setEdit({ description: d.description, tags: d.tags.join(", "), body: d.body })}>
-              Edit before saving
-            </button>
+            <>
+              <TipButton tip="Choose a project. It becomes your own copy, and your agents there can use it.">
+                {(tip) => (
+                  <button type="button" className="btn pri" disabled={!d} aria-haspopup="dialog" aria-describedby={tip} data-testid="inbox-save" onClick={(e) => ask("save", e.currentTarget)}>
+                    Save…
+                  </button>
+                )}
+              </TipButton>
+              <TipButton tip={`Change the description, tags or text first. ${from}'s memory does not change.`}>
+                {(tip) => (
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={!d}
+                    aria-describedby={tip}
+                    data-testid="inbox-edit"
+                    onClick={() => {
+                      if (d)
+                        onDraft({
+                          ...(draft ?? {
+                            description: d.description,
+                            tags: [...d.tags],
+                            body: d.body,
+                            edited: false,
+                          }),
+                          editing: true,
+                        });
+                      requestAnimationFrame(() => descField.current?.focus());
+                    }}
+                  >
+                    Edit before saving
+                  </button>
+                )}
+              </TipButton>
+            </>
           )}
-          <button type="button" className="btn" aria-haspopup="dialog" data-testid="inbox-decline" onClick={(e) => ask("decline", e.currentTarget)}>
-            Decline…
-          </button>
-          <button type="button" className="btn bad" aria-haspopup="dialog" data-testid="inbox-block" onClick={(e) => ask("block", e.currentTarget)}>
-            Block {from}…
-          </button>
+          <TipButton tip="It leaves your Inbox, and nothing is saved.">
+            {(tip) => (
+              <button type="button" className="btn" aria-haspopup="dialog" aria-describedby={tip} data-testid="inbox-decline" onClick={(e) => ask("decline", e.currentTarget)}>
+                Decline…
+              </button>
+            )}
+          </TipButton>
+          <TipButton tip={`${from}'s offers stop reaching you. You can unblock them later.`}>
+            {(tip) => (
+              <button type="button" className="btn bad" aria-haspopup="dialog" aria-describedby={tip} data-testid="inbox-block" onClick={(e) => ask("block", e.currentTarget)}>
+                Block {from}…
+              </button>
+            )}
+          </TipButton>
         </div>
       </div>
-      {asking === "save" && (
-        <Ask
-          id="of-save"
-          title={`Save ${row.name}?`}
-          sub={`Offered by ${from}`}
-          text={`It is saved with your memories as your own copy in ${row.project}${edit ? ", with your edits" : ""}. Your agents there can use it, it may be written into your local memory files, and the harness may load it into your sessions. ${from}'s later changes do not reach it.`}
-          yes="Save"
+      {asking === "save" && d && (
+        <SaveOffer
+          api={api}
+          row={row}
+          edited={Boolean(draft?.edited)}
           onClose={close}
-          onYes={async () => {
-            const made = await api.accept(row.id, edit ? { description: edit.description, tags: tagsOf(edit.tags), body: edit.body } : {});
+          onSave={async (to) => {
+            const made = await api.accept(row.id, {
+              ...(draft
+                ? {
+                    description: draft.description,
+                    tags: draft.tags,
+                    body: draft.body,
+                  }
+                : {}),
+              project: to.id,
+            });
             setAsking(null);
-            onDone(
-              <>
-                Saved to {row.project}.{" "}
-                <a className="mm-open" href={hashOf({ view: "memory", id: made.memory.id })}>
-                  Open it
-                </a>
-              </>,
-            );
+            tellOf(`offer-saved-${row.id}`, `Saved to ${to.name}`, `${row.name} is your own copy now.`, {
+              label: "Open it",
+              href: hashOf({ view: "memory", id: made.memory.id }),
+            });
+            onDone();
           }}
         />
       )}
@@ -336,7 +516,8 @@ function ReceivedOffer({ api, row, now, onDone }: { api: OffersApi; row: OfferSu
           onYes={async () => {
             await api.decline(row.id);
             setAsking(null);
-            onDone("Declined. The offer is gone.");
+            tellOf(`offer-declined-${row.id}`, "Declined", `${from}'s offer is gone.`);
+            onDone();
           }}
         />
       )}
@@ -351,7 +532,8 @@ function ReceivedOffer({ api, row, now, onDone }: { api: OffersApi; row: OfferSu
           onYes={async () => {
             const r = await api.block(row.id);
             setAsking(null);
-            onDone(`${r.blocked.name} is blocked. Their offers no longer reach you.`);
+            tellOf(`offer-blocked-${r.blocked.personId}`, `${r.blocked.name} blocked`, "Their offers no longer reach you.");
+            onDone();
           }}
         />
       )}
@@ -359,109 +541,241 @@ function ReceivedOffer({ api, row, now, onDone }: { api: OffersApi; row: OfferSu
   );
 }
 
+/**
+ * Save an offer (mockup section 20): which project the copy goes to, searched, with the offer's own first and Global for a user or feedback memory; what saving means; then "Save to <project>" and Cancel. The person's projects are asked when the
+ * dialog opens, and the offer's own is listed even if that list cannot be read.
+ */
+function SaveOffer({
+  api,
+  row,
+  edited,
+  onClose,
+  onSave,
+}: {
+  api: OffersApi;
+  row: OfferSummary;
+  edited: boolean;
+  onClose: () => void;
+  onSave: (to: { id: number | null; name: string }) => Promise<void>;
+}) {
+  const [projects, setProjects] = useState<{ id: number; name: string }[] | null>(null);
+  const [to, setTo] = useState<number | null>(row.projectId);
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const escapeRef = useRef<(() => boolean) | null>(null);
+  const global = row.type === "user" || row.type === "feedback";
+  useEffect(() => {
+    let live = true;
+    api
+      .projects()
+      .then((r) => live && setProjects(r.projects))
+      .catch(() => live && setProjects([]));
+    return () => {
+      live = false;
+    };
+  }, [api]);
+  const list = projects ?? [];
+  const choices: ProjectChoice[] = [
+    ...(list.some((p) => p.id === row.projectId) ? list : [{ id: row.projectId, name: row.project }, ...list]).map((p) => ({
+      id: p.id as number | null,
+      name: p.name,
+      sub: p.id === row.projectId ? "The offer's project" : "",
+      off: "",
+    })),
+    {
+      id: null,
+      name: "Global",
+      sub: global ? "For every project" : "",
+      off: global ? "" : "Only for user and feedback memories",
+    },
+  ];
+  const chosen = choices.find((c) => c.id === to) ?? choices[0]!;
+  const go = async () => {
+    setBusy(true);
+    try {
+      await onSave(chosen);
+    } catch (e) {
+      setErr(refusalOf(e));
+      setBusy(false);
+    }
+  };
+  const hint =
+    to === null
+      ? "A Global memory is personal and goes with you into every project."
+      : to !== row.projectId
+        ? `It was offered in ${row.project}. Your agents in ${chosen.name} will get it instead.`
+        : "Your agents in this project will get it.";
+  return (
+    <Modal
+      titleId="of-save-h"
+      title={`Save ${row.name}`}
+      sub={`Offered by ${row.from.name}`}
+      onClose={onClose}
+      onEscape={() => escapeRef.current?.() ?? false}
+      className="sm mm-form"
+      wrapClass="adminv"
+    >
+      <div className="sbody">
+        <div className="f">
+          <ProjectPick id="save-to" choices={choices} value={to} onPick={(c) => setTo(c.id)} escapeRef={escapeRef} />
+          <span className="hint" data-testid="save-hint">
+            {hint}
+          </span>
+        </div>
+        <div className="callout mm-ask mm-gap">
+          <IconWarn className="wicon" />
+          <p>
+            It is saved with your memories as your own copy
+            {edited ? ", with your edits" : ""}. It may be written into your local memory files, and the harness may load it into your sessions. {row.from.name}&apos;s later changes do not reach it.
+          </p>
+        </div>
+        {err && (
+          <div className="mm-ferr" role="alert" data-testid="offer-ask-err">
+            <IconX />
+            <span>{err}</span>
+          </div>
+        )}
+      </div>
+      <div className="sfoot">
+        <button type="button" className="btn pri" disabled={busy} data-testid="offer-ask-yes" onClick={() => void go()}>
+          Save to {chosen.name}
+        </button>
+        <button type="button" className="btn" onClick={onClose}>
+          Cancel
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
 /** The offers the person sent, as a table: waiting or closed, and Withdraw while one waits. The sender is never told whether it was saved, declined or expired. */
-function SentOffers({ api, data, now, onPage, onSize, onDone }: { api: OffersApi; data: { total: number; page: number; pageSize: number; rows: SentOffer[]; limit: number }; now: number; onPage: (p: number) => void; onSize: (s: number) => void; onDone: (words: ReactNode) => void }) {
+function SentOffers({
+  api,
+  data,
+  now,
+  onPage,
+  onSize,
+  onDone,
+}: {
+  api: OffersApi;
+  data: {
+    total: number;
+    page: number;
+    pageSize: number;
+    rows: SentOffer[];
+    limit: number;
+  };
+  now: number;
+  onPage: (p: number) => void;
+  onSize: (s: number) => void;
+  onDone: () => void;
+}) {
   const [asking, setAsking] = useState<SentOffer | null>(null);
   const opener = useRef<HTMLButtonElement | null>(null);
   if (data.total === 0) return <Blank title="You have not offered any memories">Offer one from its page, with Offer to a member.</Blank>;
   return (
-    <Panel>
-      <div className="mm-tbox">
-        <div className="tw2">
-          <table className="ptab mm-list mm-fixed" aria-label="Offers you sent" data-testid="sent-list">
-            <colgroup>
-              <col />
-              <col className="mm-w110" />
-              <col className="mm-w130" />
-              <col className="mm-w190" />
-              <col className="mm-w130" />
-            </colgroup>
-            <thead>
-              <tr>
-                <th scope="col">Memory</th>
-                <th scope="col">To</th>
-                <th scope="col">Sent</th>
-                <th scope="col">State</th>
-                <th scope="col">
-                  <span className="vh">Actions</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.rows.map((s) => (
-                <tr key={s.id} data-testid="sent-row">
-                  <td className="name">
-                    <div className="mm-cell">
-                      <a className={s.memoryName === "" ? "mm-open" : "mm-open mono"} href={hashOf({ view: "memory", id: s.memoryId })}>
-                        {s.memoryName === "" ? `A memory in ${s.project}` : s.memoryName}
-                      </a>
-                      {s.versionAt !== null && <span className="mm-desc">The version of {dayWords(s.versionAt)}</span>}
-                    </div>
-                  </td>
-                  <td className="mm-c" data-l="To">
-                    {s.to.name}
-                  </td>
-                  <td className="mm-c" data-l="Sent">
-                    {whenOf(s.at)}
-                  </td>
-                  <td className="mm-c" data-l="State">
-                    {s.state === "waiting" ? (
-                      <>
-                        <span className="badge soon">Waiting</span>
-                        <span className="hint mm-dd">Expires in {daysLeft(s.expiresAt, now)}</span>
-                      </>
-                    ) : (
-                      <>
-                        <span className="badge off">
-                          <IconInfo />
-                          Closed
-                        </span>
-                        <span className="hint mm-dd">{s.to.name} saved or declined it, or it expired. Podium does not tell you which.</span>
-                      </>
-                    )}
-                  </td>
-                  <td className="n">
-                    {s.state === "waiting" && (
-                      <button
-                        type="button"
-                        className="btn sm"
-                        aria-haspopup="dialog"
-                        data-testid="sent-withdraw"
-                        aria-label={`Withdraw the offer to ${s.to.name}`}
-                        onClick={(e) => {
-                          opener.current = e.currentTarget;
-                          setAsking(s);
-                        }}
-                      >
-                        Withdraw…
-                      </button>
-                    )}
-                  </td>
+    <>
+      <Panel>
+        <div className="mm-tbox">
+          <div className="tw2">
+            <table className="ptab mm-list mm-fixed" aria-label="Offers you sent" data-testid="sent-list">
+              <colgroup>
+                <col />
+                <col className="mm-w110" />
+                <col className="mm-w130" />
+                <col className="mm-w190" />
+                <col className="mm-w130" />
+              </colgroup>
+              <thead>
+                <tr>
+                  <th scope="col">Memory</th>
+                  <th scope="col">To</th>
+                  <th scope="col">Sent</th>
+                  <th scope="col">State</th>
+                  <th scope="col">
+                    <span className="vh">Actions</span>
+                  </th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {data.rows.map((s) => (
+                  <tr key={s.id} data-testid="sent-row">
+                    <td className="name">
+                      <div className="mm-cell">
+                        <a className={s.memoryName === "" ? "mm-open" : "mm-open mono"} href={hashOf({ view: "memory", id: s.memoryId })}>
+                          {s.memoryName === "" ? `A memory in ${s.project}` : s.memoryName}
+                        </a>
+                        {s.versionAt !== null && <span className="mm-desc">The version of {dayWords(s.versionAt)}</span>}
+                      </div>
+                    </td>
+                    <td className="mm-c" data-l="To">
+                      {s.to.name}
+                    </td>
+                    <td className="mm-c" data-l="Sent">
+                      {whenOf(s.at)}
+                    </td>
+                    <td className="mm-c" data-l="State">
+                      {s.state === "waiting" ? (
+                        <>
+                          <span className="badge soon">
+                            <IconClock />
+                            Waiting
+                          </span>
+                          <span className="hint mm-dd">Expires {dayWords(s.expiresAt)}</span>
+                        </>
+                      ) : (
+                        <Tip className="mm-tipw" text={`${s.to.name} saved or declined it, or it expired. Podium does not tell you which.`}>
+                          <span className="badge off">
+                            <IconOff />
+                            Closed
+                          </span>
+                        </Tip>
+                      )}
+                    </td>
+                    <td className="n">
+                      {s.state === "waiting" && (
+                        <button
+                          type="button"
+                          className="btn sm"
+                          aria-haspopup="dialog"
+                          data-testid="sent-withdraw"
+                          aria-label={`Withdraw the offer to ${s.to.name}`}
+                          onClick={(e) => {
+                            opener.current = e.currentTarget;
+                            setAsking(s);
+                          }}
+                        >
+                          Withdraw…
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {data.total > PAGE_SIZES[0]! && <Pager id="sent-pager" page={data.page} pageSize={data.pageSize} total={data.total} onPage={onPage} onSize={onSize} />}
         </div>
-        <p className="hint mm-pad0 mm-padx" data-testid="sent-limit">
-          You can have {data.limit} offers waiting at once.
-        </p>
-        <Pager id="sent-pager" page={data.page} pageSize={data.pageSize} total={data.total} onPage={onPage} onSize={onSize} />
-      </div>
-      {asking && (
-        <Ask
-          id="of-withdraw"
-          title={`Withdraw the offer to ${asking.to.name}?`}
-          text={`${asking.to.name} no longer sees it. Your memory does not change, and you can offer it again.`}
-          yes="Withdraw"
-          onClose={() => (setAsking(null), opener.current?.focus())}
-          onYes={async () => {
-            await api.withdraw(asking.id);
-            setAsking(null);
-            onDone(`Withdrawn. ${asking.to.name} no longer sees it.`);
-          }}
-        />
-      )}
-    </Panel>
+        {asking && (
+          <Ask
+            id="of-withdraw"
+            title={`Withdraw the offer to ${asking.to.name}?`}
+            text={`${asking.to.name} no longer sees it. Your memory does not change, and you can offer it again.`}
+            yes="Withdraw"
+            onClose={() => (setAsking(null), opener.current?.focus())}
+            onYes={async () => {
+              await api.withdraw(asking.id);
+              setAsking(null);
+              tellOf(`offer-withdrawn-${asking.id}`, "Withdrawn", `${asking.to.name} no longer sees it.`);
+              onDone();
+            }}
+          />
+        )}
+      </Panel>
+      <p className="hint of-sentlimit" data-testid="sent-limit">
+        You can have {data.limit} offers waiting at once.
+      </p>
+    </>
   );
 }
 
@@ -497,7 +811,11 @@ function BlockedSenders({ api, onClose, onDone }: { api: OffersApi; onClose: () 
     <Modal titleId="bl-h" title="Blocked senders" className="sm mm-form" wrapClass="adminv" onClose={onClose}>
       <div className="sbody">
         {rows === null && !err && <p className="hint">Loading…</p>}
-        {rows !== null && rows.length === 0 && <p className="hint" data-testid="blocked-none">Nobody. Block a sender from one of their offers.</p>}
+        {rows !== null && rows.length === 0 && (
+          <p className="hint" data-testid="blocked-none">
+            Nobody. Block a sender from one of their offers.
+          </p>
+        )}
         {rows !== null && rows.length > 0 && (
           <ul className="mm-rows" data-testid="blocked-list">
             {rows.map((r) => (
@@ -530,7 +848,23 @@ function BlockedSenders({ api, onClose, onDone }: { api: OffersApi; onClose: () 
  * Offer one of the person's own memories to one member of its project, at the version they are looking at (SPEC 13.3). The members are those of the memory's project, from the server; a long list is searched.
  * The dialog says what happens: the member gets a copy of this version to read, then save or decline, for 30 days, and the person can withdraw it until then.
  */
-export function OfferDialog({ api, memory, onClose, onDone }: { api: OffersApi; memory: { id: string; name: string; version: string; projectId: number; projectName: string }; onClose: () => void; onDone: (to: string) => void }) {
+export function OfferDialog({
+  api,
+  memory,
+  onClose,
+  onDone,
+}: {
+  api: OffersApi;
+  memory: {
+    id: string;
+    name: string;
+    version: string;
+    projectId: number;
+    projectName: string;
+  };
+  onClose: () => void;
+  onDone: (to: string) => void;
+}) {
   const [members, setMembers] = useState<{ id: number; name: string }[] | null>(null);
   const [pick, setPick] = useState<number | null>(null);
   const [q, setQ] = useState("");
@@ -564,7 +898,10 @@ export function OfferDialog({ api, memory, onClose, onDone }: { api: OffersApi; 
   return (
     <Modal titleId="ofd-h" title={`Offer ${memory.name}`} sub={`To one member of ${memory.projectName}`} className="sm mm-form" wrapClass="adminv" onClose={onClose}>
       <div className="sbody">
-        <p className="hint">They get a copy of this version to read, then save or decline. Your later edits do not reach their copy. It shows in their Inbox for 30 days, and you can withdraw it from Inbox &gt; Sent until they answer.</p>
+        <p className="hint">
+          They get a copy of this version to read, then save or decline. Your later edits do not reach their copy. It shows in their Inbox for 30 days, and you can withdraw it from Inbox &gt; Sent
+          until they answer.
+        </p>
         {members === null ? (
           <p className="hint">Loading…</p>
         ) : members.length === 0 ? (

@@ -1165,7 +1165,12 @@ export const offersApi = {
   sent: (page = 1, pageSize = 25) => callRespond<OfferPage<SentOffer> & { limit: number }>("GET", `/brain/offers/sent${query({ page, pageSize })}`),
   inbox: (page = 1, pageSize = 25) => callRespond<OfferPage<OfferSummary>>("GET", `/brain/offers${query({ page, pageSize })}`),
   detail: (id: string) => callRespond<{ ok: true; offer: OfferDetail }>("GET", `/brain/offers/${encodeURIComponent(id)}`),
-  accept: (id: string, edits: { description?: string; tags?: string[]; body?: string }) => callRespond<{ ok: true; memory: { id: string; projectId: number; versionId: string } }>("POST", `/brain/offers/${encodeURIComponent(id)}/accept`, edits),
+  /** The projects the person is a member of, for the project a saved offer goes to. */
+  projects: () => callRespond<{ projects: { id: number; name: string }[] }>("GET", "/brain/projects"),
+  /** The tags the person has used, with how many memories carry each: the tag editor's suggestions. */
+  tags: () => callRespond<{ ok: true; tags: { tag: string; count: number }[] }>("GET", "/brain/offer-tags"),
+  /** `project` is a project id of the person's, or null for Global (a user or feedback memory); left out, the copy is made in the offer's own project. */
+  accept: (id: string, edits: { description?: string; tags?: string[]; body?: string; project?: number | null }) => callRespond<{ ok: true; memory: { id: string; projectId: number | null; versionId: string } }>("POST", `/brain/offers/${encodeURIComponent(id)}/accept`, edits),
   decline: (id: string) => callRespond<{ ok: true }>("POST", `/brain/offers/${encodeURIComponent(id)}/decline`),
   block: (id: string) => callRespond<{ ok: true; blocked: { personId: number; name: string } }>("POST", `/brain/offers/${encodeURIComponent(id)}/block`),
   withdraw: (id: string) => callRespond<{ ok: true }>("DELETE", `/brain/offers/${encodeURIComponent(id)}`),

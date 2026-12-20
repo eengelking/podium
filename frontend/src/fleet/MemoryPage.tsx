@@ -13,7 +13,7 @@ import { Modal } from "./components/Modal";
 import { agoOf, ChatRemovedBadge, codeOf, dayOf, daysLeft, FlagReasons, hashOf, plural, refusalOf, ScopeBadge, StateBadge, useLive, Weight } from "./memoriesView";
 import { OFFER_ACT_WORDS, PIN_ACT_WORDS, whenOf } from "./recordLines";
 import { chatThreadHash } from "../route";
-import { OfferDialog } from "./OfferPages";
+import { OfferDialog, tellOf } from "./OfferPages";
 import { useOpenConflicts } from "./SyncPages";
 import { offersApi, syncApi, type MemoriesApi, type MemoryDetail, type MemoryLogEntry, type MemoryLogPage, type OffersApi, type RequestsApi, type SyncApi } from "./respondApi";
 import type { ProjectInfo } from "./MemoryList";
@@ -685,7 +685,7 @@ export function MemoryPage({ api, requests, offers = offersApi, sync = syncApi, 
           api={offers}
           memory={{ id: m.id, name: m.name, version: m.version, projectId: m.project.id, projectName: m.project.name }}
           onClose={() => (setDialog(null), dialogOpener.current?.focus())}
-          onDone={(to) => (setDialog(null), setSaid(`Offered to ${to}. It shows in their Inbox for 30 days. You can withdraw it from Inbox > Sent.`))}
+          onDone={(to) => (setDialog(null), tellOf(`offered-${m.id}`, `Offered to ${to}`, `${to} has a copy of this version in their Inbox for 30 days.`, { label: "See sent offers", href: hashOf({ view: "inbox", sent: true }) }))}
         />
       )}
       {dialog === "clear" && <ClearFlagsDialog memories={api} memory={{ id: m.id, name: m.name }} onClose={() => (setDialog(null), dialogOpener.current?.focus())} onDone={done} />}

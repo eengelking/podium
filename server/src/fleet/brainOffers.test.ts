@@ -242,6 +242,40 @@ describe('accepting an offer', () => {
     expect((await w.storage.brain.memoryView(m.id))!.current!.content.body).toBe('the body of prefer tabs');
   });
 
+  it('makes the copy in the project the recipient chose, or Global for a user or feedback memory, and refuses a project they are not a member of or a Global one of another type', async () => {
+    const w = await setup();
+    const accept = (id: string, body: unknown) => w.as.mara.post(`${WEB}/offers/${id}/accept`).set(H).send(body as object);
+    const first = await w.offered('into lab');
+    const out = await accept(first.id, { project: w.lab.id });
+    expect(out.status).toBe(201);
+    expect(out.body.memory.projectId).toBe(w.lab.id);
+    expect(await w.storage.brain.memoryView(out.body.memory.id)).toMatchObject({ kind: 'personal', ownerId: w.mara.person.id, projectId: w.lab.id });
+    const second = await w.offered('into global');
+    const global = await accept(second.id, { project: null });
+    expect(global.status).toBe(201);
+    expect(global.body.memory.projectId).toBeNull();
+    expect(await w.storage.brain.memoryView(global.body.memory.id)).toMatchObject({ ownerId: w.mara.person.id, projectId: null });
+    // A person in no group of a project cannot save into it, a bad id is refused, and a project memory is never Global.
+    const third = await w.offered('not mine');
+    const outside = await w.storage.projects.create('elsewhere', NOW);
+    expect(await accept(third.id, { project: outside.id })).toMatchObject({ status: 403, body: { code: 'not-a-member' } });
+    for (const bad of ['lab', 0, 1.5]) expect(await accept(third.id, { project: bad })).toMatchObject({ status: 400, body: { code: 'invalid' } });
+    const ref = await w.offered('a reference', { type: 'reference' });
+    expect(await accept(ref.id, { project: null })).toMatchObject({ status: 400, body: { code: 'invalid' } });
+    expect((await w.inbox('mara')).total).toBe(2);
+    expect((await accept(third.id, {})).body.memory.projectId).toBe(w.shop.id);
+  });
+
+  it('lists the tags the person has used, with their counts, for the tag editor, and the admin secret has none', async () => {
+    const w = await setup();
+    await w.mine(w.mara.person.id, 'one', { tags: ['alpha', 'beta'] });
+    await w.mine(w.mara.person.id, 'two', { tags: ['alpha'] });
+    const out = await w.as.mara.get(`${WEB}/offer-tags`);
+    expect(out.status).toBe(200);
+    expect(out.body.tags).toEqual(expect.arrayContaining([{ tag: 'alpha', count: 2 }, { tag: 'beta', count: 1 }]));
+    expect((await w.as.eve.get(`${WEB}/offer-tags`)).body.tags).toEqual([]);
+  });
+
   it('refuses a change of the name, the type or the resources, or a secret in the new text, and leaves the offer waiting', async () => {
     const w = await setup();
     const { id } = await w.offered();
