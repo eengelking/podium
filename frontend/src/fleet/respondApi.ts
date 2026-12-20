@@ -566,6 +566,18 @@ export interface MemoryListRow {
   /** How many different people flagged a project memory, and whether that holds it back from members: sent to the project's maintainers only (#1404). */
   flaggers?: number;
   hidden?: boolean;
+  /** The current version, which a change from the list names (#1674). Absent from an older server. */
+  version?: string | null;
+  /** The reader wrote it: their own personal memory, or a project memory they or their agent wrote. Absent from an older server and from a search row. */
+  mine?: boolean;
+  /** At least one vote on it is a down vote. */
+  votedDown?: boolean;
+  /** A project memory with an open request to change or remove it. */
+  changeWaiting?: boolean;
+  /** An Admin who is not a member is reading this project's memories now, and the maintainers are told (#1433). */
+  adminReading?: boolean;
+  /** A line of the text around a search word that only the text holds, on a search row. */
+  snippet?: string;
 }
 
 export interface MemoryListPage {
@@ -589,6 +601,8 @@ export interface MemoryFilters {
 
 export interface MemoryOverview {
   ok: true;
+  /** The search index is being built: the list's search is off until it is ready (#1674). Absent from an older server. */
+  indexing?: boolean;
   projects: { id: number; name: string; maintainer: boolean; personal: number; shared: number }[];
   global: number;
   trash: number;
@@ -688,7 +702,9 @@ const mem = (id: string) => `/brain/memories/${encodeURIComponent(id)}`;
 export const memoriesApi = {
   overview: () => callRespond<MemoryOverview>("GET", "/brain/overview"),
   list: (f: MemoryFilters = {}) => callRespond<MemoryListPage>("GET", `/brain/memories${query({ ...f })}`),
-  search: (b: { query: string; type?: string; kind?: string; tags?: string[]; cursor?: string; limit?: number }) =>
+  /** Every memory of a project or Global with what the list's filters need (#1674): the page filters, sorts and pages them itself. `truncated` says the server stopped at its most. */
+  listAll: (f: Pick<MemoryFilters, "project" | "kind" | "type" | "tag"> = {}) => callRespond<{ ok: true; total: number; truncated: boolean; rows: MemoryListRow[] }>("GET", `/brain/memories${query({ ...f, view: "list" })}`),
+  search: (b: { query: string; type?: string; kind?: string; tags?: string[]; cursor?: string; limit?: number; project?: number | "global" }) =>
     callRespond<{ ok: true; more: boolean; cursor: string | null; rows: MemoryListRow[] }>("POST", "/brain/memories/search", b),
   trash: (page = 1, pageSize = 50) => callRespond<MemoryListPage>("GET", `/brain/trash${query({ page, pageSize })}`),
   get: (id: string) => callRespond<MemoryDetail>("GET", mem(id)),
@@ -700,6 +716,10 @@ export const memoriesApi = {
   pin: (id: string, pinned: boolean) => callRespond<{ ok: true; pinned: boolean }>("POST", `${mem(id)}/pin`, { pinned }),
   move: (id: string, project: number | null) => callRespond<{ ok: true; projectId: number | null }>("POST", `${mem(id)}/move`, { project }),
   vote: (id: string, reason: string) => callRespond<{ ok: true }>("POST", `${mem(id)}/vote`, { reason }),
+  /** The reader's own personal copy of another person's memory, or of a project memory (#1674). */
+  copy: (id: string) => callRespond<{ ok: true; id: string; projectId: number | null }>("POST", `${mem(id)}/copy`),
+  /** A member renames what the project is called (only the name: the repository names, groups and maintainers are the Admin's). */
+  renameProject: (id: number, name: string) => callRespond<{ ok: true; id: number; name: string }>("PUT", `/brain/projects/${id}`, { name }),
   withdrawVote: (id: string) => callRespond<{ ok: true }>("DELETE", `${mem(id)}/vote`),
   log: (id: string | null, page = 1, pageSize = 25) => callRespond<MemoryLogPage>("GET", `${id === null ? "/brain/log" : `${mem(id)}/log`}${query({ page, pageSize })}`),
   projects: () => callRespond<{ projects: { id: number; name: string; maintainer?: boolean }[] }>("GET", "/brain/projects"),
@@ -1173,7 +1193,12 @@ export const offersApi = {
   sent: (page = 1, pageSize = 25) => callRespond<OfferPage<SentOffer> & { limit: number }>("GET", `/brain/offers/sent${query({ page, pageSize })}`),
   inbox: (page = 1, pageSize = 25) => callRespond<OfferPage<OfferSummary>>("GET", `/brain/offers${query({ page, pageSize })}`),
   detail: (id: string) => callRespond<{ ok: true; offer: OfferDetail }>("GET", `/brain/offers/${encodeURIComponent(id)}`),
-  accept: (id: string, edits: { description?: string; tags?: string[]; body?: string }) => callRespond<{ ok: true; memory: { id: string; projectId: number; versionId: string } }>("POST", `/brain/offers/${encodeURIComponent(id)}/accept`, edits),
+  /** The projects the person is a member of, for the project a saved offer goes to. */
+  projects: () => callRespond<{ projects: { id: number; name: string }[] }>("GET", "/brain/projects"),
+  /** The tags the person has used, with how many memories carry each: the tag editor's suggestions. */
+  tags: () => callRespond<{ ok: true; tags: { tag: string; count: number }[] }>("GET", "/brain/offer-tags"),
+  /** `project` is a project id of the person's, or null for Global (a user or feedback memory); left out, the copy is made in the offer's own project. */
+  accept: (id: string, edits: { description?: string; tags?: string[]; body?: string; project?: number | null }) => callRespond<{ ok: true; memory: { id: string; projectId: number | null; versionId: string } }>("POST", `/brain/offers/${encodeURIComponent(id)}/accept`, edits),
   decline: (id: string) => callRespond<{ ok: true }>("POST", `/brain/offers/${encodeURIComponent(id)}/decline`),
   block: (id: string) => callRespond<{ ok: true; blocked: { personId: number; name: string } }>("POST", `/brain/offers/${encodeURIComponent(id)}/block`),
   withdraw: (id: string) => callRespond<{ ok: true }>("DELETE", `/brain/offers/${encodeURIComponent(id)}`),

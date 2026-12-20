@@ -16,6 +16,7 @@ import type { BrowserHelpers, PeerDeps } from './peerRoutes.js';
 import type { ChatViewer } from './chatTypes.js';
 import type { AuditedBrain } from '../brain/memoryLog.js';
 import { jsonBody } from '../jsonBody.js';
+import { allListed, extrasOf, snippetOf } from './brainListView.js';
 import {
   BrainError, LIST_SORTS, mayRead, trashEndsAt,
   type BrainActor, type BrainLimits, type BrainReader, type BrainType, type ListSort, type ListedMemory, type MemoryRow,
@@ -130,7 +131,7 @@ export function mountBrainConsoleRoutes(browser: Router, d: PeerDeps, h: Browser
 
   /** The memory as its list row: no body. The weight is the index's, faded to now. */
   const rowOf = (limits: BrainLimits, maintained: readonly number[] = []) => (m: ListedMemory) => ({
-    id: m.id, kind: m.kind, projectId: m.projectId, type: m.type, state: m.state, name: m.name, description: m.description, tags: m.tags, pinned: m.pinnedAt !== null, createdAt: m.createdAt, updatedAt: m.updatedAt,
+    id: m.id, version: m.versionId, kind: m.kind, projectId: m.projectId, type: m.type, state: m.state, name: m.name, description: m.description, tags: m.tags, pinned: m.pinnedAt !== null, createdAt: m.createdAt, updatedAt: m.updatedAt,
     ...chatSourceOf(m),
     lastUsed: m.lastUsed, checkedAt: m.checkedAt, weight: round2(fleet.brainSearch.index.weightAt(m.id, fleet.now())), writtenByName: m.writtenByName,
     ...(m.trashedAt === null ? {} : { trashedAt: m.trashedAt, trashedByName: m.trashedByName, endsAt: trashEndsAt(m.trashedAt, limits), ...(m.trashReason === null ? {} : { trashReason: m.trashReason }) }),
@@ -191,7 +192,8 @@ export function mountBrainConsoleRoutes(browser: Router, d: PeerDeps, h: Browser
     for (const p of mine) {
       rows.push({ id: p.id, name: p.name, maintainer: p.maintainer === true, personal: await count({ sort: 'changed', kind: 'personal', project: p.id }), shared: await count({ sort: 'changed', kind: 'project', project: p.id }) });
     }
-    res.json({ ok: true, projects: rows, global: await count({ sort: 'changed', kind: 'personal', project: null }), trash: await count({ sort: 'trashed', states: ['trashed'] }) });
+    // `indexing` is true while the search index is being built: the page turns its search off and says so (#1674); every list still answers.
+    res.json({ ok: true, indexing: fleet.brainSearch.status().state !== 'ready', projects: rows, global: await count({ sort: 'changed', kind: 'personal', project: null }), trash: await count({ sort: 'trashed', states: ['trashed'] }) });
     });
   }));
 
@@ -215,6 +217,29 @@ export function mountBrainConsoleRoutes(browser: Router, d: PeerDeps, h: Browser
     if (q.type !== undefined && (typeof q.type !== 'string' || !BRAIN_TYPES.includes(q.type))) throw invalid('type is user, feedback, project or reference');
     if (q.tag !== undefined && (typeof q.tag !== 'string' || q.tag.length > 60)) throw invalid('tag is one tag');
     const sort = sortOf(q.sort);
+    if (q.view === 'list') {
+      // The page's own list (#1674): every memory the filters read (up to LIST_ALL_MAX), each with whether it is the reader's, voted down or has a change waiting, so the page filters, sorts and pages them without asking again.
+      const brain = fleet.brainFor({ personId: who.id });
+      const all = await allListed(brain, who.reader, {
+        sort,
+        ...(project === undefined ? {} : { project }),
+        ...(q.kind === undefined ? {} : { kind: q.kind }),
+        ...(q.type === undefined ? {} : { type: q.type as BrainType }),
+        ...(q.tag === undefined ? {} : { tag: q.tag }),
+      }, (memoryId) => fleet.brainSearch.index.weightAt(memoryId, fleet.now()));
+      await logged(who, all.rows.flatMap((m) => (m.kind === 'project' && m.projectId !== null ? [m.projectId] : [])));
+      const extras = await extrasOf(brain, who.id, all.rows);
+      const shaped = all.rows.map(rowOf(await brain.brainLimits(), who.reader.maintainerOf));
+      const reads = new Set(all.rows.some((m) => m.sourceThread !== null) ? await fleet.chat.readableThreads(who.id) : []);
+      // An Admin who is not a member reads a project's memories through Admin > Memories, and the maintainers are told: its rows say so while the read is live (#1433, #1674).
+      const reading = new Set<number>();
+      for (const projectId of new Set(all.rows.flatMap((m) => (m.kind === 'project' && m.projectId !== null ? [m.projectId] : [])))) {
+        const live = await fleet.chat.adminReads.liveFor([projectThread(projectId, { kind: 'memories' }), projectThread(projectId, { kind: 'flag-reason' })]);
+        if ([...live.values()].some((x) => x.length > 0)) reading.add(projectId);
+      }
+      const named = await Promise.all(shaped.map(async (r, i) => ({ ...r, ...(await sourceFor(who, all.rows[i]!, reads)), ...extras.get(r.id)!, adminReading: r.kind === 'project' && r.projectId !== null && reading.has(r.projectId) })));
+      return void res.json({ ok: true, total: all.total, truncated: all.total > all.rows.length, rows: named });
+    }
     const page = await fleet.brainFor({ personId: who.id }).listReadable(
       who.reader,
       {
@@ -258,11 +283,24 @@ export function mountBrainConsoleRoutes(browser: Router, d: PeerDeps, h: Browser
     });
     await logged(who, page.items.flatMap((i) => (i.kind === 'project' && i.projectId !== null ? [i.projectId] : [])));
     const headers = new Map((await Promise.all(page.items.map((i) => fleet.brainFor({ personId: who.id }).memoryHeader(i.id)))).flatMap((m) => (m ? [[m.id, m] as const] : [])));
+    // A word that only the text holds is shown as the line of the text around it (#1674): the one place a search reads a body, and the memory log notes it as the open it is.
+    const words = query.split(/\s+/).filter((w) => w !== '' && !w.startsWith('#'));
+    const snippets = new Map<string, string>();
+    if (words.length > 0) {
+      // `project` is the page's own project (or "global"): the lines of the other projects' hits are not read, because the page drops those rows.
+      const here = (i: { kind: string; projectId: number | null }): boolean => (b.project === undefined ? true : b.project === 'global' ? i.projectId === null && i.kind === 'personal' : i.projectId === b.project);
+      for (const i of page.items.filter(here)) {
+        const view = await fleet.brainFor({ personId: who.id }).memoryView(i.id);
+        const line = view?.current ? snippetOf(i, view.current.content.body, words) : '';
+        if (line !== '') snippets.set(i.id, line);
+      }
+    }
     res.json({
       ok: true, more: page.more, cursor: page.cursor,
       rows: page.items.map((i) => ({
         id: i.id, kind: i.kind, projectId: i.projectId, type: i.type, state: i.state, name: i.name, description: i.description, tags: i.tags, weight: round2(i.weight), updatedAt: i.updatedAt, checkedAt: i.checkedAt,
         pinned: headers.get(i.id)?.pinnedAt != null, lastUsed: headers.get(i.id)?.lastUsed ?? null, writtenByName: headers.get(i.id)?.writtenByName ?? '',
+        ...(snippets.has(i.id) ? { snippet: snippets.get(i.id) } : {}),
       })),
     });
     });
@@ -473,6 +511,32 @@ export function mountBrainConsoleRoutes(browser: Router, d: PeerDeps, h: Browser
     const row = await fleet.brainFor({ personId: who.id }).pinMemory(header.id, pinned, fleet.now());
     void fleet.brainChanged([row.id]);
     res.json({ ok: true, id: row.id, pinned: row.pinnedAt !== null });
+    });
+  }));
+
+  /**
+   * Copy to my memories (#1674, the row menu of another person's memory): the reader's own personal copy of a memory they may read and do not own, in the same project (or Global), made from the version they read. The
+   * source keeps its text, and its later changes do not reach the copy. A memory of the reader's own is refused, because there is nothing to copy.
+   */
+  browser.post('/brain/memories/:id/copy', asyncHandler(async (req, res) => {
+    const who = await viewer(req, res);
+    if (!who) return;
+    await attempt(res, async () => {
+    const header = await reachable(who, id(req));
+    if (header.state === 'trashed') throw new BrainError('not-found', 'No such memory');
+    if (header.kind === 'personal' && header.ownerId === who.id) throw invalid('This memory is yours already');
+    // A project memory read to copy it is a read as any other: an Admin who is a member of the project reads it as a maintainer (logged, no one told).
+    if (header.kind === 'project' && header.projectId !== null) await logged(who, [header.projectId]);
+    const brain = fleet.brainFor({ personId: who.id });
+    const view = await brain.memoryView(header.id);
+    if (!view?.current) throw new BrainError('not-found', 'No such memory');
+    const c = view.current.content;
+    const made = await brain.createMemory({
+      kind: 'personal', ownerId: who.id, projectId: header.projectId, author: who.author, source: { memoryId: header.id, versionId: view.current.id },
+      content: { type: c.type, name: c.name, description: c.description, body: c.body, tags: c.tags, resources: c.resources.map((r) => ({ name: r.name, description: r.description, content: r.content })) },
+    }, fleet.now());
+    void fleet.brainChanged([made.id]);
+    res.json({ ok: true, id: made.id, projectId: made.projectId });
     });
   }));
 

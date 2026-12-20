@@ -62,13 +62,20 @@ describe('the overview', () => {
     const w = await setup();
     await w.storage.brain.trashMemory(w.a.id, { kind: 'person', id: '1', name: 'Ed' }, NOW + 9);
     const res = await w.as.ed.get(`${BRAIN}/overview`);
-    expect(res.body).toEqual({ ok: true, projects: [{ id: w.shop.id, name: 'shop', maintainer: true, personal: 0, shared: 1 }], global: 1, trash: 1 });
+    expect(res.body).toEqual({ ok: true, indexing: true, projects: [{ id: w.shop.id, name: 'shop', maintainer: true, personal: 0, shared: 1 }], global: 1, trash: 1 });
     expect((await w.as.dana.get(`${BRAIN}/overview`)).body).toMatchObject({ projects: [{ maintainer: false, personal: 1, shared: 1 }], global: 0, trash: 0 });
     expect((await w.as.secret.get(`${BRAIN}/overview`)).status).toBe(403);
   });
 });
 
 describe('the list', () => {
+  it('says in the overview whether the search index is being built (#1674)', async () => {
+    const w = await setup();
+    expect((await w.as.ed.get(`${BRAIN}/overview`)).body.indexing).toBe(true);
+    await w.fleet.brainSearch.start();
+    expect((await w.as.ed.get(`${BRAIN}/overview`)).body.indexing).toBe(false);
+  });
+
   it("is the person's own memories and those of their projects, with no body, the weight, and the sort and filters in the query", async () => {
     const w = await setup();
     const res = await w.as.ed.get(`${BRAIN}/memories`);
@@ -123,6 +130,49 @@ describe('the list', () => {
     expect((await w.as.ed.post(`${BRAIN}/memories/search`).set(H).send({ query: 'a', cursor: 'bad' })).status).toBe(400);
     const log = await w.storage.brain.personLog(w.ed.person.id);
     expect(JSON.stringify(log.rows)).not.toContain('tabs');
+  });
+
+  it("answers the page's own list with every memory the filters read, and for each whether it is the reader's, voted down or has a change waiting (#1674)", async () => {
+    const w = await setup();
+    await w.storage.brain.castVote({ memoryId: w.a.id, personId: w.ed.person.id, agent: null, reason: 'wrong' }, NOW + 10);
+    await w.storage.brain.castVote({ memoryId: w.shared.id, personId: w.ed.person.id, agent: null, reason: 'up' }, NOW + 10);
+    await w.storage.brain.openRequest({ action: 'update', memoryId: w.shared.id, projectId: w.shop.id, requesterId: w.dana.person.id, requesterName: 'Dana', content: text('shared deploy', 'project', { body: 'newer' }), baseVersion: w.shared.versionId! }, NOW + 11);
+    const res = await w.as.ed.get(`${BRAIN}/memories?view=list&project=${w.shop.id}`);
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ ok: true, total: 2, truncated: false });
+    const by = (name: string) => res.body.rows.find((r: { name: string }) => r.name === name);
+    expect(by('a tabs')).toMatchObject({ mine: true, votedDown: true, changeWaiting: false, version: w.a.versionId });
+    expect(by('shared deploy')).toMatchObject({ mine: false, votedDown: false, changeWaiting: true });
+    expect(JSON.stringify(res.body)).not.toContain('the body of');
+    // An Admin who is not a member reading the project's memories shows on its project memories' rows while the read is live.
+    expect(by('shared deploy').adminReading).toBe(false);
+    await w.fleet.projectReads.note({ name: 'Root', actor: 'Root', admin: true, personId: w.root.person.id }, w.shop.id, { kind: 'memories' });
+    const reading = (await w.as.ed.get(`${BRAIN}/memories?view=list&project=${w.shop.id}`)).body.rows;
+    expect(reading.map((r: { name: string; adminReading: boolean }) => [r.name, r.adminReading]).sort()).toEqual([['a tabs', false], ['shared deploy', true]]);
+    expect((await w.as.ed.get(`${BRAIN}/memories?view=list&project=global`)).body.rows.map((r: { name: string; mine: boolean }) => [r.name, r.mine])).toEqual([['g habit', true]]);
+    expect((await w.as.dana.get(`${BRAIN}/memories?view=list&project=${w.shop.id + 5}`)).body).toMatchObject({ code: 'not-a-member' });
+  });
+
+  it('marks a project memory as the reader\'s when their own agent wrote it through an approved request, or they wrote it', async () => {
+    const w = await setup();
+    const mem = await w.storage.brain.createMemory({ kind: 'project', projectId: w.shop.id, content: text('by request', 'project'), author: { kind: 'request', id: 'r-1', name: 'a request' } }, NOW + 20);
+    await w.storage.brain.createMemory({ kind: 'project', projectId: w.shop.id, content: text('by ed', 'project'), author: { kind: 'person', id: String(w.ed.person.id), name: 'Ed' } }, NOW + 21);
+    const ids = (r: { body: { rows: { name: string; mine: boolean }[] } }) => Object.fromEntries(r.body.rows.map((x) => [x.name, x.mine]));
+    expect(ids(await w.as.ed.get(`${BRAIN}/memories?view=list&project=${w.shop.id}&kind=project`))).toMatchObject({ 'by ed': true, 'by request': false, 'shared deploy': false });
+    expect(mem.id).toBeTruthy();
+  });
+
+  it('shows a line of the text around a search word that only the text holds, and none when the name or the tags hold it (#1674)', async () => {
+    const w = await setup();
+    await w.storage.brain.createMemory({ kind: 'personal', ownerId: w.ed.person.id, projectId: w.shop.id, content: text('plain title', 'feedback', { body: `${'x '.repeat(60)}idempotency keys are required ${'y '.repeat(60)}` }), author: AGENT }, NOW + 30);
+    await w.fleet.brainSearch.start();
+    const found = await w.as.ed.post(`${BRAIN}/memories/search`).set(H).send({ query: 'idempotency', project: w.shop.id });
+    expect(found.body.rows).toHaveLength(1);
+    expect(found.body.rows[0].snippet).toMatch(/^….*idempotency keys are required.*…$/);
+    const titled = await w.as.ed.post(`${BRAIN}/memories/search`).set(H).send({ query: 'tabs', project: w.shop.id });
+    expect(titled.body.rows[0].snippet).toBeUndefined();
+    const other = await w.as.ed.post(`${BRAIN}/memories/search`).set(H).send({ query: 'idempotency', project: 'global' });
+    expect(other.body.rows[0]?.snippet).toBeUndefined();
   });
 
   it('is told to wait while the index builds', async () => {
@@ -314,6 +364,26 @@ describe('what a person does to their own memory', () => {
     expect((await w.as.ed.post(`${url}/move`).set(H).send({ project: 'x' })).body).toMatchObject({ code: 'invalid' });
     expect((await w.as.dana.post(`${url}/pin`).set(H).send({ pinned: true })).status).toBe(404);
     expect((await w.as.ed.post(`${BRAIN}/memories/${w.shared.id}/pin`).set(H).send({ pinned: true })).body).toMatchObject({ code: 'not-a-maintainer' });
+  });
+});
+
+describe('Copy to my memories (#1674)', () => {
+  it("makes the reader's own personal copy of a project memory in the same project, and refuses their own memory, a memory they cannot read and a bad id", async () => {
+    const w = await setup();
+    const res = await w.as.dana.post(`${BRAIN}/memories/${w.shared.id}/copy`).set(H).send({});
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ ok: true, projectId: w.shop.id });
+    const copy = await w.as.dana.get(`${BRAIN}/memories/${res.body.id}`);
+    expect(copy.body.memory).toMatchObject({ kind: 'personal', name: 'shared deploy', body: 'the body of shared deploy', mine: true, project: { id: w.shop.id } });
+    expect((await w.as.dana.post(`${BRAIN}/memories/${w.danas.id}/copy`).set(H).send({})).status).toBe(400);
+    // An Admin who is a member reads the project memory as a maintainer to copy it: the Admin log has the read, and no one is told.
+    const note = vi.spyOn(w.fleet.projectReads, 'note');
+    expect((await w.as.rita.post(`${BRAIN}/memories/${w.shared.id}/copy`).set(H).send({})).status).toBe(200);
+    expect(note).toHaveBeenCalledWith(expect.objectContaining({ admin: true }), w.shop.id, { kind: 'memories' });
+    expect((await w.as.dana.post(`${BRAIN}/memories/${w.a.id}/copy`).set(H).send({})).body).toMatchObject({ code: 'not-found' });
+    expect((await w.as.dana.post(`${BRAIN}/memories/nope/copy`).set(H).send({})).status).toBe(404);
+    await w.storage.brain.trashMemory(w.a.id, { kind: 'person', id: String(w.ed.person.id), name: 'Ed' }, NOW + 40);
+    expect((await w.as.ed.post(`${BRAIN}/memories/${w.a.id}/copy`).set(H).send({})).body).toMatchObject({ code: 'not-found' });
   });
 });
 

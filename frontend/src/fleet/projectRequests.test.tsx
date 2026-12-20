@@ -60,6 +60,7 @@ function fakeApi(over: Partial<Record<keyof MemoriesApi, unknown>> = {}): Memori
   return {
     overview: ok(OVERVIEW),
     list: vi.fn(async () => ({ ok: true, total: 1, page: 1, pageSize: 50, sort: "changed", rows: [{ id: MEM, kind: "project", projectId: 5, type: "feedback", state: "active", name: "feedback_api-errors", description: "d", tags: [], pinned: false, updatedAt: NOW, lastUsed: null, checkedAt: null, weight: 1, writtenByName: "Priya Raman" }] })),
+    listAll: vi.fn(async () => ({ ok: true, total: 1, truncated: false, rows: [{ id: MEM, kind: "project", projectId: 5, type: "feedback", state: "active", name: "feedback_api-errors", description: "d", tags: [], pinned: false, updatedAt: NOW, lastUsed: null, checkedAt: null, weight: 1, writtenByName: "Priya Raman" }] })),
     search: ok({ ok: true, more: false, cursor: null, rows: [] }),
     trash: ok({ ok: true, total: 0, page: 1, pageSize: 50, sort: "trashed", rows: [] }),
     get: ok(detail()),

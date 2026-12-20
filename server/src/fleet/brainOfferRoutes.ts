@@ -49,6 +49,11 @@ export function mountConsoleOfferRoutes(browser: Router, d: PeerDeps, h: Browser
     res.status(201).json({ ok: true, offer: await offers.offer(a, String(req.params.id), req.body) });
   }));
 
+  // The tags the person has used, for the tag editor of an offer being edited before saving (names and counts, no text).
+  browser.get('/brain/offer-tags', ownerOnly, viewer(async (a, _req, res) => {
+    res.json({ ok: true, tags: await offers.tags(a) });
+  }));
+
   // What the person sent, before `/brain/offers/:id`, which would take `sent` for an id.
   browser.get('/brain/offers/sent', ownerOnly, viewer(async (a, req, res) => {
     res.json({ ok: true, ...(await offers.sent(a, req.query)) });
