@@ -52,7 +52,8 @@ describe('My memories', () => {
     cy.get('[data-testid=memory-list]', { timeout: 20000 }).should('contain.text', 'feedback_prefer-tabs');
     save('user_short-commits', 'Short commits.', { type: 'user' });
     cy.get('[data-testid=memory-list] tbody tr', { timeout: 20000 }).should('have.length', 2);
-    // The newest change leads.
+    // The Changed header, the first time it is pressed, puts the newest change first.
+    cy.contains('th', 'Changed').find('button.thbtn').click();
     cy.get('[data-testid=memory-list] tbody tr').first().should('contain.text', 'user_short-commits');
   });
 
@@ -61,13 +62,63 @@ describe('My memories', () => {
     cy.get('#mm-type').select('user');
     cy.get('[data-testid=memory-list] tbody tr').should('have.length', 1).and('contain.text', 'user_short-commits');
     cy.get('#mm-type').select('');
-    cy.get('#mm-tag').type('style');
+    // Tag is a search to pick: it lists each tag with how many memories have it, and picking one writes #tag into the search.
+    cy.get('#mm-tag').click();
+    cy.get('#mm-tag-list').should('contain.text', 'All tags').and('contain.text', 'style');
+    cy.contains('#mm-tag-list [role=option]', 'style').click();
+    cy.get('#mm-q').should('have.value', '#style');
     cy.get('[data-testid=memory-list] tbody tr').should('have.length', 1).and('contain.text', 'feedback_prefer-tabs');
     cy.contains('button', 'Clear search and filters').click();
     cy.get('[data-testid=memory-list] tbody tr').should('have.length', 2);
     cy.get('#mm-q').type('commits');
     cy.get('[data-testid=memory-list] tbody tr', { timeout: 20000 }).should('have.length', 1).and('contain.text', 'user_short-commits');
     cy.location('hash').should('not.contain', 'commits');
+  });
+
+  it('sorts by a header, filters by State and with a quick filter, and says what matched', () => {
+    alexReads();
+    cy.contains('th', 'Memory').find('button.thbtn').click();
+    cy.contains('th', 'Memory').should('have.attr', 'aria-sort', 'ascending');
+    cy.get('[data-testid=memory-list] tbody tr').first().should('contain.text', 'feedback_prefer-tabs');
+    cy.get('#mm-state').select('Flagged');
+    cy.contains('b', 'No memory matches').should('exist');
+    cy.contains('button', 'Clear search and filters').click();
+    cy.contains('button', 'Never used').should('have.attr', 'aria-pressed', 'false').click().should('have.attr', 'aria-pressed', 'true');
+    cy.get('.mm-found').should('contain.text', '2 of 2 memories match, never used.');
+    cy.contains('.mm-found button', 'Clear search and filters').click();
+    // Fewer than 26 rows have no pager.
+    cy.contains('Rows per page').should('not.exist');
+  });
+
+  it('opens a row\'s Actions menu, pins from it, selects rows for a bulk change and edits a row\'s tags in place', () => {
+    alexReads();
+    cy.contains('tr', 'user_short-commits').contains('summary', 'Actions').click();
+    cy.contains('tr', 'user_short-commits').contains('[role=menuitem]', 'Pin').click();
+    cy.contains('tr', 'user_short-commits').should('contain.text', 'Pinned');
+    cy.contains('tr', 'user_short-commits').contains('summary', 'Actions').click();
+    cy.contains('tr', 'user_short-commits').contains('[role=menuitem]', 'Unpin').click();
+    cy.contains('tr', 'user_short-commits').should('not.contain.text', 'Pinned');
+    // Tags in place: + Tag opens the editor, Save tags makes a new version.
+    cy.get('button[aria-label="Add a tag for user_short-commits"]').click();
+    cy.get('input[aria-label="Tags for user_short-commits"]').type('inplace{enter}');
+    cy.contains('tr', 'user_short-commits').contains('button', 'Save tags').click();
+    cy.contains('tr', 'user_short-commits').contains('button.chip', 'inplace').should('exist');
+    // The bulk bar: select both rows, add a tag to both, then take both tags off again.
+    cy.get('input[aria-label^="Select all"]').check();
+    cy.get('[aria-label="Selected memories"]').should('contain.text', '2 selected');
+    cy.contains('[aria-label="Selected memories"] button', 'Add tags…').click();
+    cy.get('[role=dialog]').should('contain.text', 'To 2 memories of yours');
+    cy.get('[role=dialog] input[aria-label="Tags for the selected memories"]').type('bulk{enter}');
+    cy.contains('[role=dialog] button', 'Add to 2').click();
+    cy.get('[role=dialog]').should('not.exist');
+    cy.get('[data-testid=memory-list] tbody tr').each(($tr) => cy.wrap($tr).contains('button.chip', 'bulk').should('exist'));
+    cy.get('input[aria-label^="Select all"]').check();
+    cy.contains('[aria-label="Selected memories"] button', 'Remove tags…').click();
+    cy.get('[role=dialog]').contains('label', 'bulk').find('input').check();
+    cy.get('[role=dialog]').contains('label', 'inplace').find('input').check();
+    cy.contains('[role=dialog] button', 'Remove').click();
+    cy.get('[role=dialog]').should('not.exist');
+    cy.get('[data-testid=memory-list]').should('not.contain.text', 'inplace').and('not.contain.text', 'bulk');
   });
 
   it('opens a memory with its text drawn as text, and edits it from the version it opened', () => {

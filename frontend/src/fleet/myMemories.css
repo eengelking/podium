@@ -148,6 +148,7 @@
 .adminv .modal.mm-form .sbody > * + * { margin-top: 12px; }
 .adminv .mm-held { margin: 0; padding: 8px 16px; border-top: 1px solid var(--grid); max-width: none; }
 .adminv .mm-askline { margin: 8px 0; }
+.adminv .mm-askline:empty { display: none; }
 .adminv .mm-askrow { display: inline-flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
 .adminv .mm-wrapb { white-space: normal; height: auto; }
 .adminv .mm-count { margin-left: 6px; }
@@ -238,3 +239,73 @@
   .adminv table.mm-cards tr.mm-cur { background: var(--sel); }
   .adminv table.mm-cards tr.mm-cur td { background: none; }
 }
+
+/* A project's list (#1674, mockup/podium-align-my-memories.html section 8): the quick filters, the bulk bar, a selected row, the search to pick, the tags in place, the strip of what needs the person, and the dialogs'
+   choices. The mockup's rules, with the colours as tokens from tokens.css. */
+.adminv .mm-listbox { container-type: inline-size; }
+.adminv .f.mm-sortsel { display: none; }
+@container (max-width: 900px) { .adminv .f.mm-sortsel { display: grid; } }
+.adminv .mm-qhelp { margin: 0; max-width: none; }
+.adminv .mm-qhelp code { font: 11.5px var(--font-mono); color: var(--ink2); }
+.adminv .mm-quick { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 8px 16px; border-bottom: 1px solid var(--border); }
+.adminv .mm-qn { color: var(--muted); font-variant-numeric: tabular-nums; }
+.adminv .mm-bulk { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 8px 16px; border-bottom: 1px solid var(--border); background: var(--sel); position: sticky; top: 0; z-index: 2; }
+.adminv .mm-bulkn { color: var(--ink); margin-right: 4px; }
+.adminv .mm-bulk .spacer { flex: 1 1 auto; }
+.adminv .ptab tr.mm-sel td { background: color-mix(in srgb, var(--sel) 70%, transparent); }
+.adminv .tip.mm-tipw { display: inline-flex; }
+.adminv .mm-check input { width: 15px; height: 15px; accent-color: var(--ink); margin: 0; }
+.adminv .mm-fs, .sg-adm .mm-fs { border: 0; margin: 0; padding: 0; display: grid; gap: 8px; min-width: 0; }
+.adminv .mm-fs legend, .sg-adm .mm-fs legend { font-size: 12px; color: var(--ink2); font-weight: 500; padding: 0; margin-bottom: 6px; }
+:is(.adminv, .sg-adm) .mm-choice { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--border); border-radius: 6px; cursor: pointer; }
+:is(.adminv, .sg-adm) .mm-choice > span { display: grid; gap: 2px; min-width: 0; }
+:is(.adminv, .sg-adm) .mm-choice .hint { margin: 0; }
+:is(.adminv, .sg-adm) .mm-choice input { accent-color: var(--ink); margin: 2px 0 0; width: 15px; height: 15px; flex: none; }
+:is(.adminv, .sg-adm) .mm-choice.mm-on { border-color: var(--ink); background: var(--sel); }
+:is(.adminv, .sg-adm) .mm-sharemem { margin: 4px 0 0 25px; max-width: 320px; }
+:is(.adminv, .sg-adm) .mm-skips { margin: 10px 0 0; padding-left: 18px; color: var(--ink2); font-size: 12.5px; }
+:is(.adminv, .sg-adm) .mm-skips:empty { display: none; }
+:is(.adminv, .sg-adm) .mm-check { display: inline-flex; gap: 8px; align-items: center; font-size: 12.5px; color: var(--ink); cursor: pointer; }
+:is(.adminv, .sg-adm) .mm-checks { display: grid; gap: 6px; }
+:is(.adminv, .sg-adm) .mm-warnline { display: flex; gap: 6px; align-items: center; margin: 12px 0 0; color: var(--warn-text); font-size: 12.5px; }
+:is(.adminv, .sg-adm) .mm-flabel { font-size: 12px; color: var(--ink2); font-weight: 500; }
+mark.mm-hit { background: color-mix(in srgb, var(--warn) 30%, transparent); color: var(--ink); border-radius: 2px; padding: 0 1px; box-shadow: inset 0 -1.5px 0 var(--warn); }
+.adminv .mm-snip { display: block; overflow-wrap: anywhere; max-width: none; }
+.adminv .chip.mm-tag.mm-on { border-color: var(--warn); box-shadow: 0 0 0 1px var(--warn); background: color-mix(in srgb, var(--warn) 22%, transparent); color: var(--ink); }
+.adminv button.chip.mm-tag.mm-on:hover { background: color-mix(in srgb, var(--warn) 32%, transparent); }
+.adminv .mm-needs { display: flex; gap: 8px 16px; align-items: center; flex-wrap: wrap; padding: 10px 16px; box-shadow: inset 3px 0 0 var(--warn); }
+.adminv .mm-needs h2 { margin: 0; font-size: 13px; font-weight: 650; }
+.adminv .mm-needs a.btn { text-decoration: none; }
+/* The tags in place (section 15). */
+.adminv .mm-tags:has(.mm-tagbox) { display: block; width: 100%; }
+.adminv .chip.mm-tagadd { min-height: 24px; padding: 0 7px; gap: 3px; color: var(--muted); background: none; border-style: dashed; }
+.adminv .chip.mm-tagadd:hover { color: var(--ink); border-color: var(--axis); background: var(--hover); }
+.adminv .chip.mm-tagadd svg.i { width: 11px; height: 11px; }
+.adminv .mm-tagrest { flex: 1 1 24px; align-self: stretch; min-width: 24px; min-height: 22px; cursor: text; }
+.adminv .mm-tagbox { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; width: 100%; min-height: 32px; padding: 3px 4px; background: var(--raised); border: 1px solid var(--border); border-radius: 6px; cursor: text; box-sizing: border-box; }
+.adminv .mm-tagbox:focus-within { outline: 2px solid var(--sonnet); outline-offset: 1px; }
+.adminv .mm-tagbox.mm-bad { border-color: var(--crit-text); }
+.adminv .mm-tagx { width: 24px; height: 24px; display: grid; place-items: center; border-radius: 4px; color: var(--ink2); }
+.adminv .mm-tagx:hover { background: var(--sel); color: var(--ink); }
+.adminv .mm-tagx svg { width: 10px; height: 10px; stroke: currentColor; stroke-width: 1.6; fill: none; stroke-linecap: round; }
+.adminv .mm-tagin { flex: 1 1 100px; min-width: 100px; min-height: 24px; border: 0; background: none; color: var(--ink); font: inherit; padding: 0 4px; }
+.adminv .mm-tagin:focus-visible { outline: none; }
+.adminv .mm-sug { margin: 4px 0 0; padding: 4px; list-style: none; background: var(--raised); border: 1px solid var(--axis); border-radius: 8px; }
+.adminv .mm-sug[hidden] { display: none; }
+.adminv .mm-sug li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 8px; border-radius: 6px; cursor: pointer; color: var(--ink); min-height: 24px; align-items: center; }
+.adminv .mm-sug li:hover, .adminv .mm-sug li[aria-selected="true"] { background: var(--sel); }
+.adminv .mm-sug li[aria-selected="true"] { box-shadow: inset 2px 0 0 var(--ink); }
+.adminv .mm-sn { color: var(--muted); font-size: 11.5px; white-space: nowrap; }
+.adminv .mm-taghelp { margin-top: 4px; max-width: none; }
+.adminv .mm-tagacts { margin-top: 6px; }
+.adminv .mm-tagerr { display: flex; gap: 6px; align-items: flex-start; margin: 4px 0 0; color: var(--crit-text); font-size: 12px; }
+.adminv .mm-notags { font-size: 12px; }
+/* The list's table: its own column widths, and a badge on one line with its shape and word centred on each other (F17, F18). */
+.adminv table.mm-fixed col.mm-w40 { width: 40px; }
+.adminv table.mm-fixed col.mm-w112 { width: 112px; }
+.adminv table.mm-fixed col.mm-w140 { width: 140px; }
+.adminv table.mm-fixed col.mm-w150 { width: 150px; }
+.adminv table.mm-fixed.mm-lst .badge { white-space: nowrap; align-items: center; }
+.adminv table.mm-fixed.mm-lst .badge svg.i { margin-top: 0; }
+.adminv table.mm-lst th.chk, .adminv table.mm-lst td.chk { padding-right: 0; }
+.adminv .mm-list td.n .menu { display: inline-block; }
