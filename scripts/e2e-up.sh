@@ -66,8 +66,9 @@ Environment:
                     container for looking at (tear down the rest). A tmpfs data folder lives only as long as its container runs, so
                     a kept database's data is there until the removal command this prints runs, and is gone if the container is stopped.
   E2E_CYPRESS_IMAGE Override the pinned Cypress image (a different version needs a new digest and a DECISIONS 49 note).
-  PODIUM_DB_LOCK    off skips the machine's database lock. `run` takes it (scripts/db-lock.sh) so that only one database test job runs at
-                    a time per user, and waits its turn; a run started by scripts/e2e-all.sh is already under it and does not wait.
+  PODIUM_DB_LOCK    off skips the machine's database lock. `run` takes it (scripts/db-lock.sh) when E2E_DB is a database server, so that only
+                    one database test job runs at a time per user, and waits its turn; a SQLite run takes no lock, and a run started by
+                    scripts/e2e-all.sh is already under it and does not wait.
                     PODIUM_DB_LOCK_TIMEOUT_S=N gives up (exit 3) after N seconds of waiting. CI skips it.
 
 Cypress itself is never installed: the image carries it. axe-core is mounted read-only from node_modules (a root dev dependency).
@@ -155,9 +156,10 @@ if [[ "$CMD" == build ]]; then build_images; say "images ready"; exit 0; fi
 [[ -f "$ROOT/node_modules/axe-core/axe.min.js" ]] || { fail "node_modules/axe-core is missing: run npm ci --ignore-scripts at the repo root (axe-core is a frontend dev dependency)"; exit 2; }
 
 # One heavy database job at a time on this machine (#1284). A run started by scripts/e2e-all.sh is already under its lock and does not wait.
+# A run on SQLite starts no database container, so it takes no lock.
 # shellcheck source=scripts/db-lock.sh
 source "$ROOT/scripts/db-lock.sh"
-db_lock_acquire "scripts/e2e-up.sh run"
+if [[ "$DB_KIND" != sqlite ]]; then db_lock_acquire "scripts/e2e-up.sh run"; fi
 
 RUN="$(date +%s)-$$"
 # Names carry the issue when there is one (podium-e2e-1408-<run>-srv), so `podman ps` reads without a filter. The podium-e2e- prefix stays.

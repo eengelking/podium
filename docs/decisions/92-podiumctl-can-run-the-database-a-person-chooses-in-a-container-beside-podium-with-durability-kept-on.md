@@ -104,5 +104,5 @@ Proved with the files 0640 in a 0700 folder on the Podman VM's own disk, with SE
 <!-- nav:start -->
 ---
 
-Previous: [91. Chat pins are kept from retention, and Chat search is a second in-process index, searched one audience at a time](91-chat-pins-are-kept-from-retention-and-chat-search-is-a-second-in-process-index-searched-one-audience-at-a-time.md) · Up: [Decisions](README.md)
+Previous: [91. Chat pins are kept from retention, and Chat search is a second in-process index, searched one audience at a time](91-chat-pins-are-kept-from-retention-and-chat-search-is-a-second-in-process-index-searched-one-audience-at-a-time.md) · Up: [Decisions](README.md) · Next: [93. The whole e2e suite runs on SQLite for each PR and on every database in the nightly and on a PR into main](93-the-whole-e2e-suite-runs-on-sqlite-for-each-pr-and-on-every-database-in-the-nightly-and-for-a-pr-into-main.md)
 <!-- nav:end -->

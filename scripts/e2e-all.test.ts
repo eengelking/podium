@@ -78,6 +78,29 @@ describe("e2e-all.sh", () => {
     for (const word of ["--shards N", "Choosing --shards", "E2E RESULT: PASS|FAIL sqlite.1=PASS", "e2e/spec-times.json", "--record"]) expect(r.stdout).toContain(word);
   });
 
+  // The machine's database lock is held by this test process (alive), in a temp TMPDIR, so nothing touches the real lock.
+  function underHeldLock(databases: string) {
+    const tmp = realpathSync(mkdtempSync(join(tmpdir(), "e2eall-lock-")));
+    made.push(tmp);
+    const lock = join(tmp, `podium-db-lock-${process.getuid?.() ?? 0}`);
+    mkdirSync(lock);
+    writeFileSync(join(lock, "pid"), `${process.pid}\n`);
+    return run(["--databases", databases], { PODIUM_DB_LOCK: "", CI: "", TMPDIR: tmp, PODIUM_DB_LOCK_TIMEOUT_S: "2", PODIUM_DB_LOCK_POLL_S: "1" });
+  }
+
+  it("takes no database lock for a run on SQLite alone, so it starts while another job holds the lock", () => {
+    const r = underHeldLock("sqlite");
+    expect(r.status).toBe(0);
+    expect(r.last).toBe("E2E RESULT: PASS sqlite=PASS");
+    expect(r.stderr).not.toContain("db-lock");
+  });
+
+  it("waits for the database lock when the run includes a database server, and gives up after the timeout", () => {
+    const r = underHeldLock("sqlite postgres");
+    expect(r.status).toBe(3);
+    expect(r.stderr).toContain("db-lock: gave up after");
+  });
+
   it("keeps today's names, folders and result line with one shard, and builds once", () => {
     const r = run([]);
     expect(r.status).toBe(0);

@@ -29,7 +29,7 @@ describe('admin: the idle lock', () => {
 // would never lock; it is also long enough that the clicks up to the read are never that far apart on a slow runner.
 describe("admin: the idle lock on a reporter's page that refreshes itself", () => {
   const REASON = 'I need the arm64 build tested on a Raspberry Pi before the release.';
-  before(() => cy.resetServer({ seedArgs: '--talk', env: ['PODIUM_TEST_TIMINGS=1', 'PODIUM_TEST_ADMIN_IDLE_MS=25000'] }));
+  before(() => cy.resetServer({ seedArgs: '--talk', env: ['PODIUM_TEST_TIMINGS=1', 'PODIUM_TEST_ADMIN_IDLE_MS=12000'] }));
 
   it("locks with a person's words on screen, clears them, and says so", () => {
     cy.openAdmin('Reporters');
