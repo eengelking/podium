@@ -16,6 +16,7 @@ export const TOKEN_DOCS: Record<string, TokenDoc> = {
   ink: t("Ink", "Primary text, and the fill of a primary button."),
   ink2: t("Ink", "Secondary text: captions, chip text, quieter labels."),
   muted: t("Ink", "The quietest text: units, hints, empty values. Still meets the 4.5:1 text target."),
+  brand: t("Ink", "The Podium mark in the top bar: the gold of the mark on the documentation site, the same in every palette. Checked for 3:1."),
   grid: t("Lines and washes", "Hairline dividers between rows and cells, the track of a bar, and the area under a sparkline."),
   axis: t("Lines and washes", "A stronger line: the border of a floating panel, a chart axis, a pressed control."),
   border: t("Lines and washes", "The translucent border on cards, panels, chips and fields."),

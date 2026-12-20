@@ -12,6 +12,7 @@ Checks, on --bg and --surface:
            deleg-text, admin-text, serious-text                       need 4.5:1
                                                            (serious-text is fleet.css's 60% serious + 40% ink)
   avatar   initials on the person and you discs, the glyph on each model's tinted tile  need 4.5:1; the waiting mark  need 3:1
+  brand    the Podium mark in the top bar                             need 3:1
   marks    good, warn, serious, crit, deleg, opus,
            sonnet, haiku, fable                                    need 3:1, or Podium's own ratio for the
                                                            same mode when that is lower (parity)
@@ -102,6 +103,7 @@ for (const [name, t] of Object.entries({ ...base, ...others() })) {
     const bg = t[bgName];
     for (const k of ['ink', 'ink2', 'muted', 'good-text', 'crit-text', 'deleg-text', 'admin-text']) add(name, `${k} on ${bgName}`, ratio(t[k], bg), 4.5);
     add(name, `serious-text on ${bgName}`, ratio(mixHex(t.serious, t.ink, 0.6), bg), 4.5);
+    add(name, `brand on ${bgName}`, ratio(t.brand, bg), 3);
     for (const k of MARKS) add(name, `${k} on ${bgName}`, ratio(t[k], bg), Math.min(3, Math.floor(ratio(ref[k], ref[bgName]) * 100) / 100));
   }
   // The Chat avatar (#1231, ChatAvatar.tsx): initials on a person's disc (14% ink into surface), the page-colored initials on yours (an ink disc),
