@@ -337,7 +337,7 @@ export function TagField({ ctx, tags, label, canEdit, counts, hit, onFilter, onS
   const full = have.length >= TAGS_MAX;
   return (
     <div className={`mm-tags${form ? " mm-form" : ""}`} data-tf={ctx}>
-      <div className={`mm-tagbox${err ? " mm-bad" : ""}`} onMouseDown={(e) => !(e.target as HTMLElement).closest("button") && (e.preventDefault(), input.current?.focus())}>
+      <div className={`mm-tagbox${err ? " mm-bad" : ""}`}>
         {have.map((t) => (
           <span key={t} className="chip mm-tag mm-edit">
             {t}
