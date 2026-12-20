@@ -7,7 +7,7 @@
 // - a recipient blocks a sender. An offer to someone who blocked the sender is accepted by the route and goes nowhere, so the block is not revealed.
 // - the recipient is told when an offer arrives, in the console and in `podium-reporter`, in words that hold no memory text (the notices of #1404 are the pattern).
 // Every refusal is a `Refused`, a `BrainError` or an `OfferError`; the route answers it with its code.
-import { BrainError, type BrainContent, type BrainContentIn, type NewLogEntry } from '../storage/brainRows.js';
+import { BrainError, type BrainContent, type BrainContentIn, type NewLogEntry, type TagCount } from '../storage/brainRows.js';
 import { OFFERS_OPEN_MAX, OfferError, type Offer } from '../storage/brainOfferRows.js';
 import type { Paged } from '../storage/rows.js';
 import { MAX_PAGE_SIZE } from '../storage/rows.js';
@@ -229,6 +229,11 @@ export class BrainOfferService {
     };
   }
 
+  /** The tags the person's own memories and their projects' carry, with how many memories hold each: what the tag editor offers while an offer is edited before saving. Names and counts only, from a store method under the access rules. */
+  async tags(a: Actor): Promise<TagCount[]> {
+    return this.fleet.brainSearch.tags(a.reader);
+  }
+
   /** The Inbox: the offers that wait for the person, newest first, with what each is and not its text. */
   async inbox(a: Actor, query: Record<string, unknown>): Promise<Paged<OfferSummary>> {
     await this.fresh(a);
@@ -246,13 +251,15 @@ export class BrainOfferService {
   }
 
   /**
-   * Accepts an offer: a new personal memory of the person's, in the offer's project, from the text of the offer (the description, tags and text may be changed first, with the same checks a save makes). Its `source` is the
+   * Accepts an offer: a new personal memory of the person's, in the offer's project (or in another project they are a member of, or Global for a user or feedback memory, when the body's `project` says so), from the text of the offer (the description, tags and text may be changed first, with the same checks a save makes). Its `source` is the
    * sender's memory and the version, its author is the sender and its approver the person. The answer and the copy are one step: a copy that cannot be made leaves the offer waiting.
    */
-  async accept(a: Actor, id: string, body: unknown): Promise<{ memory: { id: string; projectId: number; versionId: string } }> {
+  async accept(a: Actor, id: string, body: unknown): Promise<{ memory: { id: string; projectId: number | null; versionId: string } }> {
     this.brainOn();
     const o = await this.waiting(a, id);
-    const f = fieldsOf(isObject(body) ? body : {});
+    const given = isObject(body) ? body : {};
+    const f = fieldsOf(given);
+    const into = this.copyProject(a, o.projectId, given.project, o.content.type);
     if (f.type !== undefined || f.name !== undefined || f.resources !== undefined || f.links.length > 0) throw invalid('Only the description, the tags and the text can be changed before saving an offer');
     const content: BrainContentIn = { ...o.content, description: f.description ?? o.content.description, body: f.body ?? o.content.body, tags: f.tags ?? o.content.tags };
     const brain = this.fleet.brainFor(a.toucher);
@@ -261,13 +268,27 @@ export class BrainOfferService {
     const made = await this.fleet.storage.tx(async () => {
       await this.store.decide(id, 'accepted', now);
       return brain.createMemory({
-        kind: 'personal', ownerId: a.personId, projectId: o.projectId, content, author: { kind: 'person', id: String(o.senderId), name: o.senderName }, approvedBy: a.author, source: { memoryId: o.memoryId, versionId: o.versionId },
+        kind: 'personal', ownerId: a.personId, projectId: into, content, author: { kind: 'person', id: String(o.senderId), name: o.senderName }, approvedBy: a.author, source: { memoryId: o.memoryId, versionId: o.versionId },
       }, now);
     });
     await this.fleet.projectNotices.withdraw(`offer:${id}`);
     this.note('offer-accept', a, made.id, a.personId, o.projectId);
     this.changed();
-    return { memory: { id: made.id, projectId: o.projectId, versionId: made.versionId! } };
+    return { memory: { id: made.id, projectId: into, versionId: made.versionId! } };
+  }
+
+  /**
+   * The project the copy is made in: the offer's own unless the person chose another (the body's `project`, an id of a project they are a member of, or null for Global, which only a user or feedback memory is, as a move of a memory is).
+   */
+  private copyProject(a: Actor, offered: number, chosen: unknown, type: string): number | null {
+    if (chosen === undefined) return offered;
+    if (chosen === null) {
+      if (type !== 'user' && type !== 'feedback') throw invalid('A Global memory is of type user or feedback');
+      return null;
+    }
+    if (typeof chosen !== 'number' || !Number.isSafeInteger(chosen) || chosen < 1) throw invalid('project is a project id, or null for Global');
+    if (!a.reader.memberOf.includes(chosen)) throw new Refused(403, 'not-a-member', 'You are not a member of this project.');
+    return chosen;
   }
 
   /** Declines an offer: it leaves the Inbox and nothing is saved. */
