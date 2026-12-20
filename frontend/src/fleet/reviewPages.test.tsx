@@ -85,13 +85,13 @@ describe("the menu", () => {
   it("shows Review under Upkeep with its count and Reviewer under Settings", async () => {
     showPage("#/me/memories", fakeReview({ proposals: vi.fn(async () => list([proposal()], 3)) }));
     const nav = await screen.findByRole("navigation", { name: "My memories" });
-    await waitFor(() => expect(within(within(nav).getByRole("link", { name: /^Review\d*$/ })).getByText("3")).toBeTruthy());
+    await waitFor(() => expect(within(within(nav).getByRole("link", { name: /^Review\s*(\d+\s*waiting)?$/ })).getByText("3")).toBeTruthy());
     expect(within(within(nav).getByRole("group", { name: "Settings" })).getByRole("link", { name: "Reviewer" })).toBeTruthy();
   });
   it("keeps the count when the route cannot be read", async () => {
     showPage("#/me/memories", fakeReview({ proposals: vi.fn(async () => Promise.reject(refused("no"))) }));
     const nav = await screen.findByRole("navigation", { name: "My memories" });
-    expect(within(within(nav).getByRole("link", { name: /^Review\d*$/ })).getByText("0")).toBeTruthy();
+    expect(within(nav).getByRole("link", { name: /^Review\s*(\d+\s*waiting)?$/ })).toHaveTextContent(/^Review$/);
   });
   it("reads the count again when the stream's counter moves, and not when the brain is off", async () => {
     const proposals = vi.fn(async () => list([proposal()], 1));

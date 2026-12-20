@@ -56,7 +56,7 @@ describe("the filters", () => {
     expect(by({ quick: ["stale", "never"] })).toEqual(["Theirs"]);
   });
   it("counts what each quick filter finds, and says what is filtered", () => {
-    expect(QUICK.map((q) => rows.filter((m) => q.test(m, NOW)).length)).toEqual([2, 1, 1]);
+    expect(QUICK.map((q) => rows.filter((m) => q.test(m, NOW)).length)).toEqual([2, 1, 1, 0]);
     expect(isFiltered(noView)).toBe(false);
     expect(isFiltered({ ...noView, quick: ["down"] })).toBe(true);
     expect(isFiltered({ ...noView, words: ["x"] })).toBe(true);
@@ -97,5 +97,20 @@ describe("the words for time", () => {
     expect(at(200)).toBe("last week");
     expect(at(400)).toBe("2 weeks ago");
     expect(at(900)).toBe("last month");
+  });
+});
+
+describe("the quick filter Changed since your last visit (#1673)", () => {
+  const rows = [row({ id: "new", updatedAt: NOW - DAY }), row({ id: "old", updatedAt: NOW - 5 * DAY })];
+  const since = QUICK.find((q) => q.key === "since")!;
+  it("keeps the rows changed after the last visit, and nothing on a first visit", () => {
+    expect(filterRows(rows, { ...noView, quick: ["since"] }, none, NOW, NOW - 2 * DAY).map((m) => m.id)).toEqual(["new"]);
+    expect(filterRows(rows, { ...noView, quick: ["since"] }, none, NOW, null)).toEqual([]);
+    expect(filterRows(rows, { ...noView, quick: ["since"] }, none, NOW)).toEqual([]);
+    expect(since.test(rows[0]!, NOW, NOW - 2 * DAY)).toBe(true);
+    expect(since.test(rows[0]!, NOW)).toBe(false);
+  });
+  it("says it in the match line", () => {
+    expect(quickWords({ ...noView, quick: ["since"] })).toEqual(["changed since your last visit"]);
   });
 });

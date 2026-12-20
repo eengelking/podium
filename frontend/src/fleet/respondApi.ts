@@ -599,8 +599,84 @@ export interface MemoryFilters {
   pageSize?: number;
 }
 
-export interface MemoryOverview {
+/** One health card of "Might be stale or wrong": a project's (or Global's) memories the person reads, and how many of them each stat names. */
+export interface OverviewHealthRow {
+  /** The project, and null for Global. */
+  id: number | null;
+  name: string;
+  memories: number;
+  /** Not checked in 90 days, or never checked. */
+  stale: number;
+  /** At least one down vote. */
+  down: number;
+  /** No agent has opened the text. */
+  never: number;
+  flagged: number;
+}
+
+/** One row of "What changed". */
+export interface OverviewChangedRow {
+  id: string;
+  name: string;
+  kind: "personal" | "project";
+  /** The project, and null for Global. */
+  projectId: number | null;
+  /** The current version: the version dialog opens it in diff mode against the one before. */
+  version: string | null;
+  changedAt: number;
+  /** Who wrote the change, by the name they had then. */
+  by: string;
+  /** `person`, `agent`, `request` or `review`. */
+  byKind: string;
+  /** The person wrote it themselves. */
+  byYou: boolean;
+}
+
+/** What waits on the person: the six tiles, and `total` is what the menu's Overview shows. `requests` is the nav's Requests count. */
+interface OverviewNeeds {
+  requests: number;
+  offers: number;
+  conflicts: number;
+  imports: number;
+  paused: number;
+  review: number;
+  total: number;
+}
+
+/** What `GET /brain/overview?dashboard=1` adds to the plain overview (#1673), and is the one call that records the visit. Only the dashboard asks for it. */
+export interface MemoryOverviewDashboard {
+  since: {
+    /** Memories the person reads that changed after the last visit, by anyone: the same ones the list filter shows. 0 on a first visit. */
+    changed: number;
+    /** Uses of the person's memories on the days after the last visit's day. */
+    uses: number;
+    /** Current votes on the person's own memories made since the last visit, by anyone. */
+    votes: { up: number; down: number };
+    /** Up to six, newest first; `changed` is the total. */
+    rows: OverviewChangedRow[];
+  };
+  /** The last 30 UTC days, oldest first and today last, none left out; `day` is the day's start (ms). `use` counts uses of the person's own memories, `notRelevant` marks "not relevant". */
+  usage: { day: number; use: number; notRelevant: number }[];
+  health: {
+    /** One per project of the person's, in the order of `projects`. */
+    projects: OverviewHealthRow[];
+    global: OverviewHealthRow;
+    /** The sum of the projects and Global. */
+    total: Omit<OverviewHealthRow, "id" | "name">;
+    /** More memories than the list reads at once (1000): the figures are of the newest ones. */
+    truncated: boolean;
+  };
+}
+
+/**
+ * The plain overview, which the menu reads on every page and which writes nothing. `needs` and `lastVisit` (the visit the person was last shown, null for a first one) come with it; `since`, `usage` and `health` only with `?dashboard=1`,
+ * which also records the visit. A current server always sends `needs` and `lastVisit`, and they are optional here only for an older server and for fixtures.
+ */
+export interface MemoryOverview extends Partial<MemoryOverviewDashboard> {
   ok: true;
+  needs?: OverviewNeeds;
+  /** The end of the person's visit before this one (ms), null for a first visit: "since your last visit" and the list's "Changed since your last visit" filter (rows whose `updatedAt` is later). */
+  lastVisit?: number | null;
   /** The search index is being built: the list's search is off until it is ready (#1674). Absent from an older server. */
   indexing?: boolean;
   projects: { id: number; name: string; maintainer: boolean; personal: number; shared: number }[];
@@ -700,7 +776,8 @@ const mem = (id: string) => `/brain/memories/${encodeURIComponent(id)}`;
  * `search` is a POST so that no query term is in a URL or a log.
  */
 export const memoriesApi = {
-  overview: () => callRespond<MemoryOverview>("GET", "/brain/overview"),
+  /** The plain call is cheap and read-only (the menu, the lists); `dashboard` adds what the Overview shows and notes the visit (#1673). */
+  overview: (dashboard = false) => callRespond<MemoryOverview>("GET", dashboard ? "/brain/overview?dashboard=1" : "/brain/overview"),
   list: (f: MemoryFilters = {}) => callRespond<MemoryListPage>("GET", `/brain/memories${query({ ...f })}`),
   /** Every memory of a project or Global with what the list's filters need (#1674): the page filters, sorts and pages them itself. `truncated` says the server stopped at its most. */
   listAll: (f: Pick<MemoryFilters, "project" | "kind" | "type" | "tag"> = {}) => callRespond<{ ok: true; total: number; truncated: boolean; rows: MemoryListRow[] }>("GET", `/brain/memories${query({ ...f, view: "list" })}`),

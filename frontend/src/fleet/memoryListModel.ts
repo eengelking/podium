@@ -36,11 +36,13 @@ export function stateOf(m: MemoryListRow, conflict: boolean, now: number): State
   return "Active";
 }
 
-export type QuickKey = "stale" | "down" | "never";
-export const QUICK: { key: QuickKey; label: string; test: (m: MemoryListRow, now: number) => boolean }[] = [
+export type QuickKey = "stale" | "down" | "never" | "since";
+/** `lastVisit` is the end of the person's visit before this one (ms), or null for a first visit, when nothing changed since it (#1673). */
+export const QUICK: { key: QuickKey; label: string; test: (m: MemoryListRow, now: number, lastVisit?: number | null) => boolean }[] = [
   { key: "stale", label: "Not checked in 90 days", test: (m, now) => m.checkedAt === null || now - m.checkedAt > STALE_DAYS * DAY_MS },
   { key: "down", label: "Voted down", test: (m) => m.votedDown === true },
   { key: "never", label: "Never used", test: (m) => m.lastUsed === null },
+  { key: "since", label: "Changed since your last visit", test: (m, _now, lastVisit = null) => lastVisit !== null && m.updatedAt > lastVisit },
 ];
 
 export interface View {
@@ -58,7 +60,7 @@ export const noView: View = { words: [], tags: [], type: "", state: "", scope: "
 export const isFiltered = (v: View): boolean => v.words.length > 0 || v.tags.length > 0 || v.type !== "" || v.state !== "" || v.scope !== "" || v.by !== "" || v.quick.length > 0;
 
 /** The rows that pass the filters (not the search words, which the index decides). A row's own tags must hold every #tag. */
-export function filterRows(rows: MemoryListRow[], v: View, conflicts: ReadonlySet<string>, now: number): MemoryListRow[] {
+export function filterRows(rows: MemoryListRow[], v: View, conflicts: ReadonlySet<string>, now: number, lastVisit: number | null = null): MemoryListRow[] {
   return rows.filter(
     (m) =>
       v.tags.every((t) => m.tags.includes(t)) &&
@@ -66,7 +68,7 @@ export function filterRows(rows: MemoryListRow[], v: View, conflicts: ReadonlySe
       (v.scope === "" || m.kind === v.scope) &&
       (v.by === "" || (v.by === "mine") === (m.mine === true)) &&
       (v.state === "" || stateOf(m, conflicts.has(m.id), now) === v.state) &&
-      v.quick.every((k) => QUICK.find((q) => q.key === k)!.test(m, now)),
+      v.quick.every((k) => QUICK.find((q) => q.key === k)!.test(m, now, lastVisit)),
   );
 }
 

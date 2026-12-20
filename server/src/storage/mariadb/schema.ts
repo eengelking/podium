@@ -1531,6 +1531,16 @@ CREATE TABLE IF NOT EXISTS brain_offer_blocks (
 CREATE INDEX IF NOT EXISTS brain_offer_blocks_blocked ON brain_offer_blocks(blocked_id);
 `),
   },
+  {
+    version: 70,
+    // When a person last opened the Overview of My memories (#1673): `seen_at` is the last open (slid on every open) and `since_at` is the end of the visit before this one, which the page shows as "since your last visit" (null for a first visit). One row for each person, which goes with the person. A new table: no row of any table is rewritten, so no upgrade case is needed. The same step is SQLite migration 95, PostgreSQL step 70 and MariaDB step 70. A step that stopped half way runs again: the table is made only if missing.
+    statements: steps(`
+CREATE TABLE IF NOT EXISTS brain_visits (
+  person_id INT NOT NULL PRIMARY KEY, seen_at INT NOT NULL, since_at INT,
+  CONSTRAINT fk_brain_visits_person FOREIGN KEY (person_id) REFERENCES people(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+`),
+  },
 ];
 
 export const ACTIVITY_STEPS: Step[] = [

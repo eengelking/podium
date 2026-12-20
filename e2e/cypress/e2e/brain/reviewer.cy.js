@@ -208,7 +208,7 @@ describe('the reviewer', () => {
   it('lists the proposals on the Review page with its menu count, newest first, and learns of a new one without a reload', () => {
     as(w, 'Alex');
     open(REVIEW);
-    cy.get('a[href="#/me/memories/review"] .n').should('have.text', '6');
+    cy.get('a[href="#/me/memories/review"] .n').should('have.text', '6 waiting');
     waiting(6);
     decided(2);
     cy.tid('review-count').should('have.text', '6 proposals');
@@ -219,7 +219,7 @@ describe('the reviewer', () => {
     propose('dialog_note', 'edit', { reason: 'It is thin.', body: 'A longer text.' });
     waiting(7);
     cy.tid('review-count').should('have.text', '7 proposals');
-    cy.get('a[href="#/me/memories/review"] .n').should('have.text', '7');
+    cy.get('a[href="#/me/memories/review"] .n').should('have.text', '7 waiting');
   });
 
   it('shows an edit with its diff, its words as plain text, and what approving it does, and Cancel changes nothing', () => {

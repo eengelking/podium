@@ -17,6 +17,7 @@ import type { ChatViewer } from './chatTypes.js';
 import type { AuditedBrain } from '../brain/memoryLog.js';
 import { jsonBody } from '../jsonBody.js';
 import { allListed, extrasOf, snippetOf } from './brainListView.js';
+import { overviewDashboard, overviewNeeds } from './brainOverview.js';
 import {
   BrainError, LIST_SORTS, mayRead, trashEndsAt,
   type BrainActor, type BrainLimits, type BrainReader, type BrainType, type ListSort, type ListedMemory, type MemoryRow,
@@ -181,7 +182,11 @@ export function mountBrainConsoleRoutes(browser: Router, d: PeerDeps, h: Browser
 
   const sortOf = (raw: unknown): ListSort => (typeof raw === 'string' && (LIST_SORTS as readonly string[]).includes(raw) && raw !== 'trashed' ? (raw as ListSort) : 'changed');
 
-  /** The page's first look: each project of the person's with how many of their own memories and how many project memories it holds, the Global count and how many wait in Recently deleted. Counts only. */
+  /**
+   * The page's first look: each project of the person's with how many of their own memories and how many project memories it holds, the Global count and how many wait in Recently deleted, what waits on the person (`needs`, which the menu shows
+   * on every page) and the stored `lastVisit`. Counts only, and it writes nothing. With `?dashboard=1` it also has the dashboard's figures (`brainOverview.ts`): what changed since, how the memories were used and which might be stale or wrong. Only that call records the visit, reads
+   * the memories to count them and notes an Admin member's read of a project's memories.
+   */
   browser.get('/brain/overview', asyncHandler(async (req, res) => {
     const who = await viewer(req, res);
     if (!who) return;
@@ -193,7 +198,7 @@ export function mountBrainConsoleRoutes(browser: Router, d: PeerDeps, h: Browser
       rows.push({ id: p.id, name: p.name, maintainer: p.maintainer === true, personal: await count({ sort: 'changed', kind: 'personal', project: p.id }), shared: await count({ sort: 'changed', kind: 'project', project: p.id }) });
     }
     // `indexing` is true while the search index is being built: the page turns its search off and says so (#1674); every list still answers.
-    res.json({ ok: true, indexing: fleet.brainSearch.status().state !== 'ready', projects: rows, global: await count({ sort: 'changed', kind: 'personal', project: null }), trash: await count({ sort: 'trashed', states: ['trashed'] }) });
+    res.json({ ok: true, indexing: fleet.brainSearch.status().state !== 'ready', projects: rows, global: await count({ sort: 'changed', kind: 'personal', project: null }), trash: await count({ sort: 'trashed', states: ['trashed'] }), needs: await overviewNeeds(d, requests, who), ...(req.query.dashboard === '1' ? await overviewDashboard(d, who, mine, (ids) => logged(who, ids)) : { lastVisit: (await fleet.brainFor({ personId: who.id }).visitOf(who.id)).previous }) });
     });
   }));
 

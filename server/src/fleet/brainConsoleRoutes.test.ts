@@ -20,14 +20,18 @@ const SECRET = 'admin-secret';
 const NOW = 1_800_000_000_000;
 const H = { 'X-Podium-Respond': '1' };
 const BRAIN = '/api/fleet/respond/brain';
+const HOUR = 3_600_000;
+/** The server's clock: a test moves it to be a visitor again later. */
+let clock = NOW;
 const AGENT = { kind: 'agent', id: '7', name: 'worker' } as const;
 const text = (name: string, type: BrainContentIn['type'] = 'feedback', over: Partial<BrainContentIn> = {}): BrainContentIn => ({ type, name, description: `about ${name}`, body: `the body of ${name}`, tags: [], resources: [], ...over });
 
 const make = (w: Awaited<ReturnType<typeof setup>>, name: string) => w.storage.brain.createMemory({ kind: 'personal', ownerId: w.ed.person.id, projectId: w.shop.id, content: text(name), author: AGENT }, NOW + 5);
 
 async function setup() {
+  clock = NOW;
   const storage = openSqliteStorage(':memory:', NOW);
-  const fleet = new Fleet(storage, { ...DEFAULT_CONFIG, home: '/Users/dev', dbPath: ':memory:' }, () => NOW, undefined, { authOn: true });
+  const fleet = new Fleet(storage, { ...DEFAULT_CONFIG, home: '/Users/dev', dbPath: ':memory:' }, () => clock, undefined, { authOn: true });
   await fleet.init();
   const people = storage.people;
   const app = express();
@@ -62,9 +66,159 @@ describe('the overview', () => {
     const w = await setup();
     await w.storage.brain.trashMemory(w.a.id, { kind: 'person', id: '1', name: 'Ed' }, NOW + 9);
     const res = await w.as.ed.get(`${BRAIN}/overview`);
-    expect(res.body).toEqual({ ok: true, indexing: true, projects: [{ id: w.shop.id, name: 'shop', maintainer: true, personal: 0, shared: 1 }], global: 1, trash: 1 });
+    expect(res.body).toMatchObject({ ok: true, indexing: true, projects: [{ id: w.shop.id, name: 'shop', maintainer: true, personal: 0, shared: 1 }], global: 1, trash: 1 });
     expect((await w.as.dana.get(`${BRAIN}/overview`)).body).toMatchObject({ projects: [{ maintainer: false, personal: 1, shared: 1 }], global: 0, trash: 0 });
     expect((await w.as.secret.get(`${BRAIN}/overview`)).status).toBe(403);
+  });
+});
+
+describe('the overview dashboard (#1673)', () => {
+  it('opens with no visit before it, and a reload keeps the visit it was shown while a later one makes the last open the visit before', async () => {
+    const w = await setup();
+    expect((await w.as.ed.get(`${BRAIN}/overview?dashboard=1`)).body.lastVisit).toBeNull();
+    clock = NOW + 10 * 60_000;
+    expect((await w.as.ed.get(`${BRAIN}/overview?dashboard=1`)).body.lastVisit).toBeNull();
+    clock = NOW + 2 * HOUR;
+    expect((await w.as.ed.get(`${BRAIN}/overview?dashboard=1`)).body.lastVisit).toBe(NOW + 10 * 60_000);
+    clock = NOW + 2 * HOUR + 60_000;
+    expect((await w.as.ed.get(`${BRAIN}/overview?dashboard=1`)).body.lastVisit).toBe(NOW + 10 * 60_000);
+    // Each person has their own, and the admin secret has none.
+    expect((await w.as.dana.get(`${BRAIN}/overview?dashboard=1`)).body.lastVisit).toBeNull();
+    expect((await w.as.secret.get(`${BRAIN}/overview?dashboard=1`)).status).toBe(403);
+  });
+
+  it('answers the plain call from what is stored and writes nothing, and only the dashboard call records the visit', async () => {
+    const w = await setup();
+    const plain = () => w.as.ed.get(`${BRAIN}/overview`);
+    const dash = () => w.as.ed.get(`${BRAIN}/overview?dashboard=1`);
+    // The plain call has the counts, `needs` and `lastVisit`, and none of the dashboard's figures; it records no visit, however often it is asked.
+    const first = await plain();
+    expect(first.body).toMatchObject({ ok: true, global: 1, needs: { total: 0 }, lastVisit: null });
+    expect(first.body).not.toHaveProperty('since');
+    expect(first.body).not.toHaveProperty('usage');
+    expect(first.body).not.toHaveProperty('health');
+    expect(await w.storage.brain.visitOf(w.ed.person.id)).toEqual({ previous: null });
+    clock = NOW + HOUR;
+    await plain();
+    // The dashboard call records the first visit, and a plain call after it leaves the stored visit as it was.
+    const open = await dash();
+    expect(open.body).toMatchObject({ lastVisit: null, needs: { total: 0 }, since: { changed: 0 }, usage: expect.any(Array), health: { total: { memories: 3 } } });
+    clock = NOW + 3 * HOUR;
+    expect((await dash()).body.lastVisit).toBe(NOW + HOUR);
+    // A tab left open asks the plain call again and again, and the visit does not slide: the next dashboard call is a visit with the last one before it.
+    for (let i = 1; i <= 4; i++) {
+      clock = NOW + 3 * HOUR + i * 10 * 60_000;
+      expect((await plain()).body.lastVisit).toBe(NOW + HOUR);
+    }
+    clock = NOW + 4 * HOUR;
+    expect((await plain()).body.lastVisit).toBe(NOW + HOUR);
+    expect((await dash()).body.lastVisit).toBe(NOW + 3 * HOUR);
+    expect((await plain()).body.lastVisit).toBe(NOW + 3 * HOUR);
+    // Each person's own, and the admin secret has none.
+    expect((await w.as.dana.get(`${BRAIN}/overview`)).body.lastVisit).toBeNull();
+    expect((await w.as.secret.get(`${BRAIN}/overview`)).status).toBe(403);
+    expect((await w.as.secret.get(`${BRAIN}/overview?dashboard=1`)).status).toBe(403);
+  });
+
+  it('counts the open requests of the projects the person maintains, and none for a member who does not', async () => {
+    const w = await setup();
+    const open = (n: number) => w.storage.brain.openRequest({ action: 'update', memoryId: w.shared.id, projectId: w.shop.id, requesterId: w.dana.person.id, requesterName: 'Dana', content: text('shared deploy', 'project', { body: `newer ${n}` }), baseVersion: w.shared.versionId! }, NOW + 20 + n);
+    await open(1);
+    await open(2);
+    expect((await w.as.ed.get(`${BRAIN}/overview`)).body.needs).toEqual({ requests: 2, offers: 0, conflicts: 0, imports: 0, paused: 0, review: 0, total: 2 });
+    expect((await w.as.dana.get(`${BRAIN}/overview`)).body.needs).toEqual({ requests: 0, offers: 0, conflicts: 0, imports: 0, paused: 0, review: 0, total: 0 });
+  });
+
+  it('counts an offer in the Inbox, an open conflict, a first sync and the paused syncs, for their owner only', async () => {
+    const w = await setup();
+    await w.storage.brainOffers.createOffer({ memoryId: w.danas.id, versionId: w.danas.versionId!, projectId: w.shop.id, senderId: w.dana.person.id, senderName: 'Dana', recipientId: w.ed.person.id, recipientName: 'Ed', content: text('danas own') }, NOW + 5);
+    const folder = (folderId: string) => ({ reporterKey: 'ed-key', harness: 'claude-code', folderId });
+    const up = (kind: 'import' | 'pause', folderId: string) => w.storage.brain.saveSyncUpload({ ...folder(folderId), personId: w.ed.person.id, kind, items: [{ name: 'x.md', content: text('x') }] }, NOW + 6);
+    await up('import', 'f1');
+    await up('pause', 'f2');
+    await up('pause', 'f3');
+    // A conflict: the file and the server both changed the memory.
+    await w.storage.brain.setMirrors(folder('f4'), [{ memoryId: w.g.id, baseVersion: w.g.versionId! }], w.ed.person.id, NOW + 7);
+    await w.storage.brain.saveMemory(w.g.id, { version: w.g.versionId!, content: text('g habit', 'feedback', { body: 'server side' }), author: AGENT }, NOW + 8);
+    await w.storage.brain.openConflict({ ...folder('f4'), memoryId: w.g.id, ownerId: w.ed.person.id, baseVersion: w.g.versionId!, content: text('g habit', 'feedback', { body: 'file side' }), author: AGENT }, NOW + 9);
+    expect((await w.as.ed.get(`${BRAIN}/overview`)).body.needs).toEqual({ requests: 0, offers: 1, conflicts: 1, imports: 1, paused: 2, review: 0, total: 5 });
+    expect((await w.as.dana.get(`${BRAIN}/overview`)).body.needs.total).toBe(0);
+  });
+
+  it('counts the changes since the last visit, the uses and the votes, and lists the newest changes with who made them', async () => {
+    const w = await setup();
+    clock = NOW + HOUR;
+    await w.as.ed.get(`${BRAIN}/overview?dashboard=1`);
+    clock = NOW + 3 * HOUR;
+    await w.storage.brain.saveMemory(w.a.id, { version: w.a.versionId!, content: text('a tabs', 'feedback', { body: 'edited by an agent' }), author: AGENT }, clock);
+    await w.storage.brain.saveMemory(w.g.id, { version: w.g.versionId!, content: text('g habit', 'feedback', { body: 'edited by the person' }), author: { kind: 'person', id: String(w.ed.person.id), name: 'Ed' } }, clock + 1);
+    await w.storage.brain.recordUse({ memoryId: w.a.id, personId: w.dana.person.id, kind: 'use' }, clock);
+    await w.storage.brain.castVote({ memoryId: w.a.id, personId: w.dana.person.id, agent: null, reason: 'up' }, clock + 2);
+    await w.storage.brain.castVote({ memoryId: w.g.id, personId: w.dana.person.id, agent: null, reason: 'wrong' }, clock + 3);
+    clock = NOW + 4 * HOUR;
+    const body = (await w.as.ed.get(`${BRAIN}/overview?dashboard=1`)).body;
+    expect(body.lastVisit).toBe(NOW + HOUR);
+    expect(body.since).toMatchObject({ changed: 2, votes: { up: 1, down: 1 } });
+    expect(body.since.rows).toEqual([
+      { id: w.g.id, name: 'g habit', kind: 'personal', projectId: null, version: expect.any(String), changedAt: NOW + 3 * HOUR + 1, by: 'Ed', byKind: 'person', byYou: true },
+      { id: w.a.id, name: 'a tabs', kind: 'personal', projectId: w.shop.id, version: expect.any(String), changedAt: NOW + 3 * HOUR, by: 'worker', byKind: 'agent', byYou: false },
+    ]);
+    expect(JSON.stringify(body)).not.toContain('edited by');
+    // The chart has the last 30 days, today last, each day starting at midnight UTC.
+    expect(body.usage).toHaveLength(30);
+    expect(body.usage.at(-1)).toMatchObject({ use: 1, notRelevant: 0 });
+    expect(body.usage.reduce((n: number, d: { use: number }) => n + d.use, 0)).toBe(1);
+    expect(new Set(body.usage.map((d: { day: number }) => d.day % 86_400_000))).toEqual(new Set([0]));
+    // Dana's own view has no change, use or vote of Ed's, and a first visit has no figures since.
+    const dana = (await w.as.dana.get(`${BRAIN}/overview?dashboard=1`)).body;
+    expect(dana.lastVisit).toBeNull();
+    expect(dana.since).toEqual({ changed: 0, uses: 0, votes: { up: 0, down: 0 }, rows: [] });
+    expect(dana.usage.reduce((n: number, d: { use: number }) => n + d.use, 0)).toBe(0);
+  });
+
+  it('counts the uses on the days after the last visit, and lists at most six changes while counting them all', async () => {
+    const w = await setup();
+    // The first visit was the evening before (NOW is 08:00 UTC), so the use of the test is on a later UTC day.
+    clock = NOW - 9 * HOUR;
+    await w.as.ed.get(`${BRAIN}/overview?dashboard=1`);
+    clock = NOW + HOUR;
+    for (let i = 0; i < 8; i++) await w.storage.brain.createMemory({ kind: 'personal', ownerId: w.ed.person.id, projectId: null, content: text(`more ${i}`), author: AGENT }, clock + i);
+    await w.storage.brain.recordUse({ memoryId: w.a.id, personId: w.dana.person.id, kind: 'use' }, clock);
+    clock = NOW + 2 * HOUR;
+    const body = (await w.as.ed.get(`${BRAIN}/overview?dashboard=1`)).body;
+    expect(body.since.changed).toBe(11);
+    expect(body.since.rows).toHaveLength(6);
+    expect(body.since.rows[0].name).toBe('more 7');
+    expect(body.since.uses).toBe(1);
+  });
+
+  it('gives each project and Global its health: not checked in 90 days, voted down, never used and flagged, and the total', async () => {
+    const w = await setup();
+    await w.storage.brain.castVote({ memoryId: w.a.id, personId: w.dana.person.id, agent: null, reason: 'wrong' }, NOW + 10);
+    await w.storage.brain.markChecked(w.g.id, { kind: 'person', id: String(w.ed.person.id), name: 'Ed' }, NOW + 11);
+    await w.storage.brain.markChecked(w.shared.id, { kind: 'person', id: String(w.ed.person.id), name: 'Ed' }, NOW + 11);
+    await w.storage.brain.markUsed(w.shared.id, NOW + 12);
+    await w.storage.brain.castVote({ memoryId: w.shared.id, personId: w.ed.person.id, agent: null, reason: 'unsafe' }, NOW + 13);
+    const health = (await w.as.ed.get(`${BRAIN}/overview?dashboard=1`)).body.health;
+    expect(health.projects).toEqual([{ id: w.shop.id, name: 'shop', memories: 2, stale: 1, down: 2, never: 1, flagged: 1 }]);
+    expect(health.global).toEqual({ id: null, name: 'Global', memories: 1, stale: 0, down: 0, never: 1, flagged: 0 });
+    expect(health.total).toEqual({ memories: 3, stale: 1, down: 2, never: 2, flagged: 1 });
+    expect(health.truncated).toBe(false);
+    // A check 91 days old is stale, and a check just now is not.
+    await w.storage.brain.markChecked(w.g.id, { kind: 'person', id: String(w.ed.person.id), name: 'Ed' }, NOW - 91 * 24 * HOUR);
+    expect((await w.as.ed.get(`${BRAIN}/overview?dashboard=1`)).body.health.global.stale).toBe(1);
+  });
+
+  it("is the person's own view: another person's memories and their votes are in no figure", async () => {
+    const w = await setup();
+    await w.storage.brain.castVote({ memoryId: w.danas.id, personId: w.ed.person.id, agent: null, reason: 'wrong' }, NOW + 10);
+    const ed = (await w.as.ed.get(`${BRAIN}/overview?dashboard=1`)).body;
+    expect(ed.health.total).toMatchObject({ memories: 3, down: 0 });
+    // An Admin sees the overview of their own: the one project memory they read as a member, and not Ed's or Dana's own.
+    const rita = (await w.as.rita.get(`${BRAIN}/overview?dashboard=1`)).body;
+    expect(rita.health.total.memories).toBe(1);
+    expect(JSON.stringify(rita)).not.toContain('danas own');
+    expect(JSON.stringify(rita)).not.toContain('a tabs');
   });
 });
 
