@@ -30,6 +30,7 @@
   --eff-r1: #eb5f57; --eff-r2: #f58b57; --eff-r3: #fac35f; --eff-r4: #91c882; --eff-r5: #82aadc;
   --font-ui: "Schibsted Grotesk", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --brand: #F2B544;
   color-scheme: dark;
 }
 @media (prefers-color-scheme: light) {
@@ -40,6 +41,7 @@
     --good-text: #006300; --crit-text: #a82020; --admin-text: #9b6104; --deleg: #0a7fb8; --deleg-text: #07608c;
     --eff-low: #d9601f; --eff-medium: #2f8f3a; --eff-high: #1f78c8; --eff-xhigh: #7a3fe0;
     --eff-r1: #c9302c; --eff-r2: #d9601f; --eff-r3: #c99a0a; --eff-r4: #2f8f3a; --eff-r5: #4a6fd0;
+    --brand: #9A6200;
     color-scheme: light;
   }
 }
@@ -50,6 +52,7 @@
   --good-text: #006300; --crit-text: #a82020; --admin-text: #9b6104; --deleg: #0a7fb8; --deleg-text: #07608c;
   --eff-low: #d9601f; --eff-medium: #2f8f3a; --eff-high: #1f78c8; --eff-xhigh: #7a3fe0;
   --eff-r1: #c9302c; --eff-r2: #d9601f; --eff-r3: #c99a0a; --eff-r4: #2f8f3a; --eff-r5: #4a6fd0;
+  --brand: #9A6200;
   color-scheme: light;
 }
 /* The text variant of the warning color is mixed from --warn in fleet.css, which is too pale on the light Podium surfaces. */
@@ -91,6 +94,7 @@
   --eff-r4: #859900;
   --eff-r5: #268bd2;
   --on-good: #ffffff;
+  --brand: #F2B544;
   color-scheme: dark;
 }
 :root[data-theme-name="solarized"][data-theme="light"],
@@ -130,6 +134,7 @@
   --eff-r4: #7c8f00;
   --eff-r5: #268bd2;
   --on-good: #ffffff;
+  --brand: #9A6200;
   color-scheme: light;
 }
 :root[data-theme-name="nord"][data-theme="dark"],
@@ -169,6 +174,7 @@
   --eff-r4: #a3be8c;
   --eff-r5: #81a1c1;
   --on-good: #2e3440;
+  --brand: #F2B544;
   color-scheme: dark;
 }
 :root[data-theme-name="nord"][data-theme="light"],
@@ -208,6 +214,7 @@
   --eff-r4: #628f46;
   --eff-r5: #5e81ac;
   --on-good: #eceff4;
+  --brand: #9A6200;
   color-scheme: light;
 }
 :root[data-theme-name="gruvbox"][data-theme="dark"],
@@ -247,6 +254,7 @@
   --eff-r4: #b8bb26;
   --eff-r5: #83a598;
   --on-good: #282828;
+  --brand: #F2B544;
   color-scheme: dark;
 }
 :root[data-theme-name="gruvbox"][data-theme="light"],
@@ -286,6 +294,7 @@
   --eff-r4: #79740e;
   --eff-r5: #076678;
   --on-good: #ffffff;
+  --brand: #9A6200;
   color-scheme: light;
 }
 :root[data-theme-name="catppuccin"][data-theme="dark"],
@@ -325,6 +334,7 @@
   --eff-r4: #a6e3a1;
   --eff-r5: #89b4fa;
   --on-good: #1e1e2e;
+  --brand: #F2B544;
   color-scheme: dark;
 }
 :root[data-theme-name="catppuccin"][data-theme="light"],
@@ -364,6 +374,7 @@
   --eff-r4: #379026;
   --eff-r5: #1e66f5;
   --on-good: #ffffff;
+  --brand: #9A6200;
   color-scheme: light;
 }
 :root[data-theme-name="github"][data-theme="dark"],
@@ -403,6 +414,7 @@
   --eff-r4: #3fb950;
   --eff-r5: #58a6ff;
   --on-good: #ffffff;
+  --brand: #F2B544;
   color-scheme: dark;
 }
 :root[data-theme-name="github"][data-theme="light"],
@@ -442,5 +454,6 @@
   --eff-r4: #1a7f37;
   --eff-r5: #0969da;
   --on-good: #ffffff;
+  --brand: #9A6200;
   color-scheme: light;
 }
