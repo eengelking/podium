@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The machine's database lock (#1284): only one heavy database job runs at a time per user, because two at once (throwaway
-# PostgreSQL and MariaDB containers, a whole vitest run, e2e runs with their own servers and Chrome) slow each other until
-# timing-sensitive tests fail for reasons that have nothing to do with the code.
+# PostgreSQL and MariaDB containers, a whole vitest run, e2e runs on a database server) slow each other until
+# timing-sensitive tests fail for reasons that have nothing to do with the code. An e2e run on SQLite alone starts no database
+# container and takes no lock (scripts/e2e-all.sh and scripts/e2e-up.sh decide that, not this file).
 #
 # Source it from a script, then call the functions:
 #   source "$ROOT/scripts/db-lock.sh"

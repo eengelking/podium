@@ -38,7 +38,7 @@ const USAGE = `Usage: node scripts/e2e-shards.mjs --shards N [--explain] | --lis
                   average a spec over the logs that have it, and write ${TIMES_FILE}. A spec on disk that no log has keeps
                   its time from the file, and a spec no longer on disk is dropped. Record from the logs of a whole run of the
                   suite on every database. A local run makes those logs only when asked for every database:
-                    npm run e2e:fast -- --db "$(node scripts/db-adapters.mjs kinds e2e)" --out <out>
+                    npm run e2e:fast -- --db "$(node scripts/db-adapters.mjs kinds --e2e)" --out <out>
                     node scripts/e2e-shards.mjs --record <out>/sqlite*.log <out>/postgres*.log <out>/mariadb*.log
                   The E2E workflow in CI records the file on each passing run and uploads it as the e2e-spec-times artifact,
                   which can be committed in place of a local recording.
@@ -176,7 +176,8 @@ export function durationSeconds(text) {
 /**
  * Each spec's name and seconds from the (Results) box Cypress prints after a spec, in log order. The name is as Cypress shows it,
  * relative to the common folder of the specs of that run (resolveSpec turns it into a path). The end-of-run table is not read: it
- * cuts and wraps long names.
+ * cuts and wraps long names (a name past about 34 characters goes onto a second row, so e2e.yml checks the names it reads from that table
+ * against Cypress's own count of failed specs).
  */
 export function specTimesIn(log) {
   const found = [];

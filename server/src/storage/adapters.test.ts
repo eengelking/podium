@@ -221,7 +221,7 @@ describe('the server gate', () => {
   });
 });
 
-// Every registered adapter's tests run on every PR and every merge to main, and each night on development (nightly.yml), and a release runs the browser suite on every database (#1008).
+// Every registered adapter's tests run on every PR and every merge to main, and each night on development (nightly.yml). The browser suite runs on every database in the nightly and on a PR into main (#1008, DECISIONS 93); a PR into development runs it on SQLite only.
 // Adding an adapter without its CI job, or without its e2e run, fails here and not at the first release that depends on it.
 describe('the CI jobs for the registered adapters', () => {
   const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
@@ -308,11 +308,9 @@ describe('the CI jobs for the registered adapters', () => {
   it('run the browser suite on every database at a release, and fail when one is missing', () => {
     const e2e = read('e2e.yml');
     const list = /DATABASES: \$\{\{ inputs\.databases \|\| '([^']*)' \}\}/.exec(e2e)?.[1]?.split(' ') ?? [];
-    const accepted = /case "\$db" in ([^)]*)\) ;;/.exec(e2e)?.[1]?.split('|') ?? [];
-    for (const a of adapters) {
-      expect(list, `e2e.yml: the default databases must include ${a.name}`).toContain(a.name);
-      expect(accepted, `e2e.yml: the database case must accept ${a.name}`).toContain(a.name);
-    }
+    for (const a of adapters) expect(list, `e2e.yml: the default databases must include ${a.name}`).toContain(a.name);
+    // The kinds the run accepts, and the ones its flaky rerun and per-database triage match, come from the registry in scripts/db-adapters.mjs, so a new adapter needs no edit there.
+    expect(e2e, 'e2e.yml: the accepted kinds must come from scripts/db-adapters.mjs').toContain('node scripts/db-adapters.mjs kinds --e2e');
     expect(e2e).toContain('no passing run of the suite on $db');
     expect(e2e).toContain('the e2e run was skipped on a PR into main');
   });

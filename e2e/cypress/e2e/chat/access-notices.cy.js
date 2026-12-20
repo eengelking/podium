@@ -5,9 +5,9 @@
 // is read in the list of every notice. Not asserted here (unit and server tests): the join, read and leave alert, which needs an Admin's read of a memory (`server/src/admin/accessAlerts.test.ts`,
 // `frontend/src/fleet/accessNotices.test.tsx`), and the reporter callouts (`server/src/fleet/accessNoticeRoutes.test.ts`).
 // Order: the tests below are one story on one server (the file resets it once, in `before`): each reads what the one before it left. A hidden notice is hidden by the browser, which every test starts with none hidden.
-// The server runs with the test read window (SHORT_READS, #1623): an Admin's read clears about 15 seconds after its last ping instead of 30 (the words still say 30), and Dana
+// The server runs with the test read window (QUICK_READS, #1623): an Admin's read clears about 10 seconds after its last ping instead of 30 (the words still say 30), and Dana
 // pings again from Node (`danaPings`) just before Maya's page opens on a live read, as Dana's open page would.
-import { SHORT_READS } from '../../../support/commands';
+import { QUICK_READS } from '../../../support/commands';
 
 const R = '/api/fleet/respond';
 const CHAT = `${R}/chat`;
@@ -48,7 +48,7 @@ const danaPings = (path, body = {}) => cy.then(() => cy.task('console:call', { n
 
 describe('chat: the notices of a change to who can read a project, and of an Admin\'s reads', () => {
   before(() => {
-    cy.resetServer({ env: SHORT_READS });
+    cy.resetServer({ env: QUICK_READS });
     cy.addPerson('Maya').then((p) => { maya = p; });
     cy.addPerson('Sam').then((p) => { sam = p; });
     cy.addPerson('Kit').then((p) => { kit = p; });
@@ -138,7 +138,7 @@ describe('chat: the notices of a change to who can read a project, and of an Adm
     cy.noticeBell().should('contain.text', '1 critical');
     cy.openNotices().should('contain.text', 'is reading the channel');
     cy.closeNotices();
-    // Dana does not read on, so about 15 seconds later (the test window) it is over: the live notice and the tag go, and an Info notice that has an X takes its place.
+    // Dana does not read on, so about 10 seconds later (the test window) it is over: the live notice and the tag go, and an Info notice that has an X takes its place.
     cy.contains('.cnote', 'is reading the channel', { timeout: 60000 }).should('not.exist');
     cy.chatRow(`g:${gid}`).find('[data-testid="chat-tag-reading"]').should('not.exist');
     inList(`Dana (an Admin) read the channel ${CREW}.`).should('have.attr', 'data-severity', 'info').and('contain.text', 'Info').find('button.x').click();

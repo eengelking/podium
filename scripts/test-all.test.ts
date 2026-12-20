@@ -56,16 +56,16 @@ describe("parseArgs", () => {
     expect(a).toMatchObject({ names, limited: false, failFast: false, pass: [] });
     expect(a.db).toBeUndefined();
   });
-  it("keeps e2e on the kinds with no database server and leaves the others to CI, and that is not LIMITED (#1620)", () => {
-    const a = parseArgs([], list, ["sqlite", "postgres", "mariadb"], { local: ["sqlite"], inCi: ["postgres", "mariadb"] });
-    expect(a).toMatchObject({ limited: false, e2eDb: ["sqlite"], e2eInCi: ["postgres", "mariadb"] });
+  it("keeps e2e on the kinds with no database server and leaves the others to the nightly and the PR into main, and that is not LIMITED (DECISIONS 93)", () => {
+    const a = parseArgs([], list, ["sqlite", "postgres", "mariadb"], { local: ["sqlite"], elsewhere: ["postgres", "mariadb"] });
+    expect(a).toMatchObject({ limited: false, e2eDb: ["sqlite"], e2eElsewhere: ["postgres", "mariadb"] });
   });
   it("runs e2e on exactly the kinds --db names, and leaves none to CI", () => {
-    const split = { local: ["sqlite"], inCi: ["postgres", "mariadb"] };
+    const split = { local: ["sqlite"], elsewhere: ["postgres", "mariadb"] };
     const every = parseArgs(["--db", "sqlite postgres mariadb"], list, ["sqlite", "postgres", "mariadb"], split);
-    expect(every).toMatchObject({ limited: false, e2eDb: ["sqlite", "postgres", "mariadb"], e2eInCi: [] });
+    expect(every).toMatchObject({ limited: false, e2eDb: ["sqlite", "postgres", "mariadb"], e2eElsewhere: [] });
     const one = parseArgs(["--db", "postgres"], list, ["sqlite", "postgres", "mariadb"], split);
-    expect(one).toMatchObject({ limited: true, e2eDb: ["postgres"], e2eInCi: [] });
+    expect(one).toMatchObject({ limited: true, e2eDb: ["postgres"], e2eElsewhere: [] });
   });
   it("keeps run order whatever order --suite names them", () => {
     expect(parseArgs(["--suite", "core,server"], list).names).toEqual(["server", "core"]);
@@ -140,20 +140,31 @@ describe("stepsFor", () => {
   });
 });
 
-describe("e2eSplit (#1620)", () => {
+describe("e2eSplit (DECISIONS 93)", () => {
   it("keeps the kinds with no test server here and sends the rest to CI", () => {
-    expect(e2eSplit(["sqlite", "postgres", "mariadb"], ["postgres", "mariadb"])).toEqual({ local: ["sqlite"], inCi: ["postgres", "mariadb"] });
+    expect(e2eSplit(["sqlite", "postgres", "mariadb"], ["postgres", "mariadb"])).toEqual({ local: ["sqlite"], elsewhere: ["postgres", "mariadb"] });
   });
-  it("is SQLite here and every server kind in CI, read from the registry", () => {
+  it("is SQLite here and every server kind elsewhere, read from the registry", () => {
     expect(e2eSplit().local).toEqual(["sqlite"]);
-    expect(e2eSplit().inCi).toEqual(kinds("server").filter((k) => kinds("e2e").includes(k)));
+    expect(e2eSplit().elsewhere).toEqual(kinds("server").filter((k) => kinds("e2e").includes(k)));
   });
-  it("leaves to CI only what the E2E workflow runs on a PR into development, on every database it leaves", () => {
+  it("leaves elsewhere only what the E2E workflow runs on every database: a PR into development runs what the local gate runs, a PR into main and the nightly run all (DECISIONS 93)", () => {
     const wf = readFileSync(join(REPO, ".github", "workflows", "e2e.yml"), "utf8");
+    const nightly = readFileSync(join(REPO, ".github", "workflows", "nightly.yml"), "utf8");
     const branches = /pull_request:\s*\n\s*branches:\s*\[([^\]]*)\]/.exec(wf)?.[1]?.split(",").map((b) => b.trim()) ?? [];
     expect(branches).toEqual(expect.arrayContaining(["main", "development"]));
+    // No run on a push to main: the PR into main already ran every database.
+    expect(wf.split("\n").filter((l) => !/^\s*#/.test(l)).join("\n")).not.toMatch(/^\s*push:/m);
+    // The default list is every database, which a PR into main, a dispatch and the nightly use.
     const dbs = /DATABASES: \$\{\{ inputs\.databases \|\| '([^']*)' \}\}/.exec(wf)?.[1]?.split(" ") ?? [];
-    expect(dbs).toEqual(expect.arrayContaining(e2eSplit().inCi));
+    expect([...dbs].sort()).toEqual(kinds("e2e").sort());
+    // A PR into development runs the databases the local gate runs (`npm run test:all`), which the `changes` job outputs.
+    const pr = /echo "databases=([^"]*)" >> "\$GITHUB_OUTPUT"/.exec(wf)?.[1]?.split(" ") ?? [];
+    expect(pr).toEqual(e2eSplit().local);
+    expect(wf).toMatch(/if \[ "\$EVENT" != "pull_request" \] \|\| \[ "\$BASE_REF" = "main" \]; then\s+echo "run=true"[\s\S]*?exit 0\s+fi\s+echo "databases=/);
+    // The nightly calls the workflow on the commit it tested, and `publish` waits for it.
+    expect(nightly).toMatch(/\n  e2e:\n[\s\S]*?uses: \.\/\.github\/workflows\/e2e\.yml\n\s+with:\n\s+ref: \$\{\{ needs\.tip\.outputs\.sha \}\}/);
+    expect(nightly).toMatch(/\n  publish:\n\s+needs: \[[^\]]*\be2e\b[^\]]*\]/);
   });
   it("names kinds by their labels", () => {
     expect(labelsOf(["sqlite"])).toBe("SQLite");
@@ -225,10 +236,10 @@ describe("result and exit code", () => {
     expect(lines.at(-1)).toContain("LIMITED: NOT RUN mod:claudecode");
     expect(exitCode(rs)).toBe(1);
   });
-  it("says on the result line that e2e ran here on SQLite and runs in CI on the others, and is not LIMITED for it (#1620)", () => {
+  it("says on the result line that e2e ran here on SQLite and runs in the nightly and on a PR into main on the others, and is not LIMITED for it (DECISIONS 93)", () => {
     const rs = names.map(pass);
     const lines = resultLines(rs, names, false, ["sqlite"], ["postgres", "mariadb"]);
-    expect(lines[0]).toBe(`TEST ALL RESULT: ${names.map((n) => `${n}=PASS`).join(" ")} (e2e ran here on SQLite; on PostgreSQL and MariaDB it runs in CI on the pull request)`);
+    expect(lines[0]).toBe(`TEST ALL RESULT: ${names.map((n) => `${n}=PASS`).join(" ")} (e2e ran here on SQLite; on PostgreSQL and MariaDB it runs in the nightly and on a pull request into main)`);
     expect(lines.join("\n")).not.toContain("LIMITED");
     expect(exitCode(rs)).toBe(0);
   });
@@ -275,7 +286,7 @@ describe("main", () => {
     const ex = async () => 0;
     expect(await main(["--suite", "e2e", "--out", out], { TEST_ALL_LOCKED: "1" }, ex as never, yes, pkg)).toBe(0); // --suite makes it LIMITED, not a failure
     const report = JSON.parse(readFileSync(join(out, "report.json"), "utf8"));
-    expect(report).toMatchObject({ limited: true, e2eDb: e2eSplit().local, e2eInCi: e2eSplit().inCi });
+    expect(report).toMatchObject({ limited: true, e2eDb: e2eSplit().local, e2eElsewhere: e2eSplit().elsewhere });
     expect(report.results[0]).toMatchObject({ name: "e2e", status: "PASS" });
   });
   it("leaves a suite out as NOT RUN and exits 1", async () => {

@@ -2,7 +2,7 @@
 // `npm run test:all` (#1295): every test suite from one command, with one database lock and one result line.
 // It adds no new way to run a suite: each one is the command that already runs it (npm run knip, npm run test:db, npm test -w frontend, npm run test:core,
 // test:mod:<harness> then typecheck:mod:<harness>, npm run e2e:fast). The harness suites are read from package.json, not listed here.
-// The e2e suite runs on SQLite by default; its run on PostgreSQL and MariaDB is CI's, on the pull request (#1620).
+// The e2e suite runs on SQLite by default, as it does on a pull request into development; its run on PostgreSQL and MariaDB is the nightly's and a pull request into main's (DECISIONS 93).
 // Usage: node scripts/test-all.mjs [--suite "NAME [NAME...]"] [--db "KIND [KIND...]"] [--shards N] [--out DIR] [--fail-fast] [-- <arguments>]
 // Exit code: 0 every selected suite passed, 1 one failed, 2 for bad arguments or a setup error.
 import { spawn, spawnSync } from "node:child_process";
@@ -32,8 +32,8 @@ Only one database job runs at a time per user, so a second run waits its turn an
 Options:
   --suite "NAME [NAME...]"  The suites to run, space or comma separated, each once. Default: every suite. An unknown or repeated name is refused.
   --db "KIND [KIND...]"     Handed to server and e2e. Default: every registered kind for server, and for e2e only the kinds that need no
-                            database server (SQLite). The e2e run on the others (PostgreSQL, MariaDB) is CI's, in the E2E workflow on the pull
-                            request (#1620). Name every kind to run e2e on all of them here too: --db "$(node scripts/db-adapters.mjs kinds)".
+                            database server (SQLite). The e2e run on the others (PostgreSQL, MariaDB) is CI's: the nightly runs it and so does a pull
+                            request into main (DECISIONS 93). Name every kind to run e2e on all of them here too: --db "$(node scripts/db-adapters.mjs kinds)".
   --shards N                Handed to server and e2e.
   --out DIR                 One folder holding a log and a report per suite. Default: a new folder under $TMPDIR.
   --fail-fast               Stop after the first failing suite. Otherwise a failing suite does not stop the later ones.
@@ -42,7 +42,7 @@ Options:
 
 Ends with one "TEST ALL RESULT:" line, one entry per suite: knip=PASS server=PASS frontend=PASS core=PASS mod:opencode=PASS mod:claudecode=NOT RUN e2e=PASS,
 and each suite's counts. When the e2e run left kinds to CI, the line says so: e2e=PASS (e2e ran here on SQLite; on PostgreSQL and MariaDB it
-runs in CI on the pull request). That default is the gate and is not LIMITED. A suite that cannot run on this machine (mod:claudecode without the Claude Code
+runs in the nightly and on a pull request into main). That default is the gate and is not LIMITED. A suite that cannot run on this machine (mod:claudecode without the Claude Code
 CLI, e2e without a running container engine) is NOT RUN with the reason. A run that leaves anything out (--suite, --db, a NOT RUN suite) says
 LIMITED and is not a pass for a pull request or a release. An agent does not use --suite or --db to get a green run unless the person asked for
 that in the session.
@@ -85,18 +85,18 @@ export function unrunHarnessScripts(scripts, list) {
 }
 
 /**
- * The kinds the e2e suite runs on here when no --db is given, and the kinds left to CI (#1620): the local gate runs e2e on the kinds that need
- * no database server (SQLite), and the E2E workflow runs the others on the pull request. `e2eKnown` is every kind e2e can run on, `servers`
+ * The kinds the e2e suite runs on here when no --db is given, and the kinds left to the nightly and the PR into main (DECISIONS 93): the local gate runs e2e on the kinds that need
+ * no database server (SQLite), and the E2E workflow runs the others in the nightly and on a pull request into main. `e2eKnown` is every kind e2e can run on, `servers`
  * every kind with a test server.
  */
 export function e2eSplit(e2eKnown = kinds("e2e"), servers = kinds("server")) {
-  return { local: e2eKnown.filter((k) => !servers.includes(k)), inCi: e2eKnown.filter((k) => servers.includes(k)) };
+  return { local: e2eKnown.filter((k) => !servers.includes(k)), elsewhere: e2eKnown.filter((k) => servers.includes(k)) };
 }
 
 /**
- * Reads the arguments. Returns { help }, { error } or { names, limited, db, e2eDb, e2eInCi, shards, out, failFast, pass }.
+ * Reads the arguments. Returns { help }, { error } or { names, limited, db, e2eDb, e2eElsewhere, shards, out, failFast, pass }.
  * `list` is every suite; `known` is every registered database kind; `split` is what `e2eSplit` returns.
- * `e2eDb` is what e2e runs on, and `e2eInCi` the kinds it leaves to CI: none when --db names the kinds.
+ * `e2eDb` is what e2e runs on, and `e2eElsewhere` the kinds it leaves to CI: none when --db names the kinds.
  */
 export function parseArgs(argv, list, known = kinds(), split = e2eSplit()) {
   let suite;
@@ -147,8 +147,8 @@ export function parseArgs(argv, list, known = kinds(), split = e2eSplit()) {
   // Leaving the e2e run on the server kinds to CI is the gate itself, so it does not make the run LIMITED; a narrowed --db or --suite does.
   const limited = suite !== undefined && names.length < all.length || (dbs !== undefined && dbs.length < known.length);
   const e2eDb = dbs ?? split.local;
-  const e2eInCi = dbs === undefined ? split.inCi : [];
-  return { names, limited, db: dbs, e2eDb, e2eInCi, shards, out, failFast, pass };
+  const e2eElsewhere = dbs === undefined ? split.elsewhere : [];
+  return { names, limited, db: dbs, e2eDb, e2eElsewhere, shards, out, failFast, pass };
 }
 
 /** The npm commands one suite runs: the options it takes are added to its first step, and the pass-through arguments to its first (the tests, not the typecheck). */
@@ -156,7 +156,7 @@ export function stepsFor(suite, args) {
   return suite.steps.map((s, i) => {
     const extra = [];
     if (i === 0) {
-      // The default is every registered kind for server, and the kinds parseArgs keeps here for e2e (SQLite; the others run in CI, #1620).
+      // The default is every registered kind for server, and the kinds parseArgs keeps here for e2e (SQLite; the others run in the nightly and on a PR into main, DECISIONS 93).
       if (suite.takes.includes("db")) extra.push("--db", (suite.name === "e2e" ? args.e2eDb : args.db ?? kinds()).join(" "));
       if (args.shards && suite.takes.includes("shards")) extra.push("--shards", String(args.shards));
     }
@@ -215,14 +215,14 @@ export function labelsOf(list) {
 
 /**
  * The result lines: the one "TEST ALL RESULT:" line, one line of counts per suite that ran, and the LIMITED notice. When e2e ran here and left
- * kinds to CI (`e2eInCi`, #1620), the first line says where each ran, so the line in a PR body cannot read as e2e on every database.
+ * kinds to the nightly and the PR into main (`e2eElsewhere`, DECISIONS 93), the first line says where each ran, so the line in a PR body cannot read as e2e on every database.
  */
-export function resultLines(results, allNames, limited, e2eDb = [], e2eInCi = []) {
+export function resultLines(results, allNames, limited, e2eDb = [], e2eElsewhere = []) {
   const word = (r) => (r.status === "FAIL" ? `FAIL(${r.code})` : r.status);
   const by = Object.fromEntries(results.map((r) => [r.name, r]));
   const shown = allNames.map((n) => by[n]).filter(Boolean);
   const e2eRan = by.e2e && by.e2e.status !== "NOT RUN";
-  const where = e2eRan && e2eInCi.length ? ` (e2e ran here on ${labelsOf(e2eDb)}; on ${labelsOf(e2eInCi)} it runs in CI on the pull request)` : "";
+  const where = e2eRan && e2eElsewhere.length ? ` (e2e ran here on ${labelsOf(e2eDb)}; on ${labelsOf(e2eElsewhere)} it runs in the nightly and on a pull request into main)` : "";
   const lines = [`TEST ALL RESULT: ${shown.map((r) => `${r.name}=${word(r)}`).join(" ")}${where}`];
   for (const r of shown) {
     if (r.status === "NOT RUN") lines.push(`  ${r.name}: NOT RUN, ${r.reason}`);
@@ -261,8 +261,8 @@ export async function main(argv, env = process.env, exec = runLogged, run = spaw
   mkdirSync(out, { recursive: true });
   const allNames = list.map((s) => s.name);
   process.stdout.write(`test-all: ${args.names.join(" ")}, one after another, one lock for the run; output in ${out}\n`);
-  if (args.names.includes("e2e") && args.e2eInCi.length) {
-    process.stdout.write(`test-all: e2e runs here on ${labelsOf(args.e2eDb)}; on ${labelsOf(args.e2eInCi)} it runs in CI on the pull request (--db with every kind runs it here too)\n`);
+  if (args.names.includes("e2e") && args.e2eElsewhere.length) {
+    process.stdout.write(`test-all: e2e runs here on ${labelsOf(args.e2eDb)}; on ${labelsOf(args.e2eElsewhere)} it runs in the nightly and on a pull request into main (--db with every kind runs it here too)\n`);
   }
   const results = [];
   for (const name of args.names) {
@@ -287,8 +287,8 @@ export async function main(argv, env = process.env, exec = runLogged, run = spaw
     if (code === 130) break; // interrupted: stop, the lock is released by the shell above
     if (code !== 0 && args.failFast) break;
   }
-  writeFileSync(join(out, "report.json"), JSON.stringify({ results, limited: args.limited, e2eDb: args.e2eDb, e2eInCi: args.e2eInCi }, null, 2));
-  process.stdout.write(`\n${resultLines(results, allNames, args.limited, args.e2eDb, args.e2eInCi).join("\n")}\n`);
+  writeFileSync(join(out, "report.json"), JSON.stringify({ results, limited: args.limited, e2eDb: args.e2eDb, e2eElsewhere: args.e2eElsewhere }, null, 2));
+  process.stdout.write(`\n${resultLines(results, allNames, args.limited, args.e2eDb, args.e2eElsewhere).join("\n")}\n`);
   return exitCode(results);
 }
 

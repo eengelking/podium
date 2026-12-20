@@ -8,6 +8,13 @@ let manifest = null;
  */
 export const SHORT_READS = ['PODIUM_TEST_TIMINGS=1', 'PODIUM_TEST_READ_LIVE_MS=15000'];
 
+/**
+ * A shorter read window still, 10 seconds with the page pinging every 5, for the specs that wait a notice out several times (admin-read-notices, access-notices, reporter-requests).
+ * Every read they show live is pinged again from Node just before the page looks at it, and the page's own pings keep an open read live, so 10 seconds is long enough
+ * for a slow runner (CI runs 3 to 4 times slower than a laptop, and the nightly runs this on three databases) and each wait costs about two thirds of SHORT_READS's.
+ */
+export const QUICK_READS = ['PODIUM_TEST_TIMINGS=1', 'PODIUM_TEST_READ_LIVE_MS=10000'];
+
 /** The seed manifest (fake tokens, session ids, machine ids) after cy.resetServer(). */
 export const seeded = () => {
   if (!manifest) throw new Error('call cy.resetServer() in before() first');

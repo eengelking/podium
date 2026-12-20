@@ -1,18 +1,40 @@
 name: E2E
 
-# End-to-end tests (#782, DECISIONS 49): Cypress, in the pinned cypress/included container, against Podium's own image on a private
-# container network. scripts/e2e-up.sh does all of it; nothing is installed on the runner except the repo's own `npm ci` (for axe-core).
+# End-to-end tests (#782, DECISIONS 49, DECISIONS 93): Cypress, in the pinned cypress/included container, against Podium's own image on a
+# private container network. scripts/e2e-up.sh does all of it; nothing is installed on the runner except the repo's own `npm ci` (for axe-core).
 #
-# Runs on a manual dispatch ("Run workflow" in the Actions tab), on a pull request into main (the development-to-main release PR, the release
-# gate) and on a pull request into development (#1620). The local gate runs the whole e2e run on SQLite only, so this run on a PR into
-# development is where PostgreSQL and MariaDB get theirs, and a fault only one database shows is found on the PR that caused it. On a PR into
-# development the `changes` job skips the run when no app, mod, e2e or workflow file changed; a PR into main always runs. A first run on a
-# GitHub-hosted runner timed out on the first page load of several spec files (#807); the fix in #814 has since passed five consecutive runs on
-# a hosted runner and on the self-hosted runners (#815). The E2E summary job passes when the run was skipped on a PR into development and fails
-# when it was skipped on a PR into main, so it can be a required check for both once the maintainer makes it one.
+# Which databases run where (DECISIONS 93; this supersedes #1620, which ran the whole suite on all three for every PR into development):
+#   - A pull request into development runs the whole suite on SQLite only, whatever files changed (the `changes` job only skips the run when no
+#     app, mod, e2e or workflow file changed). It uses E2E_PR_SHARDS shards (default 2).
+#   - A pull request into main (the development-to-main release PR, or a hotfix) runs every database, and a skip there is a failure (#1008).
+#   - The nightly (nightly.yml, which calls this file with `workflow_call`) runs the whole suite on every database and is the e2e gate: its
+#     result is part of the nightly's own conclusion, and no nightly tag is published over a failing run. There is no run on a push to main,
+#     because every change reaches main through a PR that already ran every database.
+#   - A manual dispatch ("Run workflow") takes the `databases` input, default every database.
+# In a run that is not a pull request, exactly one failing spec on one database is run again alone on that database. If it passes alone the
+# run stays green with a warning and a line in the step summary naming the spec and database, which the orchestrator files as a `flaky-test`
+# issue (PROJECT.md, "The whole pass and a flaky test"); two or more failing specs, a failing shard or suite, or a spec that fails alone is a
+# failure, and the run carries on to the next database so that one run names every failing database. A pull request stays fail-fast. No
+# `retries` setting is used anywhere: a failure is never hidden.
+#
+# Every job here queues on the one self-hosted Podman host (the job-level concurrency group below), because simultaneous e2e runs once drove
+# the 24-core host to a load of 50 to 60. Do not lift that, `queue: max` or E2E_CPUS without a measured trial. A first run on a GitHub-hosted
+# runner timed out on the first page load of several spec files (#807); the fix in #814 has since passed five consecutive runs on a hosted
+# runner and on the self-hosted runners (#815). The E2E summary job passes when the run was skipped on a PR into development and fails when
+# it was skipped on a PR into main, so it can be a required check for both once the maintainer makes it one.
 on:
   pull_request:
     branches: [main, development]
+  workflow_call:
+    inputs:
+      ref:
+        description: "The commit to test (the nightly passes the sha it tested). Empty: the event's own commit."
+        type: string
+        default: ""
+      databases:
+        description: "Which databases the server runs on, space separated. Empty: every database."
+        type: string
+        default: ""
   workflow_dispatch:
     inputs:
       repeat:
@@ -24,13 +46,13 @@ on:
         type: string
         default: "sqlite postgres mariadb"
       shards:
-        description: "Parallel runs per database (scripts/e2e-all.sh --shards, #1174). Each run is a server, a Chrome and a database, about 1.1 GB and 1 to 2 cores. Keep shards x databases-at-once within the host's CPUs; the first trial is 3."
-        type: number
-        default: 3
+        description: "Parallel runs per database (scripts/e2e-all.sh --shards, #1174). Each run is a server, a Chrome and a database, about 1.1 GB and 1 to 2 cores. Empty: the repository variable E2E_SHARDS (2 now), so a dispatch is as light on the host as a nightly."
+        type: string
+        default: ""
       databases_at_once:
-        description: "How many of the databases run side by side (1 = one after another). The default is all three: 9 runs at once measured about 18 of the 24 cores on the self-hosted host (#1174). Lower it if a trial shows the host struggling (docs/e2e/COVERAGE.md)."
-        type: number
-        default: 3
+        description: "How many of the databases run side by side (1 = one after another). Empty: the repository variable E2E_DATABASES_AT_ONCE (2 now). Lower it if a trial shows the host struggling (docs/e2e/COVERAGE.md)."
+        type: string
+        default: ""
       cpus:
         description: "CPUs each e2e container may use (scripts/e2e-up.sh E2E_CPUS, a limit on the database, server and Cypress container of every run). The self-hosted host has 24 threads shared by four runners, and a container the runner starts through the engine socket is not under the runner own limit, so without this one run can take every core and a spec waits past its timeout. The repository variable E2E_CPUS sets it for a pull request."
         type: number
@@ -39,8 +61,10 @@ on:
 permissions:
   contents: read
 
+# A pull request cancels its own earlier run. Any other event (a dispatch, or the nightly's call) has its own group, so a manual dispatch can
+# never cancel the nightly's run.
 concurrency:
-  group: e2e-${{ github.event.pull_request.number || github.ref }}
+  group: e2e-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
 jobs:
@@ -49,9 +73,13 @@ jobs:
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","Linux","X64"]') }}
     outputs:
       run: ${{ steps.decide.outputs.run }}
+      # The databases a PR into development runs on: SQLite only (DECISIONS 93). Empty for every other run, which uses the list below.
+      # scripts/test-all.test.ts holds this to what `npm run test:all` runs locally (scripts/test-all.mjs, e2eSplit().local).
+      databases: ${{ steps.decide.outputs.databases }}
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ inputs.ref }}
           fetch-depth: 0
 
       - id: decide
@@ -63,9 +91,10 @@ jobs:
         run: |
           if [ "$EVENT" != "pull_request" ] || [ "$BASE_REF" = "main" ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
-            echo "Always runs for a manual run and for a PR into main."
+            echo "Always runs for a manual run, the nightly's run and a PR into main."
             exit 0
           fi
+          echo "databases=sqlite" >> "$GITHUB_OUTPUT"
           git diff --name-only "$BASE_SHA...$HEAD_SHA" > "$RUNNER_TEMP/changed.txt"
           if grep -Eq '^(frontend/|server/|plugin/|e2e/|scripts/e2e|scripts/db-adapters\.mjs|Containerfile|package(-lock)?\.json|\.github/workflows/e2e\.yml)' "$RUNNER_TEMP/changed.txt"; then
             echo "run=true" >> "$GITHUB_OUTPUT"
@@ -100,6 +129,8 @@ jobs:
       DOCKER_BUILDKIT: "0"
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
 
       - uses: actions/setup-node@v7
         with:
@@ -120,10 +151,17 @@ jobs:
         env:
           REPEAT: ${{ inputs.repeat || 1 }}
           DATABASES: ${{ inputs.databases || 'sqlite postgres mariadb' }}
+          EVENT: ${{ github.event_name }}
+          # A PR into development runs on SQLite only (the `changes` job); empty for every other run, which uses DATABASES.
+          PR_DBS: ${{ needs.changes.outputs.databases }}
           # Parallel runs per database, and how many databases go side by side (#1174). The repository variables E2E_SHARDS and
-          # E2E_DATABASES_AT_ONCE set the value for a pull request, which has no inputs; change them after a measured trial, not in code.
+          # E2E_DATABASES_AT_ONCE set the value for a pull request and for the nightly's call, which have no inputs; a dispatch leaves its two
+          # inputs empty by default, so it reads them too. Change them after a measured trial, not in code. The code defaults are not raised.
           SHARDS: ${{ inputs.shards || vars.E2E_SHARDS || 3 }}
           AT_ONCE: ${{ inputs.databases_at_once || vars.E2E_DATABASES_AT_ONCE || 3 }}
+          # Shards of the SQLite-only run on a PR into development: one database, so half of the old 2 x 2 load. The maintainer sets the
+          # repository variable E2E_PR_SHARDS after a measured trial; the code default is 2.
+          PR_SHARDS: ${{ vars.E2E_PR_SHARDS || 2 }}
           # What each container of a run may use (scripts/e2e-up.sh limits its database, server and Cypress containers with it). A job container
           # the runner starts through the host engine is not under the runner own --cpus, so this is the only limit it gets. It only throttles:
           # a lower AT_ONCE lowers the load, this stops one run from taking the host. Change the repository variable E2E_CPUS after a measured trial.
@@ -135,13 +173,77 @@ jobs:
           set -u -o pipefail
           fail=0
           built=0
+          # A PR stops at the first failing group; every other run goes on to the next database group, so one run names every failing database.
+          is_pr=0
+          if [ "$EVENT" = "pull_request" ]; then is_pr=1; fi
+          # A PR into development runs on SQLite only (DECISIONS 93); DATABASES keeps the full list for every other run.
+          DATABASES="${PR_DBS:-$DATABASES}"
+          if [ -n "$PR_DBS" ]; then SHARDS="$PR_SHARDS"; fi
+          # Every database kind e2e can run on, from scripts/db-adapters.mjs, so a fourth adapter needs no edit here (the default DATABASES
+          # input above is the one other list; scripts/test-all.test.ts holds it to the same kinds).
+          kinds="$(node scripts/db-adapters.mjs kinds --e2e)"
+          alt="${kinds// /|}"
           read -ra dbs <<< "$DATABASES"
+          if [ "${#dbs[@]}" -eq 0 ]; then echo "::error::no database to run on (the databases input is empty)"; exit 1; fi
           for db in "${dbs[@]}"; do
-            case "$db" in sqlite|postgres|mariadb) ;; *) echo "::error::unknown database $db (sqlite, postgres or mariadb)"; exit 1 ;; esac
+            [[ "$db" =~ ^($alt)$ ]] || { echo "::error::unknown database $db ($kinds)"; exit 1; }
           done
           for n in "$SHARDS" "$AT_ONCE" "$REPEAT" "$E2E_CPUS"; do
             [[ "$n" =~ ^[1-9][0-9]*$ ]] || { echo "::error::shards, databases_at_once, repeat and cpus must be whole numbers of 1 or more, not \"$n\""; exit 1; }
           done
+          passed="$RUNNER_TEMP/e2e-passed"        # one database per line: a run of the suite on it had no failing shard
+          failed="$RUNNER_TEMP/e2e-failed"        # one database per line: a shard of it failed
+          failing="$RUNNER_TEMP/e2e-failing-specs" # "<database> <spec>" per failing spec
+          shardlogs="$RUNNER_TEMP/e2e-failing-shards" # "<database> <results folder> <shard log>" per failing shard
+          flakydir="$RUNNER_TEMP/e2e-flaky"           # the marker of a flaky pass, uploaded as the artifact e2e-flaky-spec
+          : > "$passed"; : > "$failed"; : > "$failing"; : > "$shardlogs"
+          hard=0   # 1: a failure that is not one failing spec (a failing suite or shard, a setup error); never rerun, never cleared
+          # What a failed group run says: each failing shard by name, and the failing specs of each, from the shard's own log. Sets hard=1 for
+          # anything that is not exactly "a shard exited 1 and its log names the spec rows that failed".
+          triage() {
+            local group="$1" result="$2" dir="$3" tok name db specs s bad=""
+            for tok in ${result#E2E RESULT:}; do
+              case "$tok" in PASS|FAIL|*=PASS) continue ;; esac
+              name="${tok%%=*}"; db="${name%%.*}"
+              if [[ "$name" =~ ^($alt)(\.[0-9]+)?$ && "$tok" == *"=FAIL(1)" ]]; then
+                bad+="$db"$'\n'
+                echo "$db $dir $name.log" >> "$shardlogs"
+                # The names come from Cypress's end-of-run table, which wraps a name longer than about 34 characters onto a second row
+                # (scripts/e2e-shards.mjs notes it), so a wrapped name is not read here. The count must therefore agree with Cypress's own
+                # totals row ("N of M failed"): when the names read are fewer than N, a failing spec is unnamed, so nothing is rerun and the run
+                # fails. Otherwise a rerun of the one spec that was read could pass and hide the other.
+                specs="$(grep -a '✖' "$dir/$name.log" 2>/dev/null | grep -aoE '[A-Za-z0-9_./-]+\.cy\.[a-z]+' | sort -u || true)"
+                want="$(grep -aE '^[[:space:]]*✖[[:space:]]+[0-9]+ of [0-9]+ failed' "$dir/$name.log" 2>/dev/null | awk '{s += $2} END {print s + 0}' || true)"
+                have="$(printf '%s' "$specs" | grep -c . || true)"
+                if [ -z "$specs" ]; then
+                  echo "::error::$name failed and its log names no failing spec"
+                  hard=1
+                elif [ "$want" != "$have" ]; then
+                  echo "::error::$name: Cypress counts $want failing spec(s) and the log names $have; a failing spec has a wrapped name, so nothing is rerun"
+                  hard=1
+                else
+                  for s in $specs; do
+                    echo "::error::failing spec on $db: $s ($name)"
+                    echo "$db $s" >> "$failing"
+                  done
+                fi
+              else
+                # A setup error, a spec count that does not match the files on disk, or a name that is not a database run.
+                echo "::error::$tok is not a failing spec"
+                hard=1
+                [[ "$db" =~ ^($alt)$ ]] && bad+="$db"$'\n'
+              fi
+            done
+            if [ -z "$bad" ]; then
+              # The run failed but its result line names no failing database (no line at all, or only PASS): never read that as a pass.
+              echo "::error::no failing database could be read from the result of $group"
+              hard=1
+              bad="${group// /$'\n'}"$'\n'
+            fi
+            for db in $group; do
+              if printf '%s' "$bad" | grep -qx "$db"; then echo "$db" >> "$failed"; else echo "$db" >> "$passed"; fi
+            done
+          }
           # The host's load, CPU, I/O and memory pressure, and its container and network counts, every 10 seconds while the suite runs (#1174),
           # so the next increase in shards or databases at once is a measured one. The peaks and the whole table go in the log below.
           bash scripts/e2e-host-sample.sh sample 10 > "$RUNNER_TEMP/host-sample.csv" 2>/dev/null &
@@ -160,47 +262,135 @@ jobs:
               built=1
               if bash scripts/e2e-all.sh $flags --databases "$group" --shards "$SHARDS" --out "$RUNNER_TEMP/e2e-results/$tag-run-$i" 2>&1 | tee "$RUNNER_TEMP/$tag-run-$i.log"; then
                 echo "$group run $i: passed"
+                printf '%s\n' $group >> "$passed"
               else
                 echo "::endgroup::"
                 # The last line names each failing run by database and shard (sqlite.2=FAIL(1)).
-                echo "::error::$group run $i failed: $(grep '^E2E RESULT:' "$RUNNER_TEMP/$tag-run-$i.log" | tail -n 1)"
+                result="$(grep '^E2E RESULT:' "$RUNNER_TEMP/$tag-run-$i.log" | tail -n 1 || true)"
+                echo "::error::$group run $i failed: $result"
                 fail=1
-                break 2
+                triage "$group" "$result" "$RUNNER_TEMP/e2e-results/$tag-run-$i"
+                [ "$is_pr" -eq 1 ] && break 2
+                # The image build or the setup failed: nothing ran, and the next group would fail the same way.
+                case "$result" in *build=FAIL*|*setup=FAIL*) hard=1; break 2 ;; esac
               fi
               echo "::endgroup::"
             done
-            printf '%s\n' $group >> "$RUNNER_TEMP/e2e-passed"
           done
           kill "$sampler" 2>/dev/null || true
           echo "::group::Host while the suite ran (peaks, then every sample)"
           bash scripts/e2e-host-sample.sh summary "$RUNNER_TEMP/host-sample.csv"
           cat "$RUNNER_TEMP/host-sample.csv"
           echo "::endgroup::"
-          # A database whose run is missing fails the run, so a skipped or dropped database cannot pass, on a PR into development or the release gate (#1008).
+          # Not a pull request, and exactly one spec failed on one database, with nothing else wrong: run that spec again alone on that database.
+          # If it passes alone it is a flaky spec: the run stays green with a warning, and the orchestrator files a `flaky-test` issue
+          # (PROJECT.md, "The whole pass and a flaky test"). Two or more failing specs, a failing shard or suite, or a spec that fails alone is a failure.
+          if [ "$is_pr" -eq 0 ] && [ "$hard" -eq 0 ] && [ "$(wc -l < "$failing" | tr -d ' ')" = 1 ]; then
+            read -r fdb fname < "$failing"
+            all="$(node scripts/e2e-shards.mjs --list)"
+            full="$(printf '%s\n' "$all" | grep -Fx -e "cypress/e2e/$fname" -e "$fname" || true)"
+            # e2e-all.sh skips its spec-count check for a database with a failing shard, so a shard that named one failing spec and left the
+            # rest unrun would pass here. The logs of all of the failed database's shards must show every spec file on disk run (the
+            # passed ones and the failing one), or the flaky pass is refused.
+            ondisk="$(printf '%s\n' "$all" | grep -c . || true)"
+            fdir="$(awk -v d="$fdb" '$1 == d { print $2 }' "$shardlogs" | tail -n 1)"
+            flogs=""
+            if [ -n "$fdir" ]; then
+              flogs="$(find "$fdir" -maxdepth 1 \( -name "$fdb.log" -o -name "$fdb.[0-9]*.log" \) | sort | tr '\n' ' ')"
+            fi
+            ran=0; counted=1
+            if [ -z "$flogs" ]; then counted=0; fi
+            if [ "$counted" -eq 1 ]; then
+              # shellcheck disable=SC2086 # the log paths hold no space: they are the run's own file names
+              while IFS= read -r line; do
+                if [[ "$line" =~ ^specs=([0-9]+)\ tests=([0-9]+)\ passing=([0-9]+)\ failing=([0-9]+)$ ]]; then ran=$((ran + BASH_REMATCH[1])); else counted=0; fi
+              done < <(node scripts/e2e-shards.mjs --counts $flogs 2>/dev/null)
+            fi
+            if [ "$(printf '%s' "$full" | grep -c .)" -ne 1 ]; then
+              echo "::error::could not tell which spec file \"$fname\" is, so it is not run again"
+            elif [ "$counted" -ne 1 ] || [ "$ran" -ne "$ondisk" ]; then
+              echo "::error::the failed shards of $fdb ran $ran of $ondisk spec files (counted: $counted): the rest of its run is not proven, so a passing rerun of $fname does not clear it"
+              hard=1
+            else
+              echo "::group::The one failing spec, $full, run again alone on $fdb"
+              if bash scripts/e2e-all.sh --no-build --databases "$fdb" --shards 1 --out "$RUNNER_TEMP/e2e-results/rerun-$fdb" -- --spec "$full" 2>&1 | tee "$RUNNER_TEMP/rerun-$fdb.log"; then
+                echo "::endgroup::"
+                echo "::warning::flaky spec $full on $fdb: it failed in the whole run and passed alone; the run stays green. File or update a flaky-test issue for it."
+                echo "- **Flaky spec:** \`$full\` on \`$fdb\` failed in the whole run and passed alone. The run stays green; a \`flaky-test\` issue is required (PROJECT.md, \"The whole pass and a flaky test\")." >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+                # A green run that hid a failure must be findable by an agent that only sees `success`: the marker is uploaded as the
+                # artifact e2e-flaky-spec (listed by `gh api repos/<owner>/<repo>/actions/runs/<id>/artifacts`). The secret is scrubbed.
+                mkdir -p "$flakydir"
+                {
+                  echo "spec: $full"
+                  echo "database: $fdb"
+                  echo "last 20 lines of the failing shard's log:"
+                  sed "s/$E2E_SECRET/***/g" "$fdir/$(awk -v d="$fdb" '$1 == d { print $3 }' "$shardlogs" | tail -n 1)" | tail -n 20
+                } > "$flakydir/flaky-spec.txt"
+                grep -vx "$fdb" "$failed" > "$failed.new" || true
+                mv "$failed.new" "$failed"
+                echo "$fdb" >> "$passed"
+                : > "$failing"
+                fail=0
+              else
+                echo "::endgroup::"
+                echo "::error::$full failed alone on $fdb too: a real failure"
+              fi
+            fi
+          fi
+          # A database with a failing run, or with no passing run at all, fails the run, so a skipped or dropped database cannot pass, on a PR
+          # into development or the release gate (#1008). It is decided per database, so the run names each one that failed and not the
+          # first.
           for db in "${dbs[@]}"; do
-            grep -qx "$db" "$RUNNER_TEMP/e2e-passed" 2>/dev/null || { echo "::error::no passing run of the suite on $db"; fail=1; }
+            if grep -qx "$db" "$failed"; then
+              echo "::error::the suite failed on $db"
+              fail=1
+            elif ! grep -qx "$db" "$passed"; then
+              echo "::error::no passing run of the suite on $db"
+              fail=1
+            fi
           done
+          if [ "$fail" -ne 0 ] && [ -s "$failing" ]; then
+            {
+              echo "### Failing specs"
+              while read -r d s; do echo "- \`$s\` on \`$d\`"; done < "$failing"
+            } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+          fi
           exit "$fail"
 
       # The weights that split the suite into shards (e2e/spec-times.json) are refreshed from the logs of a whole run (#1174). The run's logs
       # stay on the runner, so this makes the new file from them and uploads only that file (spec names and seconds, nothing else), for
       # a person to commit when the shards finish far apart.
       # Neither of the two steps may fail the run: they are bookkeeping, and the suite already passed.
+      # A PR runs on SQLite only now, so only a run that is not a PR (the nightly's call, a dispatch) has every database's times to record (DECISIONS 93).
+      # The one-spec rerun of a flaky spec is left out: its log holds one spec.
       - name: Record the spec times of this run
-        if: success()
+        if: success() && github.event_name != 'pull_request'
         continue-on-error: true
         run: |
-          mapfile -t logs < <(find "$RUNNER_TEMP/e2e-results" -mindepth 2 -maxdepth 2 -name '*.log' ! -name build.log | sort)
+          mapfile -t logs < <(find "$RUNNER_TEMP/e2e-results" -mindepth 2 -maxdepth 2 -name '*.log' ! -name build.log ! -path '*/rerun-*' | sort)
           node scripts/e2e-shards.mjs --record "${logs[@]}"
 
       - name: Upload the recorded spec times
-        if: success()
+        if: success() && github.event_name != 'pull_request'
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: e2e-spec-times
           path: e2e/spec-times.json
           retention-days: 7
+
+      # A flaky spec that passed alone leaves the run green, which a reader of `conclusion` alone cannot tell from a clean run. The run step wrote
+      # a small marker (spec, database, the last 20 lines of the failing shard's log, the admin secret scrubbed) only in that case; the artifact
+      # e2e-flaky-spec exists only on such a run, so `gh api "repos/{owner}/{repo}/actions/runs/<id>/artifacts" --jq '.artifacts[].name'` finds it.
+      - name: Upload the flaky-spec marker
+        if: success() && github.event_name != 'pull_request'
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-flaky-spec
+          path: ${{ runner.temp }}/e2e-flaky
+          retention-days: 14
+          if-no-files-found: ignore
 
       # Seven days, because the repo is public and artifacts are world-readable: screenshots and the server log only, never video. The server
       # log has the admin secret scrubbed by scripts/e2e-up.sh; this step checks every file (screenshots included, as bytes) and deletes the

@@ -58,7 +58,7 @@ jobs:
 
   test-and-build:
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","Linux","X64"]') }}
-    timeout-minutes: 60 # three test attempts of up to 15 minutes, plus install and build
+    timeout-minutes: 90 # three server attempts of up to 15 minutes (45) and three frontend attempts of up to 10 (30), which leaves 15 for install and build (a retry reruns only the failed files, so this is a ceiling a hang can reach, not a usual time)
     steps:
       - uses: actions/checkout@v7
 
@@ -71,8 +71,12 @@ jobs:
         run: npm ci --ignore-scripts
 
       - name: Test (server, frontend, simulator, podiumctl)
-        # A failed attempt is retried twice (scripts/ci-retry.sh), so a flaky test does not fail the PR; each retry leaves a warning.
-        run: scripts/ci-retry.sh --name "Test" --timeout 15m -- npm test
+        # A failed attempt is retried twice (scripts/ci-retry.sh), so a flaky test does not fail the PR; each retry leaves a warning. A retry
+        # runs only the test files that failed (--rerun-failed), not the whole suite again. This is `npm test` (the server, then the frontend)
+        # with each half retried on its own.
+        run: |
+          scripts/ci-retry.sh --name "Test the server" --timeout 15m --rerun-failed -- npm test -w server
+          scripts/ci-retry.sh --name "Test the frontend" --timeout 10m --rerun-failed -- npm test -w frontend
         env:
           # This job has no database server. It says so, and the run prints that PostgreSQL and MariaDB were NOT RUN; the "Test with PostgreSQL"
           # and "Test with MariaDB 11.4" jobs below run them (not on a push to development), and every adapter with a server has a job of its own, which a test in
@@ -138,7 +142,7 @@ jobs:
 
       # The server's suite holds the adapter's tests and the scripts' tests (throwaway-db among them). The frontend's already ran above.
       - name: Test the server with PostgreSQL behind it
-        run: scripts/ci-in-containers.sh --kinds postgres -- scripts/ci-retry.sh --name "Test the server with PostgreSQL behind it" --timeout 10m -- npm test -w server
+        run: scripts/ci-in-containers.sh --kinds postgres -- scripts/ci-retry.sh --name "Test the server with PostgreSQL behind it" --timeout 10m --rerun-failed -- npm test -w server
 
       # A cancelled job can be killed before the script cleans up, and the engine keeps running what it started. This step runs after a cancel too.
       - name: Remove this job's test containers
@@ -173,7 +177,7 @@ jobs:
         run: npm ci --ignore-scripts
 
       - name: Test the server with MariaDB behind it
-        run: scripts/ci-in-containers.sh --kinds mariadb -- scripts/ci-retry.sh --name "Test the server with MariaDB behind it" --timeout 15m -- npm test -w server
+        run: scripts/ci-in-containers.sh --kinds mariadb -- scripts/ci-retry.sh --name "Test the server with MariaDB behind it" --timeout 15m --rerun-failed -- npm test -w server
 
       # A cancelled job can be killed before the script cleans up, and the engine keeps running what it started. This step runs after a cancel too.
       - name: Remove this job's test containers
@@ -201,7 +205,7 @@ jobs:
         run: npm ci --ignore-scripts
 
       - name: Test plugin/core
-        run: scripts/ci-retry.sh --name "Test plugin/core" --timeout 10m -- npm run test:core
+        run: scripts/ci-retry.sh --name "Test plugin/core" --timeout 10m --rerun-failed -- npm run test:core
 
   # The OpenCode reporter (#855). Its runner is vitest, run on the built dist/opencode, and its types are fetched by the typecheck
   # script (`@opencode/plugin`, installed once into .build-test/), so neither needs the OpenCode CLI.
