@@ -59,7 +59,7 @@ describe("a memory's page", () => {
     cy.contains('.mm-cnt', /of 10,000 characters/).should('exist');
     // The Log is the owner's and needs no button to show it; a line names the memory and never holds its text.
     cy.contains('button', 'Show the log').should('not.exist');
-    cy.tid('memory-log').should('contain.text', 'Created deploy_guide').and('contain.text', 'an agent').and('not.contain.text', 'Run carefully');
+    cy.tid('memory-log').should('contain.text', 'Created deploy_guide').and('contain.text', 'Your agent').and('not.contain.text', 'Run carefully');
     cy.contains('dt', 'Project').next().should('have.text', 'shop');
     cy.contains('dt', 'Who reads it').next().should('have.text', 'You and your agents');
     cy.contains('dt', 'Written by').next().should('contain.text', 'Your agent');

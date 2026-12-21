@@ -27,6 +27,8 @@ export type MemoriesView =
   | { view: "projectLog"; id: number }
   /** A project's Requests page (#1404); `request` is the one opened in its window. */
   | { view: "requests"; id: number; request?: string }
+  /** The Requests page across the projects the person maintains (#1680); `request` is the one opened in its window. */
+  | { view: "requestsAll"; request?: string }
   | { view: "memory"; id: string }
   | { view: "trash" }
   | { view: "log" }
@@ -79,6 +81,7 @@ export function viewOf(hash: string): MemoriesView {
   const preset = presetOf(query);
   if (a === "global") return preset ? { view: "global", preset } : { view: "global" };
   if (a === "settings") return b === "memories" ? { view: "settingsMemories" } : b === "tags" ? { view: "settingsTags" } : { view: "overview" };
+  if (a === "requests") return b && /^[0-9a-f-]{8,64}$/.test(b) ? { view: "requestsAll", request: b } : { view: "requestsAll" };
   if (a === "trash") return { view: "trash" };
   if (a === "log") return { view: "log" };
   if (a === "import") return { view: "import" };
@@ -107,6 +110,8 @@ export const hashOf = (v: MemoriesView): string => {
       return `${MEMORIES_HASH}/settings/memories`;
     case "settingsTags":
       return `${MEMORIES_HASH}/settings/tags`;
+    case "requestsAll":
+      return `${MEMORIES_HASH}/requests${v.request ? `/${v.request}` : ""}`;
     case "trash":
       return `${MEMORIES_HASH}/trash`;
     case "log":

@@ -339,6 +339,8 @@ describe("an Admin's read of a person's memories", () => {
     const memLog = await w.admin.dana.get(`${A}/memories/${w.shared.id}/log?confirm=1`);
     expect(memLog.status).toBe(200);
     expect(memLog.body.entries.length).toBeGreaterThan(0);
+    // The names and request words the log keeps (#1680) are not given here.
+    for (const body of [log.body, memLog.body]) for (const key of ['memoryName', 'request', 'requestId', 'version']) for (const e of body.entries) expect(e).not.toHaveProperty(key);
     // A person's own memory has no log here, and a project that is none is not found.
     expect((await w.admin.dana.get(`${A}/memories/${w.secret.id}/log?confirm=1`)).status).toBe(404);
     expect((await w.admin.dana.get(`${A}/projects/999/memories?confirm=1`)).status).toBe(404);

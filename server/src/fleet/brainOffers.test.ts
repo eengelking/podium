@@ -118,6 +118,7 @@ describe('offering a memory', () => {
     expect((await w.as.mara.get(`${WEB}/offers/${id}`)).body.offer.body).toBe('the body of prefer tabs');
     // The sender's own log has the offer, and an open of their memory, and nothing else.
     expect((await w.log(w.dana.person.id)).filter(([act]) => act.startsWith('offer')).map(([act, memory]) => [act, memory])).toEqual([['offer', m.id]]);
+    expect((await w.storage.brain.personLog(w.dana.person.id)).rows.find((r) => r.act === 'offer')).toMatchObject({ memoryName: 'prefer tabs' });
     // A personal memory shows only in its owner's log: the project's record, which its maintainers read, holds no offer line (SPEC 13.13).
     expect((await w.storage.brain.projectLog(w.shop.id)).rows.filter((r) => r.act.startsWith('offer'))).toEqual([]);
   });

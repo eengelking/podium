@@ -140,7 +140,7 @@ describe('clearing a flag, "not relevant" and the count of votes in the console 
     expect((await w.as.dana.get(`${WEB}/${w.shared.id}`)).body).toMatchObject({ flags: 0, canClearMyFlag: false, memory: { state: 'active' } });
   });
 
-  it('lets a flagger clear their own flag with a reason, tells the maintainers, and logs it without the reason', async () => {
+  it('lets a flagger clear their own flag with a reason, tells the maintainers, and keeps the reason in the memory log and nowhere else (DECISIONS 95)', async () => {
     const w = await setup();
     await w.as.dana.post(`${WEB}/${w.shared.id}/flag`).set(H).send({ reason: 'It names a server that is gone.' });
     const page = (await w.as.dana.get(`${WEB}/${w.shared.id}`)).body;
@@ -154,15 +154,30 @@ describe('clearing a flag, "not relevant" and the count of votes in the console 
     }
     // A person with no flag clears nothing.
     expect((await w.as.ed.delete(`${WEB}/${w.shared.id}/flag/mine`).set(H).send({ reason: REASON })).body).toMatchObject({ ok: true, removed: false });
-    const out = await w.as.dana.delete(`${WEB}/${w.shared.id}/flag/mine`).set(H).send({ reason: REASON });
+    // A reason that looks like a secret clears nothing, with the words the flag's refusal has.
+    const secret = await w.as.dana.delete(`${WEB}/${w.shared.id}/flag/mine`).set(H).send({ reason: `the key is AKIA${'Q3EGWXLZ7P2NRTVB'} now` });
+    expect(secret.status).toBe(422);
+    expect(secret.body).toMatchObject({ code: 'secret-found', error: expect.stringContaining('Nothing was cleared: the reason looks like it holds a secret') });
+    expect((await w.as.dana.get(`${WEB}/${w.shared.id}`)).body).toMatchObject({ flags: 1 });
+    const out = await w.as.dana.delete(`${WEB}/${w.shared.id}/flag/mine`).set(H).send({ reason: `  ${REASON}  ` });
     expect(out.body).toMatchObject({ ok: true, removed: true, state: 'active', voteWithdrawn: false });
     expect((await w.as.ed.get(`${WEB}/${w.shared.id}`)).body).toMatchObject({ flags: 0, memory: { state: 'active' } });
     // A memory the person may not read is not found.
     expect((await w.as.eve.delete(`${WEB}/${w.mine.id}/flag/mine`).set(H).send({ reason: REASON })).status).toBe(404);
     await w.fleet.flush();
     const log = await w.storage.brain.projectLog(w.shop.id, { page: 1, pageSize: 50 });
-    expect(log.rows.map((e) => e.act)).toContain('unflag');
-    expect(JSON.stringify(log)).not.toContain(REASON);
+    expect(log.rows.find((e) => e.act === 'unflag')).toMatchObject({ clearReason: REASON });
+    const logs = `${WEB.replace(/\/memories$/, '')}`;
+    // The memory's log gives it; the project's log and record do not, and neither does a notice.
+    const ofMemory = (await w.as.ed.get(`${logs}/memories/${w.shared.id}/log`)).body.entries as { act: string; clearReason: string | null }[];
+    expect(ofMemory.find((e) => e.act === 'unflag')!.clearReason).toBe(REASON);
+    expect(ofMemory.filter((e) => e.act !== 'unflag').every((e) => e.clearReason === null)).toBe(true);
+    for (const path of ['log', 'record']) {
+      const res = await w.as.ed.get(`${logs}/projects/${w.shop.id}/${path}`);
+      expect(res.status, path).toBe(200);
+      expect(JSON.stringify(res.body), path).not.toContain(REASON);
+    }
+    expect(JSON.stringify(await w.storage.brain.projectNoticesOwed(w.ed.person.id, NOW))).not.toContain(REASON);
     const told = await w.storage.brain.projectNoticesOwed(w.ed.person.id, NOW);
     expect(told.map((n) => n.head)).toContain('Dana took back their flag on shared in shop.');
     expect(told.map((n) => n.head)).not.toContain('Dana flagged a memory in shop.');
@@ -201,7 +216,7 @@ describe('clearing a flag, "not relevant" and the count of votes in the console 
     expect((await w.as.ed.delete(`${WEB}/${w.shared.id}/flag`).set(H).send({ reason: REASON })).body).toMatchObject({ ok: true, state: 'active' });
     expect(await total(w, w.shared.id)).toBe(0);
     await w.fleet.flush();
-    expect((await w.storage.brain.projectLog(w.shop.id, { page: 1, pageSize: 50 })).rows.map((e) => e.act)).toContain('unflag');
+    expect((await w.storage.brain.projectLog(w.shop.id, { page: 1, pageSize: 50 })).rows.find((e) => e.act === 'unflag')).toMatchObject({ clearReason: REASON });
   });
 });
 

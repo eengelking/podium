@@ -10,7 +10,7 @@ order: 13
 
 ## 13.13 The memory log
 
-Every touch of a memory writes one entry: create, change, request, approval, rejection, link, vote, flag, flag cleared (`unflag`, #1675, never with the reason), delete, purge, a Chat
+Every touch of a memory writes one entry: create, change, request, approval, rejection, link, vote, flag, flag cleared (`unflag`, #1675, with the reason it was cleared, [DECISIONS 95](../../decisions/95-the-reason-a-flag-was-cleared-with-is-kept-in-the-memory-log-and-shown-in-my-log-and-a-memorys-log.md)), delete, purge, a Chat
 pin (`pin`), its unpin (`unpin`), its release when the chat goes (`pin-release`) and an Admin's assignment of it (`pin-assign`, #1515), and full
 open, an offer to one member and its withdrawal (`offer`, `offer-withdraw`, in the sender's log) and its acceptance, decline, expiry and block (`offer-accept`, `offer-decline`, `offer-expire`, `offer-block`, in the recipient's log only, so nothing in the sender's log says how an offer ended, #1405), **one entry per memory search**, and **one entry per session for what was loaded at its start**. An entry has the person, the
 agent, the time, the memory and the act, **never the text**. A search is one entry whatever it returned: it names no memory, lists the ids
@@ -18,6 +18,10 @@ it returned and never the query or a filter, and is written for a search that fo
 person who searched, who may read every one of them. A project's log shows how many a search returned and not
 which, as it does for a session's load. A session load and a search name no one memory, so they last as long as a tombstone is kept.
 
+- **An entry keeps the memory's name as it was at the touch** (#1680), so a memory that was deleted or renamed since is still named; a request to add has the name it proposed. An entry never holds a memory's text, description or tags. The reason a flag was cleared with is on its `unflag` entry, and is shown in the person's own log and in the memory's log, never in a project's log or record, to an Admin who is not a member or in Admin > Memories. A purge for an exposed secret, and the purge of a person's own memories with the person, take the name, the request details and a clearing's reason from every entry of that memory, because every copy goes. A memory removed when its trash window ends keeps its name. An entry that names no memory loses its name and details once it is as old as a tombstone is kept. Entries written before 1.8 took their memory's name at the upgrade, where it still had one.
+- **A request's entries** hold its kind, who sent it, the version it was made from, how it stands (sent, approved, rejected, out of date, withdrawn), the version the memory became or had, and a rejection's reason (the maintainer's words). Never the proposed text or the sender's own reason. An approved request to add shows in the new memory's log. A change that made a new version holds its number.
+- **A request noticed out of date is on record:** the first time a maintainer opens an open request whose memory has moved, one `out-of-date` entry says who noticed it. The request stays open, to be rejected.
+- An Admin who is not a member gets no names, version numbers or request details from any log.
 - A project's log also lists its ask history (who asked to maintain it, when and how each ask ended: appointed, another person appointed or withdrawn) and, for its maintainers only, who flagged a memory and when. Names and times, never a reason (the reason is kept with the flag, [13.3](13-03-who-can-read-and-write.md), and is in no log); a member sees a count of what is held.
 - Maintainers read a project's log. A person reads the log of their own memories.
 - No console action removes an entry. Entries last as long as the memory and its tombstone.

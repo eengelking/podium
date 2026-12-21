@@ -6,7 +6,7 @@ const MEMORY = `id, kind, owner_id, project_id, type, state, version_id, written
   trashed_at, trashed_by, trashed_by_name, trashed_from, deleted_at, deleted_by, deleted_by_name, delete_reason, rev, last_change, versions_checked_at, checked_at, checked_by, checked_by_name, pinned_at, trash_reason,
   source_message, source_thread, source_at, source_removed_at, pin_message, share_thread`;
 const VERSION = 'id, memory_id, parent_id, parent2_id, author_kind, author_id, author_name, asked_by, approved_by, t, hash, type, name, description, body';
-const LOG_COLUMNS = 't, act, memory_id, owner_id, project_id, person_id, agent_id, agent_name, session_id, loaded, query_text';
+const LOG_COLUMNS = 't, act, memory_id, owner_id, project_id, person_id, agent_id, agent_name, session_id, loaded, query_text, memory_name, request_id, detail_json';
 const VOTE = 'memory_id, person_id, vote_id, agent_id, reason, amount, t';
 const WEIGHT_SETTINGS_KEY = 'brain_weight';
 const LIMITS_SETTINGS_KEY = 'brain_limits';
@@ -129,6 +129,7 @@ export function mariaBrainDb(db: MariaDbConn): BrainCoreDb {
     insertResourceRow: async (r) => void (await run('INSERT INTO brain_resources (version_id, id, pos, name, description, content) VALUES (?, ?, ?, ?, ?, ?)', [r.version_id, r.id, r.pos, r.name, r.description, r.content])),
     versionRow: (id) => db.get<DbVersion>(`SELECT ${VERSION} FROM brain_versions WHERE id = ?`, [id]),
     versionRows: (memoryId) => db.all<DbVersion>(`SELECT ${VERSION} FROM brain_versions WHERE memory_id = ? ORDER BY t DESC, seq DESC`, [memoryId]),
+    countVersionRows: async (memoryId) => Number((await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM brain_versions WHERE memory_id = ?', [memoryId]))?.n ?? 0),
     versionTimes: (memoryId) => db.all<{ id: string; t: number }>('SELECT id, t FROM brain_versions WHERE memory_id = ? ORDER BY t DESC, seq DESC', [memoryId]),
     versionTags: async (versionId) => (await db.all<{ tag: string }>('SELECT tag FROM brain_version_tags WHERE version_id = ? ORDER BY tag', [versionId])).map((r) => r.tag),
     versionReferences: (versionId) => db.all<DbReference>('SELECT version_id, pos, kind, value FROM brain_version_refs WHERE version_id = ? ORDER BY pos', [versionId]),
@@ -221,10 +222,16 @@ export function mariaBrainDb(db: MariaDbConn): BrainCoreDb {
       );
     },
     insertLogRow: async (e) =>
-      void (await run(`INSERT INTO brain_log (${LOG_COLUMNS}) VALUES (${marks(11)})`, [e.t, e.act, e.memory_id, e.owner_id, e.project_id, e.person_id, e.agent_id, e.agent_name, e.session_id, e.loaded, e.query_text])),
+      void (await run(`INSERT INTO brain_log (${LOG_COLUMNS}) VALUES (${marks(14)})`, [e.t, e.act, e.memory_id, e.owner_id, e.project_id, e.person_id, e.agent_id, e.agent_name, e.session_id, e.loaded, e.query_text, e.memory_name, e.request_id, e.detail_json])),
     logRows: (f, limit, offset) => db.all<DbLog>(`SELECT seq, ${LOG_COLUMNS} FROM brain_log WHERE ${f.by} = ? ORDER BY t DESC, seq DESC LIMIT ? OFFSET ?`, [f.value, limit, offset]),
     countLogRows: async (f) => Number((await db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM brain_log WHERE ${f.by} = ?`, [f.value]))?.n ?? 0),
     deleteLogOf: (memoryId) => run('DELETE FROM brain_log WHERE memory_id = ?', [memoryId]),
+    logRowsOfRequest: (requestId) => db.all<DbLog>(`SELECT seq, ${LOG_COLUMNS} FROM brain_log WHERE request_id = ? ORDER BY t, seq`, [requestId]),
+    countLogOfRequest: async (requestId, act) => Number((await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM brain_log WHERE request_id = ? AND act = ?', [requestId, act]))?.n ?? 0),
+    logRequestIdsOf: async (memoryId) => idList(await db.all<{ id: string }>('SELECT request_id AS id FROM brain_log WHERE memory_id = ? AND request_id IS NOT NULL UNION SELECT id FROM brain_requests WHERE memory_id = ? OR source_memory = ? ORDER BY id', [memoryId, memoryId, memoryId])),
+    blankLogOf: async (memoryId) => void (await run('UPDATE brain_log SET memory_name = NULL, detail_json = NULL WHERE memory_id = ?', [memoryId])),
+    blankLogOfRequests: async (list) => void (await run(`UPDATE brain_log SET memory_name = NULL, detail_json = NULL WHERE request_id IN (${marks(list.length)})`, list)),
+    blankUnnamedLog: async (before) => void (await run('UPDATE brain_log SET memory_name = NULL, detail_json = NULL WHERE memory_id IS NULL AND (memory_name IS NOT NULL OR detail_json IS NOT NULL) AND t < ?', [before])),
     logSeqsBefore: (act, before, limit) => db.all<{ seq: number; t: number }>('SELECT seq, t FROM brain_log WHERE act = ? AND t < ? ORDER BY t, seq LIMIT ?', [act, before, limit]),
     deleteLogRows: async (seqs) => void (await run(`DELETE FROM brain_log WHERE seq IN (${marks(seqs.length)})`, seqs)),
     insertShownRow: async (r) => void (await run('INSERT INTO brain_shown (session_id, memory_id, project_id, t) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE t = t', [r.session_id, r.memory_id, r.project_id, r.t])),

@@ -18,13 +18,15 @@ import { Modal } from "./components/Modal";
 import { untilWord } from "./MemoryListDialogs";
 import { codeOf, hashOf, raiseSaid, refusalOf, useLive } from "./memoriesView";
 import { decidedWords, dayWords, diffOf, Findings, fromWords, KIND_LABEL, madeFrom, madeFromCell, reasonCount, TextDiff, titleOf } from "./requestParts";
-import { RespondError, type RequestDetail, type RequestList, type RequestRow, type RequestsApi } from "./respondApi";
+import { ReasonCount } from "./MemorySections";
+import { whenOf } from "./recordLines";
+import { RespondError, type RequestDetail, type RequestList, type RequestLogRow, type RequestRow, type RequestsApi } from "./respondApi";
 
 const REASON_MIN = 10;
 const REASON_MAX = 200;
 
 /** What a refusal of the requests' routes says, in words that say what went wrong and what to try. The route's own words when it has them. */
-function requestRefusal(e: unknown): string {
+export function requestRefusal(e: unknown): string {
   const code = codeOf(e);
   if (code === "stale-request") return "Not approved. This request is out of date. The memory changed after it was sent. Reject it, and the sender can send it again.";
   if (code === "not-found") return "That request is not found. It may have been decided or removed. Reload the list.";
@@ -39,7 +41,7 @@ function projectOf(e: unknown): string {
 }
 
 /** The state of a request in the list: a shape, a word and a colour. */
-function StatePill({ r }: { r: RequestRow }) {
+export function StatePill({ r }: { r: RequestRow }) {
   if (r.stale) {
     return (
       <span className="badge serious">
@@ -57,7 +59,7 @@ function StatePill({ r }: { r: RequestRow }) {
 }
 
 /** What the request holds that a person should check, in a few words: "Address, path". */
-function FindingPill({ r }: { r: RequestRow }) {
+export function FindingPill({ r }: { r: RequestRow }) {
   const w = r.warnings;
   if (!w || (w.address === 0 && w.path === 0)) return null;
   const words = [w.address > 0 ? "Address" : "", w.path > 0 ? "path" : ""].filter(Boolean).join(", ");
@@ -69,7 +71,7 @@ function FindingPill({ r }: { r: RequestRow }) {
   );
 }
 
-function ResultPill({ r }: { r: RequestRow }) {
+export function ResultPill({ r }: { r: RequestRow }) {
   if (r.state === "approved")
     return (
       <span className="badge off">
@@ -346,7 +348,7 @@ export function RequestsPage(props: Props) {
   );
 }
 
-function Empty({ tab, q, name, onClear, mine }: { tab: "pending" | "decided"; q: string; name: string; onClear: () => void; mine: boolean }) {
+export function Empty({ tab, q, name, onClear, mine }: { tab: "pending" | "decided"; q: string; name: string; onClear: () => void; mine: boolean }) {
   if (q !== "")
     return (
       <div className="none">
@@ -494,7 +496,7 @@ const OFF_WORDS = (code: string | null, project: string, current: number | null 
 };
 
 /** One request opened: what it asks for, the diff, the warning again before an approval, who can decide it, and Approve and Reject. */
-function RequestWindow({ api, id, role, project, meId, confirm, onClose, onDecided, onStale }: { api: RequestsApi; id: string; role: RequestList["role"]; project: string; meId: number | null; confirm: boolean; onClose: () => void; onDecided: () => void; onStale: () => void }) {
+export function RequestWindow({ api, id, role, project: named, meId, confirm, countBar, onClose, onDecided, onStale }: { api: RequestsApi; id: string; role: RequestList["role"]; project?: string; meId: number | null; confirm: boolean; /** The count under Reject's reason as the board of My memories draws it (#1680): "54 of 200 characters". */ countBar?: boolean; onClose: () => void; onDecided: () => void; onStale: () => void }) {
   const [d, setD] = useState<RequestDetail | null>(null);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -518,6 +520,7 @@ function RequestWindow({ api, id, role, project, meId, confirm, onClose, onDecid
   }, [load]);
 
   const r = d?.request;
+  const project = named ?? d?.project.name ?? "this project";
   const sender = r?.requester.name ?? "the sender";
   const approve = async () => {
     if (!d || !r) return;
@@ -569,10 +572,12 @@ function RequestWindow({ api, id, role, project, meId, confirm, onClose, onDecid
                 <div className="callout mm-ask" data-testid="request-stale">
                   <IconWarn className="wicon" />
                   <p>
-                    <b>This request is out of date.</b> It was made from {madeFrom(r).toLowerCase()}, and the memory {r.currentVersionNumber ? `is now version ${r.currentVersionNumber}` : "has moved on"}. A request from an old version cannot be approved, because you would be deciding on text {sender} never saw. Reject it, and {sender} can send it again from the current version.
+                    <b>This request is out of date.</b> It was made from {madeFrom(r).toLowerCase()}, and the memory {r.currentVersionNumber ? `is now version ${r.currentVersionNumber}${d.currentBy ? ` (${d.currentBy.name}, ${dayWords(d.currentBy.t)})` : ""}` : "has moved on"}. A request from an old version cannot be approved, because you would be deciding on text {sender} never saw. Reject it, and {sender} can send it again from {versionWords(r)}.
                   </p>
                 </div>
               )}
+              {/* An open request that is out of date is drawn without its Kind and Why (board 3d). */}
+              {!(r.stale && r.state === "open") && (
               <dl className="kv">
                 <div className="kvrow">
                   <dt>Kind</dt>
@@ -594,6 +599,7 @@ function RequestWindow({ api, id, role, project, meId, confirm, onClose, onDecid
                   </div>
                 )}
               </dl>
+              )}
               {r.action === "link" ? (
                 <div>
                   <div className="lab mm-lab">What changes</div>
@@ -604,7 +610,7 @@ function RequestWindow({ api, id, role, project, meId, confirm, onClose, onDecid
               ) : (
                 diff && (
                   <div>
-                    <div className="lab mm-lab">{diffTitle(r.stale, d.base !== null)}</div>
+                    <div className="lab mm-lab">{diffTitle(r, d.base !== null)}</div>
                     <TextDiff lines={diff} label={`Diff: ${r.action}`} />
                   </div>
                 )
@@ -612,13 +618,13 @@ function RequestWindow({ api, id, role, project, meId, confirm, onClose, onDecid
               {r.stale && d.current && d.base && (
                 <p className="mm-nomargin">
                   <button type="button" className="btn sm" aria-expanded={compare} onClick={() => setCompare(!compare)}>
-                    Compare with the current version
+                    Compare with {r.currentVersionNumber ? `version ${r.currentVersionNumber}` : "the current version"}
                   </button>
                 </p>
               )}
               {compare && d.base && d.current && <TextDiff lines={diffOf({ action: "update" }, d.current.content, d.base, null) ?? []} label="Diff: the version it was made from to the current one" />}
               <Findings warnings={d.warnings} subject="The proposed text" reader="Every member and their agents will read it. Check that you want them in the memory." />
-              {decidable && r.state === "open" && d.deciders.length > 0 && (
+              {decidable && r.state === "open" && !r.stale && d.deciders.length > 0 && (
                 <div>
                   <h3 className="mm-h3 mm-lab" id="rq-deciders-h">
                     Who can decide this
@@ -652,6 +658,7 @@ function RequestWindow({ api, id, role, project, meId, confirm, onClose, onDecid
                   </Panel>
                 </div>
               )}
+              {d.log && d.log.length > 0 && <RequestLog rows={d.log} />}
             </>
           )}
         </div>
@@ -694,6 +701,7 @@ function RequestWindow({ api, id, role, project, meId, confirm, onClose, onDecid
         <RejectDialog
           api={api}
           request={r}
+          countBar={countBar}
           onClose={() => (setRejecting(false), opener.current?.focus())}
           onDone={() => {
             setRejecting(false);
@@ -707,9 +715,87 @@ function RequestWindow({ api, id, role, project, meId, confirm, onClose, onDecid
 }
 
 /** What the diff is of: against the version a stale request was made from when the server sent it, else against the memory now. */
-function diffTitle(stale: boolean, hasBase: boolean): string {
-  if (!stale) return "What changes";
-  return hasBase ? "What it asked for, against the version it was made from" : "What it asked for, against the memory now";
+function diffTitle(r: RequestRow, hasBase: boolean): string {
+  if (!r.stale) return "What changes";
+  if (!hasBase) return "What it asked for, against the memory now";
+  return `What it asked for, against ${r.baseVersionNumber ? `version ${r.baseVersionNumber}` : "the version it was made from"}`;
+}
+
+/** "version 7" when the server says which the memory is at, else in words. */
+const versionWords = (r: RequestRow): string => (r.currentVersionNumber ? `version ${r.currentVersionNumber}` : "the current version");
+
+const LOG_OUTCOME: Record<RequestLogRow["outcome"], { badge: string; icon: typeof IconCheck; word: string }> = {
+  sent: { badge: "soon", icon: IconClock, word: "Sent" },
+  approved: { badge: "off", icon: IconCheck, word: "Approved" },
+  rejected: { badge: "off", icon: IconX, word: "Rejected" },
+  stale: { badge: "serious", icon: IconWarn, word: "Out of date" },
+  withdrawn: { badge: "off", icon: IconX, word: "Withdrawn" },
+};
+
+/** What a line of a request's log says: what was asked when it was sent, then what the outcome did. */
+export function requestLogWhat(x: RequestLogRow): string {
+  if (x.outcome === "sent") return x.fromVersion === null ? KIND_LABEL[x.action] : `${KIND_LABEL[x.action]} from version ${x.fromVersion}`;
+  if (x.outcome === "rejected") return x.reason ? `Reason: ${x.reason}` : "";
+  if (x.toVersion !== null) return `Memory is now version ${x.toVersion}`;
+  return "";
+}
+
+/** "Log of this request" (#1680, board sheet 4b): sent, noticed out of date, then how it ended, oldest first, with who and the agent when one acted. */
+function RequestLog({ rows }: { rows: readonly RequestLogRow[] }) {
+  return (
+    <Panel>
+      <h3 className="mm-h3 mm-pad mm-nomargin">Log of this request</h3>
+      {/* A table in the window (board 4b), stacked only on a narrow screen. */}
+      <div className="tw2">
+        <table className="ptab mm-list mm-fixed mm-cards" data-testid="request-log">
+          <caption className="vh">Log of this request</caption>
+          <colgroup>
+            <col className="mm-w130" />
+            <col className="mm-w120" />
+            <col />
+            <col className="mm-w130" />
+            <col className="mm-w110" />
+          </colgroup>
+          <thead>
+            <tr>
+              <th scope="col">When</th>
+              <th scope="col">Outcome</th>
+              <th scope="col">What</th>
+              <th scope="col">Person</th>
+              <th scope="col">Agent</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((x, i) => {
+              const { badge, icon: Icon, word } = LOG_OUTCOME[x.outcome];
+              return (
+                <tr key={i}>
+                  <td className="mm-c" data-l="When">
+                    {whenOf(x.t)}
+                  </td>
+                  <td className="mm-c" data-l="Outcome">
+                    <span className={`badge ${badge}`}>
+                      <Icon />
+                      {word}
+                    </span>
+                  </td>
+                  <td className="mm-c name" data-l="What">
+                    {requestLogWhat(x)}
+                  </td>
+                  <td className="mm-c name" data-l="Person">
+                    {x.person ?? ""}
+                  </td>
+                  <td className="mm-c name" data-l="Agent">
+                    {x.agentName ?? ""}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </Panel>
+  );
 }
 
 function kindSentence(r: RequestRow, project: string): string {
@@ -726,7 +812,7 @@ function kindSentence(r: RequestRow, project: string): string {
 }
 
 /** Reject, with a reason that is required: 10 to 200 characters, so nobody types "N/A". The sender reads it. */
-function RejectDialog({ api, request, onClose, onDone }: { api: RequestsApi; request: RequestRow; onClose: () => void; onDone: () => void }) {
+function RejectDialog({ api, request, countBar, onClose, onDone }: { api: RequestsApi; request: RequestRow; countBar?: boolean; onClose: () => void; onDone: () => void }) {
   const [why, setWhy] = useState("");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -752,13 +838,19 @@ function RejectDialog({ api, request, onClose, onDone }: { api: RequestsApi; req
           <label htmlFor="rj-why">Reason (required)</label>
           <textarea id="rj-why" className="field mm-short-ta" rows={3} maxLength={REASON_MAX} value={why} aria-invalid={why !== "" && !ok ? "true" : undefined} aria-describedby={`rj-n${why !== "" && !ok ? " rj-err" : ""}`} onChange={(e) => setWhy(e.target.value)} />
           <span className="hint mm-countline">
-            <span id="rj-n" className={`mm-chars${why !== "" && !ok ? " bad" : ""}`}>
-              {reasonCount(n, REASON_MIN, REASON_MAX)}
-            </span>
+            {countBar ? (
+              <span id="rj-n">
+                <ReasonCount len={n} min={REASON_MIN} max={REASON_MAX} />
+              </span>
+            ) : (
+              <span id="rj-n" className={`mm-chars${why !== "" && !ok ? " bad" : ""}`}>
+                {reasonCount(n, REASON_MIN, REASON_MAX)}
+              </span>
+            )}
           </span>
           {why !== "" && !ok && (
             <p className="mm-ferr" id="rj-err" role="alert">
-              <IconX />
+              <IconWarn />
               Say why in at least {REASON_MIN} characters. {sender} reads it.
             </p>
           )}

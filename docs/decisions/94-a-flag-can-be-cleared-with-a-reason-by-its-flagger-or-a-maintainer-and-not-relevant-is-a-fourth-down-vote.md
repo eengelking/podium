@@ -12,6 +12,8 @@ order: 94
 
 *Decided with the maintainer on 2026-12-18 on #1675, from the board of My memories (`mockup/podium-align-my-memories.html`). It amends [13.3](../spec/13-the-brain/13-03-who-can-read-and-write.md) and [13.4](../spec/13-the-brain/13-04-search-and-weight.md).*
 
+*Amended by [95](95-the-reason-a-flag-was-cleared-with-is-kept-in-the-memory-log-and-shown-in-my-log-and-a-memorys-log.md) (#1680): the reason is kept in the memory log. The text below records what was true when this was decided.*
+
 ## Context
 
 Spec 13.3 let only a maintainer clear a flag, and all of a memory's flags at once. A person who flagged a memory by mistake could not take it back, and withdrawing an unsafe vote left the flag it had made, so a memory stayed "1 Flagged" after its only flagger had changed their mind. The board also draws a fourth reason in Vote down, "Not relevant: fine, but not useful here, and it counts for less", which the spec did not have.

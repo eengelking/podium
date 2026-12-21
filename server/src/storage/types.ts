@@ -1680,6 +1680,8 @@ export interface BrainStore {
   pinMemory(id: string, pinned: boolean, now: number): Promise<MemoryRow>;
   /** The versions of a memory, newest first. */
   memoryVersions(id: string): Promise<VersionRow[]>;
+  /** The number a version of the memory has among those kept, the oldest being 1, or without `versionId` how many are kept: ids and a count, never a version's text (#1680). Undefined when the memory has no such version. */
+  versionNumber(memoryId: string, versionId?: string): Promise<number | undefined>;
   memoryVersion(versionId: string): Promise<VersionRow | undefined>;
   /**
    * Moves an active or flagged memory to the trash, with its text, for the trash window. Trashing a trashed one changes nothing. With `version`, the one the caller saw, it rejects with `version-mismatch` when that is no longer
@@ -1941,6 +1943,10 @@ export interface BrainStore {
    * `sweepBrain` removes those of a memory whose tombstone it removes, and a session's load or search once it is as old as a tombstone is kept.
    */
   appendLog(entries: NewLogEntry[]): Promise<number>;
+  /** Writes one entry of a request unless that request has one of that act already, and resolves with whether it was written (#1680): a request noticed out of date is noted once. */
+  appendLogOnce(entry: NewLogEntry): Promise<boolean>;
+  /** The entries of one request, oldest first. */
+  requestLog(requestId: string): Promise<LogEntry[]>;
   /** The log of a project, newest first: every touch of its memories and the loads of its sessions. */
   projectLog(projectId: number, page?: Partial<PageIn>): Promise<Paged<LogEntry>>;
   /** The log of a person's own memories, newest first: each touch of a memory of theirs, by anyone, and the loads of their own sessions. */

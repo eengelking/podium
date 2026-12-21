@@ -202,7 +202,9 @@ describe('My memories', () => {
   it('lists the person\'s own log with who and when and never any text', () => {
     alexReads();
     cy.contains('a', 'My log').click();
-    cy.get('[data-testid=my-log]').should('contain.text', 'Moved to Recently deleted').and('contain.text', 'Voted on').and('contain.text', 'alex-session, an agent');
+    cy.get('[data-testid=my-log] thead th').then(($h) => expect([...$h].map((h) => h.textContent)).to.deep.eq(['When', 'What', 'Who']));
+    cy.get('[data-testid=my-log]').should('contain.text', 'Moved user_short-commits to Recently deleted').and('contain.text', 'Voted on feedback_prefer-tabs').and('contain.text', 'Your agent alex-session');
+    cy.get('[data-testid=my-log]').contains('a', 'feedback_prefer-tabs').should('have.attr', 'href').and('match', /^#\/me\/memories\/memory\//);
     cy.get('[data-testid=my-log]').should('not.contain.text', 'Use spaces');
   });
 

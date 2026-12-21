@@ -10,12 +10,14 @@ import { Blank } from "./components/Blank";
 import { MemoryListPage, type ProjectInfo } from "./MemoryList";
 import { MemoryPage } from "./MemoryPage";
 import { ProjectLogPage } from "./ProjectLog";
-import { dayOf, daysLeft, deletedBy, deletedWhy, hashOf, plural, raiseRestored, refusalOf, restoreTip, useLive, useMemoriesView, type MemoriesView } from "./memoriesView";
+import { dayOf, daysLeft, deletedBy, deletedWhy, hashOf, raiseRestored, refusalOf, restoreTip, useLive, useMemoriesView, type MemoriesView } from "./memoriesView";
 import { Tip } from "./components/Tip";
 import { RequestsPage } from "./RequestsPage";
-import { Overview, requestsTarget } from "./OverviewPage";
+import { Overview } from "./OverviewPage";
+import { RequestsAllPage } from "./RequestsAllPage";
 import { noNeeds, totalOf, type Needs } from "./overviewModel";
-import { OFFER_ACT_WORDS } from "./recordLines";
+import { whenOf } from "./recordLines";
+import { LogCols, logWho, logWords, Named } from "./logWords";
 import { InboxPage, useInboxCount } from "./OfferPages";
 import { ReviewerSettingsPage, ReviewPage, useReviewCount } from "./ReviewPages";
 import { ImportPage } from "./ImportPage";
@@ -23,12 +25,6 @@ import { ConflictsPage, PausedPage, useSyncCounts } from "./SyncPages";
 import { brainSwitchesApi, offersApi, requestsApi, reviewApi, syncApi, type AccessNoticesApi, type BrainSwitchesApi, type MemoriesApi, type MemoryListRow, type MemoryLogEntry, type MemoryOverview, type OffersApi, type RequestsApi, type ReviewApi, type SyncApi } from "./respondApi";
 import { ADMIN } from "./people";
 import type { RespondMe } from "./types";
-
-const ACT_WORDS: Record<string, string> = {
-  create: "Created", change: "Changed", open: "Opened", vote: "Voted on", flag: "Flagged", delete: "Moved to Recently deleted", purge: "Purged", link: "Linked", request: "Asked for a change to", approval: "Approved a change to",
-  rejection: "Rejected a change to", search: "Searched", "session-load": "Loaded a session with",
-  ...OFFER_ACT_WORDS,
-};
 
 interface Props {
   me: RespondMe | null;
@@ -172,6 +168,9 @@ function Nav({ view, overview, needs }: { view: MemoriesView; overview: MemoryOv
       {children}
     </div>
   );
+  // The Requests page across projects holds what the person maintains. Someone who maintains none goes to the first project they are in, where their own requests are.
+  const first = overview.projects[0];
+  const requestsTo: MemoriesView = first && !overview.projects.some((p) => p.maintainer) ? { view: "requests", id: first.id } : { view: "requestsAll" };
   const onProject = (id: number) => (view.view === "project" || view.view === "projectLog") && view.id === id;
   return (
     <nav className="nav" aria-label="My memories">
@@ -189,7 +188,7 @@ function Nav({ view, overview, needs }: { view: MemoriesView; overview: MemoryOv
           "Needs you",
           "needs",
           <>
-            {link(requestsTarget(overview), "Requests", needs.requests, view.view === "requests", true)}
+            {link(requestsTo, "Requests", needs.requests, view.view === "requestsAll" || view.view === "requests", true)}
             {link({ view: "inbox" }, "Inbox", needs.offers, view.view === "inbox", true)}
             {link({ view: "conflicts" }, "Conflicts", needs.conflicts, view.view === "conflicts", true)}
             {link({ view: "import" }, "Import", needs.imports, view.view === "import", true)}
@@ -289,6 +288,8 @@ function Body(props: Props & { view: MemoriesView; overview: MemoryOverview; nee
           leave={projects.some((x) => x.id === view.id) ? go({ view: "project", id: view.id }) : () => (window.location.hash = "#/admin/projects")}
         />
       );
+    case "requestsAll":
+      return <RequestsAllPage api={requests} meId={props.meId} rev={props.rev} open={view.request} />;
     case "projectLog": {
       const p = projects.find((x) => x.id === view.id);
       return p ? (
@@ -475,11 +476,17 @@ function MyLog({ api, rev, meId }: { api: MemoriesApi; rev: number; meId: number
     }
   }, [api, page, pageSize]);
   useLive(rev, load, `${page}|${pageSize}`);
-  const who = (e: MemoryLogEntry): string => (e.agentName ? `${e.agentName}, an agent` : e.personId !== null && e.personId === meId ? "You, in the console" : "A person");
-  const when = (t: number) => new Date(t).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
+  const head = <PageHeader title="My log" lead="Everything done to your own memories, and the sessions of yours that were given memories. Who and when, never any text." />;
+  if (data && data.total === 0)
+    return (
+      <>
+        {head}
+        <Blank title="Nothing has happened yet">Each touch of one of your memories appears here.</Blank>
+      </>
+    );
   return (
     <>
-      <PageHeader title="My log" lead="Everything done to your own memories, and the sessions of yours that were given memories. Who and when, never any text." />
+      {head}
       <Panel>
         {err && !data ? (
           <div className="errbox" role="alert">
@@ -487,52 +494,36 @@ function MyLog({ api, rev, meId }: { api: MemoriesApi; rev: number; meId: number
           </div>
         ) : !data ? (
           <p className="hint mm-pad">Loading…</p>
-        ) : data.total === 0 ? (
-          <div className="none">
-            <b>Nothing has happened yet</b>
-            <p className="hint">Each touch of one of your memories appears here.</p>
-          </div>
         ) : (
           <div className="mm-tbox">
             <div className="tw2">
-              <table className="ptab mm-list" aria-label="My log" data-testid="my-log">
+              <table className="ptab mm-list mm-fixed" aria-label="My log, newest first" data-testid="my-log">
+                <LogCols />
                 <thead>
                   <tr>
                     <th scope="col">When</th>
+                    <th scope="col">What</th>
                     <th scope="col">Who</th>
-                    <th scope="col">What happened</th>
                   </tr>
                 </thead>
                 <tbody>
                   {data.entries.map((e) => (
-                    <tr key={e.seq}>
+                    <tr key={e.id}>
                       <td className="mm-c" data-l="When">
-                        {when(e.t)}
+                        {whenOf(e.t)}
                       </td>
-                      <td className="mm-c" data-l="Who">
-                        {who(e)}
+                      <td className="mm-c name" data-l="What">
+                        <Named words={logWords(e)} id={e.memoryId} open={e.memoryOpenable === true} />
                       </td>
-                      <td className="name" data-l="What happened">
-                        {ACT_WORDS[e.act] ?? e.act}
-                        {e.memoryId ? (
-                          <>
-                            {" "}
-                            <a className="mm-open" href={hashOf({ view: "memory", id: e.memoryId })}>
-                              a memory
-                            </a>
-                          </>
-                        ) : e.loadedCount != null ? (
-                          ` ${plural(e.loadedCount, "memory", "memories")}`
-                        ) : (
-                          ""
-                        )}
+                      <td className="mm-c name" data-l="Who">
+                        {logWho(e, meId)}
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-            <Pager id="mm-mylog-pager" page={data.page} pageSize={data.pageSize} total={data.total} onPage={setPage} onSize={(s) => (setPageSize(s), setPage(1))} />
+            {data.total > 25 && <Pager id="mm-mylog-pager" page={data.page} pageSize={data.pageSize} total={data.total} onPage={setPage} onSize={(s) => (setPageSize(s), setPage(1))} />}
           </div>
         )}
       </Panel>

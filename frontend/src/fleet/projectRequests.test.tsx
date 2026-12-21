@@ -670,9 +670,9 @@ describe("a request out of date (sheet 3d)", () => {
     const r = fakeRequests({ get: vi.fn(async () => dOf(stale, { proposed: null, base: was, current: { version: "v3", content: now }, reasons: { approve: "out-of-date" } })) });
     show(`#/me/memories/project/3/requests/${REQ}`, { requests: r });
     const dlg = await screen.findByRole("dialog", { name: "Request to remove feedback_api-errors" });
-    expect(within(dlg).getByText("What it asked for, against the version it was made from")).toBeInTheDocument();
+    expect(within(dlg).getByText("What it asked for, against version 2")).toBeInTheDocument();
     expect(within(within(dlg).getByTestId("request-diff")).getAllByText(/Removed:/)).toHaveLength(2);
-    const compare = within(dlg).getByRole("button", { name: "Compare with the current version" });
+    const compare = within(dlg).getByRole("button", { name: "Compare with version 3" });
     expect(compare).toHaveAttribute("aria-expanded", "false");
     fireEvent.click(compare);
     expect(compare).toHaveAttribute("aria-expanded", "true");
@@ -1018,8 +1018,8 @@ describe("the project log's ask table (sheet 7d)", () => {
     expect(lines[3]).toHaveTextContent("Asked");
     expect(lines[3]).toHaveTextContent("Asked to maintain. It waits for a maintainer to be appointed.");
     const log = screen.getByTestId("project-log");
-    expect(within(log).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["When", "Who", "What happened"]);
-    expect(within(log).getByText(/Approved a change to the memory/)).toBeInTheDocument();
+    expect(within(log).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["When", "Outcome", "What", "Who"]);
+    expect(within(log).getByText(/Approved a change to a memory/)).toBeInTheDocument();
   });
 
   it("is not there when nobody has asked, and pages its own rows apart from the memory log's", async () => {

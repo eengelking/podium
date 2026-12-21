@@ -268,6 +268,23 @@ export const ADMIN_READS: AdminReadEntry[] = [
     'fleet/brainReview.test.ts',
     'answer no-run to every session but the one the run is bound to, and until a run is started',
   ]),
+  // The memory log names the memory and a request's words (#1427, #1680, SPEC 13.13): never a memory's text. An Admin who is not a member gets none of the names, on these routes and in Admin > Memories.
+  told({ call: 'projectLog', files: ['fleet/brainRoutes.ts', 'admin/adminMemories.ts'], what: "a project's memory log: who touched which memory, and for its members the memory's name and a request's sender and rejection reason" }, 'projectReads.note', [
+    'fleet/brainLogRoutes.test.ts',
+    'is read by an Admin who is a member, as a maintainer, and by an Admin who is not as a told read, which the maintainers are told of (#1433)',
+  ]),
+  told({ call: 'memoryLog', files: ['fleet/brainRoutes.ts', 'admin/adminMemories.ts'], what: "one memory's log: the owner's own, or a project memory's for its maintainers, with the same names" }, 'projectReads.note', [
+    'fleet/brainLogRoutes.test.ts',
+    "is read by the maintainers of a project's memory and by no other member",
+  ]),
+  ownerOnly({ call: 'personLog', files: ['fleet/brainRoutes.ts'], what: "the signed-in person's own log, with the names of their own memories" }, [
+    'fleet/brainLogRoutes.test.ts',
+    'is refused to the admin secret, which has no memories',
+  ]),
+  told({ call: 'projects.record', files: ['fleet/brainRoutes.ts'], covers: ['record'], what: "a project's record for its maintainers, with the names of the memories touched and a request's sender and rejection reason" }, 'projectReads.note', [
+    'fleet/brainRequests.test.ts',
+    'names each memory and says how each request stands in the logs, notes an out-of-date request once when a maintainer opens it, and gives an Admin who is not a member no names (#1680)',
+  ]),
   open({ call: 'fleet.view', files: ['fleet/routes.ts'], what: "a session's card: names, states, counts and the event lines the wall shows (R7)" }, 62, ['getAgents', 'getAgentsOf']),
   open({ call: 'fleet.state', files: ['fleet/routes.ts'], what: 'every live card as the wall shows it, its plan and agent descriptions included (the state and the stream)' }, 62, ['liveViews']),
   open({ call: 'fleet.events', files: ['fleet/routes.ts'], what: 'the event lines the wall shows (R7)' }, 62, ['listEvents']),
@@ -327,6 +344,7 @@ export const NOT_A_READ: Record<string, string> = {
   openMessageRequest: 'a write: opens the request for a message being sent and answers it to the sender\'s path',
   openRequests: 'outside the adapters it is called to compare ids (answering from a session) and to count (Chat), and returns no text to anyone; the rows reach people through `ownerView`, a read of its own, and through `adminView`, which leaves the words behind (an Admin reads them with `requestWords`)',
   getRequest: "one request by id: the peers' is read inside the adapters while a request is answered and no route calls it; the brain's is called by the requests service (#1404) only behind `requests.detail`, `requests.list` and a decision, which are listed above",
+  requestLog: "the memory log's entries of one request (#1680), read by `requests.detail`, which is listed above, for the version numbers in the request's log; an Admin who is not a member gets no log",
   requestsWithText: "the proposed text of the requests on the page of a list, read by the requests service (#1404) in `requests.list` only, after `scopeOf` has recorded and told for the read, as `listRequests` does; it leaves one `open` entry for each memory the page is about",
   createMemory: "a write: the agent's save route answers the writer the new memory's id and version, and no text (#1398)",
   saveMemory: "a write: the agent's save route answers the writer the id and version, and no text (#1398)",

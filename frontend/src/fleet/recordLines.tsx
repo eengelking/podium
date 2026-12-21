@@ -3,7 +3,8 @@
 import type { ReactNode } from "react";
 import "./chat.css";
 import { ChEye } from "./components/ChatIcons";
-import type { ProjectRecordLine as Row } from "./respondApi";
+import { logWords, textOf, type LogWords } from "./logWords";
+import type { LogRequest, ProjectRecordLine as Row } from "./respondApi";
 import { useDismissed } from "./sessionReads";
 
 /** One alert of a record, as both the project's record and Admin's record hold it. */
@@ -34,50 +35,57 @@ const GONE = "a person since deleted";
 interface Words {
   who: string;
   what: string;
+  /** A touch of a memory: `what` in parts, so that the memory's name can be a link. */
+  log?: LogWords;
+  outcome?: LineOutcome;
 }
 
-const ACT: Record<string, string> = {
-  create: "Saved",
-  change: "Changed",
-  unflag: "Cleared the flag on",
-  request: "Asked to change",
-  approval: "Approved a change to",
-  rejection: "Rejected a change to",
-  link: "Linked",
-  vote: "Voted on",
-  flag: "Flagged",
-  delete: "Deleted",
-  purge: "Purged",
-  open: "Opened",
-};
+/** How a line of the record ends, which the Outcome column says (#1680, board 5b): a request's outcome, or that the memory changed. */
+export type LineOutcome = "approved" | "rejected" | "stale" | "withdrawn" | "changed";
 
-/** What an offer did (#1405), for My log and a memory's history. */
-export const OFFER_ACT_WORDS: Record<string, string> = {
-  offer: "Offered", "offer-withdraw": "Withdrew an offer of", "offer-accept": "Saved an offer as", "offer-decline": "Declined an offer", "offer-expire": "An offer lapsed", "offer-block": "Blocked a sender of offers",
-};
+type MemoryLine = Extract<Row, { source: "memory" }>;
+const KIND: Record<LogRequest["action"], string> = { add: "Add", update: "Update", remove: "Remove", link: "Link" };
 
-/**
- * What a pin did to a memory (#1515), in the board's words for the memory log: the pin, the unpin, a release when the chat went, and an Admin's assignment to another person. One list, for a memory's History
- * and for a project's record.
- */
-export const PIN_ACT_WORDS: Record<string, string> = {
-  pin: "Pinned in chat",
-  unpin: "Pin removed",
-  "pin-release": "Pin released because the chat was removed",
-  "pin-assign": "Pin assigned to another person",
-};
+/** What a request's outcome line says after the memory's name, in the board's words: what was asked, between which versions, who sent it and, rejected, why. */
+function outcomeWords(q: LogRequest, noticed: boolean): string {
+  const kind = KIND[q.action];
+  const from = q.fromVersion === null ? "" : `from version ${q.fromVersion}`;
+  const moved =
+    q.outcome === "approved" && q.toVersion !== null
+      ? [kind, from, `now version ${q.toVersion}`]
+      : q.outcome === "stale" && q.toVersion !== null
+        ? [kind, from, `memory at version ${q.toVersion}`]
+        : [kind, from];
+  const [head, first, ...rest] = moved.filter((x) => x !== "");
+  // "Update from version 4, now version 5" and "Update from version 6, memory at version 7", but "Remove, from version 4" where nothing moved.
+  const what = first === undefined ? head! : [`${head}${rest.length ? " " : ", "}${first}`, ...rest].join(", ");
+  const why = q.outcome === "rejected" && q.reason ? ` Reason: ${q.reason}` : "";
+  return `${what}. Sent by ${q.sender}.${noticed ? " Noticed when a maintainer opened it." : ""}${why}`;
+}
+
+/** One touch of a project memory: its words around the memory's name, who did it and how it ended. */
+function touchWords(r: MemoryLine, project: string): Words {
+  const who = r.personName ?? r.agentName ?? "An agent";
+  if (r.act === "search") return { who, what: `Searched ${project}'s memories` };
+  if (r.act === "session-load") return { who, what: `Was shown ${project}'s memories` };
+  const q = r.request;
+  if (q && q.outcome !== "sent") {
+    const name = r.memoryName || "a memory";
+    // The agent that decided or noticed is named beside the person it acted for.
+    const by = r.personName && r.agentName ? `${r.personName}, by agent ${r.agentName}` : who;
+    const log = { pre: "", name, post: `: ${outcomeWords(q, r.act === "out-of-date")}` };
+    return { who: by, what: textOf(log), log, outcome: q.outcome };
+  }
+  const changed = r.act === "change";
+  const plain = q ? { pre: `Asked to ${q.action === "update" ? "change" : q.action} `, name: r.memoryName || "a memory", post: "" } : logWords(r);
+  const log = changed && r.version ? { ...plain, post: ` to version ${r.version}` } : plain;
+  return { who, what: textOf(log), log, ...(changed ? { outcome: "changed" as const } : {}) };
+}
 
 /** Who did it and what happened, for one line, in the mockup's words. A line of a kind this page does not know is said plainly, never hidden. */
 export function wordsOf(r: Row, project: string): Words {
   if (r.source === "alert") return { who: r.byName, what: r.head };
-  if (r.source === "memory") {
-    const who = r.personName ?? r.agentName ?? "An agent";
-    if (r.act === "search") return { who, what: `Searched ${project}'s memories` };
-    if (r.act === "session-load") return { who, what: `Was shown ${project}'s memories` };
-    const pinned = PIN_ACT_WORDS[r.act];
-    if (pinned) return { who, what: `${pinned}: the memory ${r.memoryId ?? ""}`.trim() };
-    return { who, what: `${ACT[r.act] ?? `Touched (${r.act})`} the memory ${r.memoryId ?? ""}`.trim() };
-  }
+  if (r.source === "memory") return touchWords(r, project);
   const person = r.personName ?? GONE;
   const group = r.groupName === null ? "a group" : `the ${r.groupName} group`;
   if (r.source === "access") {

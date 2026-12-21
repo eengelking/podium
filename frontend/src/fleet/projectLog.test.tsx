@@ -39,18 +39,35 @@ describe("what one line says", () => {
   });
   it("says a touch of a project memory by a person or an agent, and never its text", () => {
     const w = (act: string, over: object = {}) => wordsOf(line({ source: "memory", act, memoryId: "project_export-dates", agentName: null, ...over } as never), "podium");
-    expect(w("create")).toEqual({ who: "Sam", what: "Saved the memory project_export-dates" });
-    expect(w("purge").what).toBe("Purged the memory project_export-dates");
+    expect(w("create")).toMatchObject({ who: "Sam", what: "Created a memory" });
+    expect(w("create", { memoryName: "deploys" }).what).toBe("Created deploys");
+    expect(w("purge").what).toBe("Purged a memory");
+    expect(w("change", { memoryName: "deploys", version: 4 })).toMatchObject({ what: "Changed deploys to version 4", outcome: "changed" });
+    expect(w("change", { memoryName: "deploys" }).what).toBe("Changed deploys");
+    expect(w("delete", { memoryName: "deploys" }).what).toBe("Moved deploys to Recently deleted");
     expect(w("search", { memoryId: null, personName: null, agentName: "build" })).toEqual({ who: "build", what: "Searched podium's memories" });
     expect(w("session-load", { memoryId: null, personName: null }).who).toBe("An agent");
     expect(w("session-load", { memoryId: null }).what).toBe("Was shown podium's memories");
-    expect(w("odd").what).toBe("Touched (odd) the memory project_export-dates");
-    expect(w("open", { memoryId: null }).what).toBe("Opened the memory");
+    expect(w("odd", { memoryName: "deploys" }).what).toBe("odd deploys");
+    expect(w("open", { memoryId: null }).what).toBe("Opened a memory");
     // What a pin did (#1515), in the one list a memory's History uses too.
-    expect(w("pin").what).toBe("Pinned in chat: the memory project_export-dates");
-    expect(w("unpin").what).toBe("Pin removed: the memory project_export-dates");
-    expect(w("pin-release").what).toBe("Pin released because the chat was removed: the memory project_export-dates");
-    expect(w("pin-assign", { memoryId: null }).what).toBe("Pin assigned to another person: the memory");
+    expect(w("pin", { memoryName: "deploys" }).what).toBe("Pinned in chat: deploys");
+    expect(w("unpin").what).toBe("Pin removed: a memory");
+    expect(w("pin-release").what).toBe("Pin released because the chat was removed: a memory");
+    expect(w("pin-assign", { memoryId: null }).what).toBe("Pin assigned to another person: a memory");
+  });
+
+  it("says each request's outcome in the board's words, with the agent that acted (#1680, 5b)", () => {
+    const req = (over: object) => ({ action: "update", outcome: "approved", sender: "Sam Okafor", fromVersion: 4, toVersion: 5, reason: null, ...over });
+    const w = (request: object, over: object = {}) => wordsOf(line({ source: "memory", act: "approval", memoryId: "m", memoryName: "deploys", personName: "Priya Raman", agentName: null, request, ...over } as never), "podium");
+    expect(w(req({}))).toMatchObject({ who: "Priya Raman", what: "deploys: Update from version 4, now version 5. Sent by Sam Okafor.", outcome: "approved" });
+    expect(w(req({ outcome: "stale", fromVersion: 6, toVersion: 7 }), { act: "out-of-date" }).what).toBe("deploys: Update from version 6, memory at version 7. Sent by Sam Okafor. Noticed when a maintainer opened it.");
+    expect(w(req({ outcome: "rejected", action: "remove", sender: "Mara Quist", toVersion: null, reason: "Still used." })).what).toBe("deploys: Remove, from version 4. Sent by Mara Quist. Reason: Still used.");
+    expect(w(req({ action: "add", fromVersion: null, toVersion: 1 })).what).toBe("deploys: Add, now version 1. Sent by Sam Okafor.");
+    expect(w(req({ outcome: "withdrawn", action: "link", fromVersion: null, toVersion: null }), { memoryName: null }).what).toBe("a memory: Link. Sent by Sam Okafor.");
+    expect(w(req({}), { agentName: "docs-bot" }).who).toBe("Priya Raman, by agent docs-bot");
+    expect(w(req({ outcome: "sent", action: "add" })).what).toBe("Asked to add deploys");
+    expect(w(req({ outcome: "sent" }), { memoryName: null }).what).toBe("Asked to change a memory");
   });
 });
 
@@ -58,11 +75,11 @@ describe("a project's log (#1433)", () => {
   const alertRow = (seq: number, active: boolean) => line({ source: "alert", seq, via: "self", gainedAt: AT - 60_000, reads: 1, memories: 2, head: `Dana (an Admin) joined, read 2 memories and left (${seq}).`, rest: "This sequence avoids the normal read notice.", text: "x", active } as never);
 
   it("draws the sentence of each line as text, with who and when, newest first as the server sends it", async () => {
-    render(<ProjectLogPage api={api(read([alertRow(1, true), line({ source: "memory", seq: 2, act: "create", memoryId: "<i>m</i>", agentName: null })]))} projectId={3} rev={0} />);
+    render(<ProjectLogPage api={api(read([alertRow(1, true), line({ source: "memory", seq: 2, act: "create", memoryId: "m1", memoryName: "<i>m</i>", agentName: null } as never)]))} projectId={3} rev={0} />);
     const t = await screen.findByRole("table", { name: "Log of podium" });
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("podium: log");
-    expect(within(t).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["When", "Who", "What happened"]);
-    expect(within(t).getByText("Saved the memory <i>m</i>")).toBeInTheDocument();
+    expect(within(t).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["When", "Outcome", "What", "Who"]);
+    expect(within(t).getByText("Created <i>m</i>")).toBeInTheDocument();
     expect(within(t).getAllByRole("row")).toHaveLength(3);
     expect(screen.getByTestId("record-alert-line")).toHaveTextContent("This sequence avoids the normal read notice.");
   });

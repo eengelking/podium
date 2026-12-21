@@ -112,6 +112,11 @@ export function mountConsoleRequestRoutes(browser: Router, d: PeerDeps, h: Brows
     res.json({ ok: true, project: out.scope.project, role: out.scope.role, readOnly: out.readOnly, counts: out.counts, total: out.total, page: out.page, pageSize: out.pageSize, rows: out.rows });
   }));
 
+  // Every request in every project the person maintains (#1680): their own maintainer's list, so no confirmation and no Admin read.
+  browser.get('/brain/requests', viewer(async (a, req, res) => {
+    res.json({ ok: true, ...(await requests.listMaintained(a, listQueryOf(req.query))) });
+  }));
+
   browser.get('/brain/requests/:id', viewer(async (a, req, res) => {
     res.json({ ok: true, ...(await requests.detail(a, String(req.params.id), confirmed(req))) });
   }));
@@ -206,7 +211,8 @@ export function mountAgentRequestRoutes(router: Router, d: PeerDeps, gate: Gate,
 
   router.get('/sessions/:id/brain/requests/:requestId', toolCall(logger, 'podium_brain_requests'), d.requireCertificate, handle(async (a, req, res) => {
     await asMaintainer(a, projectOf(a));
-    const out = await requests.detail(a, String(req.params.requestId), false);
+    // The log of the request, and who made the current version, are for the console's window: a tool's answer stays as it was (#1680).
+    const { log: _log, currentBy: _currentBy, ...out } =await requests.detail(a, String(req.params.requestId), false);
     if (out.project.id !== a.reader.projectId) throw new Refused(404, 'not-found', 'No such request');
     res.json({ ok: true, ...out });
   }));

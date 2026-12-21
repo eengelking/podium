@@ -90,22 +90,22 @@ export class BrainWeights {
   }
 
   /** A person takes back their own flag (#1675). A memory they may not read (a project memory that flags have hidden, for a member) is `not-found`, as for a flag. */
-  async unflag(who: Toucher & { personId: number }, reader: BrainReader, memoryId: string): Promise<{ memory: MemoryRow; removed: boolean; flaggers: number; voteWithdrawn: boolean }> {
+  async unflag(who: Toucher & { personId: number }, reader: BrainReader, memoryId: string, reason?: string): Promise<{ memory: MemoryRow; removed: boolean; flaggers: number; voteWithdrawn: boolean }> {
     await this.readable(reader, memoryId);
-    return this.brainFor(who).unflag(memoryId, who.personId, this.now());
+    return this.brainFor(who).unflag(memoryId, who.personId, this.now(), reason);
   }
 
   /**
    * Clears every flag: the owner of a personal memory, or a maintainer of the project (`mayMaintain`, which says whether this caller acts as one: an agent only with the permission), and no one else. The flags stay in the
    * project's memory log (#1404). `not-a-maintainer` is for someone who may read a project memory and is not a maintainer of it; a memory the person may not read at all is `not-found`.
    */
-  async clearFlag(who: Toucher & { personId: number }, reader: BrainReader, memoryId: string, mayMaintain: (projectId: number) => Promise<boolean> = (projectId) => this.maintainerOf(projectId, who.personId)): Promise<{ memory: MemoryRow } | { refused: 'not-a-maintainer' }> {
+  async clearFlag(who: Toucher & { personId: number }, reader: BrainReader, memoryId: string, mayMaintain: (projectId: number) => Promise<boolean> = (projectId) => this.maintainerOf(projectId, who.personId), reason?: string): Promise<{ memory: MemoryRow } | { refused: 'not-a-maintainer' }> {
     await this.readable(reader, memoryId);
     const header = await this.brainFor(who).memoryHeader(memoryId);
     if (!header) throw new BrainError('not-found', 'No such memory');
     // The owner of a personal memory clears its flags, and no one else who may read it (a pinned memory shared with a conversation).
     if (header.kind === 'personal' && header.ownerId !== who.personId) return { refused: 'not-a-maintainer' };
     if (header.kind === 'project' && !(await mayMaintain(header.projectId!))) return { refused: 'not-a-maintainer' };
-    return { memory: await this.brainFor(who).clearFlags(memoryId, this.now()) };
+    return { memory: await this.brainFor(who).clearFlags(memoryId, this.now(), reason) };
   }
 }

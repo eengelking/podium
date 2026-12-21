@@ -5,6 +5,7 @@ import { Pager } from "./admin/Pager";
 import { Panel, Section } from "./admin/Page";
 import { IconWarn } from "./components/Icons";
 import { Modal } from "./components/Modal";
+import { LogCols, logWho, logWords, textOf } from "./logWords";
 import { dayOf, hashOf } from "./memoriesView";
 import { PickBox, TagField } from "./MemoryListParts";
 import { Md, type LinkTargets } from "./MemoryText";
@@ -430,14 +431,6 @@ export function HistorySection({ versions, onOpen }: { versions: VersionRow[]; o
   );
 }
 
-/** The words of what a log line did, in the one list the project's record uses; the memory's name follows the verb. */
-export function logLine(act: string, words: Record<string, string>, whole: ReadonlySet<string>, name: string, count: number, day: string): string {
-  const verb = words[act] ?? act;
-  if (whole.has(act)) return verb;
-  if (act === "open" && count > 1) return `${verb} ${name} ${count} times${day === "" ? "" : ` ${day}`}`;
-  return `${verb} ${name}`;
-}
-
 /** Entries of one kind of act from one place in a row, on one day, are one line: "Opened 12 times today". Newest first, so a run is the entries next to each other. */
 export function foldLog(entries: readonly MemoryLogEntry[], whoKey: (e: MemoryLogEntry) => string): { e: MemoryLogEntry; count: number }[] {
   const out: { e: MemoryLogEntry; count: number }[] = [];
@@ -450,7 +443,8 @@ export function foldLog(entries: readonly MemoryLogEntry[], whoKey: (e: MemoryLo
 }
 
 /** The memory's Log (the board's section 34): When, What, Who, newest first, with the memory named on every line and never any of its text. */
-export function LogSection({ log, err, words, whole, name, who, now, onPage, onSize }: { log: MemoryLogPage | null; err: string; words: Record<string, string>; whole: ReadonlySet<string>; name: string; who: (e: MemoryLogEntry) => string; now: number; onPage: (p: number) => void; onSize: (s: number) => void }) {
+export function LogSection({ log, err, name, me, now, onPage, onSize }: { log: MemoryLogPage | null; err: string; name: string; me: number | null; now: number; onPage: (p: number) => void; onSize: (s: number) => void }) {
+  const who = (e: MemoryLogEntry): string => logWho(e, me);
   return (
     <Section id="h-log" title="Log" help="Who did what to this memory. A line never holds the memory's text.">
       <Panel>
@@ -463,7 +457,8 @@ export function LogSection({ log, err, words, whole, name, who, now, onPage, onS
         ) : (
           <>
             <div className="tw2">
-              <table className="ptab mm-list mm-cards" aria-label="Log of this memory, newest first" data-testid="memory-log">
+              <table className="ptab mm-list mm-fixed mm-cards" aria-label="Log of this memory, newest first" data-testid="memory-log">
+                <LogCols />
                 <thead>
                   <tr>
                     <th scope="col">When</th>
@@ -473,12 +468,12 @@ export function LogSection({ log, err, words, whole, name, who, now, onPage, onS
                 </thead>
                 <tbody>
                   {foldLog(log.entries, who).map(({ e, count }) => (
-                    <tr key={e.seq}>
+                    <tr key={e.id}>
                       <td className="mm-c" data-l="When">
                         {whenOf(e.t)}
                       </td>
                       <td className="mm-c name" data-l="What">
-                        {logLine(e.act, words, whole, name, count, new Date(e.t).toDateString() === new Date(now).toDateString() ? "today" : `on ${dayOf(e.t)}`)}
+                        {textOf(logWords(e, name, count, new Date(e.t).toDateString() === new Date(now).toDateString() ? "today" : `on ${dayOf(e.t)}`))}
                       </td>
                       <td className="mm-c name" data-l="Who">
                         {who(e)}

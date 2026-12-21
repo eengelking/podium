@@ -7,7 +7,7 @@
 // - a maintainer's agent acts only with the per-reporter-and-project permission, with the reporter at Read and write, and never on a request from any session of its own person.
 // - a rejection has a reason of 10 to 200 characters; a request made from a version that is not current cannot be approved.
 // Every refusal is a `Refused` or a `BrainError`; the route answers it with its code. Nothing here holds a memory's text for longer than the call, and no notice names a memory's text.
-import { BrainError, DECISION_REASON_MAX, DECISION_REASON_MIN, REQUEST_REASON_MAX, type BrainActor, type BrainContent, type BrainContentIn, type BrainReader, type BrainRequest, type BrainRequestAction, type BrainRequestState, type MemoryRow, type ProjectAct } from '../storage/brainRows.js';
+import { BrainError, DECISION_REASON_MAX, DECISION_REASON_MIN, REQUEST_REASON_MAX, type BrainActor, type BrainContent, type BrainContentIn, type BrainReader, type BrainRequest, type BrainRequestAction, type BrainRequestState, type LogRequest, type MemoryRow, type ProjectAct } from '../storage/brainRows.js';
 import type { MaintainAsk } from '../storage/projectRows.js';
 import { warningCounts, warningsOf, type RequestWarning } from '../brain/requestWarnings.js';
 import type { AuditedBrain, Toucher } from '../brain/memoryLog.js';
@@ -93,6 +93,19 @@ export interface RequestView {
   currentVersionNumber: number | null;
   /** How many network addresses and home folder paths its text holds; null when the text is gone. */
   warnings: { address: number; path: number } | null;
+}
+
+/** One line of the log of a request (#1680): who and when, the version numbers and a rejection's reason. */
+export interface RequestLogRow {
+  t: number;
+  outcome: LogRequest['outcome'];
+  action: BrainRequestAction;
+  person: string | null;
+  agentName: string | null;
+  fromVersion: number | null;
+  /** For `approved`, the version the memory became; for `stale`, the version it had. */
+  toVersion: number | null;
+  reason: string | null;
 }
 
 /** One line of the panel of who can decide a request: a maintainer, or one of their agents (by the machine it reports from), whether they may decide it, and why not in words. */
@@ -300,24 +313,53 @@ export class BrainRequests {
   async list(a: Actor, projectId: number, q: ListQuery, confirm: boolean): Promise<{ scope: Scope; total: number; page: number; pageSize: number; rows: RequestView[]; counts: { pending: number; decided: number }; readOnly: boolean }> {
     const scope = await this.scopeOf(a, projectId, confirm);
     const own = scope.role === 'member' || q.mine;
+    return { scope, ...(await this.listOf(a, [projectId], own, q, scope.role === 'reader')), readOnly: scope.role === 'reader' };
+  }
+
+  /**
+   * Every request in every project the person maintains (#1680, the board of My memories, section 18). Only those projects, which is the set `needs.requests` of the overview counts, so it is never an Admin's read
+   * of a project they are not in; an Admin who is a member is on the Admin log, as for one project.
+   */
+  async listMaintained(a: Actor, q: ListQuery): Promise<{ projects: { id: number; name: string }[]; total: number; page: number; pageSize: number; rows: (RequestView & { projectName: string })[]; counts: { pending: number; decided: number } }> {
+    const projects: { id: number; name: string }[] = [];
+    for (const id of a.reader.memberOf) {
+      if (!(await this.maintains(a, id))) continue;
+      if (a.admin && a.viewer) await this.record(a.viewer, id);
+      projects.push({ id, name: (await this.projects.get(id))?.name ?? '' });
+    }
+    const names = new Map(projects.map((p) => [p.id, p.name]));
+    const out = await this.listOf(a, projects.map((p) => p.id), false, q, false);
+    return { projects, ...out, rows: out.rows.map((r) => ({ ...r, projectName: names.get(r.projectId)! })) };
+  }
+
+  /** One page of the requests of these projects. `hidden` is the list of an Admin who reads without being a member. */
+  private async listOf(a: Actor, projectIds: number[], own: boolean, q: ListQuery, hidden: boolean): Promise<{ total: number; page: number; pageSize: number; rows: RequestView[]; counts: { pending: number; decided: number } }> {
     const brain = this.fleet.brainFor(a.toucher);
     // The text of a request is read only where the list needs it. A search or a sort by memory goes by the name a request proposes, which an update that renames holds only in its text, so those read every row's text (and each
     // memory they are about gets its `open` entry, for the text was read). Any other list sorts and pages on what is stored beside the text, and reads the text of the rows on its page alone.
     const everyText = q.q !== '' || q.sort === 'memory';
     const fetch = async (states: BrainRequestState[], cap: number): Promise<BrainRequest[]> => {
       const rows: BrainRequest[] = [];
-      for (let page = 1; rows.length < cap; page++) {
-        const got = await brain.listRequests({ projectId, ...(own ? { requesterId: a.personId } : {}), states }, { page, pageSize: MAX_PAGE_SIZE }, { withContent: everyText });
-        rows.push(...got.rows);
-        if (page * got.pageSize >= got.total) break;
+      for (const projectId of projectIds) {
+        for (let page = 1, read = 0; read < cap; page++) {
+          const got = await brain.listRequests({ projectId, ...(own ? { requesterId: a.personId } : {}), states }, { page, pageSize: MAX_PAGE_SIZE }, { withContent: everyText });
+          rows.push(...got.rows);
+          read += got.rows.length;
+          if (page * got.pageSize >= got.total) break;
+        }
       }
-      return rows.slice(0, cap);
+      return rows.sort((x, y) => y.createdAt - x.createdAt).slice(0, cap);
+    };
+    const count = async (states: BrainRequestState[]): Promise<number> => {
+      let n = 0;
+      for (const projectId of projectIds) n += (await brain.listRequests({ projectId, ...(own ? { requesterId: a.personId } : {}), states }, { page: 1, pageSize: 1 })).total;
+      return n;
     };
     // A list shows names, kinds, states and counts. The sender's own reason, and the name an add request proposes, are their content, so an Admin who reads without being a member gets them only in a request's detail, which tells the sender. The label replaces the name before the search and the sort, so neither can be probed for it.
-    const shape = (v: RequestView): RequestView => (scope.role === 'reader' ? { ...v, requestReason: null, ...(v.action === 'add' ? { name: 'a new memory' } : {}) } : v);
+    const shape = (v: RequestView): RequestView => (hidden ? { ...v, requestReason: null, ...(v.action === 'add' ? { name: 'a new memory' } : {}) } : v);
     const rows = (await this.views(a, await fetch(STATES[q.state], LIST_CAP))).map(shape);
-    const pending = q.state === 'pending' ? rows.length : (await brain.listRequests({ projectId, ...(own ? { requesterId: a.personId } : {}), states: ['open'] }, { page: 1, pageSize: 1 })).total;
-    const decided = q.state === 'decided' ? rows.length : (await brain.listRequests({ projectId, ...(own ? { requesterId: a.personId } : {}), states: STATES.decided }, { page: 1, pageSize: 1 })).total;
+    const pending = q.state === 'pending' ? rows.length : await count(['open']);
+    const decided = q.state === 'decided' ? rows.length : await count(STATES.decided);
     const hit = q.q === '' ? rows : rows.filter((r) => [r.name ?? '', r.requester.name, r.decidedByName ?? ''].some((t) => t.toLowerCase().includes(q.q)));
     const key = (r: RequestView): string | number => {
       switch (q.sort) {
@@ -340,12 +382,12 @@ export class BrainRequests {
       const read = new Map((await this.views(a, shown.flatMap((v) => (texts.has(v.id) ? [texts.get(v.id)!] : [])))).map((v) => [v.id, shape(v)]));
       shown = shown.map((v) => read.get(v.id) ?? v);
     }
-    return { scope, total: sorted.length, page, pageSize: q.pageSize, rows: await this.numbered(a, shown, brain), counts: { pending, decided }, readOnly: scope.role === 'reader' };
+    return { total: sorted.length, page, pageSize: q.pageSize, rows: await this.numbered(a, shown, brain), counts: { pending, decided } };
   }
 
   /** One request with what a maintainer needs to decide it: the proposed text, the text it was made from and the current text, the warnings, and what the actor may do with it. */
   async detail(a: Actor, requestId: string, confirm: boolean): Promise<{
-    request: RequestView; project: { id: number; name: string }; proposed: BrainContent | null; base: BrainContent | null; current: { version: string; content: BrainContent } | null; warnings: RequestWarning[]; canDecide: boolean; readOnly: boolean; reasons: { approve: string | null }; deciders: Decider[];
+    request: RequestView; project: { id: number; name: string }; proposed: BrainContent | null; base: BrainContent | null; current: { version: string; content: BrainContent } | null; warnings: RequestWarning[]; canDecide: boolean; readOnly: boolean; reasons: { approve: string | null }; deciders: Decider[]; currentBy: { name: string; t: number } | null; log: RequestLogRow[];
   }> {
     const brain = this.fleet.brainFor(a.toucher);
     const found = MEMORY_ID.test(requestId) ? await brain.getRequest(requestId, { withContent: true }) : undefined;
@@ -357,6 +399,8 @@ export class BrainRequests {
     if (scope.role === 'member' && found.requesterId !== a.personId) throw noRequest();
     if (scope.role === 'reader') await this.tellSender(a, found.requesterId, found.requesterName);
     const [view] = await this.numbered(a, await this.views(a, [found]));
+    // A maintainer who opens an open request that is out of date is who noticed it: the memory's log says so, once (#1680).
+    if (view!.stale && scope.role === 'maintainer') await brain.outOfDate(found);
     const memoryId = found.memoryId;
     const current = memoryId === null ? undefined : (await brain.memoryView(memoryId)) ?? undefined;
     const live = current?.current && (current.state === 'active' || current.state === 'flagged') ? current : undefined;
@@ -370,7 +414,27 @@ export class BrainRequests {
       warnings: found.content ? warningsOf(found.content) : [], canDecide: why === null, readOnly: scope.role === 'reader',
       reasons: { approve: view!.stale ? 'out-of-date' : why === null || why === 'decided' ? null : why === 'agent-permission' ? 'not-a-maintainer' : why },
       deciders: await this.deciders(a, found, scope.role === 'reader'),
+      // Who made the version the memory is at, and when, which a request that is out of date names (#1680). Not for an Admin who only reads.
+      currentBy: live?.current && scope.role !== 'reader' ? { name: live.current.authorName, t: live.current.t } : null,
+      // An Admin who is not a member gets no more here than before the log was added.
+      log: scope.role === 'reader' ? [] : await this.requestLog(a, view!),
     };
+  }
+
+  /** The "Log of this request" (#1680, board sheet 4b): sent, noticed out of date, then how it ended, oldest first. Who and when come from the request, the version numbers from the memory log. */
+  private async requestLog(a: Actor, v: RequestView): Promise<RequestLogRow[]> {
+    await this.fleet.memoryLog.flush();
+    const entries = await this.fleet.brainFor(a.toucher).requestLog(v.id);
+    const noted = (outcome: LogRequest['outcome']) => entries.find((e) => e.request?.outcome === outcome);
+    const from = noted('sent')?.request?.fromVersion ?? v.baseVersionNumber;
+    const row = (t: number, outcome: LogRequest['outcome'], person: string | null, agentName: string | null, toVersion: number | null, reason: string | null = null): RequestLogRow => ({ t, outcome, action: v.action, person, agentName, fromVersion: v.action === 'add' ? null : from, toVersion, reason });
+    const rows = [row(v.createdAt, 'sent', v.requester.name, v.requestedByAgentName, null)];
+    for (const e of entries.filter((x) => x.act === 'out-of-date')) {
+      const who = e.personId === null ? null : ((await this.fleet.storage.people.getPerson(e.personId))?.name ?? null);
+      rows.push(row(e.t, 'stale', who, e.agentName, e.request?.toVersion ?? null));
+    }
+    if (v.state !== 'open') rows.push(row(v.decidedAt!, v.state, v.decidedByName, v.decidedByAgentName, noted(v.state)?.request?.toVersion ?? null, v.decisionReason));
+    return rows;
   }
 
   /**
@@ -540,7 +604,12 @@ export class BrainRequests {
     // A pin that waits on it holds the memory it made, or is released (#1515).
     await this.fleet.chat.pins.memoryService?.requestEnded(done);
     if (found.requesterId !== a.personId) {
-      await this.fleet.projectNotices.tell([found.requesterId], noticeWords.outcome(found, project, state, a.agent ? `${a.name}'s agent ${a.agent.name}` : a.name, memory, { version: versions, reason: done.decisionReason, agent: null }));
+      // What the notice links to and names: the memory the approval made or changed, and, out of date, the versions it moved between.
+      // They are named only for a memory that is still there and did move: one that was deleted has nothing to send again from.
+      const header = state === 'stale' && found.memoryId ? await brain.memoryHeader(found.memoryId) : undefined;
+      const [view] = header && ['active', 'flagged'].includes(header.state) ? await this.numbered(a, await this.views(a, [done]), brain) : [undefined];
+      const seen = view && view.currentVersionNumber !== view.baseVersionNumber ? view : undefined;
+      await this.fleet.projectNotices.tell([found.requesterId], noticeWords.outcome(found, project, state, a.agent ? `${a.name}'s agent ${a.agent.name}` : a.name, memory, { version: versions, reason: done.decisionReason, agent: null, memoryId: done.applied?.id ?? found.memoryId, from: seen?.baseVersionNumber, current: seen?.currentVersionNumber }));
     }
     // The person whose agent decided is told in their own session, as them.
     if (a.agent && state === 'approved') await this.fleet.projectNotices.tell([a.personId], { ...noticeWords.outcome(found, project, 'approved', a.name, memory, { version: versions, agent: a.agent.name }), head: `Your agent ${a.agent.name} approved a request.`, rest: `${project}: ${memory}${found.action === 'update' && versions ? `, now version ${versions}` : ''}. It is in the project's log.`, requestId: undefined });

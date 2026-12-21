@@ -114,7 +114,8 @@ export interface LegacyExtras {
   members?: { name: string; group: string | null; createdAt: number; revoked?: boolean }[];
   /** Memories and memory log rows as a database from before the record of what a session was shown stores them (#1406): a memory with only the columns the older schema requires, and a log row as the log wrote it. */
   brainLog?: {
-    memories: { id: string; kind: 'personal' | 'project'; ownerId: number | null; projectId: number | null }[];
+    /** `name` gives the memory a current version of that name, as every memory that is not a tombstone has. */
+    memories: { id: string; kind: 'personal' | 'project'; ownerId: number | null; projectId: number | null; name?: string }[];
     log: { t: number; act: string; memoryId: string | null; projectId: number | null; sessionId: string | null; loaded: string[] | null }[];
   };
   /** Requests for a project's memories as a database from before a request named a memory it was copied from, the other end of a link and when its outcome was seen stores them (#1404). */
@@ -1186,6 +1187,23 @@ export function upgradeCases(o: UpgradeOpeners): void {
       // It goes on as a record that was made new.
       expect(await s.brain.recordShown([{ sessionId: 's2', t: T0 + 10, items: [{ id: 'm-a', projectId: 7 }, { id: 'm-b', projectId: 8 }] }])).toBe(2);
       expect(await s.brain.projectsShown('s2')).toEqual([{ projectId: 7, memories: 1 }, { projectId: 8, memories: 1 }]);
+    } finally {
+      await s.close();
+    }
+  });
+  it("names each row of the memory log an older database holds by its memory's current name, leaves the rows of a memory with no text and of no memory without one, and writes new ones, when the database is upgraded (#1680)", async () => {
+    const log = (t: number, act: string, memoryId: string | null) => ({ t, act, memoryId, projectId: 7, sessionId: null, loaded: null });
+    const s = await o.openUpgraded([], [], [], [], [], [], [], {
+      brainLog: {
+        memories: [{ id: 'm-a', kind: 'project', ownerId: null, projectId: 7, name: 'Tabs rule' }, { id: 'm-gone', kind: 'project', ownerId: null, projectId: 7 }],
+        log: [log(T0, 'open', 'm-a'), log(T0 + 1, 'open', 'm-gone'), log(T0 + 2, 'request', null), log(T0 + 3, 'open', 'never-was')],
+      },
+    });
+    try {
+      const rows = (await s.brain.projectLog(7)).rows;
+      expect(rows.map((r) => [r.memoryId, r.memoryName])).toEqual([['never-was', undefined], [null, undefined], ['m-gone', undefined], ['m-a', 'Tabs rule']]);
+      await s.brain.appendLog([{ t: T0 + 4, act: 'change', memoryId: 'm-a', ownerId: null, projectId: 7, personId: null, agentId: null, agentName: null, sessionId: null, loaded: null, memoryName: 'Spaces rule', version: 2 }]);
+      expect((await s.brain.projectLog(7)).rows[0]).toMatchObject({ memoryName: 'Spaces rule', version: 2 });
     } finally {
       await s.close();
     }
