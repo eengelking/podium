@@ -201,26 +201,42 @@ const BOARD_LINES = 5;
 /** How long a line stays on the board: twice the time the server hands a callout over, so it is there for as long as the reading is. */
 const BOARD_KEEP_MS = 10 * 60_000;
 
+/** The id of a count line the server made (`noticeFold.ts`): its start names what it counts. */
+const SERVER_COUNT = /^(?:an|gn|pn|cr|cap)-more-/;
+
 /**
  * The Admin callouts that stay in view (#1051). OpenCode has no transcript a plugin may write to without the model reading it, so a toast, which passes, is
- * backed by a board in the session screen that stays. Content-free lines, each once, oldest first.
+ * backed by a board in the session screen that stays. Each line once, oldest first. Past its room only information lines leave it, counted in a last line; a warning, a critical line and a line with no
+ * severity are never dropped (#1686), so the board grows past its room for them. A count line from the server takes the place of the earlier one of its source, so counts do not pile up.
  */
 export class AdminBoard {
-  private readonly rows = new Map<string, { text: string; at: number }>();
+  private readonly rows = new Map<string, { text: string; at: number; info: boolean }>();
+  /** When each folded line was added, so the count lasts as long as they would have. */
+  private folded: number[] = [];
 
   constructor(
     private readonly keepMs = BOARD_KEEP_MS,
     private readonly max = BOARD_LINES,
   ) {}
 
-  add(id: string, text: string, now: number): void {
+  add(id: string, text: string, now: number, severity?: string): void {
     if (this.rows.has(id)) return;
-    this.rows.set(id, { text, at: now });
-    while (this.rows.size > this.max) this.rows.delete(this.rows.keys().next().value as string);
+    const source = SERVER_COUNT.exec(id)?.[0];
+    if (source) for (const old of this.rows.keys()) if (old.startsWith(source)) this.rows.delete(old);
+    this.rows.set(id, { text, at: now, info: severity === 'info' });
+    for (const [old, r] of this.rows) {
+      if (this.rows.size <= this.max) break;
+      if (!r.info) continue;
+      this.rows.delete(old);
+      this.folded.push(r.at);
+    }
   }
 
   lines(now: number): string[] {
     for (const [id, r] of this.rows) if (now - r.at >= this.keepMs) this.rows.delete(id);
-    return [...this.rows.values()].map((r) => r.text);
+    this.folded = this.folded.filter((at) => now - at < this.keepMs);
+    const lines = [...this.rows.values()].map((r) => r.text);
+    if (this.folded.length) lines.push(`${this.folded.length} more notices are in the console.`);
+    return lines;
   }
 }

@@ -224,7 +224,7 @@ An Admin can read your My group and your Direct Messages with agents, and you ar
   each visit (visits less than 30 minutes apart are one). It is not a message and never holds text. It stays until the conversation is
   deleted or its days run out.
 - **In your terminal**, `podium-reporter` shows a one-line callout from Podium: a toast that stays up for a minute, and on Claude Code a line in
-  the transcript as well. On OpenCode it is a toast, and a board above the prompt that shows up to 5 lines for as long as the reading lasts (10 minutes at most). It is shown even when messaging is off for that reporter, and your agent never
+  the transcript as well. On OpenCode it is a toast, and a board above the prompt that shows up to 5 lines (more when warning or critical lines need the room, because only information lines leave it) for as long as the reading lasts (10 minutes at most). It is shown even when messaging is off for that reporter, and your agent never
   reads it.
 
 An Admin who signs in with their own name is named by it. The admin secret has no name to go by, so a reading with it is named "Admin secret".

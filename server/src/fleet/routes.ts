@@ -1,5 +1,6 @@
 // Express router for Podium, mounted at /api/fleet (SPEC 7.1, 7.7).
 import { Router, type NextFunction, type Request, type RequestHandler, type Response } from 'express';
+import { capReply, foldInfo } from './noticeFold.js';
 import { jsonBody } from '../jsonBody.js';
 import type { Fleet } from './fleet.js';
 import { serverBuild, serverNightly } from './build.js';
@@ -152,23 +153,22 @@ function intParam(v: unknown): number | null | 'bad' {
 /** The route a request matched, as `/api/fleet/report`. */
 const routeName = (req: Request): string => `${req.baseUrl}${(req.route as { path?: string } | undefined)?.path ?? req.path}`;
 
-/** The callouts for this session's person when an Admin read or stopped their conversation (#1034): present only while there is one. Older reporters ignore the field. */
+/** The callouts for this session's person when an Admin read or stopped their conversation (#1034): present only while there is one. Older reporters ignore the field. Only information lines fold (#1686). */
 async function adminNoticesOf(fleet: Fleet, sessionId: string, id: Identity): Promise<{ adminNotices?: AdminNotice[] }> {
   const others = await fleet.chat.adminNoticesFor(sessionId);
-  // A replaced credential of the person's, or of a person in a project they maintain (#1434). It goes ahead of the others, which a reporter's board drops last, and the others keep what room is left of the reporter's eight.
+  // A replaced credential of the person's, or of a person in a project they maintain (#1434).
   const replaced = id.kind === 'person' ? await fleet.credentials.noticesFor(id.person.id) : [];
-  // A change to a group's channel the person is told of (#1488), behind the credentials and ahead of the others.
+  // A change to a group's channel the person is told of (#1488).
   // The notices of a change to who can read a project and the join, read and leave alert are told with them (#1433), a removal from a group that has a channel once.
   const grouped = id.kind === 'person' ? await fleet.accessNotices.noticesFor(id.person.id) : [];
   // What a requester is told of an outcome, and what the maintainers and the Admins are told of a request, a flag or an ask to maintain (#1404). It goes to the person and never to the model.
-  const projects = id.kind === 'person' ? (await fleet.projectNotices.callouts(id.person.id)).slice(0, 3) : [];
-  const first = [...replaced, ...[...grouped, ...projects].slice(0, Math.max(0, MAX_NOTICES - replaced.length))];
-  const adminNotices = [...first, ...others.slice(0, Math.max(0, MAX_NOTICES - first.length))];
+  const projects = id.kind === 'person' ? foldInfo(await fleet.projectNotices.callouts(id.person.id), PROJECT_LINES, 'pn', (n) => `${n} more project notices are in the console.`) : [];
+  const adminNotices = capReply([...replaced, ...grouped, ...projects, ...others]);
   return adminNotices.length ? { adminNotices } : {};
 }
 
-/** The callouts a reporter keeps from one reply (`MAX_ADMIN_NOTICES` of `plugin/core/transport.ts`). */
-const MAX_NOTICES = 8;
+/** The project lines a session is shown; past them the information lines that do not fit are counted. */
+const PROJECT_LINES = 3;
 
 export function createFleetRouter(fleet: Fleet, opts: FleetRouterOptions = {}): Router {
   const logger = opts.logger ?? (opts.log ? loggerFromLine(opts.log) : createLogger({ secrets: opts.token ? [opts.token] : [] }));

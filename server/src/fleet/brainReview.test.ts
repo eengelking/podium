@@ -146,8 +146,86 @@ describe('the Reviewer switch', () => {
     await w.storage.brainReview.setReviewer(w.dana.person.id, false, w.now());
     const out = await w.agents.dana.get('review/queue');
     expect(out).toMatchObject({ status: 403, body: { code: 'no-run' } });
-    expect(out.body.error).toContain('Reviewer switch is off');
+    expect(out.body.error).toContain('This run ended: the Reviewer was switched off. Turn it on in the console');
     expect((await w.storage.brainReview.runOfSession('s2', w.now()))).toBeUndefined();
+  });
+});
+
+describe('the refusal after a run ended (#1686)', () => {
+  const words = async (w: W): Promise<string> => {
+    const out = await w.agents.dana.get('review/queue');
+    expect(out).toMatchObject({ status: 403, body: { ok: false, code: 'no-run' } });
+    return out.body.error as string;
+  };
+
+  it('says the Reviewer was switched off, on every later call', async () => {
+    const w = await setup();
+    await w.running();
+    await w.settings('dana', false);
+    expect(await words(w)).toMatch(/^This run ended: the Reviewer was switched off\./);
+    expect(await words(w)).toMatch(/^This run ended: the Reviewer was switched off\./);
+  });
+
+  it('says so too when the switch went off behind the run', async () => {
+    const w = await setup();
+    await w.running();
+    await w.storage.brainReview.setReviewer(w.dana.person.id, false, w.now());
+    expect(await words(w)).toMatch(/^This run ended: the Reviewer was switched off\./);
+  });
+
+  it('says the person ended it', async () => {
+    const w = await setup();
+    const run = await w.running();
+    expect((await w.as.dana.delete(`${WEB}/review/runs/${run.id}`).set(H)).status).toBe(200);
+    expect(await words(w)).toBe('This run ended: the person who started it ended it.');
+  });
+
+  it('says it timed out', async () => {
+    const w = await setup();
+    await w.running();
+    w.tick(REVIEW_RUN_MS);
+    expect(await words(w)).toBe('This run ended: it timed out after 2 hours.');
+  });
+
+  it('says it made its 200 proposals', async () => {
+    const w = await setup();
+    const m = await w.shared('deploys');
+    const run = await w.running();
+    for (let i = 0; i < 200; i++) await w.storage.brainReview.propose({ runId: run.id, memoryId: m.id, memoryKind: 'project', memoryName: 'deploys', baseVersion: m.versionId!, change: 'delete', reason: `r${i}` }, w.now());
+    expect(await words(w)).toBe('This run ended: it made its 200 proposals.');
+  }, 60_000);
+
+  it('says the reviewer ended it', async () => {
+    const w = await setup();
+    await w.running();
+    await w.agents.dana.delete('review/run');
+    expect(await words(w)).toBe('This run ended: the reviewer said it was done.');
+  });
+
+  it('says brain access was switched off when the reporter was set to Read, not the Reviewer switch', async () => {
+    const w = await setup();
+    await w.running();
+    const key = await w.keyOf(w.dana.person.id);
+    w.tick(1);
+    await w.as.dana.put(`${WEB}/access/${encodeURIComponent(key)}`).set(H).send({ access: 'read' });
+    expect(await w.agents.dana.get('review/queue')).toMatchObject({ status: 403, body: { code: 'read-only' } });
+    await w.as.dana.put(`${WEB}/access/${encodeURIComponent(key)}`).set(H).send({ access: 'readwrite' });
+    expect(await words(w)).toBe('This run ended: the brain, or this reporter’s access to it, was switched off.');
+  });
+
+  it('says the person who started it left the project', async () => {
+    const w = await setup();
+    await w.running();
+    await w.storage.people.removeFromGroup(w.dana.person.id, w.crew.id);
+    await words(w);
+    expect(await words(w)).toBe('This run ended: the person who started it is no longer a member of its project.');
+  });
+
+  it('keeps its own words for a session that never had a run', async () => {
+    const w = await setup();
+    expect(await words(w)).toMatch(/^There is no review run for this session\./);
+    await w.running();
+    expect(await w.agents.danaElsewhere.get('review/queue')).toMatchObject({ body: { error: expect.stringMatching(/^There is no review run for this session\./) } });
   });
 });
 

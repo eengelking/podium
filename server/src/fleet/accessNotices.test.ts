@@ -130,3 +130,24 @@ describe('AccessNotices cache', () => {
     expect((await owed.owedTo(1)).notices.map((n) => n.id)).toEqual([9]);
   });
 });
+
+describe('what a reporter session is shown (#1686)', () => {
+  const owedTo = (rows: AccessNoticeOwed[]) => {
+    const storage = { accessNotices: { owedTo: async () => rows }, accessAlerts: { owedTo: async () => [] } } as unknown as ConstructorParameters<typeof AccessNotices>[0];
+    return new AccessNotices(storage, { owedTo: async () => [] } as unknown as GroupNotices, () => 100_000);
+  };
+  const row = (id: number, severity: AccessNoticeOwed['severity']) => notice({ id, t: id * 1000, severity, personName: `p${id}` });
+
+  it('never folds a warning or a critical line, and folds only the information lines into a count', async () => {
+    const rows = [row(1, 'critical'), row(2, 'warning'), row(3, 'info'), row(4, 'info'), row(5, 'warning'), row(6, 'critical'), row(7, 'info')];
+    const lines = await owedTo(rows).noticesFor(3);
+    expect(lines.map((l) => l.id).slice(0, -1)).toEqual(['an-1', 'an-2', 'an-5', 'an-6']);
+    expect(lines.at(-1)!.text).toBe('3 more notices are in the console.');
+    expect(lines.slice(0, -1).map((l) => l.severity)).toEqual(['critical', 'warning', 'warning', 'critical']);
+  });
+
+  it('shows the newest information lines in the room the others leave, and a single one left over itself', async () => {
+    expect((await owedTo([row(1, 'info'), row(2, 'info'), row(3, 'warning'), row(4, 'info')]).noticesFor(3)).map((l) => l.text.split(' ')[0])).toHaveLength(3);
+    expect((await owedTo([row(1, 'warning'), row(2, 'warning'), row(3, 'warning'), row(4, 'info')]).noticesFor(3)).map((l) => l.id)).toEqual(['an-1', 'an-2', 'an-3', 'an-4']);
+  });
+});

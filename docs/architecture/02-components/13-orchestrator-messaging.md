@@ -220,7 +220,7 @@ those people, so their page shows the red banner at once. A reading is live for 
 `POST …/reading` every 15 seconds while the thread is open (`KEEP_ALIVE_MS` in `Chat.tsx`). An Admin's pause, resume, disconnect, reconnect and remove all go through
 `stopped`, which writes the same table with a `kind` and tells the sessions; `forget` (Delete conversation) and `maintain` (retention) are the only
 things that delete records, and Remove all messages never calls them. `chat.browse` answers `?owner=` with names and counts only, so it notes no
-read. The sentence a reporter shows is built by `AdminNotices` (`chatAdminNotices.ts`): held in memory for 5 minutes, at most 8 for a session, and
+read. The sentence a reporter shows is built by `AdminNotices` (`chatAdminNotices.ts`): held in memory for 5 minutes, at most 64 for a session, and
 handed over in the reply to the session's report as `adminNotices` (an Admin's stop on a person's links or a public channel they opened is not held there: `stopOwed` records it on the `act:<id>` thread with its words, and `noticesFor` shows it from the record until the person has seen it, #1328) (`routes.ts`). `plugin/core/adminNotice.ts` remembers which ids it has shown;
 `handleAdminNotices` in the Claude Code hooks shows a 60-second toast and a transcript line, and the OpenCode reporter a toast, with no
 transcript line. Neither reaches the model or depends on the `peers` option. In the console `components/ChatAdmin.tsx` draws the picker, the
@@ -239,8 +239,8 @@ router (`admin/adminRouter.ts`) calls it only on the read and ping routes. The r
 sessions are told for the Admin log. The ping calls `extend`, which only moves the latest row that is still live. The ping path is matched in the router's
 unlock gate so it does not count as activity. `fleet/requestReads.ts` holds the words of every sentence, the record view the console reads
 (served by `sessionReadRoutes.ts`, not gated by the messaging flag) and the callouts. `AdminReads.noticesFor` merges the person's owed rows with the recent
-ones and puts these callouts after the other notices, in the room they leave of 5 (OpenCode's board, `BOARD_LINES`) and never fewer than two lines where there
-are two reads (`requestNotices`: a count alone would name no Admin), never past the 8th place (a reporter keeps the first 8, `MAX_ADMIN_NOTICES`). No table or
+ones and puts these callouts after the other notices, one line for each read (`requestNotices`). `fleet/noticeFold.ts` decides what folds: `foldInfo` counts
+only `info` lines of one kind of notice, and `capReply` (called by `routes.ts`) orders a reply longer than 8 for an older reporter (#1686). No table or
 column changed.
 
 In the console, `admin/ReporterRequests.tsx` is the Admin's list, confirmation and open words; the words are only in its state, so leaving or a lock drops

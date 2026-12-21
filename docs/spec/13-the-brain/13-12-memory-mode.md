@@ -68,6 +68,9 @@ for again on a prompt after 30 seconds. A server that is rebuilding its index an
 - Saves and requests wait in an **outbox** and are sent as compare-and-swap writes, so an older write never buries a newer one. A
   write whose version is no longer current is kept as a conflict for the person, never dropped. Votes, flags and checked marks are
   not queued, and an approval never is.
+- Each conflict is told to the person once, in one line only they see and the model never gets (#1686): "Podium: your offline save of "<name>" was not
+  applied: <why>. It is kept on this machine and is not sent again." (a new memory and a request are named as such). Claude Code shows a toast and a transcript
+  line, OpenCode a toast and a board line. A line that cannot be shown (no terminal attached) is kept and shown at a later contact, in this session or a later one.
 
 - What the copy serves a session is noted (the session, the way, the project and the ids, never a text) and sent to the server when the
   reporter is back in contact (`POST /shown`, [13.11](13-11-interfaces.md)), where it joins the record of what the session was shown

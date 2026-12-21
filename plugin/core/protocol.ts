@@ -947,6 +947,10 @@ export interface AdminNotice {
   text: string;
   /** Where a time is in `text` (#1434): `text.slice(span[0], span[1])` is the time as the server told it, in UTC, and `at` is the instant. A reporter that knows it tells the time in its machine's local time; one that does not shows `text` as it is. */
   span?: [number, number];
+  /** How the console grades the notice (#1686). Only `info` may fold into a count, here or on OpenCode's board. Absent (an Admin's stop, a read that ended, an older server): it never folds. */
+  severity?: 'info' | 'warning' | 'critical';
+  /** The count line of a long reply for a reporter that keeps only 8 of it (#1686). The transport skips it. */
+  legacy?: true;
 }
 
 /**

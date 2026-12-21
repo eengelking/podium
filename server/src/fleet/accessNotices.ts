@@ -4,13 +4,13 @@
 import type { AdminNotice } from './chatAdminNotices.js';
 import { adminWho, projectList, utcStamp } from './credentialReplacements.js';
 import { GroupNotices, byAdminOf, cut, type OwedGroupNotice } from './groupNotices.js';
-import { codeOf } from './requestReads.js';
+import { foldInfo } from './noticeFold.js';
 import { ACCESS_ALERT_SHOWN_MS, type AccessAlertOwed, type AccessAlertRow, type AccessVia } from '../storage/accessAlertRows.js';
 import type { ProjectRecordRow } from '../storage/projectRows.js';
 import type { AccessNoticeOwed, AccessNoticeSeverity } from '../storage/accessNoticeRows.js';
 import type { Storage } from '../storage/types.js';
 
-/** The lines a session is shown at most; the rest is counted. */
+/** The lines a session is shown; past them the information lines that do not fit are counted, and no other line is left out (#1686). */
 const LINES = 3;
 /** The most people the cache holds; a new one past it drops the oldest. */
 const MAX_TRACKED = 1000;
@@ -286,21 +286,14 @@ export class AccessNotices {
       const line = merged.has(g.changeId) ? null : GroupNotices.callout(g);
       if (line) lines.push(line);
     }
-    for (const n of got.notices) lines.push(stamped(`an-${n.ids.join('-')}`, n.at, n.text));
-    for (const a of got.alerts) lines.push({ id: `aal-${a.id}`, at: a.at, text: a.text });
+    for (const n of got.notices) lines.push({ ...stamped(`an-${n.ids.join('-')}`, n.at, n.text), severity: n.severity });
+    for (const a of got.alerts) lines.push({ id: `aal-${a.id}`, at: a.at, text: a.text, severity: a.severity });
     return lines;
   }
 
-  /** The callouts as a session shows them: at most three lines, newest kept, oldest first like every list of callouts, and the last says how many more wait in the console. */
+  /** The callouts as a session shows them, oldest first like every list of callouts: the warnings and critical lines all, information lines folded past three, the last line saying how many. */
   async noticesFor(personId: number): Promise<AdminNotice[]> {
-    const lines = await this.callouts(personId);
-    lines.sort((a, b) => b.at - a.at || b.id.localeCompare(a.id));
-    if (lines.length <= LINES) return lines.reverse();
-    const shown = lines.slice(0, LINES - 1);
-    const rest = lines.slice(LINES - 1);
-    shown.reverse();
-    shown.push({ id: `an-more-${rest.length}-${codeOf(rest.map((l) => l.id).join('|'))}`, at: rest[0]!.at, text: `${rest.length} more notices are in the console.` });
-    return shown;
+    return foldInfo(await this.callouts(personId), LINES, 'an', (n) => `${n} more notices are in the console.`);
   }
 }
 

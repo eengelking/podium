@@ -9,12 +9,16 @@ export interface AdminNotice {
   text: string;
   /** Where a time is in `text`, for a reporter that tells it in its own local time (#1434): `text.slice(span[0], span[1])` is the time as the server told it, in UTC. A reporter that does not know it shows `text` as it is. */
   span?: [number, number];
+  /** How the console grades the notice. Only `info` may fold into a count, here or on a reporter's board (#1686). Absent (an Admin's stop, a read that ended): it never folds. */
+  severity?: 'info' | 'warning' | 'critical';
+  /** The count line of a long reply for a reporter that keeps only 8 of it (#1686): a reporter that keeps more does not show it. */
+  legacy?: true;
 }
 
 /** A notice is handed over in every reply for this long, so one lost reply does not lose it. */
 export const NOTICE_TTL_MS = 5 * 60_000;
 /** A session keeps at most this many notices at once; the oldest go first. */
-const MAX_PER_SESSION = 8;
+const MAX_PER_SESSION = 64;
 const TEXT_MAX = 300;
 
 export class AdminNotices {

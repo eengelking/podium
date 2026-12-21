@@ -77,10 +77,13 @@ describe('the callouts of a person\'s reporter sessions', () => {
     await w.storage.people.unarchiveGroup(w.crew.id, NOW + 6, w.ADMIN);
     w.gn.changed();
     const ann = (await w.gn.noticesFor(w.ann.id)).map((n) => n.text);
-    // At most three lines, the last says how many more wait in the console.
-    expect(ann).toHaveLength(3);
-    expect(ann[2]).toMatch(/^\d+ more group notices are in the console\.$/);
-    expect(ann[1]).toBe('Dana (an Admin) unarchived the group crew.');
+    // Past three lines only the information lines fold (#1686): the revoke, the archive and the unarchive are warnings and all stay, and the last line counts the rest.
+    expect(ann).toEqual([
+      expect.stringContaining('revoked Cy’s access'),
+      'Dana (an Admin) archived the group crew.',
+      'Dana (an Admin) unarchived the group crew.',
+      '3 more group notices are in the console.',
+    ]);
     const cy = (await w.gn.owedTo(w.cy.id)).flatMap((n) => GroupNotices.callout(n)?.text ?? []);
     expect(cy.join('\n')).toContain('Dana (an Admin) revoked your Podium access, which removed you from the group crew.');
   });

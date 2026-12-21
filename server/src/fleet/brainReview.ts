@@ -11,7 +11,7 @@
 // Every refusal is a `Refused` or a `BrainError`. A proposal's text is only ever text: the routes return it as data and nothing here renders or follows it.
 import { BrainError, DECISION_REASON_MAX, type BrainActor, type BrainContentIn, type BrainReader, type MemoryRow, type ReadableList } from '../storage/brainRows.js';
 import {
-  REVIEW_CHANGES, REVIEW_MEMORIES_MAX, REVIEW_NOTE_MAX, REVIEW_PROPOSALS_MAX, REVIEW_REASON_MAX, REVIEW_RUN_MS, ReviewError,
+  REVIEW_CHANGES, REVIEW_MEMORIES_MAX, REVIEW_NOTE_MAX, REVIEW_PROPOSALS_MAX, REVIEW_REASON_MAX, REVIEW_RUN_MS, ReviewError, type ReviewEnd,
   type ProposalQuery, type ReviewAgent, type ReviewChange, type ReviewProposal, type ReviewRun, type ReviewState,
 } from '../storage/brainReviewRows.js';
 import { IndexingError } from '../brain/brainSearch.js';
@@ -37,8 +37,22 @@ const QUEUE_PAGE_MAX = 50;
 type QueueReason = 'new' | 'downvoted' | 'flagged' | 'duplicate' | 'superseded' | 'not-checked';
 
 const NO_RUN_WORDS = 'There is no review run for this session. A project member starts one in the console (the Reviewer switch must be on in Settings, and the run is bound to the one session they choose).';
-const REVIEWER_OFF_WORDS = 'The Reviewer switch is off, so this run has ended. Turn it on in the console to start another.';
-const LEFT_WORDS = 'The person who started this run is no longer a member of its project, so the run has ended.';
+const REVIEWER_OFF_WORDS = 'This run ended: the Reviewer was switched off. Turn it on in the console to start another.';
+const LEFT_WORDS = 'This run ended: the person who started it is no longer a member of its project.';
+/** What the refusal says of a run that is over, by how it ended (#1686). The code stays `no-run`. */
+const ENDED_WORDS: Record<ReviewEnd, string> = {
+  reviewer: 'This run ended: the reviewer said it was done.',
+  starter: 'This run ended: the person who started it ended it.',
+  proposals: `This run ended: it made its ${REVIEW_PROPOSALS_MAX} proposals.`,
+  time: `This run ended: it timed out after ${REVIEW_RUN_MS / 3_600_000} hours.`,
+  session: 'This run ended: the session it was bound to ended.',
+  off: 'This run ended: the Reviewer was switched off.',
+  left: LEFT_WORDS,
+};
+/** An `off` the brain's gate caused (the brain or this reporter's access to it went off), which the store does not tell apart from the Reviewer switch. */
+const GATE_OFF_WORDS = 'This run ended: the brain, or this reporter’s access to it, was switched off.';
+/** How many runs the gate ended are remembered for their words; past it the oldest is forgotten and reads as the Reviewer switch. */
+const GATE_OFF_MAX = 1000;
 const STALE_WORDS = 'This proposal is out of date: the memory changed after it was made. It can only be rejected, and the reviewer can propose again from the new version.';
 const DECIDED_WORDS = 'This proposal was decided already.';
 const BRAIN_OFF_WORDS = 'The brain is off: the Podium Admin has not turned it on.';
@@ -458,7 +472,7 @@ export class BrainReviewService {
   async runFor(a: Actor): Promise<ReviewRun> {
     const sessionId = a.toucher.sessionId!;
     const run = await this.store.runOfSession(sessionId, this.now());
-    if (!run || run.starterId !== a.personId) throw noRun();
+    if (!run || run.starterId !== a.personId) throw await this.noRunOf(a.personId, sessionId);
     if (!(await this.store.reviewerOn(a.personId))) {
       await this.store.endRun(run.id, 'off', this.now());
       this.changed();
@@ -473,9 +487,25 @@ export class BrainReviewService {
     return run;
   }
 
+  /** Ids of the runs the brain's gate ended. */
+  private readonly gateOff = new Set<string>();
+
+  /** The refusal for a session with no open run: how its last run ended, or, for a session that never had one, how to start one. Only the person's own runs are read. */
+  private async noRunOf(personId: number, sessionId: string): Promise<Refused> {
+    const last = (await this.store.runsOf(personId, this.now(), 200)).find((r) => r.sessionId === sessionId && r.endedHow !== null);
+    if (!last) return noRun();
+    return noRun(this.gateOff.has(last.id) ? GATE_OFF_WORDS : ENDED_WORDS[last.endedHow!]);
+  }
+
   /** The session's run ends because its brain or reporter went off (the gate refused), or the session ended. */
   async endSessionRun(sessionId: string, how: 'off' | 'session'): Promise<void> {
-    if (await this.store.endRunOfSession(sessionId, how, this.now())) this.changed();
+    const ended = await this.store.endRunOfSession(sessionId, how, this.now());
+    if (!ended) return;
+    if (how === 'off') {
+      this.gateOff.add(ended.id);
+      if (this.gateOff.size > GATE_OFF_MAX) this.gateOff.delete(this.gateOff.values().next().value as string);
+    }
+    this.changed();
   }
 
   /**
@@ -604,7 +634,7 @@ export class BrainReviewService {
         run: { open: after?.endedAt === null, endedHow: after?.endedHow ?? null, left: { proposals: Math.max(0, REVIEW_PROPOSALS_MAX - (after?.proposals ?? 0)) } },
       };
     } catch (err) {
-      if (err instanceof ReviewError && err.code === 'no-run') throw noRun('This run is over (200 proposals, two hours, or it was ended).');
+      if (err instanceof ReviewError && err.code === 'no-run') throw await this.noRunOf(a.personId, run.sessionId);
       throw err;
     }
   }

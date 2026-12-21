@@ -7,7 +7,7 @@ import { localStamp } from './tls/problems.ts';
 
 const TEXT_MAX = 300;
 /** How many ids are remembered to show each notice once; the server hands one over for a few minutes, so a short memory is enough. */
-const SEEN_KEPT = 100;
+const SEEN_KEPT = 500;
 
 /** Remembers which notices were shown, so a notice the server keeps handing over is shown once. */
 export class AdminNoticeSeen {

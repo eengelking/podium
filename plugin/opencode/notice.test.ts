@@ -322,9 +322,25 @@ describe('the Admin board: the lines that stay where the host has no transcript 
     expect(b.lines(601_500)).toEqual(['Podium: B (an Admin) removed all messages in your Podium group.']);
     expect(b.lines(700_000)).toEqual([]);
   });
-  it('keeps at most a few lines, the newest', () => {
+  it('folds only information lines, the oldest first, into a count', () => {
     const b = new AdminBoard(600_000, 3);
-    for (let i = 0; i < 5; i++) b.add(`id${i}`, `line ${i}`, i);
-    expect(b.lines(10)).toEqual(['line 2', 'line 3', 'line 4']);
+    for (let i = 0; i < 5; i++) b.add(`id${i}`, `line ${i}`, i, 'info');
+    expect(b.lines(10)).toEqual(['line 2', 'line 3', 'line 4', '2 more notices are in the console.']);
+  });
+
+  it('never drops a warning, a critical line or a line with no severity, whatever the room (#1686)', () => {
+    const b = new AdminBoard(600_000, 3);
+    const severities = ['critical', 'warning', undefined, 'info', 'warning', undefined, 'info'] as const;
+    severities.forEach((s, i) => b.add(`id${i}`, `line ${i}`, i, s));
+    expect(b.lines(10)).toEqual(['line 0', 'line 1', 'line 2', 'line 4', 'line 5', '2 more notices are in the console.']);
+    expect(b.lines(700_000)).toEqual([]);
+  });
+
+  it('keeps one count line for each source the server counts, the newest (#1686)', () => {
+    const b = new AdminBoard(600_000, 3);
+    b.add('gn-more-2-a', '2 more group notices are in the console.', 1);
+    b.add('an-more-2-a', '2 more notices are in the console.', 2);
+    b.add('gn-more-3-b', '3 more group notices are in the console.', 3);
+    expect(b.lines(10)).toEqual(['2 more notices are in the console.', '3 more group notices are in the console.']);
   });
 });

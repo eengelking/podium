@@ -65,6 +65,11 @@ describe('the transport carries the callouts of a reply', () => {
     expect((await reply({})).adminNotices).toEqual([]);
     expect((await reply({ adminNotices: 'x' })).adminNotices).toEqual([]);
   });
+  test('keeps every line of a long reply, up to 64, and skips the count meant for a reporter that keeps 8 (#1686)', async () => {
+    const lines = Array.from({ length: 70 }, (_, i) => ({ ...n(`x${i}`), severity: i % 2 ? 'warning' : 'critical' }));
+    const t = await reply({ adminNotices: [...lines.slice(0, 7), { ...n('old'), legacy: true }, ...lines.slice(7)] });
+    expect(t.adminNotices.map((x) => x.id)).toEqual(lines.slice(0, 64).map((x) => x.id));
+  });
 });
 
 describe('a time in a notice is told in the machine\'s own time when the server says where it is (#1434)', () => {

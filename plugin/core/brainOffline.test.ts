@@ -62,7 +62,7 @@ function world(answer: (method: string, path: string, body: unknown) => PeerCall
     return answer(method, path, body);
   };
   const real = createBrainOffline({
-    fs, dir: '/home/me/.podium', key: 'maya', sessionId: over.sessionId ?? 's1', now: () => w.t, call: raw, onConflict: (c) => void w.conflicts.push(c),
+    fs, dir: '/home/me/.podium', key: 'maya', sessionId: over.sessionId ?? 's1', now: () => w.t, call: raw, tell: (line) => w.conflicts.push(line) > 0,
     ...(over.ownSend ? {} : { sendShown: async (r: unknown[]) => (w.sendShown ? w.sendShown(r) : false) }),
   });
   // A call settles what it started in the background before the test goes on, so a run does not depend on timing.
@@ -640,6 +640,111 @@ describe('purge', () => {
     await w.off.call('PUT', `${BRAIN}/memories/m1`, { version: 'v1', body: 'e' });
     await w.off.purge();
     expect(w.fs.names()).toEqual(['outbox-maya.json']);
+  });
+});
+
+describe('telling the person of a conflict (#1686)', () => {
+  const refused = (m: string, p: string): PeerCallOutcome => (m === 'PUT' ? json(409, { ok: false, code: 'version-mismatch', error: 'The memory changed after you read it.' }) : okAnswer(m, p));
+
+  /** A reporter's sessions over one machine's files, with the line it was able to show or not. */
+  function sessions(fs = new MemFs()) {
+    const w = { fs, down: false, seen: true, lines: [] as { line: string; id: string }[], s: null as unknown as OfflineSessions };
+    const raw = async (method: string, path: string): Promise<PeerCallOutcome> => (w.down ? 'unreachable' : refused(method, path));
+    w.s = new OfflineSessions({
+      fs, dir: '/home/me/.podium', now: () => T0, mode: () => 'memory', user: () => 'Maya', server: () => 'https://podium.local',
+      tell: async (line, id) => {
+        if (!w.seen) return false;
+        w.lines.push({ line, id });
+        return true;
+      },
+    });
+    const call = async (sid: string, method: 'GET' | 'PUT' | 'POST', path: string, body?: unknown) => {
+      const o = w.s.for(sid, raw)!;
+      await o.call(method, `/api/fleet/sessions/${sid}/brain${path}`, body);
+      await o.idle();
+    };
+    const offlineSaves = async (...ids: string[]) => {
+      w.down = true;
+      for (const id of ids) await call('s1', 'PUT', `/memories/${id}`, { version: 'v1', name: `note ${id}`, body: 'edited' });
+      w.down = false;
+    };
+    return { w, call, offlineSaves };
+  }
+
+  test('one line for each conflict, naming the memory and why, once', async () => {
+    const { w, call, offlineSaves } = sessions();
+    await offlineSaves('m1', 'm2');
+    await call('s1', 'GET', '/tags');
+    await call('s1', 'GET', '/tags');
+    await call('s2', 'GET', '/tags');
+    expect(w.lines.map((l) => l.line)).toEqual([
+      'Podium: your offline save of "note m1" was not applied: The memory changed after you read it. It is kept on this machine and is not sent again.',
+      'Podium: your offline save of "note m2" was not applied: The memory changed after you read it. It is kept on this machine and is not sent again.',
+    ]);
+    expect(new Set(w.lines.map((l) => l.id)).size).toBe(2);
+  });
+
+  test('keeps an untold conflict until the line can be shown, and then shows it once, in a later session too', async () => {
+    const { w, call, offlineSaves } = sessions();
+    w.seen = false;
+    await offlineSaves('m1');
+    await call('s1', 'GET', '/tags');
+    expect(w.lines).toEqual([]);
+    const later = sessions(w.fs);
+    await later.call('s9', 'GET', '/tags');
+    await later.call('s9', 'GET', '/tags');
+    expect(later.w.lines).toHaveLength(1);
+  });
+
+  test('shows it once when two sessions of the reporter are told at the same time, and when asked again', async () => {
+    const { w, call, offlineSaves } = sessions();
+    w.seen = false;
+    await offlineSaves('m1');
+    await call('s1', 'GET', '/tags');
+    await call('s2', 'GET', '/tags');
+    w.seen = true;
+    await Promise.all([w.s.tellPending(), w.s.tellPending()]);
+    await w.s.tellPending();
+    expect(w.lines).toHaveLength(1);
+  });
+
+  test('a harness that learns later that the line was shown marks it, so it is not shown again', async () => {
+    const { w, call, offlineSaves } = sessions();
+    w.seen = false;
+    await offlineSaves('m1');
+    await call('s1', 'GET', '/tags');
+    const [c] = await w.s.for('s1', async () => 'unreachable')!.conflicts();
+    await w.s.told('not-a-conflict');
+    await w.s.told(c!.id);
+    w.seen = true;
+    await w.s.tellPending();
+    expect(w.lines).toEqual([]);
+  });
+
+  test('a line that throws is tried again, and a new memory and a request are named as what they are', async () => {
+    let fail = true;
+    const lines: string[] = [];
+    let down = true;
+    const s = new OfflineSessions({
+      fs: new MemFs(), dir: '/home/me/.podium', now: () => T0, mode: () => 'memory', user: () => 'Maya', server: () => 'https://podium.local',
+      tell: async (line) => {
+        if (fail) throw new Error('no terminal');
+        lines.push(line);
+        return true;
+      },
+    });
+    const o = s.for('s1', async (method, path) => (down ? 'unreachable' : method === 'POST' ? json(403, { ok: false, code: 'read-only', error: 'This reporter is set to Read' }) : okAnswer(method, path)))!;
+    await o.call('POST', `${BRAIN}/memories`, { type: 'user', name: 'two\nlines', description: 'd', body: 'b' });
+    await o.call('POST', `${BRAIN}/requests`, { action: 'update', memoryId: 'p1' });
+    down = false;
+    await o.call('GET', `${BRAIN}/tags`);
+    await o.idle();
+    fail = false;
+    await s.tellPending();
+    expect(lines).toEqual([
+      'Podium: your new memory "two lines" made offline was not applied: This reporter is set to Read. It is kept on this machine and is not sent again.',
+      'Podium: your request made offline was not applied: This reporter is set to Read. It is kept on this machine and is not sent again.',
+    ]);
   });
 });
 

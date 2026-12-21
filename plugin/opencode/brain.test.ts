@@ -114,7 +114,13 @@ interface Rig {
   files: Map<string, string>;
 }
 
-function rig(env: Record<string, string>, offline = false): Rig {
+interface Shown {
+  lines: { line: string; id?: string }[];
+  /** Whether a TUI part is attached; absent: the reporter has no way to know. */
+  attached?: boolean;
+}
+
+function rig(env: Record<string, string>, offline = false, shown?: Shown): Rig {
   const files = new Map<string, string>();
   const x = { files, down: false, failure: 'connect ECONNREFUSED', helper: false, calls: [] as Rig['calls'], reports: [] as Report[], answer: { status: 200, text: '{}' }, status: { status: 200, text: '{"ok":true,"mode":"sync","projectMemoryCount":3}' } } as Omit<Rig, 'r'>;
   const fetch: FetchLike = async (url, init) => {
@@ -130,7 +136,7 @@ function rig(env: Record<string, string>, offline = false): Rig {
     return { status: a.status, ok: a.status < 300, text: a.text };
   };
   const memFs: OfflineFs = { read: async (p) => files.get(p) ?? null, write: async (p, t) => void files.set(p, t), remove: async (p) => void files.delete(p) };
-  const r = new Reporter({ fetch, now: () => 10_000, runIn: () => async () => ({ exitCode: 1, stdout: '' }), log: () => undefined, ...(offline ? { offline: { fs: memFs, dir: '/home/me/.podium' } } : {}) }, { ...optionsOf({}, null, { PODIUM_USER: 'Ed', ...env }), serverUrl: 'http://podium.test', idleMs: 600_000 });
+  const r = new Reporter({ fetch, now: () => 10_000, runIn: () => async () => ({ exitCode: 1, stdout: '' }), log: () => undefined, ...(offline ? { offline: { fs: memFs, dir: '/home/me/.podium' } } : {}), ...(shown ? { notify: (line: string, o?: { id?: string }) => void shown.lines.push({ line, id: o?.id }) } : {}), ...(shown && 'attached' in shown ? { attached: () => !!shown.attached } : {}) }, { ...optionsOf({}, null, { PODIUM_USER: 'Ed', ...env }), serverUrl: 'http://podium.test', idleMs: 600_000 });
   r.handle(ev('session.created', { sessionID: ROOT, version: '2.2.5' }, 10_000));
   r.handle(ev('session.created', { sessionID: KID, parentID: ROOT }, 10_000));
   return Object.assign(x, { r }) as Rig;
@@ -203,6 +209,9 @@ describe('a brain tool call', () => {
     x.answer = { status: 403, text: '{"ok":false,"code":"no-run","error":"There is no review run for this session."}' };
     expect(await x.r.brainTool('podium_brain_review_queue', ROOT, {})).toBe('Not listed. There is no review run for this session. Do not retry this call.');
     expect(x.calls).toHaveLength(3);
+    // A run that is over says how, in Podium's words, to the model (#1686).
+    x.answer = { status: 403, text: '{"ok":false,"code":"no-run","error":"This run ended: it timed out after 2 hours."}' };
+    expect(await x.r.brainTool('podium_brain_review_queue', ROOT, {})).toBe('Not listed. This run ended: it timed out after 2 hours. Do not retry this call.');
   });
 
   it('keeps the reviewer\'s calls out of the feed and the recording, inside execute too (#1407)', () => {
@@ -331,5 +340,49 @@ describe('the offline copy (#1432, SPEC 13.12)', () => {
     await open(none);
     none.down = true;
     expect(await none.r.brainTool('podium_brain_get', ROOT, { id: 'm1' })).toContain('cannot be reached');
+  });
+});
+
+describe('a save made offline that ended as a conflict (#1686)', () => {
+  const LINE = 'Podium: your offline save of "deploys" was not applied: The memory changed after you read it. It is kept on this machine and is not sent again.';
+  const settle = () => new Promise((r) => setTimeout(r, 20));
+  const conflicted = async (shown: Shown) => {
+    const x = rig({ PODIUM_BRAIN: 'memory' }, true, shown);
+    await x.r.tick();
+    x.down = true;
+    expect(await x.r.brainTool('podium_brain_save', ROOT, { id: 'm1', version: 'v1', name: 'deploys', body: 'later' })).toContain('Queued');
+    x.down = false;
+    x.answer = { status: 409, text: '{"ok":false,"code":"version-mismatch","error":"The memory changed after you read it."}' };
+    await x.r.brainTool('podium_brain_tags', ROOT, {});
+    await settle();
+    return x;
+  };
+  const lines = (s: Shown) => s.lines.filter((l) => l.line.includes('was not applied'));
+
+  it('tells the person once, in words only they see, and never in a tool\'s answer', async () => {
+    const shown: Shown = { lines: [] };
+    const x = await conflicted(shown);
+    const answer = await x.r.brainTool('podium_brain_tags', ROOT, {});
+    await settle();
+    await x.r.tick();
+    await settle();
+    expect(lines(shown).map((l) => l.line)).toEqual([LINE]);
+    expect(answer).not.toContain('was not applied');
+  });
+
+  it('waits while no screen is attached, shows it when one is, and not again once the screen says it showed it', async () => {
+    const shown: Shown = { lines: [], attached: false };
+    const x = await conflicted(shown);
+    expect(lines(shown)).toEqual([]);
+    shown.attached = true;
+    await x.r.brainTool('podium_brain_tags', ROOT, {});
+    await settle();
+    expect(lines(shown)).toHaveLength(1);
+    x.r.adminShown(lines(shown)[0]!.id!);
+    await settle();
+    await x.r.brainTool('podium_brain_tags', ROOT, {});
+    await settle();
+    expect(lines(shown)).toHaveLength(1);
+    expect([...x.files.values()].join()).toContain('"told":true');
   });
 });

@@ -857,6 +857,23 @@ describe('the callout an Admin\'s reading shows the person (#1034)', () => {
     expect(x.toasts).toHaveLength(1);
   });
 
+  it('passes each line\'s severity to the TUI part, and while none is attached holds every warning and critical line, giving up only information lines past 200 (#1686)', async () => {
+    const tui = { on: false };
+    const x = rig({}, { attached: () => tui.on });
+    for (const [from, severity] of [[0, 'info'], [100, 'warning'], [200, 'warning'], [300, 'warning']] as const) {
+      x.server.adminNotices = Array.from({ length: 60 }, (_, i): AdminNotice => ({ id: `n${from + i}`, at: from + i, text: `line ${from + i}`, severity }));
+      await reported(x);
+      await x.r.tick();
+    }
+    await flushed();
+    x.server.adminNotices = [];
+    tui.on = true;
+    await reported(x);
+    await x.r.tick();
+    const count = (s: string) => x.toastOpts.filter((o) => o?.severity === s).length;
+    expect([count('warning'), count('info')]).toEqual([180, 20]);
+  });
+
   it('is offered again when the TUI part that was told is gone before it shows it: attached holds for 90 s after the last attach, and the toast went nowhere (#1051)', async () => {
     const x = rig({}, { attached: () => true });
     x.server.adminNotices = [CALL];

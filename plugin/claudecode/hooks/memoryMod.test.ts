@@ -24,6 +24,8 @@ interface Call {
 function world(on: On) {
   const calls: Call[] = []
   const toasts: string[] = []
+  const logs: string[] = []
+  const surfaces = ['terminal']
   const statuses: (string | undefined)[] = []
   const files = new Map<string, string>()
   const server = { routes: {} as Record<string, { status: number; body: unknown }>, hang: false, down: false }
@@ -37,7 +39,7 @@ function world(on: On) {
     'session.repo': null,
     'session.version': { version: '2.1.303' },
     'session.usage': { startedAt: NOW, context: { tokens: 1000, window: 1_000_000, percent: 0.1 }, rateLimits: [], cost: { usd: 0.1 } },
-    'session.surfaces': ['terminal'],
+    'session.surfaces': surfaces,
     'agent.list': [],
     'command.register': { command: 'podium' },
     'tool.register': { tool: 'mcp__podium-reporter__x' },
@@ -54,7 +56,10 @@ function world(on: On) {
     statuses.push(e.text as string | undefined)
     return { value: undefined }
   })
-  on('ui.log', () => ({ value: undefined }))
+  on('ui.log', (_$, e) => {
+    logs.push(String((e as { text?: unknown }).text))
+    return { value: undefined }
+  })
   installTls(on, 'Ed')
   on('fs.write', (_$, e) => {
     files.set(e.path, e.text)
@@ -90,7 +95,7 @@ function world(on: On) {
   on('prompt.submit', (_$, e) => ({ text: e.text, ...(e.context ? { context: e.context } : {}) }))
   server.routes['GET /brain/load'] = { status: 200, body: LOAD }
   server.routes['POST /brain/search'] = { status: 200, body: FOUND }
-  return { calls, toasts, statuses, server, clock, files }
+  return { calls, toasts, logs, surfaces, statuses, server, clock, files }
 }
 
 type World = ReturnType<typeof world>
@@ -322,5 +327,43 @@ describe('the status line says only what is true (#1430 live test)', () => {
     await answered(w, $.prompt.submit({ text: 'still there', wait: false, origin: { kind: 'composer' } } as never))
     expect(w.statuses.at(-1)).not.toContain('live brain')
     expect(w.statuses.at(-1)).not.toContain('offline copy')
+  })
+})
+
+describe('a save made offline that ended as a conflict (#1686)', () => {
+  const LINE = 'Podium: your offline save of "deploys" was not applied: The memory changed after you read it. It is kept on this machine and is not sent again.'
+  const conflicted = async ($: Engine, w: World) => {
+    w.server.down = true
+    const call = $.tool.call({ tool: 'mcp__podium-reporter__podium_brain_save', id: 'm1', version: 'v1', type: 'feedback', name: 'deploys', description: 'how we ship', body: 'edited' } as never)
+    expect(((await answered(w, call)) as { result: string }).result).toContain('waits')
+    w.server.down = false
+    w.server.routes['PUT /brain/memories/m1'] = { status: 409, body: { ok: false, code: 'version-mismatch', error: 'The memory changed after you read it.' } }
+  }
+  const prompt = ($: Engine, w: World, text: string) => answered(w, $.prompt.submit({ text, wait: false, origin: { kind: 'composer' } } as never), 31_000)
+
+  test('the person gets one line, in the transcript and a toast, and the model gets none of it', MEMORY, async ($, on) => {
+    const w = world(on)
+    await started($, w)
+    await answered(w, asContext($))
+    await conflicted($, w)
+    const first = await prompt($, w, 'how do we ship')
+    const second = await prompt($, w, 'and how do we roll back')
+    expect(w.logs.filter((l) => l === LINE)).toHaveLength(1)
+    expect(w.toasts.filter((t) => t === LINE)).toHaveLength(1)
+    expect(JSON.stringify([first, second, await asContext($)])).not.toContain('was not applied')
+  })
+
+  test('with no screen to show it on it waits, and is shown once there is one', MEMORY, async ($, on) => {
+    const w = world(on)
+    await started($, w)
+    await answered(w, asContext($))
+    await conflicted($, w)
+    w.surfaces.length = 0
+    await prompt($, w, 'how do we ship')
+    expect(w.logs.filter((l) => l === LINE)).toEqual([])
+    w.surfaces.push('terminal')
+    await prompt($, w, 'and how do we roll back')
+    await prompt($, w, 'and again')
+    expect(w.logs.filter((l) => l === LINE)).toHaveLength(1)
   })
 })

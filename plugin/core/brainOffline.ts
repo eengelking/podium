@@ -11,7 +11,7 @@
 //
 // This file only wraps the one HTTP call a brain tool makes (`BrainToolIo.call`), so a harness adds it in one place. What it keeps goes through `OfflineFs`, which each harness
 // implements over its own files (a folder only the user can open, a file only the user can read).
-import { errorOf } from './peers.ts';
+import { errorOf, oneLine } from './peers.ts';
 import type { BrainMode } from './protocol.ts';
 import { connectFailed, type PeerCallOutcome } from './peerTools.ts';
 import { sessionPath } from './respond.ts';
@@ -117,7 +117,23 @@ interface Conflict {
   status: number;
   code: string | null;
   words: string;
+  /** The person was shown the line about it (#1686). */
+  told?: true;
 }
+
+/** Shows the person one line about a conflict, never the model. False when it could not be shown, and then it is tried again. */
+type TellPerson = (line: string, id: string) => boolean | Promise<boolean>;
+
+/** The line of a conflict: what was not applied and why. The name of the memory is the person's own, shown to them only. */
+function conflictLine(c: Conflict): string {
+  const name = oneLine(text(c.body.name) || (c.memoryId ?? ''), 80);
+  const what = c.kind === 'save' ? `your offline save of "${name}"` : c.kind === 'create' ? `your new memory "${name}" made offline` : 'your request made offline';
+  const words = oneLine(c.words, 160).replace(/\.$/, '');
+  return `Podium: ${what} was not applied: ${words}. It is kept on this machine and is not sent again.`;
+}
+
+/** One telling at a time for each outbox file, so sessions of one reporter never show the same line twice. */
+const telling = new Map<string, Promise<void>>();
 
 interface Shown {
   id: string;
@@ -145,8 +161,8 @@ export interface OfflineDeps {
   now: () => number;
   /** The real call to Podium, which this wraps. */
   call: OfflineCall;
-  /** A change that could not be applied when it was sent, kept for the person. The harness shows it as a callout the model never sees. */
-  onConflict?: (c: Conflict) => void;
+  /** Tells the person of a change that could not be applied when it was sent: the harness shows the line where only they see it. */
+  tell?: TellPerson;
   /** Hands on the notes of what a session was shown from the copy. True when taken, and then they are dropped. Absent, it posts them to `brain/shown` itself (#1406). */
   sendShown?: (records: Shown[]) => Promise<boolean>;
 }
@@ -160,6 +176,10 @@ export interface BrainOffline {
   idle(): Promise<void>;
   queued(): Promise<Queued[]>;
   conflicts(): Promise<Conflict[]>;
+  /** Shows the person the line of each conflict they have not been shown. Never throws. */
+  tellPending(): Promise<void>;
+  /** The harness learned that the line about this conflict was shown. */
+  told(id: string): Promise<void>;
   shown(): Promise<Shown[]>;
   /** Removes the copy, and leaves the outbox. */
   purge(): Promise<void>;
@@ -619,7 +639,6 @@ export function createBrainOffline(deps: OfflineDeps): BrainOffline {
             await saveCopy(copy);
           }
         }
-        if (conflict) deps.onConflict?.(conflict);
         return transient;
       });
       if (stop) return;
@@ -688,8 +707,39 @@ export function createBrainOffline(deps: OfflineDeps): BrainOffline {
     reconciledAt = deps.now();
   }
 
+  // ---- telling the person ----------------------------------------------------------------------------
+
+  const told = (id: string): Promise<void> =>
+    locked(async () => {
+      const ob = await loadOutbox();
+      const c = ob.conflicts.find((e) => e.id === id);
+      if (!c || c.told) return;
+      c.told = true;
+      await saveOutbox(ob);
+    });
+
+  async function tellEach(tell: TellPerson): Promise<void> {
+    for (const c of (await locked(loadOutbox)).conflicts) {
+      if (c.told) continue;
+      try {
+        if (await tell(conflictLine(c), c.id)) await told(c.id);
+      } catch {
+        // not shown: it stays untold and is tried at the next contact
+      }
+    }
+  }
+
+  function tellPending(): Promise<void> {
+    const tell = deps.tell;
+    if (!tell) return Promise.resolve();
+    const run = (telling.get(outboxPath) ?? Promise.resolve()).then(() => tellEach(tell)).catch(() => undefined);
+    telling.set(outboxPath, run);
+    return run;
+  }
+
   async function work(): Promise<void> {
     await drain();
+    await tellPending();
     await sendShown();
     await reconcile();
   }
@@ -739,6 +789,8 @@ export function createBrainOffline(deps: OfflineDeps): BrainOffline {
     },
     queued: async () => (await locked(loadOutbox)).queued,
     conflicts: async () => (await locked(loadOutbox)).conflicts,
+    tellPending,
+    told,
     shown: async () => (await locked(loadOutbox)).shown,
     purge: () => locked(() => deps.fs.remove(copyPath)),
   };
@@ -754,7 +806,7 @@ export interface OfflineSessionsConfig {
   mode: () => BrainMode;
   user: () => string;
   server: () => string;
-  onConflict?: (c: Conflict) => void;
+  tell?: TellPerson;
 }
 
 /**
@@ -781,10 +833,21 @@ export class OfflineSessions {
     this.purged = false;
     let o = this.sessions.get(sessionId);
     if (!o) {
-      o = createBrainOffline({ fs: this.cfg.fs, dir: this.cfg.dir, key, sessionId, now: this.cfg.now, call, onConflict: this.cfg.onConflict });
+      o = createBrainOffline({ fs: this.cfg.fs, dir: this.cfg.dir, key, sessionId, now: this.cfg.now, call, tell: this.cfg.tell });
       this.sessions.set(sessionId, o);
     }
     return o;
+  }
+
+  /** Shows what a session of this reporter could not show before. */
+  async tellPending(): Promise<void> {
+    for (const o of this.sessions.values()) await o.tellPending();
+  }
+
+  /** A line was shown after all. */
+  async told(id: string): Promise<void> {
+    // An outbox that cannot be written leaves the line untold: it is offered again, and the caller does not wait on this.
+    for (const o of this.sessions.values()) await o.told(id).catch(() => undefined);
   }
 
   forget(sessionId: string): void {

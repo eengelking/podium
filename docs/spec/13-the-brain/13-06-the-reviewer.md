@@ -50,6 +50,11 @@ other session. Until a run is started the review tools answer `403`. A run ends 
 it, after 200 proposals or 2 hours, or when its session ends. A run reads at most 500 memories. Turning **Reviewer** or the
 reporter's mode off ends the run at the next call.
 
+A review call for a session whose run is over is refused `no-run` with how it ended (#1686): "This run ended: the Reviewer was switched off.", or the person
+who started it ended it, it timed out after 2 hours, it made its 200 proposals, the reviewer said it was done, the session ended, or its starter left the
+project. A run the brain's gate ended (the brain or the reporter's access went off) says so, until the server restarts, after which it reads as the Reviewer
+switch. A session that never had a run is told how to start one. The answer goes to the agent; no line is shown in the terminal.
+
 ## 13.6 How a proposal becomes a change
 
 1. The reviewer adds proposals to the log.

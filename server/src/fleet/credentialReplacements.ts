@@ -2,7 +2,7 @@
 // people told of it (the person, and the maintainers of the projects they are in), before the credential is handed over, and the person's reporter sessions show a callout of it, to the person only and never to the model.
 // The first console sign-in and the first reporter connection with the new credential are marked once. Nothing here holds the credential, and nothing removes a record: the person's history is the store's `credentialHistory`.
 import type { AdminNotice } from './chatAdminNotices.js';
-import { codeOf } from './requestReads.js';
+import { foldInfo } from './noticeFold.js';
 import type { CredentialKind, CredentialNotice, CredentialUse, Storage } from '../storage/types.js';
 
 /** A notice is owed this long, and the history keeps the record after it. */
@@ -159,23 +159,23 @@ export class CredentialReplacements {
   }
 
   /**
-   * The callouts of a person's reporter sessions: what was done, then the first use. Each has one id, so a reporter shows it once however many reports carry it. At most three lines, newest
-   * kept, oldest first like every list of callouts, and the last says how many more wait on My reporters, so none is silently dropped.
+   * The callouts of a person's reporter sessions: what was done, then the first use. Each has one id, so a reporter shows it once however many reports carry it. Oldest first like every list of
+   * callouts. A replacement is never folded (#1686); first-use lines past the room three lines leave are counted in a last line that points to My reporters.
    */
   async noticesFor(personId: number): Promise<AdminNotice[]> {
+    return foldInfo(await this.callouts(personId), LINES, 'cr', (n) => `${n} more first uses of new credentials are listed on My reporters.`);
+  }
+
+  /** Every callout, before the information lines are folded. */
+  async callouts(personId: number): Promise<AdminNotice[]> {
     const lines: AdminNotice[] = [];
     for (const r of await this.owedTo(personId)) {
       const mine = r.personId === personId;
-      lines.push({ id: `cr-${r.id}`, at: r.at, ...(mine ? credentialWords.own(r) : credentialWords.maintainer(r, r.projects)) });
-      if (r.firstUsedAt !== null) lines.push({ id: `cr-first-${r.id}`, at: r.firstUsedAt, ...credentialWords.first(r, mine ? 'you' : r.personName) });
+      // The severities are the console's (`CredentialHistory.tsx`): the replacement is a warning, its first use information.
+      lines.push({ id: `cr-${r.id}`, at: r.at, ...(mine ? credentialWords.own(r) : credentialWords.maintainer(r, r.projects)), severity: 'warning' });
+      if (r.firstUsedAt !== null) lines.push({ id: `cr-first-${r.id}`, at: r.firstUsedAt, ...credentialWords.first(r, mine ? 'you' : r.personName), severity: 'info' });
     }
-    lines.sort((a, b) => b.at - a.at || b.id.localeCompare(a.id));
-    if (lines.length <= LINES) return lines.reverse();
-    const shown = lines.slice(0, LINES - 1);
-    const rest = lines.slice(LINES - 1);
-    shown.reverse();
-    shown.push({ id: `cr-more-${rest.length}-${codeOf(rest.map((l) => l.id).join('|'))}`, at: rest[0]!.at, text: `${rest.length} more replaced credentials are listed on My reporters.` });
-    return shown;
+    return lines;
   }
 
   /** Who replaced the certificate with this fingerprint, and when; null for one never replaced. */
