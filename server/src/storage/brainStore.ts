@@ -168,6 +168,10 @@ export interface DbLog {
   loaded: string | null;
   /** The words an Admin searched a project's memories for, on that `search` entry only (#1587). */
   query_text: string | null;
+  /** The memory's name at the touch, the request it is about, and `{ version?, request?, clearReason? }` as JSON (#1680). */
+  memory_name: string | null;
+  request_id: string | null;
+  detail_json: string | null;
 }
 /** How many sessions `dropMissingShown` looks at in one batch. */
 const SHOWN_BATCH = 100;
@@ -212,6 +216,7 @@ export interface BrainDb extends BrainSyncDb {
   versionRow(id: string): Promise<DbVersion | undefined>;
   /** Every version of a memory, newest first, then the later insertion first. */
   versionRows(memoryId: string): Promise<DbVersion[]>;
+  countVersionRows(memoryId: string): Promise<number>;
   /** The id and time of every version of a memory, newest first, then the later insertion first. */
   versionTimes(memoryId: string): Promise<{ id: string; t: number }[]>;
   versionTags(versionId: string): Promise<string[]>;
@@ -296,6 +301,18 @@ export interface BrainDb extends BrainSyncDb {
   countLogRows(f: DbLogFilter): Promise<number>;
   /** Removes the entries of one memory. Resolves with how many. */
   deleteLogOf(memoryId: string): Promise<number>;
+  /** The entries of one request, oldest first. */
+  logRowsOfRequest(requestId: string): Promise<DbLog[]>;
+  /** How many entries of one act one request has. */
+  countLogOfRequest(requestId: string, act: string): Promise<number>;
+  /** The ids of the requests that a memory's entries are about, or that are about it or copy it, each once. */
+  logRequestIdsOf(memoryId: string): Promise<string[]>;
+  /** Removes the name and the request detail of a memory's entries (#1680). */
+  blankLogOf(memoryId: string): Promise<void>;
+  /** Removes the name and the request detail of the entries of these requests; at most one batch of ids. */
+  blankLogOfRequests(requestIds: string[]): Promise<void>;
+  /** Removes the name and the request detail of the entries that name no memory and are older than `before`. */
+  blankUnnamedLog(before: number): Promise<void>;
   /** The `seq` and time of the entries of one act made before the time, oldest first: served in order by the index on act and time. */
   logSeqsBefore(act: string, before: number, limit: number): Promise<{ seq: number; t: number }[]>;
   deleteLogRows(seqs: number[]): Promise<void>;
@@ -461,10 +478,23 @@ const logEntryOf = (r: DbLog): LogEntry => ({
   id: Number(r.seq), t: Number(r.t), act: r.act as MemoryAct, memoryId: r.memory_id, ownerId: r.owner_id, projectId: r.project_id, personId: r.person_id, agentId: r.agent_id, agentName: r.agent_name,
   sessionId: r.session_id, loaded: r.loaded === null ? null : (JSON.parse(r.loaded) as string[]),
   ...(r.query_text === null || r.query_text === undefined ? {} : { query: r.query_text }),
+  ...(r.memory_name ? { memoryName: r.memory_name } : {}),
+  ...(r.request_id ? { requestId: r.request_id } : {}),
+  ...(r.detail_json ? (JSON.parse(r.detail_json) as Pick<LogEntry, 'version' | 'request' | 'clearReason'>) : {}),
 });
 
 /** A name in the log is for display and is cut here, so a long one is not a way to store text. */
 const LOG_NAME_MAX = 120;
+
+/** What an entry holds beside its own columns, as JSON; null for none. A reason is cut by whole characters. */
+function detailOf(e: NewLogEntry): string | null {
+  const detail = {
+    ...(e.version === undefined ? {} : { version: e.version }),
+    ...(e.request === undefined ? {} : { request: e.request }),
+    ...(e.clearReason === undefined ? {} : { clearReason: [...e.clearReason].slice(0, FLAG_REASON_MAX).join('') }),
+  };
+  return Object.keys(detail).length === 0 ? null : JSON.stringify(detail);
+}
 
 /** The row an entry is stored as, or the refusal that keeps the whole batch from being written. */
 function logRowOf(e: NewLogEntry): Omit<DbLog, 'seq'> {
@@ -473,9 +503,12 @@ function logRowOf(e: NewLogEntry): Omit<DbLog, 'seq'> {
   if ((e.act === 'session-load' || e.act === 'search') !== (e.loaded !== null)) throw new BrainError('invalid', 'Only a session-load or search entry lists the memories loaded or returned, and it always does');
   if (e.loaded !== null && (e.loaded.length > LOG_LOADED_MAX || e.loaded.some((id) => typeof id !== 'string' || id === ''))) throw new BrainError('invalid', `A session-load or search entry lists at most ${LOG_LOADED_MAX} memory ids`);
   if (e.query !== undefined && (e.act !== 'search' || e.ownerId !== null)) throw new BrainError('invalid', 'Only a search of a project that no person owns has the words that were searched for');
+  if (e.clearReason !== undefined && e.act !== 'unflag') throw new BrainError('invalid', 'Only the clearing of a flag has the reason it was cleared');
   return {
     t: e.t, act: e.act, memory_id: e.memoryId, owner_id: e.ownerId, project_id: e.projectId, person_id: e.personId, agent_id: e.agentId, agent_name: e.agentName === null ? null : e.agentName.slice(0, LOG_NAME_MAX),
     session_id: e.sessionId, loaded: e.loaded === null ? null : JSON.stringify(e.loaded), query_text: e.query === undefined ? null : e.query.slice(0, LOG_QUERY_MAX),
+    memory_name: e.memoryName ? e.memoryName.slice(0, LOG_NAME_MAX) : null, request_id: e.requestId ?? null,
+    detail_json: detailOf(e),
   };
 }
 
@@ -664,6 +697,8 @@ export function brainStoreOver(db: BrainDb): BrainStore {
     // Who flagged it is purged with the memory, like who voted, and so are the notices that name it.
     await db.deleteFlagRows(row.id);
     await db.deleteNoticesOf(row.id);
+    // The log keeps the name of a deleted memory (#1680), except when every copy must go: an exposed secret may be in the name, and a person's own memories go with them.
+    if (reason === 'secret' || reason === 'person') await blankLog(row.id);
     row.state = 'deleted';
     row.version_id = null;
     row.deleted_at = now;
@@ -679,6 +714,29 @@ export function brainStoreOver(db: BrainDb): BrainStore {
     row.pinned_at = null;
     await change(row, 'purge', now);
     return { versions, requests };
+  }
+
+  /** Removes the names a memory's entries, and the entries of its requests, hold (#1680). */
+  async function blankLog(memoryId: string): Promise<void> {
+    const requests = await db.logRequestIdsOf(memoryId);
+    for (let i = 0; i < requests.length; i += 100) await db.blankLogOfRequests(requests.slice(i, i + 100));
+    await db.blankLogOf(memoryId);
+  }
+
+  /** Writes rows of the log, in the transaction that is open. An entry noted before its memory was purged and written after holds no name, like the ones the purge blanked. */
+  async function insertLog(rows: Omit<DbLog, 'seq'>[]): Promise<void> {
+    const blanked = new Map<string, boolean>();
+    for (const row of rows) {
+      const id = row.memory_id;
+      if (id !== null && (row.memory_name !== null || row.detail_json !== null)) {
+        if (!blanked.has(id)) {
+          const m = await db.memoryRow(id);
+          blanked.set(id, m?.state === 'deleted' && (m.delete_reason === 'secret' || m.delete_reason === 'person'));
+        }
+        if (blanked.get(id)) Object.assign(row, { memory_name: null, detail_json: null });
+      }
+      await db.insertLogRow(row);
+    }
   }
 
   /** Makes each of these memories a tombstone, in one transaction. */
@@ -1166,6 +1224,14 @@ export function brainStoreOver(db: BrainDb): BrainStore {
       return Promise.all((await db.versionRows(id)).map(loadVersion));
     },
 
+    async versionNumber(memoryId, versionId) {
+      if (versionId === undefined) return (await db.countVersionRows(memoryId)) || undefined;
+      // `versionTimes` is newest first, so the number is counted from its end.
+      const newestFirst = await db.versionTimes(memoryId);
+      const at = newestFirst.findIndex((v) => v.id === versionId);
+      return at < 0 ? undefined : newestFirst.length - at;
+    },
+
     async memoryVersion(versionId) {
       const v = await db.versionRow(versionId);
       return v ? loadVersion(v) : undefined;
@@ -1302,8 +1368,10 @@ export function brainStoreOver(db: BrainDb): BrainStore {
       const out = await db.tx(async () => {
         const row = await db.memoryRow(id);
         if (!row) throw notFound();
-        // A tombstone has no text left, and a purge of one is the same answer.
-        return row.state === 'deleted' ? { versions: 0, requests: 0 } : tombstone(row, 'secret', by, now, typed);
+        // A tombstone has no text left, and a purge of one is the same answer. The log may still hold its name (#1680), which goes.
+        if (row.state !== 'deleted') return tombstone(row, 'secret', by, now, typed);
+        await blankLog(row.id);
+        return { versions: 0, requests: 0 };
       });
       await changed([id]);
       await weightChanged({ ids: [id] });
@@ -1340,6 +1408,8 @@ export function brainStoreOver(db: BrainDb): BrainStore {
           }),
         size,
       );
+      // An entry that names no memory (a request to add) has no tombstone to go with, so its name and its request's words last as long as a tombstone is kept (#1680).
+      await db.blankUnnamedLog(now - limits.tombstoneDays * DAY_MS);
       // A session's load names no one memory, so it lasts as long as a tombstone is kept, the longest any memory's record outlives it.
       const loads = await batches(
         async (n) => {
@@ -2286,10 +2356,22 @@ export function brainStoreOver(db: BrainDb): BrainStore {
     async appendLog(entries) {
       const rows = entries.map(logRowOf);
       if (rows.length === 0) return 0;
-      await db.tx(async () => {
-        for (const row of rows) await db.insertLogRow(row);
-      });
+      await db.tx(() => insertLog(rows));
       return rows.length;
+    },
+
+    async appendLogOnce(entry) {
+      const row = logRowOf(entry);
+      if (row.request_id === null) throw new BrainError('invalid', 'Only an entry of a request is written once');
+      return db.tx(async () => {
+        if ((await db.countLogOfRequest(row.request_id!, row.act)) > 0) return false;
+        await insertLog([row]);
+        return true;
+      });
+    },
+
+    async requestLog(requestId) {
+      return (await db.logRowsOfRequest(requestId)).map(logEntryOf);
     },
 
     async projectLog(projectId, page) {

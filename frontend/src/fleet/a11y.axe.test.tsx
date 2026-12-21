@@ -33,7 +33,8 @@ import { MemoryPage } from "./MemoryPage";
 import { MemoryListPage } from "./MemoryList";
 import { ImportPage } from "./ImportPage";
 import { ConflictsPage, PausedPage } from "./SyncPages";
-import type { MemoriesApi, MemoryDetail, OffersApi, ReviewApi, SyncApi, SyncFolder } from "./respondApi";
+import { RequestsAllPage } from "./RequestsAllPage";
+import type { MaintainedRequests, MemoriesApi, MemoryDetail, OffersApi, RequestsApi, ReviewApi, SyncApi, SyncFolder } from "./respondApi";
 import { RequestReadsProvider } from "./requestReads";
 import { RespondProvider } from "./useRespond";
 import type { RespondApi, PeersApi, RequestReadRecord } from "./respondApi";
@@ -305,6 +306,18 @@ describe("axe on the console's pages (#636)", () => {
       ),
     );
     const { container } = render(<HistoryView initialDay="2026-10-10" />);
+    expect(await violations(container, [])).toEqual([]);
+  });
+
+  it("Requests across projects, with a pending list (#1680)", async () => {
+    const row: MaintainedRequests["rows"][number] = {
+      id: "r1", action: "update", projectId: 3, projectName: "podium", memoryId: "m1", name: "feedback_api-errors", requester: { id: 7, name: "Sam Okafor" }, mine: false, baseVersion: "v4", sourceMemory: null, targetMemory: null, linkKind: null,
+      state: "open", stale: true, requestReason: null, decisionReason: null, createdAt: 1_800_000_000_000, decidedAt: null, decidedBy: null, decidedByName: null, outcomeSeen: false, warnings: { address: 1, path: 1 },
+      requestedByAgentName: null, decidedByAgentName: null, baseVersionNumber: 4, currentVersionNumber: 5,
+    };
+    const api = { maintained: async (): Promise<MaintainedRequests> => ({ ok: true, projects: [{ id: 3, name: "podium" }], total: 1, page: 1, pageSize: 50, counts: { pending: 1, decided: 0 }, rows: [row] }) } as unknown as RequestsApi;
+    const { container } = render(<RequestsAllPage api={api} meId={4} rev={0} />);
+    await screen.findByRole("table", { name: "Pending requests, newest first" });
     expect(await violations(container, [])).toEqual([]);
   });
 

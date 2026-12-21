@@ -152,9 +152,15 @@ export const noticeWords = {
   requestNew(who: string, project: string, kindWords: string, memory: string, link: NoticeLink): NoticeIn {
     return { kind: 'request-new', severity: 'info', projectId: link.projectId, project, head: `${who} sent a request to ${project}.`, rest: `${kindWords} ${memory}.`, link };
   },
-  outcome(r: { id: string; action: BrainRequest['action']; projectId: number }, project: string, state: 'approved' | 'rejected' | 'stale', by: string, memory: string, o: { version?: number | null; reason?: string | null; agent?: string | null }): NoticeIn {
+  outcome(r: { id: string; action: BrainRequest['action']; projectId: number }, project: string, state: 'approved' | 'rejected' | 'stale', by: string, memory: string, o: { version?: number | null; reason?: string | null; agent?: string | null; memoryId?: string | null; from?: number | null; current?: number | null }): NoticeIn {
     const verb = r.action;
-    const link: NoticeLink = { label: state === 'stale' ? 'Send it again' : 'Open the request', page: 'request', projectId: r.projectId, requestId: r.id };
+    // The words and the link of each outcome are board 5a's (#1680): an approved add or update opens the memory, and one that is out of date is sent again from the version the memory is at.
+    const link: NoticeLink =
+      state === 'approved' && o.memoryId && (r.action === 'add' || r.action === 'update')
+        ? { label: 'Open the memory', page: 'memory', projectId: r.projectId, memoryId: o.memoryId }
+        : state === 'stale' && o.memoryId && o.current
+          ? { label: `Send it again from version ${o.current}`, page: 'memory', projectId: r.projectId, memoryId: o.memoryId }
+          : { label: state === 'stale' ? 'Send it again' : 'Open the request', page: 'request', projectId: r.projectId, requestId: r.id };
     if (state === 'approved') {
       const ver = r.action === 'update' && o.version ? ` It is version ${o.version} now.` : '';
       const what = r.action === 'update' ? `your update to ${memory}` : `your request to ${verb} ${memory}`;
@@ -164,7 +170,7 @@ export const noticeWords = {
       };
     }
     if (state === 'rejected') return { kind: 'request-rejected', severity: 'info', projectId: r.projectId, project, head: 'Your request was rejected.', rest: `${by} rejected your request to ${verb} ${memory}. Reason: ${o.reason ?? ''}`, link, requestId: r.id };
-    return { kind: 'request-stale', severity: 'warning', projectId: r.projectId, project, head: 'Your request is out of date.', rest: `${memory} changed after you sent it. A maintainer can only reject it.`, link, requestId: r.id };
+    return { kind: 'request-stale', severity: 'warning', projectId: r.projectId, project, head: 'Your request is out of date.', rest: `${o.from && o.current ? `${memory} moved to version ${o.current} after you sent it from version ${o.from}.` : `${memory} changed after you sent it.`} A maintainer can only reject it.`, link, requestId: r.id };
   },
   flag(who: string, project: string, memory: string, n: number, at: number, link: NoticeLink): NoticeIn {
     return { kind: 'flag', severity: 'info', projectId: link.projectId, project, head: `${who} flagged a memory in ${project}.`, rest: `${memory}. ${n} of ${at} flags. It is still visible.`, link };

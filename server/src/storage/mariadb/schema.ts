@@ -1549,6 +1549,17 @@ ALTER TABLE brain_sync_upload_items ADD COLUMN IF NOT EXISTS origin_json TXT;
 ALTER TABLE brain_sync_folders ADD COLUMN IF NOT EXISTS first_sync_json TXT;
 `),
   },
+  {
+    version: 72,
+    // The memory log names the memory (#1680). See SQLite migration 97. A step that stopped half way runs again: each part is added only if missing, and the names are read again.
+    statements: steps(`
+ALTER TABLE brain_log ADD COLUMN IF NOT EXISTS memory_name TXT;
+ALTER TABLE brain_log ADD COLUMN IF NOT EXISTS request_id K(36);
+ALTER TABLE brain_log ADD COLUMN IF NOT EXISTS detail_json TXT;
+CREATE INDEX IF NOT EXISTS brain_log_request ON brain_log(request_id, t, seq);
+UPDATE brain_log SET memory_name = (SELECT v.name FROM brain_memories m JOIN brain_versions v ON v.id = m.version_id WHERE m.id = brain_log.memory_id) WHERE memory_id IS NOT NULL;
+`),
+  },
 ];
 
 export const ACTIVITY_STEPS: Step[] = [

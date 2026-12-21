@@ -15,10 +15,10 @@ export interface NeedTile {
   view: MemoriesView;
 }
 
-/** The six tiles, in the board's order. `requests` opens the Requests page of the project to decide in (the page across projects is #1680's), which the caller names. */
-export function needTiles(requestsTo: MemoriesView): NeedTile[] {
+/** The six tiles, in the board's order. */
+export function needTiles(): NeedTile[] {
   return [
-    { key: "requests", label: "Changes to approve", sub: "Members and agents ask to change project memories.", view: requestsTo },
+    { key: "requests", label: "Changes to approve", sub: "Members and agents ask to change project memories.", view: { view: "requestsAll" } },
     { key: "offers", label: "Offers in your Inbox", sub: "Memories other members offered you.", view: { view: "inbox" } },
     { key: "conflicts", label: "Conflicts to resolve", sub: "A memory changed in two places at once.", view: { view: "conflicts" } },
     { key: "imports", label: "Import to check", sub: "A first sync is waiting for you to look at it.", view: { view: "import" } },

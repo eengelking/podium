@@ -1,6 +1,7 @@
 // SPEC 13.3, 13.8 and 13.11, a project's requests (#1404, mockup/podium-align-project-requests.html sheets 1d, 3, 4a, 8 and 9): a member suggests an update, a removal or a link from a project memory's page, reads
 // their own requests with the version each was made from and withdraws one; a maintainer reads every request on the Requests page, opens one to see its diff, the warning about a path and who may decide it, rejects
-// with a reason of 10 to 200 characters and approves; a request made from a version that is no longer current says it is out of date and cannot be approved; a form left open while the memory changes says
+// with a reason of 10 to 200 characters and approves; the Requests page across every project the person maintains, the request's own log, and the project's log that names each
+// memory and says each outcome (#1680); a request made from a version that is no longer current says it is out of date and cannot be approved; a form left open while the memory changes says
 // "This memory changed". The person who sent a request is told of its outcome in the lower-right corner.
 // Not asserted here: submitting one of a person's own memories to a project (it needs a reporter session that saved one, `frontend/src/fleet/projectRequests.test.tsx` covers the form), and the reporter callouts.
 // Order: the tests below are one story on one server; each reads what the one before it left. The file resets the server once, in `before`.
@@ -162,7 +163,8 @@ describe('project requests', () => {
     cy.contains('.chip', 'Version 2').should('exist');
     as(w, 'Sam');
     open('#/');
-    cy.openNotices().contains('.cnote', 'Your request was approved.').should('contain.text', 'Alex approved your update to release_checklist. It is version 2 now.');
+    cy.openNotices().contains('.cnote', 'Your request was approved.').should('contain.text', 'Alex approved your update to release_checklist. It is version 2 now.')
+      .contains('a', 'Open the memory').should('have.attr', 'href', memoryPage(ID.checklist));
   });
 
   it('says a request is out of date once the memory moves on, cannot be approved, and tells the sender to send it again', () => {
@@ -183,10 +185,13 @@ describe('project requests', () => {
     open(requestsPage());
     row('release_checklist').should('contain.text', 'Out of date');
     row('release_checklist').find('button.mm-open').click();
-    cy.tid('request-stale').should('contain.text', 'This request is out of date.').and('contain.text', 'Reject it, and Sam can send it again from the current version.');
+    cy.tid('request-stale').should('contain.text', 'This request is out of date.').and('contain.text', 'the memory is now version 3 (Alex, ').and('contain.text', 'Reject it, and Sam can send it again from version 3.');
+    // Its own log: who sent it, and that the maintainer who opened it noticed it (#1680, sheet 4b). The log is read after the window has noted it.
+    cy.tid('request-log').find('thead th').then(($h) => expect([...$h].map((h) => h.textContent)).to.deep.eq(['When', 'Outcome', 'What', 'Person', 'Agent']));
+    cy.tid('request-log').should('contain.text', 'Update from version 2').and('contain.text', 'Out of date').and('contain.text', 'Memory is now version 3');
     cy.contains('button', 'Approve').should('have.attr', 'aria-disabled', 'true');
     cy.get('#rq-why-off').should('have.text', 'Off: the memory moved to version 3.');
-    cy.contains('button', 'Compare with the current version').click();
+    cy.contains('button', 'Compare with version 3').click();
     cy.get('[role=group][aria-label="Diff: the version it was made from to the current one"]').should('contain.text', 'Announce it.');
     cy.contains('button', 'Reject…').click();
     cy.get('#rj-why').type('It was made from version 2 and the memory moved.');
@@ -267,6 +272,40 @@ describe('project requests', () => {
     cy.contains('b', 'Nothing was deleted').should('exist');
     open(page());
     cy.tid('memory-list').should('contain.text', 'deploy_notes');
+  });
+
+  it('lists the requests of every maintained project on one page, with the project under the memory, and opens one with its log (#1680)', () => {
+    as(w, 'Alex');
+    open('#/me/memories');
+    cy.contains('[data-testid^=need-]', 'Changes to approve').should('have.attr', 'href', '#/me/memories/requests');
+    cy.get('nav[aria-label="My memories"]').contains('a', 'Requests').click();
+    cy.location('hash').should('eq', '#/me/memories/requests');
+    cy.get('h1').should('have.text', 'Requests');
+    cy.contains('Members and their agents ask for changes to your project memories. You decide them. Nothing changes until you approve.').should('exist');
+    cy.contains('b', 'No requests are waiting.').should('exist');
+    cy.contains('button', 'Decided ').click();
+    cy.tid('requests-table').find('thead th').then(($h) => expect([...$h].map((h) => h.textContent)).to.deep.eq(['Memory', 'From', 'Kind', 'Result', 'Decided by', 'Decided']));
+    cy.tid('requests-table').contains('tr', 'deploy_notes').should('contain.text', 'shop').and('contain.text', 'Remove').and('contain.text', 'Approved');
+    // A short list has no pager.
+    cy.get('#rqa-pager-size').should('not.exist');
+    cy.tid('requests-table').contains('tr', 'deploy_notes').find('button.mm-open').click();
+    cy.get('#rq-title').should('have.text', 'Request to remove deploy_notes');
+    cy.tid('request-log').should('contain.text', 'Sent').and('contain.text', 'Sam').and('contain.text', 'Approved').and('contain.text', 'Alex');
+  });
+
+  it('names the memory on every line of the project log, with each outcome in its own column (#1680)', () => {
+    as(w, 'Alex');
+    open(`${page()}/log`);
+    cy.tid('project-log').find('thead th').then(($h) => expect([...$h].map((h) => h.textContent)).to.deep.eq(['When', 'Outcome', 'What', 'Who']));
+    // Every line of this story fits one page of 100.
+    cy.get('#project-log-pager-size').scrollIntoView().select('100', { force: true }).should('have.value', '100');
+    cy.tid('project-log').should('contain.text', 'release_checklist: Update from version 1, now version 2. Sent by Sam.')
+      .and('contain.text', 'Reason: Keep the paths out of the checklist.')
+      .and('contain.text', 'Noticed when a maintainer opened it.')
+      .and('contain.text', 'deploy_notes: Remove, from version 1. Sent by Sam.')
+      .and('not.contain.text', 'Deploy on Tuesdays.');
+    cy.tid('project-log').contains('tr', 'now version 2').find('.badge').should('have.text', 'Approved');
+    cy.tid('project-log').contains('a', 'release_checklist').should('have.attr', 'href', memoryPage(ID.checklist));
   });
 
   it('shows another member only their own requests, and none when they sent none', () => {

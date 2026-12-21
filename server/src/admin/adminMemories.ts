@@ -392,7 +392,8 @@ export function mountMemoryAdminRoutes(d: MemoryAdminDeps): void {
   // The log of a project's memory: who touched it and how, never any text. A person's own memory has none here: its log is the person's (SPEC 13.13).
   // The words an Admin searched a project's memories for are in a project's log for its maintainers, and an Admin who is one (a member) reads them; any other Admin sees that a search was made and not what for (#1587, DECISIONS 82).
   const entries = (log: Paged<LogEntry>, withWords: boolean) => log.rows.map((e) => {
-    const { loaded, query, ...rest } = e;
+    // The names and request words the log keeps (#1680) are not given to an Admin here.
+    const { loaded, query, memoryName: _name, version: _version, requestId: _requestId, request: _request, clearReason: _clearReason, ...rest } = e;
     return { ...rest, loaded: undefined, loadedCount: loaded === null ? null : loaded.length, ...(withWords && query !== undefined ? { query } : {}) };
   });
   const sendLog = (res: Response, log: Paged<LogEntry>, withWords = false): void => void res.json({ ok: true, total: log.total, page: log.page, pageSize: log.pageSize, entries: entries(log, withWords) });

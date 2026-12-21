@@ -156,7 +156,12 @@ export function openUpgradedSqlite(rows: LegacyRequest[], reporters: LegacyRepor
     const insertMemory = late.prepare(
       "INSERT INTO brain_memories (id, kind, owner_id, project_id, type, state, written_by, written_by_name, created_at, updated_at, rev, last_change, versions_checked_at) VALUES (?, ?, ?, ?, 'project', 'active', 'agent:1', 'w', 0, 0, 1, 'c', 0)",
     );
-    for (const m of extras.brainLog.memories) insertMemory.run(m.id, m.kind, m.ownerId, m.projectId);
+    for (const m of extras.brainLog.memories) {
+      insertMemory.run(m.id, m.kind, m.ownerId, m.projectId);
+      if (m.name === undefined) continue;
+      late.prepare("INSERT INTO brain_versions (id, memory_id, author_kind, author_id, author_name, t, hash, type, name, description, body) VALUES (?, ?, 'agent', '1', 'w', 0, 'h', 'project', ?, 'd', 'b')").run(`v-${m.id}`, m.id, m.name);
+      late.prepare('UPDATE brain_memories SET version_id = ? WHERE id = ?').run(`v-${m.id}`, m.id);
+    }
     const insertLog = late.prepare('INSERT INTO brain_log (t, act, memory_id, owner_id, project_id, person_id, agent_id, agent_name, session_id, loaded) VALUES (?, ?, ?, NULL, ?, NULL, NULL, NULL, ?, ?)');
     for (const r of extras.brainLog.log) insertLog.run(r.t, r.act, r.memoryId, r.projectId, r.sessionId, r.loaded === null ? null : JSON.stringify(r.loaded));
     late.close();

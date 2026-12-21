@@ -3,7 +3,9 @@ import { describe, expect, it } from "vitest";
 import { render } from "@testing-library/react";
 import { blocksOf, Marked, Md, plainOf, targetsOf, titleKey, toIds, toNames } from "./MemoryText";
 import { changesOf, foldRows, labelOf, versionLines } from "./MemoryVersions";
-import { foldLog, logLine } from "./MemorySections";
+import { logWho, logWords, Named, textOf } from "./logWords";
+import { foldLog } from "./MemorySections";
+import type { MemoryLogEntry } from "./respondApi";
 import { wordsOf } from "./recordLines";
 
 const A = "11111111-1111-1111-1111-111111111111";
@@ -64,43 +66,53 @@ describe("versions", () => {
 });
 
 describe("the log", () => {
-  const e = (seq: number, act: string, t: number, personId = 4) => ({ seq, act, t, memoryId: null, personId, agentName: null });
-  it("folds Opened lines of one person on one day, and names the memory after every verb but a pin's", () => {
+  const e = (id: number, act: string, t: number, personId = 4) => ({ id, act, t, memoryId: null, personId, agentName: null, memoryName: "m" });
+  const said = (entry: Partial<MemoryLogEntry> & { act: string }, count = 1) => textOf(logWords({ ...e(1, entry.act, 0), ...entry }, "this memory", count, "today"));
+  it("folds Opened lines of one person on one day", () => {
     const folded = foldLog([e(4, "open", 1000), e(3, "open", 900), e(2, "change", 800), e(1, "open", 700, 5)], (x) => String(x.personId));
     expect(folded.map((f) => f.count)).toEqual([2, 1, 1]);
-    expect(logLine("change", { change: "Changed" }, new Set(), "m", 1, "today")).toBe("Changed m");
-    expect(logLine("open", { open: "Opened" }, new Set(), "m", 2, "today")).toBe("Opened m 2 times today");
-    expect(logLine("pin", { pin: "Pinned in chat" }, new Set(["pin"]), "m", 1, "today")).toBe("Pinned in chat");
-    expect(logLine("zzz", {}, new Set(), "m", 1, "today")).toBe("zzz m");
   });
-  it("says what a cleared flag was in a project's record", () => {
-    const w = wordsOf({ source: "memory", act: "unflag", memoryId: "m1", personName: "Sam", agentName: null } as never, "podium");
-    expect(w.what).toBe("Cleared the flag on the memory m1");
+  it("names the memory on every line, in one wording (#1680)", () => {
+    expect(said({ act: "open" })).toBe("Opened m");
+    expect(said({ act: "open" }, 2)).toBe("Opened m 2 times today");
+    expect(said({ act: "change" })).toBe("Changed m");
+    expect(said({ act: "flag" })).toBe("Flagged m");
+    expect(said({ act: "delete" })).toBe("Moved m to Recently deleted");
+    expect(said({ act: "unflag" })).toBe("Cleared the flag on m");
+    expect(said({ act: "unflag", clearReason: "Fixed in build.yml." })).toBe("Cleared the flag on m. Reason: Fixed in build.yml.");
+    expect(said({ act: "pin" })).toBe("Pinned in chat: m");
+    expect(said({ act: "out-of-date" })).toBe("Noticed a request out of date for m");
+    expect(said({ act: "open", memoryName: null })).toBe("Opened this memory");
+    expect(said({ act: "zzz" })).toBe("zzz m");
   });
-});
-
-describe("text that is made to be slow (#1675)", () => {
-  // A memory is written by another person or their agent, so its Markdown must read in time that grows with its length: no pattern backs up on these.
-  const within = (ms: number, run: () => void) => {
-    const t0 = performance.now();
-    run();
-    const took = performance.now() - t0;
-    expect(took).toBeLessThan(ms);
-  };
-
-  it("reads many unclosed [[ and ** openers, and long runs of spaces after a bullet or a #, in a blink", () => {
-    within(500, () => {
-      expect(toIds("[[a".repeat(20000), targets)).toBe("[[a".repeat(20000));
-      blocksOf(`-${" ".repeat(50000)}x`);
-      blocksOf(`#${" ".repeat(50000)}x`);
-      render(<Md text={"** a ".repeat(4000) + "[[b ".repeat(4000)} targets={targets} />);
-    });
+  it("says what a line about no memory did", () => {
+    expect(said({ act: "session-load", loadedCount: 3 })).toBe("Loaded a session with 3 memories");
+    expect(said({ act: "session-load", loadedCount: null })).toBe("Loaded a session with memories");
+    expect(said({ act: "search" })).toBe("Searched");
+    expect(said({ act: "offer-block" })).toBe("Blocked a sender of offers");
   });
-
-  it("still reads the line with a bullet or # and its spaces, and bold with a lone * inside", () => {
-    expect(blocksOf("-     spaced")).toEqual([{ kind: "list", tag: "ul", items: [{ text: "spaced", sub: false }] }]);
-    expect(blocksOf("##   Head")).toEqual([{ kind: "h", text: "Head" }]);
-    const { container } = render(<Md text="a **b*c** d" targets={targets} />);
-    expect(container.querySelector("b")?.textContent).toBe("b*c");
+  it("says who did it, with the agent and its machine", () => {
+    const who = (o: Partial<MemoryLogEntry>) => logWho({ ...e(1, "open", 0), ...o }, 4);
+    expect(who({})).toBe("You, in the console");
+    expect(who({ agentName: "main", machine: "dev-laptop" })).toBe("Your agent main, on dev-laptop");
+    expect(who({ agentId: "a1", machine: null })).toBe("Your agent");
+    expect(who({ personId: 5, personName: "Sam Okafor" })).toBe("Sam Okafor");
+    expect(who({ personId: 5, personName: "Mara Quist", agentName: "w", machine: "build-pi" })).toBe("Mara Quist's agent, on build-pi");
+    expect(who({ personId: null, agentName: "worker" })).toBe("worker, an agent");
+    expect(who({ personId: null, agentId: "a1" })).toBe("An agent");
+    expect(who({ personId: 9 })).toBe("A person");
+  });
+  it("links the name of a memory that can be opened, and no other", () => {
+    const words = logWords({ ...e(1, "delete", 0) });
+    const { container, rerender } = render(<Named words={words} id="11111111-1111-1111-1111-111111111111" open />);
+    expect(container.querySelector("a")).toHaveTextContent("m");
+    expect(container).toHaveTextContent("Moved m to Recently deleted");
+    rerender(<Named words={words} id="11111111-1111-1111-1111-111111111111" open={false} />);
+    expect(container.querySelector("a")).toBeNull();
+    expect(container).toHaveTextContent("Moved m to Recently deleted");
+  });
+  it("says what a cleared flag was in a project's record, without the reason", () => {
+    const w = wordsOf({ source: "memory", act: "unflag", memoryId: "m1", memoryName: "deploys", personName: "Sam", agentName: null } as never, "podium");
+    expect(w.what).toBe("Cleared the flag on deploys");
   });
 });

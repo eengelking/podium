@@ -569,7 +569,7 @@ export function FlagDialog({ memories, memory, told, limit, onClose, onDone }: {
 }
 
 /**
- * Clear a flag (#1675, the board's section 33): the flagger clears their own, a maintainer every flag on the memory, each with a reason of 10 to 500 characters. The reason is checked and not stored: the memory's Log, which never holds free text, keeps who cleared it. The weight the flags took is given back.
+ * Clear a flag (#1675, the board's section 33): the flagger clears their own, a maintainer every flag on the memory, each with a reason of 10 to 500 characters. The reason is kept with the line in the memory's Log and in My log (DECISIONS 95). The weight the flags took is given back.
  */
 export function ClearFlagDialog({ memories, memory, all, onClose, onDone }: { memories: MemoriesApi; memory: { id: string; name: string }; all: boolean; onClose: () => void; onDone: (said: { title: string; text: string }) => void }) {
   const [why, setWhy] = useState("");
@@ -582,7 +582,7 @@ export function ClearFlagDialog({ memories, memory, all, onClose, onDone }: { me
     setBusy(true);
     try {
       await (all ? memories.clearFlags(memory.id, why.trim()) : memories.clearMyFlag(memory.id, why.trim()));
-      onDone({ title: all ? "Flags cleared" : "Flag cleared", text: `${memory.name} is Active again. A line in its log says who cleared it.` });
+      onDone({ title: all ? "Flags cleared" : "Flag cleared", text: `${memory.name} is Active again. The reason is in its log.` });
     } catch (e) {
       setErr(`${all ? "The flags were" : "Your flag was"} not cleared. ${refusalOf(e)}`);
     } finally {
@@ -595,7 +595,7 @@ export function ClearFlagDialog({ memories, memory, all, onClose, onDone }: { me
         <div className="callout mm-ask">
           <IconWarn className="wicon" />
           <p>
-            {all ? "Every flag on it is cleared, and the weight the flags took is given back." : "Your flag is cleared, and the weight it took is given back."} The memory goes back to Active. A line in the memory's Log keeps who cleared it.
+            {all ? "Every flag on it is cleared, and the weight the flags took is given back." : "Your flag is cleared, and the weight it took is given back."} The memory goes back to Active. A line in the memory's Log keeps who cleared it, and why.
           </p>
         </div>
         <div className="f mm-gap">

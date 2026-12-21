@@ -230,7 +230,7 @@ describe('deciding a request', () => {
     expect(out.status).toBe(200);
     expect(out.body.request).toMatchObject({ state: 'approved', decidedBy: `person:${w.ed.person.id}`, decidedByName: 'Ed' });
     expect((await w.storage.brain.memoryView(m.id))!.current!.content.body).toBe('the NEW body');
-    expect((await w.notices('dana')).find((n) => n.kind === 'request-approved')).toMatchObject({ head: 'Your request was approved.', rest: 'Ed approved your update to deploys. It is version 2 now.', severity: 'info' });
+    expect((await w.notices('dana')).find((n) => n.kind === 'request-approved')).toMatchObject({ head: 'Your request was approved.', rest: 'Ed approved your update to deploys. It is version 2 now.', severity: 'info', link: { label: 'Open the memory', page: 'memory', memoryId: m.id } });
     expect((await w.storage.brain.getRequest(id, { withContent: true }))!.content).toBeNull();
     await w.fleet.flush();
     expect((await w.storage.brain.projectLog(w.shop.id)).rows.map((e) => e.act)).toContain('approval');
@@ -264,14 +264,24 @@ describe('deciding a request', () => {
     expect(out.status).toBe(409);
     expect(out.body).toMatchObject({ ok: false, code: 'stale-request', request: { state: 'stale' } });
     expect((await w.storage.brain.memoryView(m.id))!.current!.content.body).toBe('moved on');
-    expect((await w.notices('dana')).find((n) => n.kind === 'request-stale')).toMatchObject({ head: 'Your request is out of date.', severity: 'warning' });
+    expect((await w.notices('dana')).find((n) => n.kind === 'request-stale')).toMatchObject({ head: 'Your request is out of date.', severity: 'warning', rest: 'deploys moved to version 2 after you sent it from version 1. A maintainer can only reject it.', link: { label: 'Send it again from version 2', page: 'memory', memoryId: m.id } });
     // One that has not been decided yet is rejected with a reason.
     const second = await w.send('mara', w.shop.id, { action: 'remove', memoryId: m.id, version: (await w.storage.brain.memoryHeader(m.id))!.versionId });
+    // Who made the version the memory is at, which the out of date window names (#1680), and nothing of it in a tool's answer.
+    expect((await w.as.ed.get(`${WEB}/requests/${second.body.request.id}`)).body.currentBy).toEqual({ name: AGENT.name, t: NOW + 1 });
     await w.storage.brain.saveMemory(m.id, { version: (await w.storage.brain.memoryHeader(m.id))!.versionId!, content: text('deploys', { body: 'moved again' }), author: AGENT }, NOW + 2);
     expect((await w.decide('ed', second.body.request.id, { outcome: 'reject', reason: REASON })).status).toBe(200);
     // A decision that names another version than the request's is out of date too.
     const third = await w.send('mara', w.shop.id, { action: 'remove', memoryId: m.id, version: (await w.storage.brain.memoryHeader(m.id))!.versionId });
     expect((await w.decide('ed', third.body.request.id, { outcome: 'approve', version: 'not-it' })).body).toMatchObject({ code: 'stale-request' });
+  });
+
+  it('names no version in the out of date notice for a memory that was removed (#1680)', async () => {
+    const w = await setup();
+    const { m, id } = await asked(w);
+    await w.storage.brain.trashMemory(m.id, AGENT, NOW + 1);
+    expect((await w.decide('ed', id, { outcome: 'approve' })).body).toMatchObject({ code: 'stale-request', request: { state: 'stale' } });
+    expect((await w.notices('dana')).find((n) => n.kind === 'request-stale')).toMatchObject({ rest: 'deploys changed after you sent it. A maintainer can only reject it.', link: { label: 'Send it again', page: 'request' } });
   });
 
   it('is for a maintainer: a member who is not one cannot decide, and reads only what they sent', async () => {
@@ -1014,5 +1024,95 @@ describe('what the console needs of a request (round 3)', () => {
     expect(asked.body).toMatchObject({ ok: false, code: 'confirm', project: { id: w.shop.id, name: 'shop' } });
     const log = await w.as.root.get(`${WEB}/projects/${w.shop.id}/log`);
     expect(log.body).toMatchObject({ code: 'confirm' });
+  });
+});
+
+describe('the logs name the memory, and the requests of every project maintained (#1680)', () => {
+  /** An update of `memory` sent by Dana from its current version. */
+  const update = async (w: W, memory: { id: string; versionId: string | null }, projectId: number, over: Record<string, unknown>) =>
+    (await w.send('dana', projectId, { action: 'update', memoryId: memory.id, version: memory.versionId, ...over })).body.request as { id: string };
+
+  it('names each memory and says how each request stands in the logs, notes an out-of-date request once when a maintainer opens it, and gives an Admin who is not a member no names (#1680)', async () => {
+    const w = await setup();
+    const m = await w.shared('deploys');
+    const stale = await update(w, m, w.shop.id, { body: 'late', reason: 'SENDER REASON' });
+    const win = await update(w, m, w.shop.id, { name: 'deploys-2', body: 'first' });
+    expect((await w.decide('ed', win.id, { outcome: 'approve' })).status).toBe(200);
+
+    const open = () => w.as.ed.get(`${WEB}/requests/${stale.id}`);
+    await open();
+    const detail = (await open()).body;
+    expect(detail.log).toEqual([
+      { t: NOW, outcome: 'sent', action: 'update', person: 'Dana', agentName: null, fromVersion: 1, toVersion: null, reason: null },
+      { t: NOW, outcome: 'stale', action: 'update', person: 'Ed', agentName: null, fromVersion: 1, toVersion: 2, reason: null },
+    ]);
+    expect((await w.decide('ed', stale.id, { outcome: 'reject', reason: REASON })).status).toBe(200);
+    expect((await open()).body.log.at(-1)).toEqual({ t: NOW, outcome: 'rejected', action: 'update', person: 'Ed', agentName: null, fromVersion: 1, toVersion: null, reason: REASON });
+
+    const log = (await w.as.ed.get(`${WEB}/memories/${m.id}/log`)).body.entries as { act: string; memoryName: string; personName: string; request: { outcome: string; sender: string; fromVersion: number; toVersion: number | null; reason: string | null } | null }[];
+    expect(log.filter((e) => e.act === 'out-of-date')).toHaveLength(1);
+    expect(log.find((e) => e.act === 'approval')).toMatchObject({ memoryName: 'deploys-2', personName: 'Ed', memoryOpenable: true, request: { action: 'update', outcome: 'approved', sender: 'Dana', fromVersion: 1, toVersion: 2, reason: null } });
+    expect(log.find((e) => e.act === 'rejection')).toMatchObject({ request: { outcome: 'rejected', reason: REASON } });
+    expect(JSON.stringify(log)).not.toContain('SENDER REASON');
+    const record = (await w.as.ed.get(`${WEB}/projects/${w.shop.id}/record`)).body.rows as { source: string; act?: string; memoryName?: string | null; request?: unknown }[];
+    expect(record.find((r) => r.act === 'approval')).toMatchObject({ memoryName: 'deploys-2', request: { outcome: 'approved' } });
+
+    // An agent's tool gets the request without the console's log.
+    await w.permit('ed', w.ed.person.id, w.shop.id);
+    const tool = await w.agents.ed.get(`requests/${win.id}`);
+    expect(tool.status).toBe(200);
+    expect(tool.body).not.toHaveProperty('log');
+
+    // A request to add that is approved shows in the new memory's log, with the name it proposed.
+    const add = (await w.send('dana', w.shop.id, { action: 'add', type: 'project', name: 'fresh', description: 'd', body: 'b' })).body.request;
+    const added = (await w.decide('ed', add.id, { outcome: 'approve' })).body.applied.memoryId;
+    expect((await w.as.ed.get(`${WEB}/memories/${added}/log`)).body.entries.find((e: { act: string }) => e.act === 'approval')).toMatchObject({ memoryName: 'fresh', request: { action: 'add', fromVersion: null, toVersion: 1 } });
+    expect((await w.as.ed.get(`${WEB}/requests/${add.id}`)).body.log.at(-1)).toMatchObject({ outcome: 'approved', fromVersion: null, toVersion: 1 });
+
+    // An Admin who is a member is on the Admin log for the record; one who is not reads the logs and a request as before, with none of it.
+    expect((await w.as.rita.get(`${WEB}/projects/${w.shop.id}/record`)).status).toBe(200);
+    expect((await w.logged()).some(([, detailOf]) => detailOf.includes('Rita') && detailOf.includes('log'))).toBe(true);
+    for (const path of [`projects/${w.shop.id}/log`, `memories/${m.id}/log`]) {
+      const bare = await w.as.root.get(`${WEB}/${path}?confirm=1`);
+      expect(bare.status).toBe(200);
+      expect(bare.body.entries.length).toBeGreaterThan(0);
+      for (const key of ['memoryName', 'personName', 'request', 'requestId', 'version']) expect(bare.body.entries[0]).not.toHaveProperty(key);
+    }
+    expect((await w.as.root.get(`${WEB}/requests/${add.id}?confirm=1`)).body.log).toEqual([]);
+  });
+
+  it("names a person's own memories in their log, with the agent's machine, and says which can still be opened (#1680)", async () => {
+    const w = await setup();
+    const brain = w.fleet.brainFor({ personId: w.ed.person.id, agent: { id: '7', name: 'worker' }, sessionId: 's1' });
+    const own = await brain.createMemory({ kind: 'personal', ownerId: w.ed.person.id, projectId: w.shop.id, content: text('tabs', { type: 'feedback' }), author: AGENT }, NOW);
+    const gone = await brain.createMemory({ kind: 'personal', ownerId: w.ed.person.id, projectId: w.shop.id, content: text('old', { type: 'feedback' }), author: AGENT }, NOW + 1);
+    await brain.purgeExposedSecret(gone.id, { kind: 'person', id: String(w.ed.person.id), name: 'Ed' }, NOW + 2);
+    const rows = (await w.as.ed.get(`${WEB}/log`)).body.entries as { act: string; memoryId: string; memoryName: string | null; memoryOpenable: boolean; personName: string; machine: string | null; version: number | null }[];
+    expect(rows.find((r) => r.memoryId === own.id)).toMatchObject({ memoryName: 'tabs', memoryOpenable: true, personName: 'Ed', machine: 'ed-mbp', version: 1 });
+    expect(rows.filter((r) => r.memoryId === gone.id).map((r) => [r.memoryName, r.memoryOpenable])).toEqual([[null, false], [null, false]]);
+  });
+
+  it('lists the requests of every project the person maintains and of no other, with the count the overview shows (#1680)', async () => {
+    const w = await setup();
+    const web = await w.storage.projects.create('web', NOW);
+    await w.storage.projects.assignGroup(web.id, w.crew.id, NOW);
+    await w.storage.projects.appoint(web.id, w.ed.person.id, NOW);
+    const inShop = await update(w, await w.shared('zeta'), w.shop.id, { body: 'x' });
+    await update(w, await w.shared('alpha', {}, web.id), web.id, { body: 'y' });
+
+    const list = async (who: 'ed' | 'dana' | 'rita' | 'root', query = '') => (await w.as[who].get(`${WEB}/requests${query}`)).body;
+    const pending = await list('ed', '?sort=memory&dir=asc');
+    expect(pending).toMatchObject({ ok: true, total: 2, page: 1, pageSize: 25, counts: { pending: 2, decided: 0 }, projects: [{ name: 'shop' }, { name: 'web' }] });
+    expect(pending.rows.map((r: { name: string; projectName: string }) => [r.name, r.projectName])).toEqual([['alpha', 'web'], ['zeta', 'shop']]);
+    expect((await list('ed', '?q=alp')).rows).toHaveLength(1);
+    expect((await w.as.ed.get(`${WEB}/overview`)).body.needs.requests).toBe(2);
+
+    await w.decide('ed', inShop.id, { outcome: 'reject', reason: REASON });
+    expect(await list('ed', '?state=decided')).toMatchObject({ total: 1, counts: { pending: 1, decided: 1 }, rows: [{ projectName: 'shop', state: 'rejected', decidedByName: 'Ed' }] });
+    // A member maintains nothing, so has no list here, and neither has an Admin in no project. An Admin who is a member sees what they maintain.
+    expect(await list('dana')).toMatchObject({ total: 0, rows: [], projects: [], counts: { pending: 0, decided: 0 } });
+    expect(await list('root')).toMatchObject({ total: 0, projects: [] });
+    expect((await list('rita')).projects).toEqual([{ id: w.shop.id, name: 'shop' }, { id: web.id, name: 'web' }]);
+    expect((await w.as.secret.get(`${WEB}/requests`)).status).toBe(403);
   });
 });

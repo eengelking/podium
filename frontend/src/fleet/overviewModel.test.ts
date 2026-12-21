@@ -8,9 +8,9 @@ const usage = (uses: number[]) => uses.map((use, i) => ({ day: T0 + i * DAY, use
 
 describe("the tiles", () => {
   it("are six, in the board's order, and the first opens where it is told", () => {
-    const t = needTiles({ view: "requests", id: 3 });
+    const t = needTiles();
     expect(t.map((x) => x.label)).toEqual(["Changes to approve", "Offers in your Inbox", "Conflicts to resolve", "Import to check", "Paused syncs", "Review proposals"]);
-    expect(t[0]!.view).toEqual({ view: "requests", id: 3 });
+    expect(t[0]!.view).toEqual({ view: "requestsAll" });
   });
   it("add up to what the menu's Overview shows", () => {
     expect(totalOf({ ...noNeeds, requests: 2, offers: 1, review: 3 })).toBe(6);

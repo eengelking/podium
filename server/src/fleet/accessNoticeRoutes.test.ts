@@ -273,6 +273,8 @@ describe('GET /respond/brain/projects/:id/record', () => {
     expect(res.body).toMatchObject({ ok: true, project: 'shop', serverTime: w.clock.t });
     const sources = res.body.rows.map((r: { source: string }) => r.source);
     expect(sources).toEqual(expect.arrayContaining(['access', 'memory', 'alert']));
+    // A touch of a memory that cannot be opened says so, so the page draws its name as plain text (#1680).
+    expect(res.body.rows.filter((r: { source: string }) => r.source === 'memory').map((r: { memoryOpenable: boolean }) => r.memoryOpenable)).toEqual(expect.arrayContaining([false]));
     const alert = res.body.rows.find((r: { source: string }) => r.source === 'alert');
     expect(alert).toMatchObject({ active: true, personName: 'Dana', text: expect.stringContaining('read 1 memory in shop') });
     // After 30 days the alert is no longer shown as one, and its line stays.

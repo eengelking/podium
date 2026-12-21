@@ -27,12 +27,6 @@ interface Props {
 /** The list a number opens: the project it is in, or Global. */
 const listView = (projectId: number | null, preset: ListPreset): MemoriesView => (projectId === null ? { view: "global", preset } : { view: "project", id: projectId, preset });
 
-/** Where Requests opens until the page across projects exists (#1680): the first project the person maintains, else the first they are in. */
-export function requestsTarget(overview: Pick<MemoryOverview, "projects">): MemoriesView {
-  const p = overview.projects.find((x) => x.maintainer) ?? overview.projects[0];
-  return p ? { view: "requests", id: p.id } : { view: "overview" };
-}
-
 export function Overview({ overview, needs, api, off, rev }: Props) {
   // The dashboard is a read of its own, made only while this page is open, and it is the call that notes the visit.
   const [dash, setDash] = useState<MemoryOverview | null>(null);
@@ -82,7 +76,7 @@ export function Overview({ overview, needs, api, off, rev }: Props) {
       </>
     );
 
-  const tiles = needTiles(requestsTarget(overview));
+  const tiles = needTiles();
   const waiting = tiles.some((t) => needs[t.key] > 0);
   const first = since.rows[0];
   const listAll = first ? listView(first.projectId, { quick: "since" }) : listView(overview.projects[0]?.id ?? null, { quick: "since" });

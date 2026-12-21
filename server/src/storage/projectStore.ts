@@ -9,6 +9,7 @@ import {
   type DirectoryRuleRow, type MaintainAsk, type MemberProject, type ProjectChangeKind, type ProjectChangeRow, type ProjectDetail, type ProjectGroupRow, type ProjectListRow, type ProjectMaintainerRow,
   type MembershipAction, type ProjectPick, type ProjectRecordRow, type ProjectRow, type SessionProject, type SessionStart,
 } from './projectRows.js';
+import type { LogRequest } from './brainRows.js';
 import { toAccessAlert, type DbAccessAlert } from './accessAlertRows.js';
 import type { DbAccessNotice } from './accessNoticeRows.js';
 import type { ProjectStoreApi } from './types.js';
@@ -24,9 +25,15 @@ export interface DbAsk { id: string; project_id: number; person_id: number; pers
 export interface DbAppointment { person_id: number; name: string | null }
 export interface DbChange { id: number; t: number; kind: string; project_id: number; project_name: string; group_id: number | null; group_name: string | null; person_id: number | null; person_name: string | null; by_id: number | null; by_name: string }
 /** One touch of a project memory in the memory log, with the name of its person now. `memory_id` is null for a touch of a personal memory (a session load names none). */
-export interface DbTouch { seq: number; t: number; act: string; memory_id: string | null; person_id: number | null; person_name: string | null; agent_name: string | null }
+export interface DbTouch { seq: number; t: number; act: string; memory_id: string | null; person_id: number | null; person_name: string | null; agent_name: string | null; memory_name: string | null; request_id: string | null; detail_json: string | null }
 export interface DbRule { directory: string; project_name: string; created_at: number }
 export interface DbSession { project_id: number | null; name: string | null }
+
+/** A touch's version and request words. The reason a flag was cleared is in the same JSON and is not for a project's record (DECISIONS 95). */
+function touchDetail(json: string | null): { version: number | null; request: LogRequest | null } {
+  const d = json === null ? {} : (JSON.parse(json) as { version?: number; request?: LogRequest });
+  return { version: d.version ?? null, request: d.request ?? null };
+}
 
 /** The queries the project store needs. Each is one statement (or two for a count and its rows); the order of rows is the one named. */
 export interface ProjectDb {
@@ -528,7 +535,7 @@ export function projectStoreOver(db: ProjectDb, opts: ProjectOptions = {}): Proj
       const lines: ProjectRecordRow[] = [
         ...access.map((r): ProjectRecordRow => ({ source: 'access', seq: Number(r.id), t: Number(r.t), kind: r.kind as ProjectChangeKind, groupId: r.group_id == null ? null : Number(r.group_id), groupName: r.group_name, personId: r.person_id == null ? null : Number(r.person_id), personName: r.person_name, byId: r.by_id == null ? null : Number(r.by_id), byName: r.by_name })),
         ...membership.map((r): ProjectRecordRow => ({ source: 'membership', seq: Number(r.seq), t: Number(r.t), action: r.action as MembershipAction, groupId: r.group_id == null ? null : Number(r.group_id), groupName: r.group_name, personId: r.person_id == null ? null : Number(r.person_id), personName: r.person_name, byId: r.by_id == null ? null : Number(r.by_id), byName: r.by_name })),
-        ...touches.map((r): ProjectRecordRow => ({ source: 'memory', seq: Number(r.seq), t: Number(r.t), act: r.act, memoryId: r.memory_id, personId: r.person_id == null ? null : Number(r.person_id), personName: r.person_name, agentName: r.agent_name })),
+        ...touches.map((r): ProjectRecordRow => ({ source: 'memory', seq: Number(r.seq), t: Number(r.t), act: r.act, memoryId: r.memory_id, personId: r.person_id == null ? null : Number(r.person_id), personName: r.person_name, agentName: r.agent_name, memoryName: r.memory_name, requestId: r.request_id, ...touchDetail(r.detail_json) })),
         ...alerts.map((r): ProjectRecordRow => {
           const a = toAccessAlert(r);
           return { source: 'alert', seq: a.id, t: a.t, via: a.via, groupId: a.groupId, groupName: a.groupName, personId: a.personId, personName: a.personName, byId: a.byId, byName: a.byName, gainedAt: a.gainedAt, reads: a.reads, memories: a.memories };

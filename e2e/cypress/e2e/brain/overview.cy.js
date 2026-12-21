@@ -43,11 +43,11 @@ describe('My memories: the Overview', () => {
     overview();
     cy.tid('overview-needs').should('exist');
     cy.get('[data-testid^=need-]').should('have.length', 6).each(($t) => cy.wrap($t).should('contain.text', 'None'));
-    // Each tile names its page (Requests opens the first project's page, so with no project it has no page of its own to assert).
-    const tiles = { offers: ['Offers in your Inbox', 'inbox'], requests: ['Changes to approve', ''], conflicts: ['Conflicts to resolve', 'conflicts'], imports: ['Import to check', 'import'], paused: ['Paused syncs', 'paused'], review: ['Review proposals', 'review'] };
+    // Each tile names its page.
+    const tiles = { offers: ['Offers in your Inbox', 'inbox'], requests: ['Changes to approve', 'requests'], conflicts: ['Conflicts to resolve', 'conflicts'], imports: ['Import to check', 'import'], paused: ['Paused syncs', 'paused'], review: ['Review proposals', 'review'] };
     for (const [key, [label, page]] of Object.entries(tiles)) {
       cy.get(`[data-testid="need-${key}"]`).should('contain.text', label);
-      if (page) cy.get(`[data-testid="need-${key}"]`).should('have.attr', 'href', `#/me/memories/${page}`);
+      cy.get(`[data-testid="need-${key}"]`).should('have.attr', 'href', `#/me/memories/${page}`);
     }
     // Nothing waits, so the menu's Overview shows no count (a count of a need is shown only above 0).
     cy.get(NAV).contains('a', 'Overview').should('have.attr', 'aria-current', 'page').find('.n').should('not.exist');
@@ -71,6 +71,10 @@ describe('My memories: the Overview', () => {
     cy.tid('settings-later').should('exist');
     cy.get(NAV).contains('a', 'Reviewer').click();
     cy.get('h1').should('contain.text', 'Reviewer');
+    // Requests is its own page across projects, and says so when nothing waits (#1680).
+    cy.get(NAV).contains('a', 'Requests').click();
+    cy.location('hash').should('eq', '#/me/memories/requests');
+    cy.contains('b', 'No requests are waiting.').should('exist');
   });
 
   it('counts the memories that were never used or not checked, and a number opens that list with its quick filter pressed', () => {

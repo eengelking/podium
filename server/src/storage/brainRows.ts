@@ -435,7 +435,7 @@ export type ProjectAct =
 
 /** The most characters of the reason a person gives when they flag a memory (#1586, SPEC 13.11). It is kept with the flag, for the memory's owner and its maintainers, and never in a log. */
 export const FLAG_REASON_MAX = 500;
-/** The fewest characters of the reason a person gives when they clear a flag (#1675, SPEC 13.3); the most is `FLAG_REASON_MAX`. The reason is never stored. */
+/** The fewest characters of the reason a person gives when they clear a flag (#1675, SPEC 13.3); the most is `FLAG_REASON_MAX`. The reason is kept on the clearing's `unflag` entry of the memory log (DECISIONS 95). */
 export const CLEAR_REASON_MIN = 10;
 /** The most characters of a flag's reason a list carries for the tip on the count: the memory's own page has the whole reason. */
 const FLAG_TIP_MAX = 160;
@@ -456,7 +456,7 @@ export interface FlagResult {
 }
 
 /** What a touch of a memory is, in the memory log (#1427, SPEC 13.13): `open` is a full open (the text was returned), `search` the one entry per memory search with the ids it returned and never its query, `session-load` the one entry per session for what was loaded at its start. */
-export const MEMORY_ACTS = ['create', 'change', 'request', 'approval', 'rejection', 'link', 'vote', 'flag', 'unflag', 'delete', 'purge', 'open', 'search', 'session-load', 'pin', 'unpin', 'pin-assign', 'pin-release', 'offer', 'offer-withdraw', 'offer-accept', 'offer-decline', 'offer-expire', 'offer-block'] as const;
+export const MEMORY_ACTS = ['create', 'change', 'request', 'approval', 'rejection', 'link', 'vote', 'flag', 'unflag', 'delete', 'purge', 'open', 'search', 'session-load', 'pin', 'unpin', 'pin-assign', 'pin-release', 'offer', 'offer-withdraw', 'offer-accept', 'offer-decline', 'offer-expire', 'offer-block', 'out-of-date'] as const;
 export type MemoryAct = (typeof MEMORY_ACTS)[number];
 /** The most memory ids one `session-load` entry names: what a session start loads is bounded far below this (about 25 KB of summaries). */
 export const LOG_LOADED_MAX = 500;
@@ -484,6 +484,34 @@ export interface NewLogEntry {
   loaded: string[] | null;
   /** The words an Admin searched a project's memories for (#1587); only on a `search` entry with no `ownerId`. Absent on every other entry. */
   query?: string;
+  /**
+   * The memory's name as it was at the touch (#1680), kept so that a deleted or renamed memory is still named as it was: the proposed one for a request to add. Never any other text. Absent for an entry that names no
+   * memory, and blanked when the memory is purged for an exposed secret or with its person (and, for an entry that names no memory, once it is as old as a tombstone is kept).
+   */
+  memoryName?: string;
+  /** The request a `request`, `approval`, `rejection` or `out-of-date` entry is about. */
+  requestId?: string;
+  /** The memory's version number (the first is 1) after a touch that made a new version. */
+  version?: number;
+  /** What a request's entry says of it (#1680). */
+  request?: LogRequest;
+  /** Why a flag was cleared, on an `unflag` entry only (DECISIONS 95): the words of the person who cleared it, 10 to `FLAG_REASON_MAX` characters. Blanked with the entry's name. */
+  clearReason?: string;
+}
+
+/** How a request stands in the log: sent, then how it ended. `stale` is out of date: noticed when a maintainer opened it, or when it could not be approved. */
+type LogRequestOutcome = 'sent' | 'approved' | 'rejected' | 'stale' | 'withdrawn';
+
+/** A request as the log keeps it (#1680, SPEC 13.13): its kind, who sent it, the version numbers and, for a rejection, the maintainer's reason. Never the proposed text or the sender's own reason. */
+export interface LogRequest {
+  action: BrainRequestAction;
+  outcome: LogRequestOutcome;
+  sender: string;
+  /** The version the request was made from; null for an add, or when it is not kept any more. */
+  fromVersion: number | null;
+  /** For `approved`, the version the memory has now (null for a remove or a link); for `stale`, the memory's version that put it out of date. Null otherwise. */
+  toVersion: number | null;
+  reason: string | null;
 }
 
 /** An entry as it is read, with its place in the log. */

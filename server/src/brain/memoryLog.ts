@@ -4,7 +4,7 @@
 // is never held for more than one batch. `auditedBrain` is the store a route is given: each of its methods that returns a memory's text or changes a memory notes the entry for it, so a route cannot touch a memory
 // and leave none. `BRAIN_METHODS` names, for every method of `BrainStore`, which of four things it is. It is typed by the store's own keys, so a method added to the store does not compile until someone says which it is,
 // and `memoryLog.test.ts` and `brainGuard.test.ts` fail a method or a route that reaches a memory another way (DoD of #1427).
-import { BrainError, LOG_LOADED_MAX, type BrainRequest, type MemoryAct, type MemoryRow, type NewLogEntry, type NewShown, type SaveMemory, type VersionRow } from '../storage/brainRows.js';
+import { BrainError, LOG_LOADED_MAX, type BrainRequest, type LogRequest, type MemoryAct, type MemoryRow, type MemoryView, type NewLogEntry, type NewShown, type SaveMemory, type VersionRow } from '../storage/brainRows.js';
 import type { BrainStore } from '../storage/types.js';
 import { silentLogger, type Logger } from '../logging/logger.js';
 
@@ -26,6 +26,7 @@ export const BRAIN_METHODS = {
   listReadable: 'metadata',
   pinMemory: 'logged',
   memoryVersions: 'logged',
+  versionNumber: 'metadata',
   memoryVersion: 'logged',
   trashMemory: 'logged',
   attachPin: 'logged',
@@ -81,6 +82,8 @@ export const BRAIN_METHODS = {
   memoryHeader: 'metadata',
   edge: 'metadata',
   appendLog: 'internal',
+  appendLogOnce: 'internal',
+  requestLog: 'metadata',
   projectLog: 'metadata',
   personLog: 'metadata',
   memoryLog: 'metadata',
@@ -159,7 +162,12 @@ export interface Toucher {
 type ShownItem = NewShown['items'][number];
 
 /** What a route is given in place of the store: the methods that touch a memory, each writing its entry, and those that return no text. */
-export type AuditedBrain = Pick<BrainStore, Of<'logged'> | Of<'metadata'>> & {
+export type AuditedBrain = Omit<Pick<BrainStore, Of<'logged'> | Of<'metadata'>>, 'clearFlags' | 'unflag'> & {
+  /** The store's own, with the reason the person gave for clearing, which the `unflag` entry keeps (DECISIONS 95). */
+  clearFlags(memoryId: string, now: number, reason?: string): ReturnType<BrainStore['clearFlags']>;
+  unflag(memoryId: string, personId: number, now: number, reason?: string): ReturnType<BrainStore['unflag']>;
+  /** A maintainer opened a request that is out of date: the log notes it once, with them as who noticed (#1680). */
+  outOfDate(request: BrainRequest): Promise<void>;
   /** The one entry of a session for what it was loaded with at its start: the ids, never the text. `ownerId` is the person whose session it was. */
   sessionLoaded(a: { sessionId: string; ownerId: number; projectId: number | null; loaded: string[]; shown: ShownItem[]; now: number }): void;
   /**
@@ -242,6 +250,19 @@ export class MemoryLog {
     }
     // While a retry waits, the wait is kept: a database that just refused a write is not asked again for every entry.
     if (!this.backoff) this.arm(this.held.length >= this.batch ? 0 : this.delayMs);
+  }
+
+  /**
+   * A read that an entry is made from. The touch is made by the time it is read, so a failure never fails the caller: it is logged and the entry goes without that part.
+   */
+  async detail<T>(read: () => Promise<T>, without: T): Promise<T> {
+    try {
+      return await read();
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err);
+      this.logger.error('brain.log_detail_failed', `podium: a memory log entry was noted without a name or a version, which could not be read: ${reason}`, { reason });
+      return without;
+    }
   }
 
   /**
@@ -440,14 +461,29 @@ function unscoped(who: Toucher, act: 'session-load' | 'search', t: number, owner
 export function auditedBrain(store: BrainStore, log: MemoryLog, who: Toucher): AuditedBrain {
   /** A session was shown these project memories: the record an Admin's read of the session is checked against (#1406). A person's own memory is never named in it. */
   const noteShown = (sessionId: string, t: number, items: ShownItem[]): void => log.noteShown({ sessionId, t, items });
-  const note = (act: MemoryAct, t: number, memory: MemoryRow | undefined): void => {
+  /** The memory's name now, which the entry keeps (#1680); none for a memory with no text left. */
+  const nameOf = async (memory: MemoryRow): Promise<string | undefined> => (memory as Partial<MemoryView>).current?.content.name ?? log.detail(async () => (await store.memoryLabel(memory.id, memory.versionId ?? '')).name || undefined, undefined);
+  /** How many versions the memory has, which is the number of the one it has now. */
+  const numberOf = (id: string): Promise<number | undefined> => log.detail(() => store.versionNumber(id), undefined);
+  const note = async (act: MemoryAct, t: number, memory: MemoryRow | undefined, more: Partial<NewLogEntry> = {}): Promise<void> => {
     if (!memory) return;
-    log.note(entryOf(who, act, t, memory));
+    const memoryName = await nameOf(memory);
+    log.note({ ...entryOf(who, act, t, memory), ...(memoryName === undefined ? {} : { memoryName }), ...more });
     // An agent opening a project memory is shown it, under the project it belongs to now.
     if (act === 'open' && who.sessionId && memory.kind === 'project' && memory.projectId !== null) noteShown(who.sessionId, t, [{ id: memory.id, projectId: memory.projectId }]);
   };
   /** The entry for a memory known by its id, which the call did not return. */
   const noteById = async (act: MemoryAct, t: number, id: string): Promise<void> => note(act, t, await store.memoryHeader(id));
+  /** The entry of a request, with what the log says of it (#1680, SPEC 13.13): under its memory, or in the project for a request to add that has made none. */
+  const requestEntry = async (act: MemoryAct, t: number, request: BrainRequest, memory: MemoryRow | undefined, outcome: LogRequest['outcome'], toVersion: number | null): Promise<NewLogEntry> => {
+    const { memoryId: about, baseVersion } = request;
+    const base = request.action === 'add' || about === null || baseVersion === null ? undefined : await log.detail(() => store.versionNumber(about, baseVersion), undefined);
+    const memoryName = (memory && (await nameOf(memory))) ?? request.memoryName ?? undefined;
+    return {
+      ...entryOf(who, act, t, memory ?? { id: null, kind: 'project', ownerId: null, projectId: request.projectId }), requestId: request.id, ...(memoryName === undefined ? {} : { memoryName }),
+      request: { action: request.action, outcome, sender: request.requesterName, fromVersion: base ?? null, toVersion, reason: outcome === 'rejected' ? request.decisionReason : null },
+    };
+  };
   /** The memories (and projects, for a request to add) a list of requests has made its `open` entry for through this store, so reading a memory's versions for the same page does not write a second one. */
   const listed = new Set<string>();
   /** The proposed text of these requests was read: an entry for each memory they are about, once, and one for the project of a request to add. */
@@ -458,23 +494,23 @@ export function auditedBrain(store: BrainStore, log: MemoryLog, who: Toucher): A
       if (listed.has(key)) continue;
       listed.add(key);
       if (r.memoryId !== null) await noteById('open', log.now(), r.memoryId);
-      else log.note(entryOf(who, 'open', log.now(), { id: null, kind: 'project', ownerId: null, projectId: r.projectId }));
+      else log.note({ ...entryOf(who, 'open', log.now(), { id: null, kind: 'project', ownerId: null, projectId: r.projectId }), ...(r.memoryName === null ? {} : { memoryName: r.memoryName }), requestId: r.id });
     }
   };
-  const logged: Pick<BrainStore, Of<'logged'>> = {
+  const logged: Omit<Pick<BrainStore, Of<'logged'>>, 'clearFlags' | 'unflag'> & Pick<AuditedBrain, 'clearFlags' | 'unflag'> = {
     async createMemory(input, now, limits) {
       const view = await store.createMemory(input, now, limits);
-      note('create', now, view);
+      await note('create', now, view, { version: 1 });
       return view;
     },
     async saveMemory(id, input, now, limits) {
       const out = await store.saveMemory(id, input, now, limits);
-      if (out.changed) note('change', now, out.memory);
+      if (out.changed) await note('change', now, out.memory, { version: await numberOf(id) });
       return out;
     },
     async memoryView(id) {
       const view = await store.memoryView(id);
-      note('open', log.now(), view);
+      await note('open', log.now(), view);
       return view;
     },
     async memoryVersions(id) {
@@ -494,66 +530,67 @@ export function auditedBrain(store: BrainStore, log: MemoryLog, who: Toucher): A
       const was = await store.memoryHeader(id);
       const row = await store.trashMemory(id, by, now, version, reason);
       // Trashing what is in the trash changes nothing: the first delete is the one on record.
-      if (was?.state !== 'trashed') note('delete', now, row);
+      if (was?.state !== 'trashed') await note('delete', now, row);
       return row;
     },
     // A chat pin and its memory (#1515): each change of what holds the memory, or who owns it, is on record, and a call that changed nothing is not.
     async attachPin(id, source, now) {
       const was = await store.memoryHeader(id);
       const row = await store.attachPin(id, source, now);
-      if (was?.pinMessage !== row.pinMessage) note('pin', now, row);
+      if (was?.pinMessage !== row.pinMessage) await note('pin', now, row);
       return row;
     },
     async unpinMemory(id, messageId, now) {
       const was = await store.memoryHeader(id);
       const row = await store.unpinMemory(id, messageId, now);
-      if (was?.pinMessage !== row.pinMessage) note('unpin', now, row);
+      if (was?.pinMessage !== row.pinMessage) await note('unpin', now, row);
       return row;
     },
     async releaseChatSource(id, now) {
       const was = await store.memoryHeader(id);
       const row = await store.releaseChatSource(id, now);
-      if (was?.sourceRemovedAt !== row.sourceRemovedAt || was?.pinMessage !== row.pinMessage) note('pin-release', now, row);
+      if (was?.sourceRemovedAt !== row.sourceRemovedAt || was?.pinMessage !== row.pinMessage) await note('pin-release', now, row);
       return row;
     },
     async assignMemory(id, toPersonId, now) {
       const was = await store.memoryHeader(id);
       const row = await store.assignMemory(id, toPersonId, now);
       // In the log of the person it was given to, which is where it is from now on.
-      if (was?.ownerId !== row.ownerId) note('pin-assign', now, row);
+      if (was?.ownerId !== row.ownerId) await note('pin-assign', now, row);
       return row;
     },
     async markChecked(id, by, now) {
       const row = await store.markChecked(id, by, now);
       // The acts of SPEC 13.13 have none for a check: it changes what the memory says about itself, so it is a `change`.
-      note('change', now, row);
+      await note('change', now, row);
       return row;
     },
     async pinMemory(id, pinned, now) {
       const was = await store.memoryHeader(id);
       const row = await store.pinMemory(id, pinned, now);
       // A pin changes what the memory says about itself, like a check, so it is a `change`; pinning what is pinned already or unpinning what is not touched nothing.
-      if ((was?.pinnedAt ?? null) !== (row.pinnedAt ?? null)) note('change', now, row);
+      if ((was?.pinnedAt ?? null) !== (row.pinnedAt ?? null)) await note('change', now, row);
       return row;
     },
     async resolveConflict(id, choice, by, now, limits) {
+      const was = await store.memoryHeader(id);
       const out = await store.resolveConflict(id, choice, by, now, limits);
-      note('change', now, out.memory);
+      await note('change', now, out.memory, was?.id === out.memory.id && was.versionId !== out.memory.versionId ? { version: await numberOf(out.memory.id) } : {});
       return out;
     },
     async restoreMemory(id, now, limits) {
       const row = await store.restoreMemory(id, now, limits);
-      note('change', now, row);
+      await note('change', now, row);
       return row;
     },
     async flagMemory(id, flagged, now) {
       const row = await store.flagMemory(id, flagged, now);
-      note('flag', now, row);
+      await note('flag', now, row);
       return row;
     },
     async moveMemory(id, projectId, now) {
       const row = await store.moveMemory(id, projectId, now);
-      note('change', now, row);
+      await note('change', now, row);
       return row;
     },
     async purgeExposedSecret(id, by, now, reason) {
@@ -594,7 +631,7 @@ export function auditedBrain(store: BrainStore, log: MemoryLog, who: Toucher): A
       const request = await store.openRequest(input, now, limits);
       const header = request.memoryId === null ? undefined : await store.memoryHeader(request.memoryId);
       // A request to add names no memory yet: it shows in the project's log.
-      log.note(header ? entryOf(who, 'request', now, header) : entryOf(who, 'request', now, { id: null, kind: 'project', ownerId: null, projectId: request.projectId }));
+      log.note(await requestEntry('request', now, request, header, 'sent', null));
       return request;
     },
     async requestsFor(memoryId) {
@@ -619,34 +656,39 @@ export function auditedBrain(store: BrainStore, log: MemoryLog, who: Toucher): A
       if (act.action === 'link') {
         if (out.edge) await Promise.all([noteById('link', now, out.edge.fromId), noteById('link', now, out.edge.toId)]);
       } else {
-        note(act.action === 'add' ? 'create' : act.action === 'update' ? 'change' : 'delete', now, out.memory ?? undefined);
+        const made = out.memory ?? undefined;
+        await note(act.action === 'add' ? 'create' : act.action === 'update' ? 'change' : 'delete', now, made, made && act.action !== 'remove' ? { version: await numberOf(made.id) } : {});
       }
       return out;
     },
     async flag(memoryId, personId, now, limits, reason) {
       const out = await store.flag(memoryId, personId, now, limits, reason);
       // The same person flagging again touched nothing.
-      if (out.added) note('flag', now, out.memory);
+      if (out.added) await note('flag', now, out.memory);
       return out;
     },
-    async clearFlags(memoryId, now) {
+    async clearFlags(memoryId, now, reason) {
       const row = await store.clearFlags(memoryId, now);
-      // The clearing is its own act in the memory's log (#1675): who, when and which memory, and never the reason a person gave.
-      note('unflag', now, row);
+      // The clearing is its own act in the memory's log (#1675): who, when, which memory and the reason the person gave (DECISIONS 95).
+      await note('unflag', now, row, reason === undefined ? {} : { clearReason: reason });
       return row;
     },
-    async unflag(memoryId, personId, now) {
+    async unflag(memoryId, personId, now, reason) {
       const out = await store.unflag(memoryId, personId, now);
       // A person with no flag cleared nothing.
-      if (out.removed) note('unflag', now, out.memory);
+      if (out.removed) await note('unflag', now, out.memory, reason === undefined ? {} : { clearReason: reason });
       return out;
     },
     async decideRequest(id, outcome, by, now, o) {
       const request = await store.decideRequest(id, outcome, by, now, o);
       // An approval that went stale approved nothing, and a withdrawal is the requester's own: the first is a rejection of the request, the second a request act.
       const act: MemoryAct = request.state === 'approved' ? 'approval' : request.state === 'withdrawn' ? 'request' : 'rejection';
-      const header = request.memoryId === null ? undefined : await store.memoryHeader(request.memoryId);
-      log.note(header ? entryOf(who, act, now, header) : entryOf(who, act, now, { id: null, kind: 'project', ownerId: null, projectId: request.projectId }));
+      // An approved request to add has made a memory, whose log the approval shows in.
+      const memoryId = request.memoryId ?? request.applied?.id ?? null;
+      const header = memoryId === null ? undefined : await store.memoryHeader(memoryId);
+      const moved = request.state === 'stale' || (request.state === 'approved' && (request.action === 'add' || request.action === 'update'));
+      const toVersion = moved && memoryId !== null && header ? (await numberOf(memoryId)) ?? null : null;
+      log.note(await requestEntry(act, now, request, header, request.state === 'open' ? 'sent' : request.state, toVersion));
       return request;
     },
   };
@@ -664,6 +706,7 @@ export function auditedBrain(store: BrainStore, log: MemoryLog, who: Toucher): A
     isHidden: store.isHidden,
     listMemories: store.listMemories,
     memoryLabel: store.memoryLabel,
+    versionNumber: store.versionNumber,
     listReadable: store.listReadable,
     markUsed: store.markUsed,
     voteOf: store.voteOf,
@@ -715,6 +758,12 @@ export function auditedBrain(store: BrainStore, log: MemoryLog, who: Toucher): A
     memoryLog: store.memoryLog,
     brainLimits: store.brainLimits,
     personMemoryCounts: store.personMemoryCounts,
+    requestLog: store.requestLog,
+    async outOfDate(request) {
+      const header = request.memoryId === null ? undefined : await store.memoryHeader(request.memoryId);
+      const toVersion = header && header.state !== 'deleted' ? (await numberOf(header.id)) ?? null : null;
+      await store.appendLogOnce(await requestEntry('out-of-date', log.now(), request, header, 'stale', toVersion));
+    },
     sessionLoaded: (a) => {
       log.note(unscoped(who, 'session-load', a.now, a.ownerId, a.projectId, a.sessionId, a.loaded));
       noteShown(a.sessionId, a.now, a.shown);
