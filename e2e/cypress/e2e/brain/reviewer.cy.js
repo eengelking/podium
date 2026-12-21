@@ -44,6 +44,12 @@ const detail = () => cy.tid('review-detail');
 const waiting = (n) => cy.tid('review-tab-open').should('have.text', `Waiting ${n}`);
 const decided = (n) => cy.tid('review-tab-decided').should('have.text', `Decided ${n}`);
 const MARKUP = 'Tabs, not <b>spaces</b>.';
+/** What an action said, in the lower-right card (#1683): read from the list of notices, then the list is closed again. */
+const told = (text) => {
+  cy.openNotices().should('contain.text', text);
+  cy.closeNotices();
+};
+
 
 describe('the reviewer', () => {
   before(() => {
@@ -150,7 +156,7 @@ describe('the reviewer', () => {
       .and('contain.text', 'After 200 proposals or 2 hours');
     cy.tid('review-start').should('not.have.attr', 'aria-disabled');
     cy.tid('review-start').click();
-    cy.tid('review-said').should('have.text', 'The review started.');
+    told('The review started.');
     cy.tid('review-run').should('contain.text', `Running on ${NAME}`).and('contain.text', 'shop').and('contain.text', 'Read 0 memories, made 0 proposals of at most 200.');
     cy.tid('review-already').should('contain.text', `A run is already open in this project, on ${NAME}. End it to start another.`);
     cy.tid('review-start').should('have.attr', 'aria-disabled', 'true');
@@ -247,7 +253,7 @@ describe('the reviewer', () => {
     row('prefer_tabs').click();
     detail().within(() => cy.tid('review-approve').click());
     cy.tid('review-approve-yes').click();
-    cy.tid('review-said').should('have.text', 'Approved.');
+    told('Done. prefer_tabs has a new version.');
     waiting(6);
     decided(3);
     cy.get('[role=alertdialog]').should('not.exist');
@@ -275,7 +281,7 @@ describe('the reviewer', () => {
     cy.get('.mm-chars').should('have.text', '31 of 200 characters');
     cy.tid('review-reject-yes').should('not.have.attr', 'aria-disabled');
     cy.tid('review-reject-yes').click();
-    cy.tid('review-said').should('have.text', 'Rejected. The memory stays as it is.');
+    told('Rejected. Nothing changed.');
     waiting(5);
     decided(4);
     otherCall(w, 'Alex', 'GET', `/memories/${ID.old_note}`).its('body.memory.state').should('eq', 'active');
@@ -298,7 +304,7 @@ describe('the reviewer', () => {
     });
     cy.tid('review-reject-reason').type('Changed since.');
     cy.tid('review-reject-yes').click();
-    cy.tid('review-said').should('have.text', 'Rejected. The memory stays as it is.');
+    told('Dismissed. The memory stays as it is.');
     waiting(4);
     decided(5);
     // The server says the same to an approval made by hand.
@@ -333,7 +339,7 @@ describe('the reviewer', () => {
     cy.tid('review-approve').should('have.text', 'Approve merge…').click();
     cy.get('[role=alertdialog]').should('contain.text', 'Approve this merge?');
     cy.tid('review-approve-yes').click();
-    cy.tid('review-said').should('have.text', 'Approved.');
+    told('Done. dup_one is replaced by the other memory.');
     otherCall(w, 'Alex', 'GET', `/memories/${ID.dup_one}`).its('body.memory.state').should('eq', 'active');
   });
 
@@ -347,7 +353,7 @@ describe('the reviewer', () => {
     });
     cy.get('[role=alertdialog]').should('contain.text', 'Flag this memory?').and('contain.text', 'Nothing is deleted.');
     cy.tid('review-approve-yes').click();
-    cy.tid('review-said').should('have.text', 'Approved.');
+    told('Done. risky_note is flagged.');
     otherCall(w, 'Alex', 'GET', `/memories/${ID.risky_note}`).its('body.memory.state').should('eq', 'flagged');
   });
 
@@ -391,7 +397,7 @@ describe('the reviewer', () => {
       cy.tid('review-approve').should('have.text', 'Flag it…').click();
     });
     cy.tid('review-approve-yes').click();
-    cy.tid('maintainer-said').should('have.text', 'Approved.');
+    told('Done. release_checklist is flagged.');
     otherCall(w, 'Alex', 'GET', `/memories/${ID.release_checklist}`).its('body.memory.state').should('eq', 'flagged');
     // Another person's personal memory is never in that list: only the project's own are.
     send('GET', `/review/proposals?scope=maintain&projectId=${w.pid}&state=all`).its('body.rows').should((rows) => {
@@ -438,7 +444,7 @@ describe('the reviewer', () => {
     open(REVIEW);
     cy.tid('review-run').should('exist');
     cy.tid('review-end-run').click();
-    cy.tid('review-said').should('have.text', 'The run ended. Its proposals stay here.');
+    told('The run ended. Its proposals stay here.');
     cy.tid('review-run').should('not.exist');
     cy.tid('review-already').should('not.exist');
     cy.tid('review-tab-decided').should('contain.text', 'Decided');
@@ -462,7 +468,7 @@ describe('the reviewer', () => {
     cy.tid('review-run').should('contain.text', `Running on ${NAME}`);
     open(REVIEWER);
     cy.tid('reviewer-switch').click().should('have.attr', 'aria-checked', 'false');
-    cy.tid('reviewer-said').should('have.text', '1 open run ended.');
+    told('1 open run ended.');
     agent('GET', '/review/queue').its('body.code').should('eq', 'no-run');
     open(REVIEW);
     // Proposals already made are kept after the switch is off, so the page is not the "off" page.

@@ -1,13 +1,14 @@
 // The notifications every page shows (#1506, #1547, mockup/podium-notification-center.html): one notice in the lower-right corner, with a bar of Back, a position and Next under it when there are two or more, and the
 // list of all of them over a blurred page. Three severities, each a shape, a word and a color; the most severe first, then the newest. Closing the list and paging
-// dismiss nothing, and the X of a notice that still needs the person only closes it where it is shown. Errors and connection problems are not notices and never come through here (SPEC 8.1). The area that opens the list is NoticeDock.
+// dismiss nothing, and the X of a notice that still needs the person only closes it where it is shown. Errors and connection problems are not notices and never come through here (SPEC 8.1). The area that opens the list is NoticeDock. Info folds into the list after a wait, a confirmation with nothing to press goes, and the stack yields to menus, dialogs and message boxes (#1683, mockup/podium-align-notices.html).
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
 import { createPortal } from "react-dom";
 import { usePageVisible } from "../usePageVisible";
 import { holdBodyClass, pushLayer } from "./layers";
 import { NoticeCard, SEVERITY_WORD } from "./NoticeCard";
 import { LIST_ID, StatusLine } from "./NoticeDock";
-import { resetNoticeBoard, setListOpen, useListOpen, useNotices, type Entry } from "./noticeStore";
+import { dropNotice, FOLD_MS, foldNotice, folds, resetNoticeBoard, setListOpen, useListOpen, useNotices, type Entry } from "./noticeStore";
+import { useYield } from "./noticeYield";
 
 /** What the popup shows, worked out from what arrived and left since it last looked. */
 interface View {
@@ -33,7 +34,7 @@ function follow(v: View, entries: readonly Entry[], open: boolean): View {
   const arrived = entries.filter((e) => !v.known.has(e.key));
   const jump = arrived.find((e) => e.severity === "crit" || e.reply);
   const shut = arrived.length ? new Set<string>() : new Set([...v.shut].filter((k) => entries.some((e) => e.key === k)));
-  const pool = entries.filter((e) => !shut.has(e.key));
+  const pool = entries.filter((e) => !shut.has(e.key) && !e.folded);
   let key = v.key;
   let live = open ? null : v.live;
   if (jump) {
@@ -56,33 +57,36 @@ function follow(v: View, entries: readonly Entry[], open: boolean): View {
   };
 }
 
-/** A notice that clears itself counts down only while the person can see it, and starts again when it comes back. */
-function Expiry({ ms, running, onExpire }: { ms: number; running: boolean; onExpire?: () => void }) {
-  const expire = useRef(onExpire);
-  expire.current = onExpire;
+/** A notice that folds or goes counts down only while the person can see it, and starts again when it comes back. */
+function Expiry({ running, entry }: { running: boolean; entry: Entry }) {
+  const end = useRef(entry);
+  end.current = entry;
   useEffect(() => {
     if (!running) return;
-    const t = setTimeout(() => expire.current?.(), ms);
+    // A confirmation with nothing to press goes; anything else folds into the list (#1683, Q22).
+    const t = setTimeout(() => (end.current.confirm && !end.current.actions ? dropNotice(end.current.id) : foldNotice(end.current.key)), FOLD_MS);
     return () => clearTimeout(t);
-  }, [running, ms]);
+  }, [running]);
   return null;
 }
 
-/** The popup's height, for the narrow layout to leave room under the page's last line (fleet.css). */
-function usePopupHeight(): (el: HTMLElement | null) => void {
+/** The popup's height, for the narrow layout to leave room under the page's last line (fleet.css). It is kept while the stack yields, so the page does not move under a person who is typing. */
+function usePopupHeight(yields: boolean): (el: HTMLElement | null) => void {
   const [pop, setPop] = useState<HTMLElement | null>(null);
   useEffect(() => {
-    if (!pop) return;
+    if (yields) return;
     const root = document.documentElement;
+    if (!pop) {
+      root.style.removeProperty("--notice-pop-h");
+      return;
+    }
     const set = () => root.style.setProperty("--notice-pop-h", `${pop.offsetHeight}px`);
     set();
     const watch = typeof ResizeObserver === "function" ? new ResizeObserver(set) : null;
     watch?.observe(pop);
-    return () => {
-      watch?.disconnect();
-      root.style.removeProperty("--notice-pop-h");
-    };
-  }, [pop]);
+    return () => watch?.disconnect();
+  }, [pop, yields]);
+  useEffect(() => () => void document.documentElement.style.removeProperty("--notice-pop-h"), []);
   return setPop;
 }
 
@@ -104,11 +108,15 @@ export function NoticeCorner() {
     });
   }, []);
   useEffect(() => resetNoticeBoard, []);
-  const measure = usePopupHeight();
+  const stand = useYield(entries.length > 0);
+  const measure = usePopupHeight(stand.yields);
 
-  const pool = entries.filter((e) => !view.shut.has(e.key));
+  const pool = entries.filter((e) => !view.shut.has(e.key) && !e.folded);
   const at = pool.findIndex((e) => e.key === view.key);
-  const current = open ? undefined : pool[at];
+  // A stack that yields shows only a Critical card, the first of them, and no pager: the rest wait, counted by the area, and do not count down.
+  const current = open ? undefined : stand.yields ? pool.find((e) => e.severity === "crit") : pool[at];
+  // A notice that arrives while it is hidden is announced by name, once.
+  if (view.live !== null && view.live !== current?.key && stand.yields) setView({ ...view, live: null, said: [...view.said, view.live] });
   const page = (to: number) => {
     const next = pool[to];
     if (next) setView({ ...view, key: next.key, index: to, live: null, said: [] });
@@ -141,15 +149,18 @@ export function NoticeCorner() {
       <div className="vh" aria-live="assertive" data-testid="notice-announce-critical">
         {announce(said.filter((e) => e.severity === "crit"))}
       </div>
-      {entries.map((e) =>
-        e.autoHideMs !== undefined && e.severity !== "crit" ? (
-          <Expiry key={e.key} ms={e.autoHideMs} running={visible && !held.has(e.key) && (open || current?.key === e.key)} onExpire={e.onExpire} />
-        ) : null,
-      )}
+      {entries.map((e) => (folds(e) && !e.folded ? <Expiry key={e.key} entry={e} running={visible && !held.has(e.key) && (open || current?.key === e.key)} /> : null))}
       {current && (
-        <div className="corner" role="region" aria-label="Notices" ref={measure} onClickCapture={(e) => (refocus.current = (e.target as Element).closest(".x, .acts button") !== null)}>
+        <div
+          className={stand.under ? "corner under" : "corner"}
+          role="region"
+          aria-label="Notices"
+          ref={measure}
+          style={stand.bottom === null ? undefined : { bottom: stand.bottom }}
+          onClickCapture={(e) => (refocus.current = (e.target as Element).closest(".x, .acts button") !== null)}
+        >
           <NoticeCard key={current.key} n={current} live={view.live === current.key} onHold={onHold} onPutAway={() => putAway(current.key)} />
-          {pool.length > 1 && (
+          {pool.length > 1 && !stand.yields && (
             <div className="cpager" role="group" aria-label="Page through notices" data-testid="notice-pager">
               {/* aria-disabled, not disabled: the button that was just pressed keeps the focus at either end. */}
               <button type="button" className="btn sm" aria-disabled={at === 0} onClick={() => page(at - 1)}>

@@ -7,7 +7,8 @@ import { Blank } from "./components/Blank";
 import { IconWarn } from "./components/Icons";
 import { ConflictCard } from "./ConflictCard";
 import { Modal } from "./components/Modal";
-import { hashOf, plural, refusalOf, useLive } from "./memoriesView";
+import { untilWord } from "./MemoryListDialogs";
+import { hashOf, plural, raiseSaid, refusalOf, useLive } from "./memoriesView";
 import { whenOf } from "./recordLines";
 import type { ImportUpload, SyncApi, SyncConflictRow } from "./respondApi";
 
@@ -193,7 +194,12 @@ function PausedCard({ u, api, reload }: { u: ImportUpload; api: SyncApi; reload:
           busy={busy}
           err={err}
           onNo={() => setAsking(null)}
-          onYes={() => void run(() => api.approve(u.id, { all: true }))}
+          onYes={() =>
+            void run(async () => {
+              await api.approve(u.id, { all: true });
+              raiseSaid({ id: `paused-${u.id}`, title: `${plural(n, "memory", "memories")} deleted`, text: `They are in Recently deleted until ${untilWord(Date.now())}.`, href: { label: "Open Recently deleted", href: hashOf({ view: "trash" }) } });
+            })
+          }
         />
       )}
       {asking === "no" && (
@@ -205,7 +211,12 @@ function PausedCard({ u, api, reload }: { u: ImportUpload; api: SyncApi; reload:
           busy={busy}
           err={err}
           onNo={() => setAsking(null)}
-          onYes={() => void run(() => api.discard(u.id))}
+          onYes={() =>
+            void run(async () => {
+              await api.discard(u.id);
+              raiseSaid({ id: `paused-${u.id}`, title: "Kept", text: `${u.machine} writes the files back at its next sync.` });
+            })
+          }
         />
       )}
     </article>

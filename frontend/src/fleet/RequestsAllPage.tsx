@@ -30,7 +30,6 @@ export function RequestsAllPage({ api, meId, rev, open }: Props) {
   const [pageSize, setPageSize] = useState(PAGE_SIZE);
   const [data, setData] = useState<MaintainedRequests | null>(null);
   const [err, setErr] = useState("");
-  const [said, setSaid] = useState("");
 
   const load = useCallback(async () => {
     try {
@@ -56,11 +55,6 @@ export function RequestsAllPage({ api, meId, rev, open }: Props) {
   return (
     <>
       {head}
-      {said && (
-        <p className="hint" role="status" data-testid="requests-said">
-          {said}
-        </p>
-      )}
       {err && (
         <div className="errbox" role="alert">
           {err}
@@ -188,8 +182,7 @@ export function RequestsAllPage({ api, meId, rev, open }: Props) {
           confirm={false}
           countBar
           onClose={close}
-          onDecided={(words) => {
-            setSaid(words);
+          onDecided={() => {
             close();
             void reload();
           }}

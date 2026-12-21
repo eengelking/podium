@@ -11,8 +11,6 @@ import { changedLine, chartDay, chartOf, needTiles, stampOf, usesWord, type Need
 import { diffLines, TextDiff } from "./requestParts";
 import type { MemoriesApi, MemoryOverview, OverviewChangedRow, OverviewHealthRow } from "./respondApi";
 
-const NOTICE_LIFE_MS = 8000;
-
 interface Props {
   /** The plain overview the menu reads: the counts, `needs` and `lastVisit`. The dashboard is asked for here, and only here. */
   overview: MemoryOverview;
@@ -231,7 +229,7 @@ function UsageChart({ usage, lastVisit, firstList }: { usage: NonNullable<Memory
   const m = useMemo(() => chartOf(usage, lastVisit), [usage, lastVisit]);
   const open = () => {
     const id = "memory-sorted";
-    raiseNotice({ id, severity: "info", name: "Sorted by last used", reply: true, autoHideMs: NOTICE_LIFE_MS, onClose: () => dropNotice(id), body: <><b>Sorted by last used</b> The memories your agents used most recently come first.</> }, 30_000);
+    raiseNotice({ id, severity: "info", name: "Sorted by last used", reply: true, onClose: () => dropNotice(id), body: <><b>Sorted by last used</b> The memories your agents used most recently come first.</> });
     window.location.hash = hashOf(firstList);
   };
   const n = usage.length;

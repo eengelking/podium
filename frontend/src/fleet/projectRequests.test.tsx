@@ -575,7 +575,7 @@ describe("a maintainer's Requests page (sheet 3)", () => {
     expect(warn).toHaveTextContent("Nothing is blocked.");
     fireEvent.click(within(dlg).getByRole("button", { name: "Approve" }));
     await waitFor(() => expect(requests.approve).toHaveBeenCalledWith(REQ, undefined));
-    expect(await screen.findByText("Approved. Lee Tran is told.")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId("notices")).toHaveTextContent("Request approved. Members see the new version of reference_staging-database-seed. Lee Tran is told."));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(window.location.hash).toBe("#/me/memories/project/3/requests");
   });
@@ -634,7 +634,7 @@ describe("reject needs a reason of 10 to 200 characters (Q8)", () => {
     expect(reject).not.toHaveClass("bad");
     fireEvent.click(reject);
     await waitFor(() => expect(requests.reject).toHaveBeenCalledWith(REQ, "Take the address and the path out, then send it again."));
-    expect(await screen.findByText("Rejected. Sam Okafor is told, with your reason.")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId("notices")).toHaveTextContent(/Request rejected\. Sam Okafor is told, and reads your reason\. .+ is not touched\./));
   });
 
   it("counts the characters of what was typed, not the spaces around it", async () => {
@@ -801,7 +801,7 @@ describe("a member's own requests (sheet 1d)", () => {
     show("#/me/memories/project/3/requests", { requests: r });
     fireEvent.click(await screen.findByRole("button", { name: "Withdraw the request for feedback_api-errors" }));
     await waitFor(() => expect(r.withdraw).toHaveBeenCalledWith("e1"));
-    expect(await screen.findByText("Withdrawn. Nothing was changed.")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId("notices")).toHaveTextContent("Withdrawn. Nothing was changed."));
   });
 
   it("says a member who has sent nothing has sent nothing, and what to do", async () => {
@@ -947,6 +947,8 @@ describe("a project with no maintainer, and asking to maintain (sheet 7)", () =>
     await waitFor(() => expect(requests.ask).toHaveBeenCalledWith(5));
     const withdraw = await screen.findByRole("button", { name: "Withdraw ask" });
     expect(screen.getByText(/Asked on .*\. Waiting for a maintainer/)).toBeInTheDocument();
+    // Said in the lower-right card, not as a sentence on the page (#1683).
+    expect(screen.getByTestId("notices")).toHaveTextContent("Asked.");
     fireEvent.click(withdraw);
     await waitFor(() => expect(requests.withdrawAsk).toHaveBeenCalledWith(5));
     expect(await screen.findByRole("button", { name: "Ask to maintain" })).toBeInTheDocument();
@@ -1087,6 +1089,16 @@ describe("the lower-right notices of requests, flags and asks (sheets 2b, 5a, 6e
     expect(l.getByRole("link", { name: "Open it" })).toHaveAttribute("href", "#/me/memories/inbox");
     expect(l.getByRole("link", { name: "Appoint a maintainer" })).toHaveAttribute("href", "#/admin/projects");
     expect(l.getByText("<b>Lee Tran</b> asked to maintain orchard-site.")).toBeInTheDocument();
+  });
+
+  it.each(["request-new", "offer-new", "ask-admin"])("keeps a %s notice, whose link leads to something to decide, in the list after its X, which dismisses nothing (#1683)", async (kind) => {
+    const api = fakeRequests({ notices: vi.fn(async () => ({ ok: true, serverTime: NOW, notices: [notice({ kind, head: "Sam sent a request to garden-api.", rest: "Update a memory." })] })) });
+    render(page(api));
+    await act(async () => void (await new Promise((x) => setTimeout(x, 10))));
+    fireEvent.click(within(screen.getByRole("region", { name: "Notices" })).getByRole("button", { name: "Close notice: Sam sent a request to garden-api (stays in the list)" }));
+    expect(screen.queryByRole("region", { name: "Notices" })).toBeNull();
+    expect(list().getByText("Sam sent a request to garden-api.")).toBeInTheDocument();
+    expect(localStorage.getItem("podium.sessionreads.dismissed")).toBeNull();
   });
 
   it("hides one with its X in this browser only: nothing is sent, and it stays hidden when the page reads again", async () => {

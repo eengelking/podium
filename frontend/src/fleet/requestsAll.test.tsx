@@ -5,6 +5,7 @@ import { LogOutcome } from "./ProjectLog";
 import { requestLogWhat } from "./RequestsPage";
 import { RequestsAllPage } from "./RequestsAllPage";
 import { MyMemoriesPage } from "./MyMemories";
+import { resetNoticeBoard, useNotices } from "./components/noticeStore";
 import { viewOf, hashOf } from "./memoriesView";
 import { requestsApi, RespondError, type MaintainedRequests, type MemoriesApi, type MemoryOverview, type RequestDetail, type RequestLogRow, type RequestsApi } from "./respondApi";
 import type { RespondMe } from "./types";
@@ -33,8 +34,20 @@ function fake(over: Partial<Record<keyof RequestsApi, unknown>> = {}): RequestsA
   } as unknown as RequestsApi;
 }
 
+/** The lower-right notices, drawn where a test can read them. */
+function Notices() {
+  return (
+    <div data-testid="notices">
+      {useNotices().map((n) => (
+        <div key={n.key}>{n.body}</div>
+      ))}
+    </div>
+  );
+}
+
 afterEach(() => {
   cleanup();
+  resetNoticeBoard();
   window.location.hash = "";
 });
 
@@ -97,10 +110,20 @@ describe("Requests across projects", () => {
 
   it("opens a row's request in the window, counts the reason as the board draws it, and reads the list again when it is decided", async () => {
     const api = fake();
-    const { rerender } = render(<RequestsAllPage api={api} meId={4} rev={0} />);
+    const { rerender } = render(
+      <>
+        <RequestsAllPage api={api} meId={4} rev={0} />
+        <Notices />
+      </>,
+    );
     fireEvent.click(await screen.findByRole("button", { name: "feedback_api-errors" }));
     expect(window.location.hash).toBe(`#/me/memories/requests/${REQ}`);
-    rerender(<RequestsAllPage api={api} meId={4} rev={0} open={REQ} />);
+    rerender(
+      <>
+        <RequestsAllPage api={api} meId={4} rev={0} open={REQ} />
+        <Notices />
+      </>,
+    );
     fireEvent.click(await screen.findByRole("button", { name: "Reject…" }));
     const dlg = await screen.findByRole("dialog", { name: "Reject this request?" });
     fireEvent.change(within(dlg).getByLabelText("Reason (required)"), { target: { value: "N/A" } });
@@ -109,7 +132,7 @@ describe("Requests across projects", () => {
     fireEvent.change(within(dlg).getByLabelText("Reason (required)"), { target: { value: "Take the address out." } });
     expect(dlg).toHaveTextContent("21 of 200 characters");
     fireEvent.click(within(dlg).getByRole("button", { name: "Reject request" }));
-    expect(await screen.findByTestId("requests-said")).toHaveTextContent("Rejected. Sam Okafor is told, with your reason.");
+    await waitFor(() => expect(screen.getByTestId("notices")).toHaveTextContent(/Request rejected\. Sam Okafor is told, and reads your reason\. .+ is not touched\./));
     expect(window.location.hash).toBe("#/me/memories/requests");
   });
 

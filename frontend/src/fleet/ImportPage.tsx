@@ -18,8 +18,6 @@ import type { ImportEdit, ImportItem, ImportUpload, SyncApi, SyncFolder, SyncOri
 
 const NO_LINKS: LinkTargets = { byId: new Map(), byTitle: new Map() };
 const TYPES = ["user", "feedback", "project", "reference"];
-/** How long the notice of an applied or thrown-away list stays, as a Conflicts notice does. */
-const SAID_MS = 20_000;
 
 /** What the person changed of one item and has not applied yet. */
 interface Draft {
@@ -170,20 +168,18 @@ const jump = (id: string) => {
 
 function notice(id: string, title: string, words: string) {
   const key = `import-${id}`;
-  raiseNotice(
-    {
-      id: key,
-      severity: "info",
-      name: title,
-      onClose: () => dropNotice(key),
-      body: (
-        <>
-          <b>{title}.</b> {words}
-        </>
-      ),
-    },
-    SAID_MS,
-  );
+  raiseNotice({
+    id: key,
+    severity: "info",
+    name: title,
+    reply: true,
+    onClose: () => dropNotice(key),
+    body: (
+      <>
+        <b>{title}.</b> {words}
+      </>
+    ),
+  });
 }
 
 function Stat({ value, label, to, bad }: { value: number; label: string; to: string; bad?: boolean }) {

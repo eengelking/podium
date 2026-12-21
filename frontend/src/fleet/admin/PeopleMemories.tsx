@@ -10,7 +10,7 @@ import { MemoryTable, type SortChoice } from "./MemoryTable";
 import { Pager } from "./Pager";
 import { RemoveMemory } from "./RemoveMemory";
 import { SortTh } from "./SortTh";
-import { ConfirmReadDialog, ReadBanner, ReadWaiting, sayDone, useTold } from "./ToldRead";
+import { ConfirmReadDialog, ReadBanner, ReadWaiting, sayDone, sayPurged, useTold } from "./ToldRead";
 import { useList } from "./useList";
 
 export const PEOPLE_MEMORIES_LEAD = "How many memories each person holds. Opening a person's list or a memory reads their content, and they are told every time.";
@@ -239,7 +239,7 @@ function PersonMemoriesPage(props: {
           onClose={() => setRemoving(null)}
           onDone={(r) => {
             const people = r.told === 0 ? "" : ` ${name} is told.`;
-            if (removing.purge) sayDone("memory-removed", "Purged. Now rotate the secret", `Every copy Podium holds is gone.${people}`);
+            if (removing.purge) sayPurged(people);
             else sayDone("memory-removed", "Deleted", `${removing.m.name} is in Recently deleted.${people}`);
             setRemoving(null);
             told.reload();

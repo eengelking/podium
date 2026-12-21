@@ -153,7 +153,7 @@ function WallNotices({ fleet, concluded, mine }: { fleet: FleetState; concluded:
   /** Closes one for everyone and says where it went. */
   const close = (id: string, name: string, version?: string) => () => {
     (version ? closeUpdateNotice(version) : closeNotice(id))
-      .then(() => setClosed({ name, until: version }))
+      .then(() => setClosed({ name, until: version, turn: Date.now() }))
       .catch((err: Error) => failed("close the notice")(err.message));
   };
   /** The X of a notice that acts for everyone through its own button: it hides it for this person, in this browser, and tells the server nothing. */
@@ -205,7 +205,7 @@ function WallNotices({ fleet, concluded, mine }: { fleet: FleetState; concluded:
             {c.cleared ? "It is still running under a new session. " : ""}Its direct message with {c.with.join(", ")} was concluded and deleted. A conversation with two or more people stays.{undeliveredWords(c.undelivered)}
           </>
         ),
-        onClose: () => void concluded.dismiss(c.id).then((why) => (why === null ? setClosed({ name, once: true }) : failed("close the notice")(why))),
+        onClose: () => void concluded.dismiss(c.id).then((why) => (why === null ? setClosed({ name, once: true, turn: Date.now() }) : failed("close the notice")(why))),
       });
     }
   }

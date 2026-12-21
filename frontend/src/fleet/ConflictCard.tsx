@@ -12,9 +12,6 @@ import type { SyncApi, SyncConflictDetail, SyncConflictRow, SyncRecord } from ".
 
 const TYPES: SyncRecord["type"][] = ["user", "feedback", "project", "reference"];
 
-/** How long "Conflict resolved" stays in the lower-right corner. */
-const RESOLVED_LIFE_MS = 20_000;
-
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
 /** The words after "touched only" for the changes the merge settled by itself. */
@@ -207,25 +204,23 @@ export function ConflictCard({ row, api, onDone }: { row: SyncConflictRow; api: 
     try {
       await api.resolve(row.id, { content: recordOf(d.draft, d.parts, changes, choices) });
       const id = `conflict-resolved-${row.id}`;
-      raiseNotice(
-        {
-          id,
-          severity: "info",
-          name: "Conflict resolved",
-          onClose: () => dropNotice(id),
-          body: (
-            <>
-              <b>Conflict resolved.</b> Saved as a new version. {row.machine} gets it at its next sync.
-            </>
-          ),
-          actions: (
-            <a className="btn sm" href={hashOf({ view: "memory", id: row.memoryId })} onClick={() => dropNotice(id)}>
-              Open the memory
-            </a>
-          ),
-        },
-        RESOLVED_LIFE_MS,
-      );
+      raiseNotice({
+        id,
+        severity: "info",
+        name: "Conflict resolved",
+        reply: true,
+        onClose: () => dropNotice(id),
+        body: (
+          <>
+            <b>Conflict resolved.</b> Saved as a new version. {row.machine} gets it at its next sync.
+          </>
+        ),
+        actions: (
+          <a className="btn sm" href={hashOf({ view: "memory", id: row.memoryId })} onClick={() => dropNotice(id)}>
+            Open the memory
+          </a>
+        ),
+      });
       await onDone();
       document.querySelector(".page-h")?.scrollIntoView?.({ block: "start" });
     } catch (e) {

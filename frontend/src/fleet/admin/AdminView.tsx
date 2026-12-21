@@ -47,6 +47,7 @@ import { Console } from "../Console";
 import { NoticeDock, StatusLine } from "../components/NoticeDock";
 import { dropNotice } from "../components/noticeStore";
 import { STOPPED_NOTICE_ID } from "./ReporterRequests";
+import { dropDone } from "./ToldRead";
 import { WithoutRespond } from "../useRespond";
 
 /** Why Admin locked, when the server ended the session because another person signed in to the console (#1547). */
@@ -233,7 +234,7 @@ function AdminPageView({ base = "/api/admin", fleetOptions, peersApi }: AdminVie
         setNightly(s.nightly ?? null);
         if (s.enabled && !s.unlocked && (await openFromRespond())) return live && setStatus("open");
         // Admin locked while its page was not open: what the earlier unlock raised goes too (#1547).
-        if (live && !s.unlocked) dropNotice(STOPPED_NOTICE_ID);
+        if (live && !s.unlocked) (dropNotice(STOPPED_NOTICE_ID), dropDone());
         if (live) setStatus(!s.enabled ? "disabled" : s.unlocked ? "open" : "locked");
       })
       .catch(() => live && (setNotice("Could not reach the server."), setStatus("locked")));
@@ -256,6 +257,7 @@ function AdminPageView({ base = "/api/admin", fleetOptions, peersApi }: AdminVie
     setNotice(wordsDropped.current ? `${why} The words you were reading were cleared, and the read has ended.` : why);
     wordsDropped.current = false;
     dropNotice(STOPPED_NOTICE_ID);
+    dropDone();
     setStatus("locked");
   }, []);
   // Another person signing in to the console ends this session on the server (#1547): the page stops at the lock screen, and does not reopen as the newcomer.
@@ -283,6 +285,7 @@ function AdminPageView({ base = "/api/admin", fleetOptions, peersApi }: AdminVie
         if (holder.current !== undefined && holder.current !== s.personId) {
           setCreated(null);
           dropNotice(STOPPED_NOTICE_ID);
+          dropDone();
           setHands((n) => n + 1);
         }
         holder.current = s.personId;

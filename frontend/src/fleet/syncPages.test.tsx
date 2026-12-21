@@ -1,7 +1,7 @@
 // The sync of memory files in My memories (#1411, SPEC 13.5 and 13.8, mockup/podium-my-memories.html): Import (the first sync, approved before anything changes), Paused syncs, Conflicts beside their merge draft, and the menu's
 // counts. The server's answers are written out, so each case reads what a person sees.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { MyMemoriesPage } from "./MyMemories";
 import { ImportPage } from "./ImportPage";
 import { ConflictsPage, PausedPage } from "./SyncPages";
@@ -45,7 +45,23 @@ function fakeApi(over: Partial<Record<keyof SyncApi, unknown>> = {}): SyncApi {
 beforeEach(() => {
   window.location.hash = "";
 });
-afterEach(() => cleanup());
+
+/** The titles and words of the lower-right cards an action raised, as one line each (#1683). */
+const cardsSaid = (): string[] => {
+  const hook = renderHook(() => useNotices());
+  const found = hook.result.current.map((n) => {
+    const { container, unmount } = render(<p>{n.body}</p>);
+    const words = container.textContent!.trim();
+    unmount();
+    return `${words}${n.actions ? " +action" : ""}`;
+  });
+  hook.unmount();
+  return found;
+};
+afterEach(() => {
+  cleanup();
+  resetNoticeBoard();
+});
 
 describe("the address of each view", () => {
   it("names Import, Paused syncs and Conflicts, with a conflict's own id", () => {
@@ -352,10 +368,12 @@ describe("Paused syncs", () => {
     fireEvent.click(screen.getByRole("button", { name: "Yes, delete the 2 memories…" }));
     fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Delete them" }));
     await waitFor(() => expect(a.approve).toHaveBeenCalledWith(ID1, { all: true }));
+    await waitFor(() => expect(cardsSaid()).toEqual([expect.stringMatching(/^2 memories deleted\. They are in Recently deleted until .+\. \+action$/)]));
     fireEvent.click(screen.getByRole("button", { name: "No, keep the 2 memories…" }));
     expect(screen.getByRole("alertdialog")).toHaveTextContent("dev-laptop writes the files back at its next sync");
     fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Keep them" }));
     await waitFor(() => expect(a.discard).toHaveBeenCalledWith(ID1));
+    await waitFor(() => expect(cardsSaid()).toContain("Kept. dev-laptop writes the files back at its next sync."));
   });
 
   it("says when nothing is paused, and the words of a refusal", async () => {

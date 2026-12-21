@@ -587,7 +587,7 @@ describe("wall notices (#114)", () => {
       act(() => void vi.advanceTimersByTime(30_000));
       expect(screen.queryByText("Notice turned off")).not.toBeNull();
       fireEvent.mouseLeave(toast);
-      act(() => void vi.advanceTimersByTime(8_000));
+      act(() => void vi.advanceTimersByTime(9_000));
       expect(screen.queryByText("Notice turned off")).not.toBeNull();
       const link = within(toast).getByRole("link", { name: /Open Admin > Settings/ });
       fireEvent.focus(link);
@@ -597,7 +597,7 @@ describe("wall notices (#114)", () => {
       act(() => void vi.advanceTimersByTime(30_000));
       expect(screen.queryByText("Notice turned off")).not.toBeNull();
       fireEvent.blur(link, { relatedTarget: null });
-      act(() => void vi.advanceTimersByTime(8_999));
+      act(() => void vi.advanceTimersByTime(9_999));
       expect(screen.queryByText("Notice turned off")).not.toBeNull();
       act(() => void vi.advanceTimersByTime(2));
       expect(screen.queryByText("Notice turned off")).toBeNull();
@@ -625,7 +625,7 @@ describe("wall notices (#114)", () => {
       act(() => void vi.advanceTimersByTime(30_000));
       expect(screen.queryByText("Notice turned off")).not.toBeNull();
       fireEvent.blur(link, { relatedTarget: null });
-      act(() => void vi.advanceTimersByTime(9_001));
+      act(() => void vi.advanceTimersByTime(10_001));
       expect(screen.queryByText("Notice turned off")).toBeNull();
     } finally {
       vi.useRealTimers();
@@ -767,7 +767,7 @@ describe("the update notice (#499)", () => {
     expect(container.querySelector(".corner")).toBeNull();
   });
 
-  it("gives a second closed notice its own confirmation and its own 9 seconds (#1506)", async () => {
+  it("gives a second closed notice its own confirmation and its own wait (#1506)", async () => {
     vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(new Response('{"ok":true}', { status: 200 }))));
     render(<FleetView state={stateFrom({ server, sessions: [makeSession({ id: "gone", name: "long-gone", attached: false, hideAt: Date.now() - 1_000 })], wall: wall({ latest: "0.15.0", url: RELEASE }) })} />);
     vi.useFakeTimers();
@@ -782,11 +782,13 @@ describe("the update notice (#499)", () => {
       fireEvent.click(screen.getByRole("button", { name: "Skip 0.15.0" }));
       await flushClose();
       expect(screen.queryByText("Notice dismissed")).not.toBeNull();
-      // The first confirmation's 9 seconds end here; the second one's have only begun.
-      act(() => void vi.advanceTimersByTime(2_000));
-      expect(screen.queryByText("Notice dismissed")).not.toBeNull();
+      // The first confirmation's wait would end here; the second one's has only begun.
+      const card = () => screen.getByText("Notice dismissed").closest(".cnote")!;
+      act(() => void vi.advanceTimersByTime(3_000));
+      expect(card().querySelector(".ncd")).not.toBeNull();
+      // It has a link, so it folds: it stays listed, with no countdown.
       act(() => void vi.advanceTimersByTime(7_100));
-      expect(screen.queryByText("Notice dismissed")).toBeNull();
+      expect(card().querySelector(".ncd")).toBeNull();
     } finally {
       vi.useRealTimers();
       vi.unstubAllGlobals();

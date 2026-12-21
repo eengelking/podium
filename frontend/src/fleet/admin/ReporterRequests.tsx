@@ -270,7 +270,7 @@ export function ReporterRequests(props: RequestsProps) {
   const stop = () => {
     const id = open?.row.id;
     close();
-    // A notice in the lower-right corner (#1506) that stays when this page goes, until its X, Admin locks or the console's sign-in changes (#1547).
+    // A notice in the lower-right corner (#1506) that outlives this page, until it goes after its wait (#1683), its X, Admin locking or a change of who is signed in (#1547).
     raiseNotice(
       {
         id: STOPPED_NOTICE_ID,

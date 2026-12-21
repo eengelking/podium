@@ -4,9 +4,24 @@ import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } 
 import { useState } from "react";
 import { BrainAdminOff, BrainCell, BrainIntro, BrainReporters, MemoriesDialog, brainFacts, memoryModeWords, useBrainAccess, whyNot, type BrainTab } from "./BrainSwitches";
 import { MEMORY_MODE_LIMITS } from "../../../plugin/core/protocol";
+import { resetNoticeBoard, useNotices } from "./components/noticeStore";
 import type { BrainAccess, BrainReporter, BrainSwitchesApi, SyncApi, SyncFolder } from "./respondApi";
 
+
+/** The titles and words of the lower-right cards an action raised, as one line each (#1683). */
+const cardsSaid = (): string[] => {
+  const hook = renderHook(() => useNotices());
+  const found = hook.result.current.map((n) => {
+    const { container, unmount } = render(<p>{n.body}</p>);
+    const words = container.textContent!.trim();
+    unmount();
+    return `${words}${n.actions ? " +action" : ""}`;
+  });
+  hook.unmount();
+  return found;
+};
 afterEach(() => {
+  resetNoticeBoard();
   cleanup();
   vi.useRealTimers();
 });
@@ -226,8 +241,10 @@ describe("the Memories window", () => {
     await waitFor(() => expect(screen.getByTestId("brain-cell")).toHaveTextContent("Memory"));
     expect(screen.queryByTestId("brain-intro")).toBeNull();
     expect(within(dlg).getByRole("status")).toHaveTextContent("Mode on laptop: Memory.");
+    expect(cardsSaid()).toContain("laptop updated. Mode: Memory. It takes effect at its next session.");
     fireEvent.click(within(within(dlg).getByRole("group", { name: "Brain on laptop" })).getByRole("button", { name: "Off" }));
     await waitFor(() => expect(x.calls).toContain("on m1 false"));
+    await waitFor(() => expect(cardsSaid()).toContain("laptop updated. Its agents no longer use the brain, and its folders stop syncing."));
     // Off keeps Memory, and the reason sits under the control as a block.
     await waitFor(() => expect(within(dlg).getByRole("button", { name: "Memory", pressed: true })).toBeDisabled());
     expect(dlg.querySelector(".mm-dd")).toHaveTextContent("Turn Brain on first.");
@@ -346,6 +363,7 @@ describe("the Memories window", () => {
     await waitFor(() => expect(within(brain).getByRole("button", { name: "Read and write", pressed: true })).toBeInTheDocument());
     expect(dlg).toHaveTextContent("Agents search, open and save your memories, vote and flag, and ask maintainers to change project memories.");
     expect(within(dlg).getByRole("status")).toHaveTextContent("Brain on laptop: Read and write.");
+    expect(cardsSaid()).toContain("laptop updated. Brain: read and write. It takes effect at its next session.");
     // Off keeps the access chosen, and choosing one again turns the brain on in the same call.
     fireEvent.click(within(brain).getByRole("button", { name: "Off" }));
     await waitFor(() => expect(x.calls).toContain("on m1 false"));

@@ -649,7 +649,7 @@ describe('flags on a project memory', () => {
     // The same person again changes nothing and tells no one again.
     await flag('dana');
     expect((await w.notices('ed')).filter((n) => n.kind === 'flag')).toHaveLength(1);
-    expect((await w.notices('ed'))[0]).toMatchObject({ head: 'Dana flagged a memory in shop.', rest: 'deploys. 1 of 3 flags. It is still visible.', severity: 'info', link: { label: 'Open the memory' } });
+    expect((await w.notices('ed'))[0]).toMatchObject({ head: 'Dana flagged a memory in shop.', rest: '1 of 3 flags. At 3 it is hidden from members and agents.', severity: 'warning', link: { label: 'Open the memory' } });
     await flag('mara');
     // Visible to members still, with two of the three.
     expect((await w.as.mara.get(`${WEB}/memories?kind=project`)).body.rows.map((r: { name: string }) => r.name)).toEqual(['deploys']);

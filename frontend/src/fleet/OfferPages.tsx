@@ -20,31 +20,25 @@ import { BODY_MAX, Count, DESC_MAX, ProjectPick, TagEditor, TagLine, TipButton, 
 import type { OfferDetail, OfferSummary, OffersApi, SentOffer } from "./respondApi";
 import "./offerPages.css";
 
-/** How long a confirmation stays in the corner before it goes by itself. */
-const TOLD_LIFE_MS = 20_000;
-
 /** A confirmation of what the person just did, in the lower-right notice: its title in bold, the line, and a link when there is somewhere to go. The words are the mockup's. */
 function tellOf(id: string, title: string, text: string, go?: { label: string; href: string }): void {
-  raiseNotice(
-    {
-      id,
-      severity: "info",
-      name: title,
-      reply: true,
-      onClose: () => dropNotice(id),
-      body: (
-        <>
-          <b>{title}.</b> {text}
-        </>
-      ),
-      actions: go ? (
-        <a className="btn sm" href={go.href} onClick={() => dropNotice(id)}>
-          {go.label}
-        </a>
-      ) : undefined,
-    },
-    TOLD_LIFE_MS,
-  );
+  raiseNotice({
+    id,
+    severity: "info",
+    name: title,
+    reply: true,
+    onClose: () => dropNotice(id),
+    body: (
+      <>
+        <b>{title}.</b> {text}
+      </>
+    ),
+    actions: go ? (
+      <a className="btn sm" href={go.href} onClick={() => dropNotice(id)}>
+        {go.label}
+      </a>
+    ) : undefined,
+  });
 }
 
 /** What the person has changed in their copy of one offer, kept while they look at others. `editing` is the form open; `edited` is set by Done editing and is what the list row says. */

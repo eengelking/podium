@@ -3,13 +3,13 @@
 // The page reads the whole list once (the server sends every memory the filters read, with what each needs), so the filters, the sort and the pages never ask again; a search goes through the POST route, so no word of it is in an
 // address. The text of a memory is drawn as text.
 // A maintainer who is not an Admin gets the Project log button and the join, read and leave alert lines above the list (#1433, mockup/podium-memory-notices.html view 9).
-import { useCallback, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import "./admin/admin.css";
 import "./myMemories.css";
 import { Pager } from "./admin/Pager";
 import { PageHeader, Panel } from "./admin/Page";
 import { IconPin, IconX } from "./components/Icons";
-import { dropNotice, raiseNotice } from "./components/noticeStore";
+import { dropNotice, raiseNotice, sayStatus } from "./components/noticeStore";
 import { Tip } from "./components/Tip";
 import { BulkTagDialog, BulkUntagDialog, DeleteDialog, RenameDialog, ShareDialog, VoteDownDialog, type Said } from "./MemoryListDialogs";
 import { ListScopeBadge, ListStateBadge, NeedsStrip, PickBox, rowMenuGroups, RowActions, TagField, useNeeds } from "./MemoryListParts";
@@ -20,7 +20,7 @@ import { MaintainerProposals } from "./ReviewPages";
 import { useOpenConflicts } from "./SyncPages";
 import { AlertLines, type AlertLine } from "./recordLines";
 import { toldPhrase } from "./requestParts";
-import { codeOf, hashOf, plural, refusalOf, useLive, Weight, type ListPreset } from "./memoriesView";
+import { codeOf, hashOf, plural, raiseSaid, refusalOf, useLive, Weight, type ListPreset } from "./memoriesView";
 import { holdMarks } from "./searchMarks";
 import { ClearFlagDialog, FlagDialog } from "./RequestForms";
 import { syncApi, type AccessNoticesApi, type MemoriesApi, type MemoryListRow, type OffersApi, type RequestsApi, type ReviewApi, type SyncApi } from "./respondApi";
@@ -50,7 +50,6 @@ type Dialog = { kind: "rename" | "bulk-tag" | "bulk-untag" | "bulk-share" | "bul
 
 export function MemoryListPage({ api, access, requests, review, offers, sync = syncApi, target, admin, rev, accessRev, now, indexing = false, onRenamed, preset, lastVisit = null }: { api: MemoriesApi; access: Pick<AccessNoticesApi, "record">; requests?: RequestsApi; review?: ReviewApi; offers?: OffersApi; sync?: SyncApi; target: ListTarget; admin: boolean; rev: number; accessRev: number; now: number; indexing?: boolean; onRenamed?: () => void; preset?: ListPreset; lastVisit?: number | null }) {
   const [q, setQ] = useState(preset?.tag ? `#${preset.tag}` : "");
-  const [said, setSaid] = useState("");
   const [type, setType] = useState("");
   const [state, setState] = useState<"" | StateWord>(preset?.flagged ? "Flagged" : "");
   const [scope, setScope] = useState<"" | "personal" | "project">("");
@@ -173,35 +172,45 @@ export function MemoryListPage({ api, access, requests, review, offers, sync = s
   };
   const toggleQuick = (k: QuickKey) => reset(setQuick)(quick.includes(k) ? quick.filter((x) => x !== k) : [...quick, k]);
 
+  // The notice stays in the list after this page has gone, and so does its Undo.
+  const onPage = useRef(true);
+  useEffect(() => {
+    onPage.current = true;
+    return () => {
+      onPage.current = false;
+    };
+  }, []);
+
   // What a change from the list says, in the app's lower-right notice, and the list asks again.
   const tell = (s: Said) => {
     const id = `mm-list-${Date.now()}`;
-    raiseNotice(
-      {
-        id,
-        severity: "info",
-        name: s.title,
-        autoHideMs: s.undo ? undefined : 8000,
-        onClose: () => dropNotice(id),
-        body: (
-          <>
-            <b>{s.title}.</b> {s.text}
-          </>
-        ),
-        actions: s.undo ? (
-          <button
-            type="button"
-            className="btn sm"
-            onClick={() => {
-              void s.undo!.run().then(() => (dropNotice(id), loadAll()), (e: unknown) => setActErr(refusalOf(e)));
-            }}
-          >
-            {s.undo.label}
-          </button>
-        ) : undefined,
-      },
-      s.undo ? 30_000 : 10_000,
-    );
+    raiseNotice({
+      id,
+      severity: "info",
+      name: s.title,
+      reply: true,
+      onClose: () => dropNotice(id),
+      body: (
+        <>
+          <b>{s.title}.</b> {s.text}
+        </>
+      ),
+      actions: s.undo ? (
+        <button
+          type="button"
+          className="btn sm"
+          onClick={() => {
+            void s.undo!.run().then(() => (dropNotice(id), loadAll()), (e: unknown) => (onPage.current ? setActErr : sayStatus)(refusalOf(e)));
+          }}
+        >
+          {s.undo.label}
+        </button>
+      ) : s.title.startsWith("Offered") ? (
+        <a className="btn sm" href={hashOf({ view: "inbox", sent: true })} onClick={() => dropNotice(id)}>
+          See sent offers
+        </a>
+      ) : undefined,
+    });
     setActErr("");
     setPicked(new Set());
     void loadAll();
@@ -292,13 +301,9 @@ export function MemoryListPage({ api, access, requests, review, offers, sync = s
       {ps && <NoMaintainerBar state={ps} />}
       {ps && requests && (
         <div className="mm-askline">
-          <AskToMaintain api={requests} state={ps} onChanged={project.set} onSaid={setSaid} />
+          {/* The same card the memory's page raises: the sentence without its stop is the title. */}
+          <AskToMaintain api={requests} state={ps} onChanged={project.set} onSaid={(t) => raiseSaid({ id: "memory-ask", title: t.replace(/\.$/, ""), text: "" })} />
         </div>
-      )}
-      {said && (
-        <p className="hint" role="status">
-          {said}
-        </p>
       )}
       {review && !target.global && target.project.maintainer && <MaintainerProposals api={review} projectId={target.project.id} projectName={target.project.name} rev={rev} />}
       {logs && alerts.length > 0 && <AlertLines alerts={alerts} project={() => `${name}: a join, read and leave`} />}

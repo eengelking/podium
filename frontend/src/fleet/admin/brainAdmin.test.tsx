@@ -1,7 +1,8 @@
 // Admin > Memories (#1403, mockup/podium-admin-memories.html): People's memories, a person's list and one memory as told reads, a project's memories and log as a member and as an Admin who is not, delete and purge,
 // and Memory settings, over a small in-memory server that answers as the real one does: a 409 `confirm` until the request carries `confirm=1`, and nothing in any answer that is a memory's text beyond the read itself.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
+import { resetNoticeBoard, useNotices } from "../components/noticeStore";
 import { AdminError, type AdminApi } from "./adminApi";
 import type { ListedMemory, ReadConfirm } from "./brainAdmin";
 import { confirmOf, codeOfRefusal, toldNames } from "./brainAdmin";
@@ -10,9 +11,18 @@ import { PeopleMemoriesTab } from "./PeopleMemories";
 import { ProjectMemoriesPage } from "./ProjectMemories";
 import { READ_PING_MS as KEEP_ALIVE_MS } from "../readPing";
 
+
+/** The lower-right card that stays until its X after a purge (#1683): the Admin still has to rotate the secret. */
+const purgeCards = () => {
+  const hook = renderHook(() => useNotices());
+  const found = hook.result.current.filter((n) => n.name === "Purged. Now rotate the secret" && n.keeps);
+  hook.unmount();
+  return found;
+};
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  resetNoticeBoard();
 });
 beforeEach(() => localStorage.clear());
 
@@ -413,6 +423,7 @@ describe("People's memories", () => {
     fireEvent.change(within(d).getByLabelText("Reason"), { target: { value: "key in the text" } });
     fireEvent.click(within(d).getByRole("button", { name: "Purge" }));
     await waitFor(() => expect(s.calls).toContain('POST /brain/purge/m1 {"reason":"key in the text"}'));
+    await waitFor(() => expect(purgeCards()).toHaveLength(1));
     cleanup();
     const locked = server({ refuse: [401, "locked"] });
     render(<PeopleMemoriesTab api={locked.api} onLocked={onLocked} />);
@@ -446,6 +457,7 @@ describe("People's memories", () => {
     fireEvent.change(within(d).getByLabelText("Reason"), { target: { value: "key leaked" } });
     fireEvent.click(within(d).getByRole("button", { name: "Purge" }));
     await waitFor(() => expect(s.calls).toContain('POST /brain/purge/m1 {"reason":"key leaked"}'));
+    await waitFor(() => expect(purgeCards()).toHaveLength(1));
   });
 
   it("shows a deleted memory with its date and who deleted it", async () => {
@@ -658,6 +670,7 @@ describe("a project's memories and log", () => {
     fireEvent.change(within(p).getByLabelText("Reason"), { target: { value: "key" } });
     fireEvent.click(within(p).getByRole("button", { name: "Purge" }));
     await waitFor(() => expect(s.calls).toContain('POST /brain/purge/p1 {"reason":"key"}'));
+    await waitFor(() => expect(purgeCards()).toHaveLength(1));
     cleanup();
     const mem = server({ member: true });
     mount(mem);
