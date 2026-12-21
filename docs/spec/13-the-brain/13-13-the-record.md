@@ -10,7 +10,7 @@ order: 13
 
 ## 13.13 The memory log
 
-Every touch of a memory writes one entry: create, change, request, approval, rejection, link, vote, flag, delete, purge, a Chat
+Every touch of a memory writes one entry: create, change, request, approval, rejection, link, vote, flag, flag cleared (`unflag`, #1675, never with the reason), delete, purge, a Chat
 pin (`pin`), its unpin (`unpin`), its release when the chat goes (`pin-release`) and an Admin's assignment of it (`pin-assign`, #1515), and full
 open, an offer to one member and its withdrawal (`offer`, `offer-withdraw`, in the sender's log) and its acceptance, decline, expiry and block (`offer-accept`, `offer-decline`, `offer-expire`, `offer-block`, in the recipient's log only, so nothing in the sender's log says how an offer ended, #1405), **one entry per memory search**, and **one entry per session for what was loaded at its start**. An entry has the person, the
 agent, the time, the memory and the act, **never the text**. A search is one entry whatever it returned: it names no memory, lists the ids

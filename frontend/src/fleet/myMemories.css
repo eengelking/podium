@@ -93,7 +93,7 @@
 .adminv table.mm-fixed col.mm-w130 { width: 130px; }
 .adminv table.mm-fixed col.mm-w190 { width: 190px; }
 .adminv textarea.field.mm-tall { min-height: 320px; font-family: var(--font-mono); font-size: 12px; }
-.adminv .modal.sm.mm-wide { width: min(1100px, 100%); }
+.adminv .modal.sm.mm-wide { width: min(820px, 100%); }
 .adminv .mm-list td.mm-c[data-l="When"] { white-space: nowrap; }
 .adminv .mm-list td.mm-c[data-l="Who"] { white-space: nowrap; }
 /* Admin > Memories (#1403, mockup/podium-admin-memories.html): the told-read confirmation, the delete and purge dialog, and the settings. A dialog is portaled outside .adminv, so these name .sg-adm too. */
@@ -363,3 +363,34 @@ mark.mm-hit { background: color-mix(in srgb, var(--warn) 30%, transparent); colo
 .adminv .mm-inline { display: inline-flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .adminv .mm-rows > li > div:first-child { min-width: 0; display: grid; gap: 2px; }
 .adminv .card .mm-rows { margin: 0; padding: 0; }
+
+/* A memory's page matches its board (#1675, mockup/podium-align-my-memories.html sections 12 to 17, 33 and 34). The board's rules, with the colours as tokens from tokens.css. */
+.adminv .mm-badges { margin: 4px 0 12px; }
+.adminv .mm-spacer { flex: 1 1 auto; }
+.adminv .mm-info { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border-radius: 50%; border: 1px solid var(--border); background: none; color: var(--muted); flex: none; cursor: pointer; }
+.adminv .mm-info svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
+.adminv .mm-info:hover, .adminv .mm-info:focus-visible { color: var(--ink); background: var(--sel); }
+.adminv .mm-actrow .btn svg.i { width: 13px; height: 13px; }
+.adminv .mm-body p.mm-h { font-weight: 650; color: var(--ink); margin-top: 14px; }
+.adminv .mm-body li.mm-sub { margin-left: 20px; list-style: circle; }
+.adminv .mm-body .mm-link { font-weight: 500; text-decoration: underline; text-underline-offset: 3px; display: inline; }
+.adminv .mm-hlbar { background: var(--raised); box-shadow: inset 3px 0 0 var(--warn); }
+.adminv .mm-dd { display: block; margin-top: 2px; }
+.adminv .mm-rows .sub { display: block; color: var(--muted); font-size: 12px; }
+.adminv .mm-rows > li > .mm-rform { flex: 1 1 100%; min-width: 0; }
+.adminv .mm-res > .mm-rbody { border: 1px solid var(--grid); border-radius: 6px; background: var(--bg); padding: 10px 14px; }
+.adminv .mm-linkform { align-items: flex-end; }
+.adminv .mm-linkform .mm-combo { flex: 1 1 220px; max-width: none; }
+.adminv .mm-diff .mm-fold { color: var(--muted); font-style: italic; }
+.adminv .mm-inline .mm-combo { flex: 0 1 280px; }
+.adminv .mm-inline .mm-combo > label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.mm-cnt { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.mm-cnt i { display: block; width: 56px; height: 6px; border-radius: 3px; background: var(--grid); overflow: hidden; flex: none; }
+.mm-cnt i::after { content: ""; display: block; height: 100%; width: var(--w); background: var(--ink2); border-radius: 0 3px 3px 0; }
+.mm-cnt.mm-near { color: var(--warn-text); }
+.mm-cnt.mm-near i::after { background: var(--warn); }
+.mm-cnt.mm-over { color: var(--crit-text); font-weight: 600; }
+.mm-cnt.mm-over i::after { background: var(--crit); }
+.adminv .hint .mm-cnt i { width: 40px; height: 4px; }
+.adminv .btn[aria-disabled="true"] { opacity: .45; cursor: not-allowed; }
+.adminv .mm-rows .chip { display: inline-flex; width: fit-content; }

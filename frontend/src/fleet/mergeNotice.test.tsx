@@ -15,7 +15,7 @@ const detail = (over: Partial<MemoryDetail["memory"]> = {}): MemoryDetail => ({
     id: ID, kind: "personal", project: { id: 3, name: "podium" }, type: "feedback", state: "active", name: "Prefer tabs", description: "When editing", body: "Use tabs.", tags: [], pinned: false, version: "v2",
     createdAt: NOW - 5_000, updatedAt: NOW - 2_000, lastUsed: null, checkedAt: null, checkedByName: null, writtenByName: "worker", resources: [], references: [], weight: 1, ...over,
   },
-  links: [], versions: [{ id: "v2", t: NOW - 2_000, authorKind: "agent", authorName: "worker", current: true }], votes: { mine: null, events: 0, uses: 0 }, adminReading: [], flags: 0, flagsToHide: 3,
+  links: [], versions: [{ id: "v2", t: NOW - 2_000, authorKind: "agent", authorName: "worker", current: true }], votes: { mine: null, up: 0, down: 0, count: 0, uses: 0 }, adminReading: [], flags: 0, flagsToHide: 3,
 });
 const apiOf = (d: MemoryDetail) => ({ get: vi.fn(async () => d), log: vi.fn(async () => ({ ok: true, total: 0, page: 1, pageSize: 25, entries: [] })) }) as unknown as MemoriesApi;
 const syncOf = (merges: { memoryId: string; versionId: string }[], over: Partial<Record<keyof SyncApi, unknown>> = {}) =>
@@ -28,11 +28,10 @@ describe("a memory a sync merged by itself", () => {
     page(apiOf(detail()), sync);
     const notice = await screen.findByTestId("merge-notice");
     expect(notice).toHaveTextContent("Merged automatically.");
-    expect(notice).toHaveTextContent("they can still disagree in meaning");
-    fireEvent.click(screen.getByRole("button", { name: "I have looked at it" }));
+    expect(notice).toHaveTextContent("it can still disagree with itself");
+    fireEvent.click(screen.getByRole("button", { name: "Looks right" }));
     await waitFor(() => expect(sync.mergeSeen).toHaveBeenCalledWith(ID));
     await waitFor(() => expect(screen.queryByTestId("merge-notice")).toBeNull());
-    expect(await screen.findByText("Noted. The notice is gone.")).toBeInTheDocument();
   });
 
   it("says nothing when the memory has moved on since, when it is not the person's own, when none was made, or when the notices cannot be read", async () => {

@@ -1856,8 +1856,13 @@ export interface BrainStore {
    * people as the limit `flagsToHide` is hidden: hidden is worked out from the count, never stored. The index is told.
    */
   flag(memoryId: string, personId: number, now: number, limits?: Partial<BrainLimits>, reason?: string): Promise<FlagResult>;
-  /** A maintainer clears every flag of an active or flagged memory: the flaggers are emptied, a flagged memory is active again, and a memory that was hidden is read again. The index is told. */
+  /** A maintainer clears every flag of an active or flagged memory (what an unsafe vote of a flagger took is given back with its flag, #1675): the flaggers are emptied, a flagged memory is active again, and a memory that was hidden is read again. The index is told. */
   clearFlags(memoryId: string, now: number): Promise<MemoryRow>;
+  /**
+   * A person takes back their own flag of an active or flagged memory (#1675): the memory is active again when no one else flags it. A flag that an unsafe vote made takes the vote back with it (`voteWithdrawn`), and the weight it took is given back.
+   * `removed` is false when the person had no flag, and nothing then changes. `not-found` for a memory the call may not read, as for `flag`.
+   */
+  unflag(memoryId: string, personId: number, now: number): Promise<{ memory: MemoryRow; removed: boolean; flaggers: number; voteWithdrawn: boolean }>;
   /**
    * Raises one notice for each of these people, in one transaction (#1404): the words, the memory's name in them (never its text) and where they go, kept for 30 days until the person acknowledges them. A person already given a notice with the same
    * `key` is given none (acknowledged or not), and a person who is not there is skipped. Resolves with the notices it made. `not-found` for a project or memory that is not there, `invalid` for words, a kind or a key over their length.
@@ -1954,8 +1959,8 @@ export interface BrainStore {
    * `agent` is the agent that cast it for them. `unsafe` also flags the memory, in the same transaction.
    */
   castVote(a: { memoryId: string; personId: number; agent: { id: string } | null; reason: VoteReason }, now: number): Promise<VoteResult>;
-  /** Withdraws a person's vote, taking back only what is left of it. `withdrawn` is false when they had none. A withdrawn `unsafe` vote does not clear the flag. */
-  withdrawVote(memoryId: string, personId: number, now: number): Promise<{ withdrawn: boolean; weight: number }>;
+  /** Withdraws a person's vote, taking back only what is left of it. `withdrawn` is false when they had none. A withdrawn `unsafe` vote withdraws the flag it made (`flagWithdrawn`; a flag the person made with words of their own stays), and a vote changed away from `unsafe` does the same (#1675). */
+  withdrawVote(memoryId: string, personId: number, now: number): Promise<{ withdrawn: boolean; flagWithdrawn: boolean; flaggers: number; weight: number }>;
   /** A person's own vote on a memory. */
   voteOf(memoryId: string, personId: number): Promise<OwnVote | undefined>;
   /** The history of a memory's weight: its vote events and the daily counts. It holds no voter and no reader. */

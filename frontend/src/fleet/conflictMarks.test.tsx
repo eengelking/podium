@@ -15,7 +15,7 @@ const row = (over: Partial<MemoryListRow> = {}): MemoryListRow => ({ id: ID, kin
 const detail = (over: Partial<MemoryDetail["memory"]> = {}): MemoryDetail => ({
   ok: true,
   memory: { id: ID, kind: "personal", project: { id: 3, name: "podium" }, type: "feedback", state: "active", name: "Prefer tabs", description: "When editing", body: "Use tabs.", tags: [], pinned: false, version: "v2", createdAt: NOW - 5_000, updatedAt: NOW - 2_000, lastUsed: null, checkedAt: null, checkedByName: null, writtenByName: "worker", resources: [], references: [], weight: 1, ...over },
-  links: [], versions: [{ id: "v2", t: NOW - 2_000, authorKind: "agent", authorName: "worker", current: true }], votes: { mine: null, events: 0, uses: 0 }, adminReading: [], flags: 0, flagsToHide: 3,
+  links: [], versions: [{ id: "v2", t: NOW - 2_000, authorKind: "agent", authorName: "worker", current: true }], votes: { mine: null, up: 0, down: 0, count: 0, uses: 0 }, adminReading: [], flags: 0, flagsToHide: 3,
 });
 const conflicts = (ids: string[]) => vi.fn(async () => ({ ok: true as const, conflicts: ids.map((memoryId) => ({ id: CID, memoryId, name: "Prefer tabs", machine: "build-box", harness: "claude-code", folderId: "f1", createdAt: NOW })) }));
 const syncOf = (over: Partial<Record<keyof SyncApi, unknown>> = {}) => ({ conflicts: conflicts([ID]), merges: vi.fn(async () => ({ ok: true as const, merges: [] })), ...over }) as unknown as SyncApi;

@@ -9,7 +9,7 @@ import { jsonBody } from '../jsonBody.js';
 import { refuser } from './routeGate.js';
 import { NO_PERSON_WORDS, type BrainGrant, type BrainRefusal } from '../brain/switches.js';
 import type { BrowserHelpers, PeerDeps } from './peerRoutes.js';
-import { BrainError, FLAG_REASON_MAX, type BrainReader, type BrainType, type LogEntry } from '../storage/brainRows.js';
+import { BrainError, CLEAR_REASON_MIN, FLAG_REASON_MAX, type BrainReader, type BrainType, type LogEntry } from '../storage/brainRows.js';
 import type { Paged } from '../storage/rows.js';
 import { IndexingError } from '../brain/brainSearch.js';
 import { AGENT_REASONS, PERSON_REASONS, type AgentReason } from '../brain/brainWeights.js';
@@ -527,10 +527,12 @@ export function mountBrainBrowserRoutes(browser: Router, d: PeerDeps, h: Browser
     const id = me && memoryId(req, res);
     if (!me || id === null || id === undefined) return;
     const reason = ((req.body ?? {}) as { reason?: unknown }).reason;
-    if (!(PERSON_REASONS as readonly unknown[]).includes(reason)) return void res.status(400).json({ ok: false, error: 'reason is up, wrong, outdated or unsafe', code: 'invalid', path: '$.reason' });
+    if (!(PERSON_REASONS as readonly unknown[]).includes(reason)) return void res.status(400).json({ ok: false, error: 'reason is up, wrong, outdated, not-relevant or unsafe', code: 'invalid', path: '$.reason' });
     try {
       const out = await fleet.brainWeights.personVote(me.who, me.reader, id, reason as VoteReason);
       if (reason === 'unsafe') await requests.voted(me.actor, id, out);
+      // A vote changed away from unsafe took its flag back: the maintainers' notices of it are taken back too (#1675).
+      else if (out.flagWithdrawn) await requests.flagTakenBack(me.actor, id, out.flaggers);
       res.set('Cache-Control', 'no-store').json({ ok: true, ...out });
     } catch (err) {
       refused(res, err);
@@ -543,19 +545,39 @@ export function mountBrainBrowserRoutes(browser: Router, d: PeerDeps, h: Browser
     const id = me && memoryId(req, res);
     if (!me || id === null || id === undefined) return;
     try {
-      res.set('Cache-Control', 'no-store').json({ ok: true, ...(await fleet.brainWeights.withdrawVote(me.who, id)) });
+      const out = await fleet.brainWeights.withdrawVote(me.who, id);
+      // The flag an unsafe vote made went with it: the maintainers' notices of it are taken back (#1675).
+      if (out.flagWithdrawn) {
+        const actor = await actorOf(v);
+        if (actor) await requests.flagTakenBack(actor.actor, id, out.flaggers);
+      }
+      res.set('Cache-Control', 'no-store').json({ ok: true, ...out });
     } catch (err) {
       refused(res, err);
     }
   }));
+
+  /** The reason a person gives for clearing a flag (#1675): 10 to 500 characters once trimmed. It is read by the person told of the clearing and never kept: no log, notice or record holds it (SPEC 13.3). */
+  const clearReason = (req: Request, res: Response): boolean => {
+    const reason = ((req.body ?? {}) as { reason?: unknown }).reason;
+    const n = typeof reason === 'string' ? [...reason.trim()].length : 0;
+    if (n >= CLEAR_REASON_MIN && n <= FLAG_REASON_MAX) return true;
+    res.status(400).json({ ok: false, error: `A reason is ${CLEAR_REASON_MIN} to ${FLAG_REASON_MAX} characters`, code: 'invalid', path: '$.reason' });
+    return false;
+  };
 
   browser.post('/brain/memories/:id/flag', asyncHandler(async (req, res) => {
     const v = await viewer(req, res);
     const me = await actorOf(v);
     const id = me && memoryId(req, res);
     if (!me || id === null || id === undefined) return;
+    // The console's Flag dialog sends the reason it asks for (#1586); it is kept with the flag for the owner and the maintainers.
+    const given = ((req.body ?? {}) as { reason?: unknown }).reason;
+    if (given !== undefined && (typeof given !== 'string' || [...given].length > FLAG_REASON_MAX)) return void res.status(400).json({ ok: false, error: `reason is text of at most ${FLAG_REASON_MAX} characters`, code: 'invalid', path: '$.reason' });
+    const found = typeof given === 'string' ? secretPatternNames(given) : [];
+    if (found.length > 0) return void res.status(422).json({ ok: false, error: `Nothing was flagged: the reason looks like it holds a secret (${found.join(', ')}). Remove it and flag again.`, code: 'secret-found' });
     try {
-      const out = await fleet.brainWeights.flag(me.who, me.reader, id);
+      const out = await fleet.brainWeights.flag(me.who, me.reader, id, typeof given === 'string' ? given : undefined);
       await requests.flagged(me.actor, id, out);
       // A member sees the memory's flag as a count: how many people flagged it is the maintainers' to read (#1404).
       res.set('Cache-Control', 'no-store').json({ ok: true, state: out.memory.state });
@@ -564,15 +586,30 @@ export function mountBrainBrowserRoutes(browser: Router, d: PeerDeps, h: Browser
     }
   }));
 
-  // A flag is cleared by the owner of a personal memory or a maintainer of the project.
+  // A person takes back their own flag, with a reason (#1675). A flag that an unsafe vote made takes the vote back with it. Anyone who may read the memory may do it; a person with no flag clears nothing (`removed` is false).
+  browser.delete('/brain/memories/:id/flag/mine', asyncHandler(async (req, res) => {
+    const v = await viewer(req, res);
+    const me = await actorOf(v);
+    const id = me && memoryId(req, res);
+    if (!me || id === null || id === undefined || !clearReason(req, res)) return;
+    try {
+      const out = await fleet.brainWeights.unflag(me.who, me.reader, id);
+      await requests.unflagged(me.actor, out.memory, out);
+      res.set('Cache-Control', 'no-store').json({ ok: true, state: out.memory.state, removed: out.removed, voteWithdrawn: out.voteWithdrawn });
+    } catch (err) {
+      refused(res, err);
+    }
+  }));
+
+  // Every flag is cleared by the owner of a personal memory or a maintainer of the project, with a reason (#1675).
   browser.delete('/brain/memories/:id/flag', asyncHandler(async (req, res) => {
     const v = await viewer(req, res);
     const me = await actorOf(v);
     const id = me && memoryId(req, res);
-    if (!me || id === null || id === undefined) return;
+    if (!me || id === null || id === undefined || !clearReason(req, res)) return;
     try {
       const flaggers = await requests.flaggerIds(me.actor, id);
-      const out = await fleet.brainWeights.clearFlag(me.who, me.reader, id);
+      const out = await fleet.brainWeights.clearFlag(me.who, me.reader, id, (projectId) => requests.maintains(me.actor, projectId));
       if ('refused' in out) return void res.status(403).json({ ok: false, error: 'you are not a maintainer of this project', code: out.refused });
       await requests.cleared(me.actor, out.memory, flaggers);
       res.set('Cache-Control', 'no-store').json({ ok: true, state: out.memory.state });

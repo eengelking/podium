@@ -43,7 +43,7 @@ An Admin who is not a member of the project reads its requests after a confirmat
 
 A member flags a project memory with a reason. Its maintainers see who flagged it and when, never the reason, on hover and focus. A memory shows how many different people flagged it, and the same person twice counts once.
 
-When three different people have flagged a memory, it is hidden from members and their agents and held for its maintainers. A maintainer chooses **Clear flags** to bring it back, and every flag stays in the memory's log. The number three is the Admin limit **Flags that hide a project memory** in Admin > Memories > Memory settings, from 1 to 20.
+When three different people have flagged a memory, it is hidden from members and their agents and held for its maintainers. A maintainer chooses **Clear flags** and gives a reason of 10 to 500 characters to bring it back, and the clearing stays in the memory's log (who cleared it, never the reason). A person who flagged a memory can take back their own flag the same way with **Clear my flag…**, and withdrawing an Unsafe down vote takes back the flag it made. The number three is the Admin limit **Flags that hide a project memory** in Admin > Memories > Memory settings, from 1 to 20.
 
 ## Review memories with your own agent
 

@@ -204,6 +204,7 @@ A memory's weight is what its **uses** add, up to a cap, plus what its **votes**
 | "Not relevant", after opening it | -1 | Once for one person and one memory in one day, like a use |
 | "Not relevant", from a search summary | 0 | It only leaves the memory out of that session |
 | Wrong, outdated or unsafe | -4 | A person or an agent votes down with that reason. `unsafe` also flags the memory ([13.2](13-02-the-memory.md)) |
+| Not relevant, as a vote | -1 | A person votes down with "Not relevant" in the console (#1675, DECISIONS 94): fine, but not useful here, so it counts for less. It is the Admin's "not relevant" amount, and it flags nothing. An agent's "not relevant" is the row above and never this vote |
 
 **Uses alone add at most 10** (an Admin setting), and the use part is capped when it is written, so a much-used memory ranks higher and can still be voted down. Without the
 cap, daily use would raise a memory so far that several "wrong" votes changed nothing. The owner, a maintainer or an Admin can also delete it.
@@ -235,6 +236,7 @@ store removes the vote's faded remainder and adds the new amount, so voting, wai
 
 ### Who may vote
 
+- **An unsafe vote and its flag are one act** (#1675): withdrawing the vote, or changing it to another reason, withdraws the flag it made, and clearing that flag withdraws the vote ([13.3](13-03-who-can-read-and-write.md)). A flag made with words of its own stays.
 - A voter votes only on a memory they may read. An agent votes up, or down as wrong, outdated or unsafe, only after it has opened
   the memory in the same session.
 - A person's vote and an agent's vote carry the same amount, and each records which it was. This is revisited if it becomes a problem.

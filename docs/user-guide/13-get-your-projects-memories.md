@@ -140,7 +140,7 @@ OpenCode 2.2.5 has no built-in memory files, so it does not sync (decided on 202
 
 ## Give one memory to one person
 
-You can give a personal memory to one other member of the same project. On the memory's page in My memories, choose **Offer to a member…**, pick the person and confirm. A Global memory cannot be offered, because it is about you.
+You can give a personal memory to one other member of the same project. On the memory's page in My memories, choose **Share…**, pick **One member**, search for the person and confirm. A Global memory cannot be offered, because it is about you.
 
 - The offer holds the version you picked. It waits in the other person's **Inbox** (My memories > Needs you) for 30 days. No agent sees it and no search finds it until they save it.
 - They read the whole text, under a warning that another person wrote it. **Save** makes a new personal memory of theirs in the same project, with its source. They can also **Decline** it, or **Block** you, so that your later offers go nowhere. Podium does not tell you which one they chose: **Inbox > Sent** shows only *Waiting* or *Closed*.

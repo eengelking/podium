@@ -11,13 +11,13 @@ import type { BrainSessionState } from './sessionState.js';
 /** What an agent may say about a memory: a vote, or that it was not relevant. */
 export const AGENT_REASONS = ['up', 'not-relevant', 'wrong', 'outdated', 'unsafe'] as const;
 export type AgentReason = (typeof AGENT_REASONS)[number];
-/** What a person says in the console: they open the memory themselves, so "not relevant" is not among them. */
-export const PERSON_REASONS = ['up', 'wrong', 'outdated', 'unsafe'] as const;
+/** What a person says in the console. `not-relevant` is a down vote of its own that counts for less (#1675), not an agent's count of a use that found it not relevant. */
+export const PERSON_REASONS = ['up', 'wrong', 'outdated', 'unsafe', 'not-relevant'] as const;
 
 /** What an agent's vote did: it was left out of the session only (`rejected` with `counted` false, a summary's "not relevant" or a second one of the day), or it moved the weight. */
 export type AgentVoteOutcome =
   | { kind: 'rejected'; counted: boolean; weight: number | null }
-  | { kind: 'voted'; event: VoteResult['event']; flagged: boolean; flagAdded: boolean; weight: number; flaggers: number; hidden: boolean; becameHidden: boolean };
+  | { kind: 'voted'; event: VoteResult['event']; flagged: boolean; flagAdded: boolean; flagWithdrawn: boolean; weight: number; flaggers: number; hidden: boolean; becameHidden: boolean };
 
 export class BrainWeights {
   constructor(
@@ -74,7 +74,7 @@ export class BrainWeights {
   }
 
   /** Withdraws a person's vote: what is left of it is taken back and no more. A person who may not read the memory any longer may still withdraw their own vote, so it can always be undone. */
-  withdrawVote(who: Toucher & { personId: number }, memoryId: string): Promise<{ withdrawn: boolean; weight: number }> {
+  withdrawVote(who: Toucher & { personId: number }, memoryId: string): Promise<{ withdrawn: boolean; flagWithdrawn: boolean; flaggers: number; weight: number }> {
     return this.brainFor(who).withdrawVote(memoryId, who.personId, this.now());
   }
 
@@ -89,6 +89,12 @@ export class BrainWeights {
     return out;
   }
 
+  /** A person takes back their own flag (#1675). A memory they may not read (a project memory that flags have hidden, for a member) is `not-found`, as for a flag. */
+  async unflag(who: Toucher & { personId: number }, reader: BrainReader, memoryId: string): Promise<{ memory: MemoryRow; removed: boolean; flaggers: number; voteWithdrawn: boolean }> {
+    await this.readable(reader, memoryId);
+    return this.brainFor(who).unflag(memoryId, who.personId, this.now());
+  }
+
   /**
    * Clears every flag: the owner of a personal memory, or a maintainer of the project (`mayMaintain`, which says whether this caller acts as one: an agent only with the permission), and no one else. The flags stay in the
    * project's memory log (#1404). `not-a-maintainer` is for someone who may read a project memory and is not a maintainer of it; a memory the person may not read at all is `not-found`.
@@ -97,6 +103,8 @@ export class BrainWeights {
     await this.readable(reader, memoryId);
     const header = await this.brainFor(who).memoryHeader(memoryId);
     if (!header) throw new BrainError('not-found', 'No such memory');
+    // The owner of a personal memory clears its flags, and no one else who may read it (a pinned memory shared with a conversation).
+    if (header.kind === 'personal' && header.ownerId !== who.personId) return { refused: 'not-a-maintainer' };
     if (header.kind === 'project' && !(await mayMaintain(header.projectId!))) return { refused: 'not-a-maintainer' };
     return { memory: await this.brainFor(who).clearFlags(memoryId, this.now()) };
   }

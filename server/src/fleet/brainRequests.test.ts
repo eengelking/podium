@@ -657,9 +657,9 @@ describe('flags on a project memory', () => {
     expect((await w.as.dana.get(`${WEB}/projects/${w.shop.id}/flagged`)).status).toBe(403);
     expect((await w.as.ed.get(`${WEB}/memories/${m.id}`)).status).toBe(200);
     // A member cannot clear; a maintainer does, which tells the other maintainers and keeps the flags in the log.
-    expect((await w.as.dana.delete(`${WEB}/memories/${m.id}/flag`).set(H)).status).toBe(404);
-    expect((await w.as.mara.delete(`${WEB}/memories/${m.id}/flag`).set(H)).status).toBe(404);
-    const cleared = await w.as.ed.delete(`${WEB}/memories/${m.id}/flag`).set(H);
+    expect((await w.as.dana.delete(`${WEB}/memories/${m.id}/flag`).set(H).send({ reason: "Reviewed, it is fine." })).status).toBe(404);
+    expect((await w.as.mara.delete(`${WEB}/memories/${m.id}/flag`).set(H).send({ reason: "Reviewed, it is fine." })).status).toBe(404);
+    const cleared = await w.as.ed.delete(`${WEB}/memories/${m.id}/flag`).set(H).send({ reason: "Reviewed, it is fine." });
     expect(cleared.body).toMatchObject({ ok: true, state: 'active' });
     expect((await w.as.dana.get(`${WEB}/memories?kind=project`)).body.rows).toHaveLength(1);
     expect((await w.notices('rita')).find((n) => n.kind === 'flags-cleared')).toMatchObject({ head: 'Ed cleared the flags on deploys in shop.' });

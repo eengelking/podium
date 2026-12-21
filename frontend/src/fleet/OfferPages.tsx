@@ -24,7 +24,7 @@ import "./offerPages.css";
 const TOLD_LIFE_MS = 20_000;
 
 /** A confirmation of what the person just did, in the lower-right notice: its title in bold, the line, and a link when there is somewhere to go. The words are the mockup's. */
-export function tellOf(id: string, title: string, text: string, go?: { label: string; href: string }): void {
+function tellOf(id: string, title: string, text: string, go?: { label: string; href: string }): void {
   raiseNotice(
     {
       id,

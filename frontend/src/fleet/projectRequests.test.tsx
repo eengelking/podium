@@ -7,7 +7,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { MyMemoriesPage } from "./MyMemories";
 import { ProjectNotices } from "./ProjectNotices";
 import { NoticeCorner } from "./components/NoticeCorner";
-import { resetNoticeBoard, setListOpen } from "./components/noticeStore";
+import { resetNoticeBoard, setListOpen, useNotices } from "./components/noticeStore";
 import { diffLines } from "./requestParts";
 import { hashOf, viewOf } from "./memoriesView";
 import { RespondError, type MemoriesApi, type MemoryDetail, type MemoryOverview, type AskLine, type ProjectNoticeView, type ProjectRecordLine, type ProjectState, type RequestDetail, type RequestList, type RequestRow, type RequestsApi } from "./respondApi";
@@ -29,7 +29,7 @@ const detail = (over: Partial<MemoryDetail["memory"]> = {}, rest: Partial<Memory
   },
   links: [],
   versions: [{ id: "v4", t: NOW - DAY, authorKind: "person", authorName: "Priya Raman", current: true }, { id: "v3", t: NOW - 5 * DAY, authorKind: "person", authorName: "Sam Okafor", current: false }, { id: "v2", t: NOW - 6 * DAY, authorKind: "person", authorName: "Sam Okafor", current: false }, { id: "v1", t: NOW - 9 * DAY, authorKind: "person", authorName: "Sam Okafor", current: false }],
-  votes: { mine: null, events: 0, uses: 0 },
+  votes: { mine: null, up: 0, down: 0, count: 0, uses: 0 },
   adminReading: [],
   flags: 0,
   flagsToHide: 3,
@@ -107,9 +107,29 @@ function show(hash: string, extra: { api?: MemoriesApi; requests?: RequestsApi; 
   window.location.hash = hash;
   const api = extra.api ?? fakeApi();
   const requests = extra.requests ?? fakeRequests();
-  const ui = (rev: number) => <MyMemoriesPage me={extra.me ?? ME} brainOn api={api} requests={requests} access={access()} rev={rev} accessRev={0} now={NOW} />;
+  const ui = (rev: number) => (
+    <>
+      <MyMemoriesPage me={extra.me ?? ME} brainOn api={api} requests={requests} access={access()} rev={rev} accessRev={0} now={NOW} />
+      <Notices />
+    </>
+  );
   const r = render(ui(extra.rev ?? 0));
   return { api, requests, rerender: (rev: number) => r.rerender(ui(rev)) };
+}
+/** The project's state is read once the memory has told which project it is, and the live read waits out its throttle, so a test that needs who decides waits for it. */
+const projectLoaded = () => act(async () => void (await new Promise((r) => setTimeout(r, 1100))));
+/** The lower-right notices, drawn where a test can read them. */
+function Notices() {
+  return (
+    <div data-testid="notices">
+      {useNotices().map((n) => (
+        <div key={n.key}>
+          {n.body}
+          {n.actions}
+        </div>
+      ))}
+    </div>
+  );
 }
 const flush = () => act(async () => void (await new Promise((r) => setTimeout(r, 20))));
 /** The words of a table's headings, without the arrow of the one that sorts. */
@@ -157,11 +177,14 @@ describe("a member opens a project memory (sheet 1)", () => {
     show(`#/me/memories/memory/${MEM}`);
     expect(await screen.findByRole("button", { name: "Suggest a change…" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Flag…/ })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Up" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Vote up" })).toBeInTheDocument();
     for (const name of ["Edit", "Delete…", "Remove…", "Pin", "Clear flags"]) expect(screen.queryByRole("button", { name })).toBeNull();
     expect(screen.getByText("Version 4", { selector: ".chip" })).toBeInTheDocument();
-    expect(await screen.findByText("Priya Raman, Sam Okafor")).toBeInTheDocument();
-    expect(screen.getByText("None. It belongs to orchard-site.")).toBeInTheDocument();
+    await screen.findByRole("heading", { level: 1, name: "feedback_api-errors" });
+    await projectLoaded();
+    expect(screen.getByText("Added by").nextSibling).toHaveTextContent("Priya Raman");
+    expect(screen.getByText("Members see").nextSibling).toHaveTextContent("The current version");
+    expect(screen.getByRole("button", { name: /Copy to my memories/ })).toBeInTheDocument();
   });
 
   it("offers Update, Remove and Link in a menu, and Escape closes it", async () => {
@@ -176,7 +199,8 @@ describe("a member opens a project memory (sheet 1)", () => {
   it("sends an update from the version it was opened from, with the findings above the buttons and who decides", async () => {
     const requests = fakeRequests({ warnings: vi.fn(async () => ({ ok: true, warnings: [{ kind: "address", value: "192.0.2.17", line: 2, field: "body" }], stale: false })) });
     show(`#/me/memories/memory/${MEM}`, { requests });
-    await screen.findByText("Priya Raman, Sam Okafor");
+    await screen.findByRole("heading", { level: 1, name: "feedback_api-errors" });
+    await projectLoaded();
     fireEvent.click(await screen.findByRole("button", { name: "Suggest a change…" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Update its text…" }));
     const dlg = await screen.findByRole("dialog", { name: "Suggest an update" });
@@ -190,7 +214,7 @@ describe("a member opens a project memory (sheet 1)", () => {
     expect(dlg).toHaveTextContent("Priya Raman and Sam Okafor decide. You are told here and in your session when they do. Version 4 stays as it is until then.");
     fireEvent.click(within(dlg).getByRole("button", { name: "Send request" }));
     await waitFor(() => expect(requests.send).toHaveBeenCalledWith(5, { action: "update", memoryId: MEM, version: "v4", body: "Every error says what to do. Reach 192.0.2.17", reason: "Support asked." }));
-    expect(await screen.findByText(/Request sent\. Priya Raman and Sam Okafor decide it\. feedback_api-errors is unchanged\./)).toBeInTheDocument();
+    expect(await within(await screen.findByTestId("notices")).findByText(/Priya Raman and Sam Okafor decide it\. feedback_api-errors is unchanged\./)).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
@@ -257,14 +281,15 @@ describe("flags (sheet 6)", () => {
   it("flags with the reason chosen, says who is told, and does not count a second flag from the same person", async () => {
     const api = fakeApi();
     show(`#/me/memories/memory/${MEM}`, { api });
-    await screen.findByText("Priya Raman, Sam Okafor");
+    await screen.findByRole("heading", { level: 1, name: "feedback_api-errors" });
+    await projectLoaded();
     fireEvent.click(await screen.findByRole("button", { name: /Flag…/ }));
     const dlg = await screen.findByRole("dialog", { name: "Flag this memory?" });
     expect(dlg).toHaveTextContent("Priya Raman and Sam Okafor are told, with your name. It stays visible.");
     fireEvent.click(within(dlg).getByLabelText(/Outdated/));
     fireEvent.click(within(dlg).getByRole("button", { name: "Flag" }));
     await waitFor(() => expect(api.flag).toHaveBeenCalledWith(MEM, "outdated"));
-    expect(await screen.findByText("Flagged. Priya Raman and Sam Okafor are told.")).toBeInTheDocument();
+    expect(await within(await screen.findByTestId("notices")).findByText(/Priya Raman and Sam Okafor are told\./)).toBeInTheDocument();
   });
 
   it("shows a member only how many people flagged it: no underline, no tip, no names", async () => {
@@ -342,7 +367,7 @@ describe("flags (sheet 6)", () => {
 
   it("shows a maintainer the hidden state at the Admin's limit: who is held back, and Clear flags after a confirmation", async () => {
     const api = fakeApi({
-      get: vi.fn(async () => detail({ project: { id: 3, name: "garden-api" }, state: "flagged" }, { flags: 3, flagsToHide: 3, flaggedBy: [{ personId: 8, person: "Lee Tran", at: NOW }, { personId: 9, person: "Mara Quist", at: NOW }, { personId: 6, person: "Dana Whitlock", at: NOW }] })),
+      get: vi.fn(async () => detail({ project: { id: 3, name: "garden-api" }, state: "flagged" }, { flags: 3, flagsToHide: 3, canClearFlags: true, flaggedBy: [{ personId: 8, person: "Lee Tran", at: NOW }, { personId: 9, person: "Mara Quist", at: NOW }, { personId: 6, person: "Dana Whitlock", at: NOW }] })),
     });
     show(`#/me/memories/memory/${MEM}`, { api, requests: fakeRequests({ project: vi.fn(async () => maintainerState()) }) });
     const bar = await screen.findByTestId("hidden-bar");
@@ -353,11 +378,16 @@ describe("flags (sheet 6)", () => {
     expect(screen.getByRole("button", { name: "Edit" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Remove…" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Clear flags" }));
-    const dlg = await screen.findByRole("alertdialog", { name: "Clear the flags?" });
+    const dlg = await screen.findByRole("dialog", { name: "Clear the flags on feedback_api-errors?" });
     expect(api.clearFlags).not.toHaveBeenCalled();
-    fireEvent.click(within(dlg).getByRole("button", { name: "Clear flags" }));
-    await waitFor(() => expect(api.clearFlags).toHaveBeenCalledWith(MEM));
-    expect(await screen.findByText("Flags cleared. Members and agents get the memory again.")).toBeInTheDocument();
+    const go = within(dlg).getByRole("button", { name: "Clear the flags" });
+    fireEvent.change(within(dlg).getByLabelText("Reason (required)"), { target: { value: "Short" } });
+    expect(dlg).toHaveTextContent("5 characters, 5 more needed (10 to 500)");
+    fireEvent.click(go);
+    expect(api.clearFlags).not.toHaveBeenCalled();
+    fireEvent.change(within(dlg).getByLabelText("Reason (required)"), { target: { value: "The key was fixed in build.yml." } });
+    fireEvent.click(go);
+    await waitFor(() => expect(api.clearFlags).toHaveBeenCalledWith(MEM, "The key was fixed in build.yml."));
   });
 
   it("does not call a memory hidden below the limit, and says how many different people the flag dialog counts", async () => {
@@ -367,7 +397,8 @@ describe("flags (sheet 6)", () => {
     expect(screen.queryByTestId("hidden-bar")).toBeNull();
     cleanup();
     show(`#/me/memories/memory/${MEM}`, { requests: fakeRequests({ project: vi.fn(async () => state({ limits: { flagsToHide: 4 } })) }) });
-    await screen.findByText("Priya Raman, Sam Okafor");
+    await screen.findByRole("heading", { level: 1, name: "feedback_api-errors" });
+    await projectLoaded();
     fireEvent.click(await screen.findByRole("button", { name: /Flag…/ }));
     expect(await screen.findByRole("dialog", { name: "Flag this memory?" })).toHaveTextContent("When 4 different people have flagged it, members and agents no longer get it until a maintainer clears the flags.");
   });
@@ -386,32 +417,40 @@ describe("flags (sheet 6)", () => {
 });
 
 describe("submit a personal memory to a project (sheet 2)", () => {
-  const own = detail({ kind: "personal", project: { id: 5, name: "orchard-site" }, body: "The seed is at /home/sam/garden/seed.sql.\nLoad it against 192.0.2.17." });
+  const own = detail({ kind: "personal", project: null, body: "The seed is at /home/sam/garden/seed.sql.\nLoad it against 192.0.2.17." });
+  /** A Global memory is sent to a project picked in the dialog (a memory of a project is shared with Share…). */
+  const pickGarden = async () => {
+    fireEvent.click(await screen.findByRole("button", { name: "Submit to a project…" }));
+    const first = await screen.findByRole("dialog", { name: "Submit to a project" });
+    const box = within(first).getByRole("combobox", { name: "Project" });
+    fireEvent.change(box, { target: { value: "gar" } });
+    fireEvent.keyDown(box, { key: "ArrowDown" });
+    fireEvent.keyDown(box, { key: "Enter" });
+    return screen.findByRole("dialog", { name: "Submit to garden-api" });
+  };
   const found = [{ kind: "address", value: "192.0.2.17", line: 2, field: "body" }, { kind: "path", value: "/home/sam/garden/seed.sql", line: 1, field: "body" }];
 
   it("lists the address and the path above the buttons, blocks nothing, and sends a copy that names the version", async () => {
     const requests = fakeRequests({ warnings: vi.fn(async () => ({ ok: true, warnings: found, stale: false })) });
     show(`#/me/memories/memory/${MEM}`, { api: fakeApi({ get: vi.fn(async () => own) }), requests });
-    fireEvent.click(await screen.findByRole("button", { name: "Submit to a project…" }));
-    const dlg = await screen.findByRole("dialog", { name: "Submit to orchard-site" });
-    expect(dlg).toHaveTextContent("A copy of this memory goes to orchard-site's maintainers as a request to add it. Your memory stays as it is and stays yours.");
+    const dlg = await pickGarden();
+    expect(dlg).toHaveTextContent("A copy of this memory goes to garden-api's maintainers as a request to add it. Your memory stays as it is and stays yours.");
     expect(within(dlg).getByTestId("submit-copy")).toHaveTextContent("Load it against 192.0.2.17.");
     const warn = await within(dlg).findByTestId("request-warning");
     expect(warn).toHaveTextContent("This text holds an address and a path.");
     expect(warn).toHaveTextContent("Network address192.0.2.17line 2");
     expect(warn).toHaveTextContent("Home folder path/home/sam/garden/seed.sql");
     expect(warn).toHaveTextContent("Nothing is blocked.");
-    expect(requests.warnings).toHaveBeenCalledWith(5, { action: "add", sourceMemory: MEM, version: "v4" });
+    expect(requests.warnings).toHaveBeenCalledWith(3, { action: "add", sourceMemory: MEM, version: "v4" });
     fireEvent.change(within(dlg).getByLabelText("Why (optional)"), { target: { value: "Everyone resets it by hand." } });
     fireEvent.click(within(dlg).getByRole("button", { name: "Submit a copy" }));
-    await waitFor(() => expect(requests.send).toHaveBeenCalledWith(5, { action: "add", sourceMemory: MEM, version: "v4", reason: "Everyone resets it by hand." }));
-    expect(await screen.findByText(/Request sent\. orchard-site's maintainers decide it\./)).toBeInTheDocument();
+    await waitFor(() => expect(requests.send).toHaveBeenCalledWith(3, { action: "add", sourceMemory: MEM, version: "v4", reason: "Everyone resets it by hand." }));
+    await waitFor(() => expect(requests.send).toHaveBeenCalledTimes(1));
   });
 
   it("says nothing was found when nothing was", async () => {
     show(`#/me/memories/memory/${MEM}`, { api: fakeApi({ get: vi.fn(async () => own) }) });
-    fireEvent.click(await screen.findByRole("button", { name: "Submit to a project…" }));
-    const dlg = await screen.findByRole("dialog", { name: "Submit to orchard-site" });
+    const dlg = await pickGarden();
     expect(await within(dlg).findByText("No network address or home folder path found.")).toBeInTheDocument();
     expect(within(dlg).queryByTestId("request-warning")).toBeNull();
   });
@@ -1114,7 +1153,8 @@ async function axeViolations(root: Element): Promise<string[]> {
 describe("accessibility of the project requests", () => {
   it("has no axe violation on the memory page of a member and of a maintainer, with a dialog open", async () => {
     show(`#/me/memories/memory/${MEM}`);
-    await screen.findByText("Priya Raman, Sam Okafor");
+    await screen.findByRole("heading", { level: 1, name: "feedback_api-errors" });
+    await projectLoaded();
     expect(await axeViolations(document.body)).toEqual([]);
     fireEvent.click(await screen.findByRole("button", { name: /Flag…/ }));
     await screen.findByRole("dialog", { name: "Flag this memory?" });
@@ -1149,7 +1189,8 @@ describe("accessibility of the project requests", () => {
 
   it("has none on the forms: Suggest an update, Remove, Link and Submit to a project", async () => {
     show(`#/me/memories/memory/${MEM}`);
-    await screen.findByText("Priya Raman, Sam Okafor");
+    await screen.findByRole("heading", { level: 1, name: "feedback_api-errors" });
+    await projectLoaded();
     for (const [item, title] of [["Update its text…", "Suggest an update"], ["Remove it…", "Ask to remove this memory?"], ["Link it to another memory…", "Link this memory to another"]] as const) {
       fireEvent.click(await screen.findByRole("button", { name: "Suggest a change…" }));
       fireEvent.click(screen.getByRole("menuitem", { name: item }));
@@ -1205,14 +1246,13 @@ describe("accessibility of the project requests", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(flag).toHaveFocus();
     cleanup();
-    show(`#/me/memories/memory/${MEM}`, { api: fakeApi({ get: vi.fn(async () => detail({ project: { id: 3, name: "garden-api" } }, { flags: 1, flagsToHide: 3 })) }), requests: fakeRequests({ project: vi.fn(async () => maintainerState()) }) });
+    show(`#/me/memories/memory/${MEM}`, { api: fakeApi({ get: vi.fn(async () => detail({ project: { id: 3, name: "garden-api" } }, { flags: 1, flagsToHide: 3, canClearFlags: true })) }), requests: fakeRequests({ project: vi.fn(async () => maintainerState()) }) });
     const clear = await screen.findByRole("button", { name: "Clear flags" });
     clear.focus();
     fireEvent.click(clear);
-    await screen.findByRole("alertdialog", { name: "Clear the flags?" });
-    expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
+    await screen.findByRole("dialog", { name: "Clear the flags on feedback_api-errors?" });
     fireEvent.keyDown(document, { key: "Escape" });
-    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(clear).toHaveFocus();
   });
 
@@ -1237,21 +1277,22 @@ describe("the standards check's findings on the project requests", () => {
     const m = maintained();
     show(`#/me/memories/memory/${MEM}`, m);
     fireEvent.click(await screen.findByRole("button", { name: "Remove…" }));
-    const dlg = await screen.findByRole("alertdialog", { name: "Remove this memory?" });
+    const dlg = await screen.findByRole("alertdialog", { name: "Remove feedback_api-errors?" });
     expect(within(dlg).queryByRole("button", { name: "Delete" })).toBeNull();
     fireEvent.click(within(dlg).getByRole("button", { name: "Remove" }));
     await waitFor(() => expect(m.api.remove).toHaveBeenCalledWith(MEM, "v4"));
     cleanup();
     show(`#/me/memories/memory/${MEM}`, { api: fakeApi({ get: vi.fn(async () => detail({ kind: "personal", project: { id: 3, name: "garden-api" } })) }) });
     fireEvent.click(await screen.findByRole("button", { name: "Delete…" }));
-    expect(await screen.findByRole("alertdialog", { name: "Delete this memory?" })).toBeInTheDocument();
+    expect(await screen.findByRole("alertdialog", { name: "Delete feedback_api-errors?" })).toBeInTheDocument();
   });
 
   it("says what is true under the maintainer's buttons: who flagged it is in the flag count's tip and in the Project log", async () => {
     show(`#/me/memories/memory/${MEM}`, maintained());
-    expect(await screen.findByText("The people who flagged it are in the flag count's tip and the Project log.")).toBeInTheDocument();
+    // F2 (#1675): the maintainer's flagged page follows the board; the extra sentence below the buttons is gone.
+    expect(await screen.findByRole("button", { name: "Remove…" })).toBeInTheDocument();
+    expect(screen.queryByText("The people who flagged it are in the flag count's tip and the Project log.")).toBeNull();
     expect(screen.queryByText(/Point at the flag count/)).toBeNull();
-    expect(screen.queryByText(/reasons/i)).toBeNull();
   });
 
   it("draws the flag badge with the X shape of the board, and not the warning triangle", async () => {
@@ -1272,7 +1313,8 @@ describe("the standards check's findings on the project requests", () => {
   it("ties the reason a button is off to the button: Send from an old version, an empty or too long text, Pick a memory, Pick a project", async () => {
     // Send request in the update form: why it is off is a visible line.
     show(`#/me/memories/memory/${MEM}`);
-    await screen.findByText("Priya Raman, Sam Okafor");
+    await screen.findByRole("heading", { level: 1, name: "feedback_api-errors" });
+    await projectLoaded();
     fireEvent.click(await screen.findByRole("button", { name: "Suggest a change…" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Update its text…" }));
     let dlg = await screen.findByRole("dialog", { name: "Suggest an update" });

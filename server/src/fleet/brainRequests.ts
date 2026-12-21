@@ -652,6 +652,22 @@ export class BrainRequests {
     await this.fleet.projectNotices.tell(told.people, { ...noticeWords.cleared(a.name, project?.name ?? '', view?.current?.content.name ?? 'a memory', { label: 'Open the memory', page: 'memory', projectId: memory.projectId, memoryId: memory.id }), memoryId: memory.id });
   }
 
+  /** A person took back their own flag of a project memory: the notice of that flag is taken back, a hiding that no longer holds is taken back, and the maintainers are told, with no word of why (#1675). */
+  async unflagged(a: Actor, memory: MemoryRow, r: { removed: boolean; flaggers: number }): Promise<void> {
+    if (memory.kind !== 'project' || memory.projectId === null || !r.removed) return;
+    await this.fleet.projectNotices.withdraw(`flag:${memory.id}:${a.personId}`);
+    const brain = this.fleet.brainFor(a.toucher);
+    const [project, view, limits, told] = await Promise.all([this.projects.get(memory.projectId), brain.memoryView(memory.id), brain.brainLimits(), this.fleet.projectReads.told(memory.projectId, a.personId)]);
+    if (r.flaggers < limits.flagsToHide) await this.fleet.projectNotices.withdraw(`hidden:${memory.id}`);
+    await this.fleet.projectNotices.tell(told.people, { ...noticeWords.unflagged(a.name, project?.name ?? '', view?.current?.content.name ?? 'a memory', r.flaggers, limits.flagsToHide, { label: 'Open the memory', page: 'memory', projectId: memory.projectId, memoryId: memory.id }), memoryId: memory.id });
+  }
+
+  /** A vote's flag was taken back (the vote was withdrawn or changed away from unsafe): the same notices as taking the flag back (#1675). */
+  async flagTakenBack(a: Actor, memoryId: string, flaggers: number): Promise<void> {
+    const header = await this.fleet.brainFor(a.toucher).memoryHeader(memoryId);
+    if (header) await this.unflagged(a, header, { removed: true, flaggers });
+  }
+
   // ---- asks to maintain -------------------------------------------------------------------------------------------------
 
   /** The people an ask is told to: every Admin, and the maintainers when the project has any. Never the asker. */

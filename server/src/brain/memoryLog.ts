@@ -58,6 +58,7 @@ export const BRAIN_METHODS = {
   actProject: 'logged',
   flag: 'logged',
   clearFlags: 'logged',
+  unflag: 'logged',
   flaggerCount: 'metadata',
   flaggers: 'metadata',
   flaggersOf: 'metadata',
@@ -624,9 +625,15 @@ export function auditedBrain(store: BrainStore, log: MemoryLog, who: Toucher): A
     },
     async clearFlags(memoryId, now) {
       const row = await store.clearFlags(memoryId, now);
-      // Clearing the flags changes what the memory says about itself, like a check: a `change`.
-      note('change', now, row);
+      // The clearing is its own act in the memory's log (#1675): who, when and which memory, and never the reason a person gave.
+      note('unflag', now, row);
       return row;
+    },
+    async unflag(memoryId, personId, now) {
+      const out = await store.unflag(memoryId, personId, now);
+      // A person with no flag cleared nothing.
+      if (out.removed) note('unflag', now, out.memory);
+      return out;
     },
     async decideRequest(id, outcome, by, now, o) {
       const request = await store.decideRequest(id, outcome, by, now, o);

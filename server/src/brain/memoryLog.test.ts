@@ -522,7 +522,8 @@ const touches: Record<Logged, { acts: MemoryAct[]; run: (f: Fixture) => Promise<
   getRequest: { acts: ['open'], run: async (f) => { const m = await f.shared(); const r = await f.storage.brain.openRequest({ action: 'update', memoryId: m.id, projectId: f.project, requesterId: f.ed, requesterName: 'ed', content: text('x') }, T0); return f.a.getRequest(r.id, { withContent: true }); } },
   actProject: { acts: ['change'], run: async (f) => { const m = await f.shared(); return f.a.actProject({ action: 'update', memoryId: m.id, version: m.versionId!, content: text('by a maintainer') }, ADMIN, T0 + 1); } },
   flag: { acts: ['flag'], run: async (f) => f.a.flag((await f.shared()).id, f.ed, T0 + 1) },
-  clearFlags: { acts: ['change'], run: async (f) => f.a.clearFlags((await f.shared()).id, T0 + 1) },
+  clearFlags: { acts: ['unflag'], run: async (f) => f.a.clearFlags((await f.shared()).id, T0 + 1) },
+  unflag: { acts: ['unflag'], run: async (f) => { const m = await f.shared(); await f.storage.brain.flag(m.id, f.ed, T0); return f.a.unflag(m.id, f.ed, T0 + 1); } },
   decideRequest: {
     acts: ['approval'],
     run: async (f) => {

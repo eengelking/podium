@@ -266,6 +266,7 @@ export function pgBrainDb(db: PgDb): BrainCoreDb {
     deleteUseMarkRows: async (seqs) => void (await run(`DELETE FROM brain_use_marks WHERE seq IN (${marks(seqs.length)})`, seqs)),
     insertFlagRow: async (memoryId, personId, t, reason) => (await run('INSERT INTO brain_flags (memory_id, person_id, t, reason) VALUES (?, ?, ?, ?) ON CONFLICT (memory_id, person_id) DO NOTHING', [memoryId, personId, t, reason])) > 0,
     deleteFlagRows: (memoryId) => run('DELETE FROM brain_flags WHERE memory_id = ?', [memoryId]),
+    deleteFlagRow: (memoryId, personId) => run('DELETE FROM brain_flags WHERE memory_id = ? AND person_id = ?', [memoryId, personId]),
     flagCount: async (memoryId) => Number((await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM brain_flags WHERE memory_id = ?', [memoryId]))?.n ?? 0),
     flaggerRows: (memoryId) => db.all<{ person_id: number; person_name: string; t: number; reason: string | null }>('SELECT f.person_id AS person_id, p.name AS person_name, f.t AS t, f.reason AS reason FROM brain_flags f JOIN people p ON p.id = f.person_id WHERE f.memory_id = ? ORDER BY f.t, f.person_id', [memoryId]),
     flaggerRowsOf: (ids) => db.all<{ memory_id: string; person_id: number; person_name: string; t: number; reason: string | null }>(`SELECT f.memory_id AS memory_id, f.person_id AS person_id, p.name AS person_name, f.t AS t, f.reason AS reason FROM brain_flags f JOIN people p ON p.id = f.person_id WHERE f.memory_id IN (${marks(ids.length)}) ORDER BY f.t, f.person_id, f.memory_id`, ids),
