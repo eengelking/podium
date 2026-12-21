@@ -73,10 +73,9 @@ describe('the lists a first or a paused sync waits with', () => {
     res.body.uploads.sort((a: { id: string }, b: { id: string }) => (a.id === first.id ? -1 : b.id === first.id ? 1 : 0));
     expect(res.body.uploads[0]).toMatchObject({ id: first.id, harness: 'claude-code', folderId: 'folder-1', machine: 'A machine that is gone', createdAt: NOW, endsAt: NOW + 7 * 86_400_000 });
     expect(res.body.uploads[0].items).toEqual([
-      { pos: 0, name: 'tabs.md', memoryId: null, scan: null, approved: false, type: 'feedback', title: 'tabs', description: 'about tabs', bytes: 13, tags: [] },
-      { pos: 1, name: 'secret.md', memoryId: null, scan: 'aws-key', approved: false, type: 'feedback', title: 'secret', description: 'about secret', bytes: 13, tags: [] },
+      { pos: 0, name: 'tabs.md', memoryId: null, scan: null, approved: false, type: 'feedback', title: 'tabs', description: 'about tabs', body: expect.any(String), tags: [], write: false, origin: null },
+      { pos: 1, name: 'secret.md', memoryId: null, scan: 'aws-key', approved: false, type: 'feedback', title: 'secret', description: 'about secret', body: expect.any(String), tags: [], write: false, origin: null },
     ]);
-    expect(JSON.stringify(res.body)).not.toContain('three');
     expect(JSON.stringify(res.body)).not.toContain('danas');
   });
 
@@ -96,7 +95,7 @@ describe('the lists a first or a paused sync waits with', () => {
 
   it('approves the files by position or all, never a file with a secret in it, and carries nothing out itself', async () => {
     const w = await setup();
-    const up = await w.upload(w.ed.id, 'import', ['a.md', 'b.md', 'c.md', 'secret.md'], { 'secret.md': 'aws-key' });
+    const up = await w.upload(w.ed.id, 'pause', ['a.md', 'b.md', 'c.md', 'secret.md'], { 'secret.md': 'aws-key' });
     const approved = async (body: object) => (await w.as.ed.post(`${SYNC}/imports/${up.id}/approve`).set(H).send(body)).body;
     expect(await approved({ positions: [1, 3, 9] })).toEqual({ ok: true, approved: 1 });
     expect((await w.storage.brain.syncUpload(up.id))!.items.map((i) => i.approved)).toEqual([false, true, false, false]);
@@ -118,6 +117,69 @@ describe('the lists a first or a paused sync waits with', () => {
     expect((await w.as.ed.post(`${SYNC}/imports/${GONE}/approve`).set(H).send({ all: true })).status).toBe(404);
     expect((await w.as.ed.post(`${SYNC}/imports/not-an-id/approve`).set(H).send({ all: true })).status).toBe(404);
     expect((await w.storage.brain.syncUpload(up.id))!.items[0]!.approved).toBe(false);
+  });
+
+  it('a first sync: a file needs a tag, a Review change is what is approved, what is left out is noted once, and the list is applied once (#1678)', async () => {
+    const w = await setup();
+    const note = { label: 'The alpha memory folder', files: 3, present: true, projectId: null, missing: [] };
+    await w.storage.brain.noteSyncFolder(folder('ed-key'), w.ed.id, note, NOW);
+    const up = await w.upload(w.ed.id, 'import', ['a.md', 'b.md', 'c.md', 'secret.md'], { 'secret.md': 'aws-key' });
+    const send = async (body: object) => (await w.as.ed.post(`${SYNC}/imports/${up.id}/approve`).set(H).send(body));
+    // No tag: refused by name, and with `all` nothing goes up.
+    expect((await send({ positions: [0] })).body).toMatchObject({ code: 'invalid', error: 'A file needs a tag before it can go up' });
+    for (const edits of [3, [{}], [{ pos: 0, tags: 'web' }], [{ pos: 0, type: 'note' }], [{ pos: 9, tags: ['web'] }], [{ pos: 3, tags: ['web'] }]]) {
+      expect((await send({ positions: [0], edits })).body, JSON.stringify(edits)).toMatchObject({ code: 'invalid' });
+    }
+    expect((await send({ positions: [0], edits: [{ pos: 0, tags: ['web'], body: 'AKIAIOSFODNN7EXAMPLE' }] })).body).toMatchObject({ code: 'secret-found' });
+    expect((await w.storage.brain.syncUpload(up.id))!.items[0]!.origin).toBeNull();
+    expect((await send({ positions: [0], edits: [{ pos: 0, tags: ['web'], description: 'mine now', type: 'user', body: 'new text' }] })).body).toEqual({ ok: true, approved: 1 });
+    const items = (await w.storage.brain.syncUpload(up.id))!.items;
+    expect(items[0]).toMatchObject({ approved: true, origin: { by: 'edit', name: 'Ed' }, content: { tags: ['web'], description: 'mine now', type: 'user', body: 'new text' } });
+    expect((await w.storage.brain.syncFolder(folder('ed-key')))!.first).toMatchObject({ leftFiles: ['b.md', 'c.md'], rewrite: [] });
+    expect((await send({ all: true })).body).toMatchObject({ code: 'invalid', error: 'This list was applied already' });
+  });
+
+  it('notes nothing as left out when nothing was approved, and the list stays to be applied (#1678)', async () => {
+    const w = await setup();
+    const note = { label: 'The alpha memory folder', files: 2, present: true, projectId: null, missing: [] };
+    await w.storage.brain.noteSyncFolder(folder('ed-key'), w.ed.id, note, NOW);
+    const up = await w.upload(w.ed.id, 'import', ['a.md', 'secret.md'], { 'secret.md': 'aws-key' });
+    for (const body of [{ all: true }, { positions: [] }, { positions: [1] }]) {
+      expect((await w.as.ed.post(`${SYNC}/imports/${up.id}/approve`).set(H).send(body)).body, JSON.stringify(body)).toEqual({ ok: true, approved: 0 });
+    }
+    expect((await w.storage.brain.syncFolder(folder('ed-key')))!.first.leftFiles).toEqual([]);
+  });
+
+  it('takes an approval with Review changes past the router\'s own body limit, and reads no body for a call with no sign-in (#1678)', async () => {
+    const w = await setup();
+    const up = await w.upload(w.ed.id, 'import', Array.from({ length: 12 }, (_, i) => `f${i}.md`));
+    const edits = Array.from({ length: 12 }, (_, pos) => ({ pos, tags: ['web'], body: 'x'.repeat(9_000) }));
+    const body = { positions: edits.map((e) => e.pos), edits };
+    const res = await w.as.ed.post(`${SYNC}/imports/${up.id}/approve`).set(H).send(body);
+    expect([res.status, res.body]).toEqual([200, { ok: true, approved: 12 }]);
+    expect((await request(w.app).post(`${SYNC}/imports/${up.id}/approve`).set(H).send(body)).status).toBe(401);
+  });
+
+  it('counts the lists with no file\'s text or name, for the person only, and drops a kept one (#1678)', async () => {
+    const w = await setup();
+    const note = { label: 'The folder', files: 1, present: true, projectId: null, missing: [] };
+    await w.storage.brain.noteSyncFolder(folder('ed-key'), w.ed.id, note, NOW);
+    const first = await w.upload(w.ed.id, 'import', ['tabs.md']);
+    const paused = await w.upload(w.ed.id, 'pause', ['gone.md']);
+    await w.upload(w.dana.id, 'import', ['danas.md']);
+    const row = (id: string, kind: string, applied: boolean) => ({ id, kind, reporterKey: 'ed-key', harness: 'claude-code', folderId: 'folder-1', applied });
+    const counted = async () => {
+      const res = await w.as.ed.get(`${SYNC}/waiting`);
+      expect([res.status, res.headers['cache-control']]).toEqual([200, 'no-store']);
+      return (res.body.uploads as { id: string }[]).sort((a, b) => (a.id === first.id ? -1 : b.id === first.id ? 1 : 0));
+    };
+    expect(await counted()).toEqual([row(first.id, 'import', false), row(paused.id, 'pause', false)]);
+    await w.as.ed.post(`${SYNC}/imports/${first.id}/approve`).set(H).send({ positions: [0], edits: [{ pos: 0, tags: ['web'] }] });
+    expect(await counted()).toEqual([row(first.id, 'import', true), row(paused.id, 'pause', false)]);
+    await w.storage.brain.settleSyncUpload(first.id);
+    expect(await counted()).toEqual([row(paused.id, 'pause', false)]);
+    expect((await w.as.secret.get(`${SYNC}/waiting`)).status).toBe(403);
+    expect((await request(w.app).get(`${SYNC}/waiting`)).status).toBe(401);
   });
 
   it('throws an upload away on the person\'s say, and the change needs the console\'s header', async () => {

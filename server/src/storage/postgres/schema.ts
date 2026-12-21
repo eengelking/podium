@@ -1451,6 +1451,14 @@ CREATE TABLE brain_visits (
 );
 `),
   },
+  {
+    version: 71,
+    // Where an upload item's text comes from, and what the approval of a first sync left out (#1678). See SQLite migration 96.
+    sql: typed(`
+ALTER TABLE brain_sync_upload_items ADD COLUMN origin_json TXT;
+ALTER TABLE brain_sync_folders ADD COLUMN first_sync_json TXT;
+`),
+  },
 ];
 
 export const ACTIVITY_STEPS: Step[] = [

@@ -1831,6 +1831,14 @@ CREATE TABLE brain_visits (
   person_id INTEGER PRIMARY KEY REFERENCES people(id) ON DELETE CASCADE, seen_at INTEGER NOT NULL, since_at INTEGER
 );`,
   },
+  {
+    version: 96,
+    // The Import page's review (#1678, SPEC 13.5): `brain_sync_upload_items.origin_json` says where an item's text comes from (a memory the sync writes, or a file the person edited), and `brain_sync_folders.first_sync_json`
+    // what the approval of a first sync left out and writes back. Two nullable columns, NULL for every row that exists, so no row is rewritten and no upgrade case is needed. The same step is PostgreSQL step 71 and MariaDB step 71.
+    sql: `
+ALTER TABLE brain_sync_upload_items ADD COLUMN origin_json TEXT;
+ALTER TABLE brain_sync_folders ADD COLUMN first_sync_json TEXT;`,
+  },
 ];
 const storedCost: CostOf = (r) => r.cost_usd;
 

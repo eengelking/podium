@@ -216,6 +216,88 @@ export function brainSyncCases(o: Openers): void {
     expect(await s.brain.syncUpload(kept.id)).toBeUndefined();
   });
 
+  onEachAdapter(o, "an upload item keeps where its text comes from, a Review change replaces its text and tags and keeps the file's hash, name and resources, and a folder keeps what its first sync left out (#1678)", async (s) => {
+    const ed = await person(s, 'ed');
+    const origin = { by: 'agent' as const, name: 'main', at: T0 - 5 };
+    const file = text({ name: 'Tabs', body: 'old', resources: [{ name: 'note', description: 'd', content: 'c' }] });
+    const saved = await s.brain.saveSyncUpload({ ...FOLDER, personId: ed.id, kind: 'import', items: [{ name: 'tabs.md', content: file }, { name: 'Written', memoryId: 'm-1', content: text({ name: 'Written' }), origin }, { name: 'key.md', scan: 'aws-key', content: text({ name: 'Key' }) }] }, T0);
+    const before = (await s.brain.syncUpload(saved.id))!.items;
+    expect(before.map((i) => i.origin)).toEqual([null, origin, null]);
+    await s.brain.editSyncUploadItem(saved.id, 0, text({ name: 'Ignored', type: 'user', description: 'new d', body: 'new\u0000 body', tags: ['Web'] }), 'Ed', T0 + 1);
+    const after = (await s.brain.syncUpload(saved.id))!.items;
+    expect(after[0]).toMatchObject({ hash: before[0]!.hash, origin: { by: 'edit', name: 'Ed', at: T0 + 1 }, content: { name: 'Tabs', type: 'user', description: 'new d', body: 'new body', tags: ['web'] } });
+    expect(after[0]!.content.resources).toEqual(before[0]!.content.resources);
+    expect((await s.brain.syncUploadsOf(ed.id))[0]!.items).toEqual(after);
+    // A second change is of the same file; a memory the sync writes, a file with a secret and a place with no file are refused.
+    await s.brain.editSyncUploadItem(saved.id, 0, text({ body: 'again', tags: ['web'] }), 'Ed', T0 + 2);
+    await refused(s.brain.editSyncUploadItem(saved.id, 1, text(), 'Ed', T0 + 2), 'invalid');
+    await refused(s.brain.editSyncUploadItem(saved.id, 2, text(), 'Ed', T0 + 2), 'invalid');
+    await refused(s.brain.editSyncUploadItem(saved.id, 9, text(), 'Ed', T0 + 2), 'not-found');
+    await refused(s.brain.editSyncUploadItem(saved.id, 0, text({ tags: ['not a tag'] }), 'Ed', T0 + 2), 'invalid');
+
+    // What a first sync left out is kept with the folder, added to and never twice, and moves with a re-linked folder.
+    await refused(s.brain.noteFirstSync(FOLDER, { leftFiles: ['a.md'] }), 'not-found');
+    const note = { label: 'The folder', files: 1, present: true, projectId: null, missing: [] };
+    expect((await s.brain.noteSyncFolder(FOLDER, ed.id, note, T0)).first).toEqual({ leftFiles: [], leftMemories: [], rewrite: [], asFile: [], applied: false });
+    await s.brain.noteFirstSync(FOLDER, { leftFiles: ['a.md'], leftMemories: ['m-1'], asFile: [{ version: 'v-1', hash: 'old' }], applied: true });
+    await s.brain.noteFirstSync(FOLDER, { asFile: [{ version: 'v-1', hash: 'h-1' }] });
+    expect((await s.brain.syncFolder(FOLDER))!.first).toMatchObject({ asFile: [{ version: 'v-1', hash: 'h-1' }], applied: true });
+    await s.brain.noteFirstSync(FOLDER, { applied: false });
+    await s.brain.noteFirstSync(FOLDER, { applied: true });
+    await s.brain.noteFirstSync(FOLDER, { leftFiles: ['a.md', 'b.md'], rewrite: ['v-1'] });
+    const kept = { leftFiles: ['a.md', 'b.md'], leftMemories: ['m-1'], rewrite: ['v-1'], asFile: [{ version: 'v-1', hash: 'h-1' }], applied: true };
+    expect((await s.brain.syncFolder(FOLDER))!.first).toEqual(kept);
+    expect((await s.brain.noteSyncFolder(FOLDER, ed.id, note, T0 + 1)).first).toEqual(kept);
+    const moved = { ...FOLDER, folderId: 'moved' };
+    await s.brain.noteSyncFolder(moved, ed.id, note, T0 + 2);
+    expect((await s.brain.relinkSyncFolder(ed.id, FOLDER.reporterKey, FOLDER.harness, FOLDER.folderId, 'moved', T0 + 3)).first).toEqual(kept);
+  });
+
+  onEachAdapter(o, "settling a carried-out list keeps only the approved changes not uploaded yet, and each goes once its file is sent (#1678)", async (s) => {
+    const ed = await person(s, 'ed');
+    const names = ['sent.md', 'late.md', 'later.md', 'unchanged.md', 'left.md'];
+    const saved = await s.brain.saveSyncUpload({ ...FOLDER, personId: ed.id, kind: 'import', items: names.map((name) => ({ name, content: text({ name, body: name }) })) }, T0);
+    for (const pos of [0, 1, 2, 4]) await s.brain.editSyncUploadItem(saved.id, pos, text({ tags: ['web'] }), 'Ed', T0);
+    await s.brain.approveSyncUpload(saved.id, [0, 1, 2, 3]);
+    await s.brain.noteSyncUploadSent(saved.id, 0);
+    await s.brain.noteSyncUploadSent(saved.id, 3);
+    await s.brain.noteSyncUploadSent(saved.id, 9);
+    expect((await s.brain.syncUpload(saved.id))!.items.map((i) => i.origin?.sent ?? null)).toEqual([true, null, null, null, null]);
+    expect(await s.brain.settleSyncUpload(saved.id)).toBe(2);
+    expect((await s.brain.syncUpload(saved.id))!.items.map((i) => [i.name, i.origin?.kept, i.content.tags])).toEqual([['late.md', true, ['web']], ['later.md', true, ['web']]]);
+    await s.brain.noteSyncUploadSent(saved.id, 1);
+    expect((await s.brain.syncUpload(saved.id))!.items.map((i) => i.name)).toEqual(['later.md']);
+    await s.brain.noteSyncUploadSent(saved.id, 2);
+    expect(await s.brain.syncUpload(saved.id)).toBeUndefined();
+    // With nothing waiting, the whole list goes.
+    const plain = await s.brain.saveSyncUpload({ ...FOLDER, personId: ed.id, kind: 'import', items: [{ name: 'a.md', content: text() }] }, T0);
+    expect(await s.brain.settleSyncUpload(plain.id)).toBe(0);
+    expect(await s.brain.syncUpload(plain.id)).toBeUndefined();
+  });
+
+  onEachAdapter(o, "a new file's approved Review change is found by its hash in the person's own list of that folder, the newest list first (#1678)", async (s) => {
+    const ed = await person(s, 'ed');
+    const dana = await person(s, 'dana');
+    const list = async (folder: MirrorFolder, now: number) => {
+      const saved = await s.brain.saveSyncUpload({ ...folder, personId: ed.id, kind: 'import', items: [{ name: 'a.md', content: text() }, { name: 'b.md', content: text({ body: 'other' }) }] }, now);
+      await s.brain.editSyncUploadItem(saved.id, 0, text({ tags: ['web'] }), 'Ed', now);
+      return saved.id;
+    };
+    const old = await list(FOLDER, T0);
+    const items = (await s.brain.syncUpload(old))!.items;
+    const [{ hash }, other] = [items[0]!, items[1]!];
+    // Not approved, and then approved with no change: neither is one.
+    expect(await s.brain.syncUploadEdit(ed.id, FOLDER, hash)).toBeUndefined();
+    await s.brain.approveSyncUpload(old, 'all');
+    expect(await s.brain.syncUploadEdit(ed.id, FOLDER, other.hash)).toBeUndefined();
+    expect(await s.brain.syncUploadEdit(ed.id, FOLDER, hash)).toMatchObject({ uploadId: old, item: { pos: 0, content: { tags: ['web'] } } });
+    const newer = await list(FOLDER, T0 + 1);
+    await s.brain.approveSyncUpload(newer, 'all');
+    expect((await s.brain.syncUploadEdit(ed.id, FOLDER, hash))!.uploadId).toBe(newer);
+    expect(await s.brain.syncUploadEdit(dana.id, FOLDER, hash)).toBeUndefined();
+    expect(await s.brain.syncUploadEdit(ed.id, { ...FOLDER, folderId: 'folder-2' }, hash)).toBeUndefined();
+  });
+
   onEachAdapter(o, "storing a long upload does not hold the one-at-a-time gate: another reporter's small writes are answered all along, and the whole upload is there after (#1412)", async (s) => {
     const ed = await person(s, 'ed');
     const dana = await person(s, 'dana');
@@ -461,7 +543,7 @@ export function brainSyncCases(o: Openers): void {
     expect(await s.brain.syncFoldersOf(ed.id)).toEqual([]);
     expect(await s.brain.syncFolder(FOLDER)).toBeUndefined();
     const first = await s.brain.noteSyncFolder(FOLDER, ed.id, note({ projectId: shop.id }), T0);
-    expect(first).toEqual({ ...FOLDER, personId: ed.id, label: 'The shop memory folder', files: 4, present: true, seenProjectId: shop.id, projectId: null, includeGlobal: false, pinnedOnly: false, settingsAt: null, adoptFrom: null, seenAt: T0 });
+    expect(first).toEqual({ ...FOLDER, personId: ed.id, label: 'The shop memory folder', files: 4, present: true, seenProjectId: shop.id, projectId: null, includeGlobal: false, pinnedOnly: false, settingsAt: null, adoptFrom: null, first: { leftFiles: [], leftMemories: [], rewrite: [], asFile: [], applied: false }, seenAt: T0 });
     // The person's choices are theirs: a plan again changes only what the reporter saw.
     const set = await s.brain.setSyncFolder(ed.id, FOLDER, { projectId: shop.id, includeGlobal: true, pinnedOnly: true }, T0 + 1);
     expect(set).toMatchObject({ projectId: shop.id, includeGlobal: true, pinnedOnly: true, settingsAt: T0 + 1 });

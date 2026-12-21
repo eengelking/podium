@@ -1541,6 +1541,14 @@ CREATE TABLE IF NOT EXISTS brain_visits (
 ) TABLE_OPTIONS;
 `),
   },
+  {
+    version: 71,
+    // Where an upload item's text comes from, and what the approval of a first sync left out (#1678). See SQLite migration 96. A step that stopped half way runs again: each column is added only if missing.
+    statements: steps(`
+ALTER TABLE brain_sync_upload_items ADD COLUMN IF NOT EXISTS origin_json TXT;
+ALTER TABLE brain_sync_folders ADD COLUMN IF NOT EXISTS first_sync_json TXT;
+`),
+  },
 ];
 
 export const ACTIVITY_STEPS: Step[] = [

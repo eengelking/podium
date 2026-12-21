@@ -200,12 +200,12 @@ export const ADMIN_READS: AdminReadEntry[] = [
     'fleet/brainSyncRoutes.test.ts',
     "answers an Admin and another person as for no session on every route: nobody reads a person's files, versions, uploads or conflicts but their own reporter",
   ]),
-  ownerOnly({ call: 'sync.uploadList', files: ['fleet/brainSyncRoutes.ts'], covers: ['saveSyncUpload', 'syncUpload'], what: "the list of a first or a paused sync with each file's text, the person's own data, answered no text (#1408)" }, [
+  ownerOnly({ call: 'sync.uploadList', files: ['fleet/brainSyncRoutes.ts'], covers: ['saveSyncUpload', 'syncUpload', 'syncUploadEdit'], what: "the list of a first or a paused sync with each file's text, the person's own data, answered no text (#1408); a push reads the person's Review change of the file from it (#1678)" }, [
     'fleet/brainSyncRoutes.test.ts',
     "answers an Admin and another person as for no session on every route: nobody reads a person's files, versions, uploads or conflicts but their own reporter",
   ]),
   // The same on the console (#1411): the person's own waiting uploads and open conflicts, by their own id. The admin secret has no person and is refused, and an Admin who is a person gets only their own.
-  ownerOnly({ call: 'brainSync.imports', files: ['fleet/brainSyncConsoleRoutes.ts', 'fleet/brainSyncFolderRoutes.ts'], covers: ['syncUploadsOf'], what: "the person's own waiting first or paused sync lists: each file's name, scan result, type, title, description and size, with no body (#1411); another person's is not found and the admin secret is refused" }, [
+  ownerOnly({ call: 'brainSync.imports', files: ['fleet/brainSyncConsoleRoutes.ts', 'fleet/brainSyncFolderRoutes.ts'], covers: ['syncUploadsOf'], what: "the person's own waiting first or paused sync lists: each file's name, scan result, type, title, description, tags and text for Review (#1678), and for a memory the sync writes who wrote it; a file with a secret has no text; another person's is not found and the admin secret is refused" }, [
     'fleet/brainSyncConsoleRoutes.test.ts',
     'refuses the admin secret and a call with no sign-in, and shows an Admin who is a person only their own',
   ]),

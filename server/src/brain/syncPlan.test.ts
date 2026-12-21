@@ -17,6 +17,9 @@ const entry = (id: string, hash: string): { memoryId: string; baseVersion: strin
 const plan = (over: Partial<SyncPlanInput> = {}) =>
   planSync({ direction: 'both', folder: ok, changeKnown: true, entries: [], files: [], released: new Set(), mirrors: [], set: [], upload: null, trashesToday: 0, ...over });
 
+/** What a folder keeps of its first sync, with nothing in it but what a case names. */
+const kept = (over: Partial<NonNullable<SyncPlanInput['firstSync']>>) => ({ leftFiles: [], leftMemories: [], rewrite: [], asFile: [], applied: false, ...over });
+
 /** One synced memory `a` with the local file's hash and the server's generation. */
 const one = (local: string, now: number, over: Partial<SyncPlanInput> = {}, mirrorOver: Partial<MirrorRow> = {}) =>
   plan({ entries: [entry('a', local)], mirrors: [mirror('a', now, mirrorOver)], set: [item('a', now)], ...over }).answer.entries[0]!;
@@ -137,9 +140,9 @@ describe('guards (13.5)', () => {
     const upload = (approved: boolean[], hashes: string[]): SyncUpload => ({
       ...folder, id: 'u', personId: 1, kind: 'import', createdAt: 1,
       items: [
-        { pos: 0, name: 'n.md', memoryId: null, hash: hashes[0]!, scan: null, approved: approved[0]!, content: {} as never },
-        { pos: 1, name: 'a.md', memoryId: 'a', hash: hashes[1]!, scan: null, approved: approved[1]!, content: {} as never },
-        { pos: 2, name: 'b.md', memoryId: 'b', hash: hashes[2]!, scan: null, approved: approved[2]!, content: {} as never },
+        { pos: 0, name: 'n.md', memoryId: null, hash: hashes[0]!, scan: null, approved: approved[0]!, content: {} as never, origin: null },
+        { pos: 1, name: 'a.md', memoryId: 'a', hash: hashes[1]!, scan: null, approved: approved[1]!, content: {} as never, origin: null },
+        { pos: 2, name: 'b.md', memoryId: 'b', hash: hashes[2]!, scan: null, approved: approved[2]!, content: {} as never, origin: null },
       ],
     });
     const input = { set: [item('a'), item('b')], files: [{ file: 'n.md', name: 'new', hash: 'hn' }] };
@@ -158,12 +161,37 @@ describe('guards (13.5)', () => {
   it('an approved import file whose upload item carries a display name (not the file key) lifts its hold, by its content hash', () => {
     const upload: SyncUpload = {
       ...folder, id: 'u', personId: 1, kind: 'import', createdAt: 1,
-      items: [{ pos: 0, name: 'A new thing I wrote', memoryId: null, hash: 'hn', scan: null, approved: true, content: {} as never }],
+      items: [{ pos: 0, name: 'A new thing I wrote', memoryId: null, hash: 'hn', scan: null, approved: true, content: {} as never, origin: null }],
     };
     const files = [{ file: 'n.md', name: 'new', hash: 'hn' }];
     expect(plan({ files, upload }).answer.entries.find((e) => e.file === 'n.md')!.held).toBeUndefined();
     // The approval is of that content only: a changed file is held again.
     expect(plan({ files: [{ file: 'n.md', name: 'new', hash: 'other' }], upload }).answer.entries.find((e) => e.file === 'n.md')!.held).toBe('first-sync');
+  });
+  it('leaves out for good what the approval of a first sync left out: a file is not uploaded and a memory is not written (#1678)', () => {
+    const input = { mirrors: [mirror('a')], entries: [entry('a', 'h-a-1')], set: [item('a'), item('b'), item('c')], files: [{ file: 'kept-out.md', name: 'left', hash: 'hl' }, { file: 'n.md', name: 'new', hash: 'hn' }] };
+    const r = plan({ ...input, firstSync: kept({ leftFiles: ['kept-out.md'], leftMemories: ['b'] }) }).answer;
+    expect(r.entries.map((e) => [e.file ?? e.memoryId, e.outcome])).toEqual([['a', 'nothing'], ['n.md', 'import-needed'], ['c', 'write']]);
+  });
+  it('does not count a write that puts a Review edit back into its file as a mass change (#1678)', () => {
+    const ids = Array.from({ length: 25 }, (_, n) => `m${n}`);
+    const input = { mirrors: ids.map((i) => mirror(i, 2)), entries: ids.map((i) => entry(i, `h-${i}-1`)), set: ids.map((i) => item(i, 2)) };
+    expect(plan(input).answer.pause).toMatchObject({ reasons: ['mass-change'] });
+    const back = plan({ ...input, firstSync: kept({ rewrite: ids.map((i) => `v-${i}-2`) }) }).answer;
+    expect(back.pause).toBeNull();
+    expect(back.entries.every((e) => e.outcome === 'write' && e.held === undefined)).toBe(true);
+  });
+  it('writes a version over a file that still reads otherwise, and only while the file is as it was (#1678)', () => {
+    const input = { mirrors: [mirror('a')], entries: [entry('a', 'h-file')], set: [item('a')] };
+    const firstSync = kept({ asFile: [{ version: 'v-a-1', hash: 'h-file' }] });
+    expect(plan({ ...input, firstSync }).answer.entries).toMatchObject([{ outcome: 'write', version: 'v-a-1' }]);
+    expect(plan({ ...input, entries: [entry('a', 'h-other')], firstSync }).answer.entries).toMatchObject([{ outcome: 'push' }]);
+  });
+  it('is no first sync once one was applied, though nothing was mirrored (#1678)', () => {
+    const input = { files: [{ file: 'n.md', name: 'new', hash: 'hn' }] };
+    expect(plan(input).answer.entries).toMatchObject([{ outcome: 'import-needed', held: 'first-sync' }]);
+    const after = plan({ ...input, firstSync: kept({ applied: true }) }).answer;
+    expect([after.status, after.entries[0]!.held]).toEqual(['ok', undefined]);
   });
   it('a missing, unreadable or empty folder trashes nothing: it does nothing and says why', () => {
     for (const f of [{ exists: false, readable: false, managedFiles: 0 }, { exists: true, readable: false, managedFiles: 5 }, { exists: true, readable: true, managedFiles: 0 }]) {

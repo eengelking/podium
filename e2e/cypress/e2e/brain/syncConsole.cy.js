@@ -55,28 +55,56 @@ describe('Sync in the console', () => {
     direction().should('eq', 'both');
   });
 
-  it('shows a first sync in Import with each file\'s scan, never a secret\'s text, and approves the files picked after asking', () => {
-    sync('uploads', { ...FOLDER, kind: 'import', files: [{ name: 'prefer-tabs.md', content: file('Prefer tabs', 'Use tabs.') }, { name: 'deploys.md', content: file('Deploys', 'Deploy from main.') }, { name: 'aws.md', scan: 'aws-key', content: file('Aws', 'placeholder') }] }).its('status').should('eq', 201);
+  it('shows a first sync in Import: tags gate the upload, Review reads and edits a file, a secret keeps its text, and only what is applied is approved (#1678)', () => {
+    cy.asReporter('POST', `/api/fleet/sessions/${sid}/brain/memories`, { type: 'user', name: 'house-style', description: 'About house style', body: 'Short sentences.', tags: ['style'], global: true, anyway: true }, 'Alex').then((made) => {
+      expect(made.status, JSON.stringify(made.body)).to.eq(201);
+      sync('uploads', { ...FOLDER, kind: 'import', files: [{ name: 'prefer-tabs.md', content: file('prefer-tabs', 'Use tabs.', { tags: ['style'] }) }, { name: 'deploys.md', content: file('deploys', 'Deploy from main.') }, { name: 'aws.md', scan: 'aws-key', content: file('aws', 'placeholder') }, { name: 'house-style', memoryId: made.body.id }] }).its('status').should('eq', 201);
+    });
+    const items = () => cy.request(`${SYNC}/imports`).its('body.uploads.0.items');
     cy.signIn('Alex');
     cy.openConsole('#/me/memories');
     cy.get('nav[aria-label="My memories"]').contains('a', 'Import').find('.n').should('contain.text', '1');
     cy.get('nav[aria-label="My memories"]').contains('a', 'Import').click();
     cy.get('h1').should('contain.text', 'Import');
-    cy.tid('import-card').should('contain.text', 'From the Claude Code memory folder on alex-laptop').and('contain.text', 'Nothing is written to alex-laptop by approving');
-    cy.tid('import-card').contains('tr', 'prefer-tabs.md').should('contain.text', 'No secret found');
+    cy.tid('import-card').should('contain.text', 'From the Claude Code memory folder on alex-laptop.');
+    cy.contains('button', '1 file goes up to the brain').should('exist');
+    cy.contains('button', '1 memory is written to alex-laptop').should('exist');
+    cy.contains('button', '1 file stays: it holds a secret').should('exist');
+    cy.tid('import-need').should('contain.text', '1 file needs a tag before it can go up: deploys.');
+    cy.contains('h2', '1. Upload these files to the brain').should('exist');
+    cy.contains('h2', '2. Write these memories into the folder on alex-laptop').should('exist');
+    cy.tid('import-card').contains('tr', 'deploys.md').should('contain.text', 'Needs a tag').and('contain.text', 'No secret found');
     cy.tid('import-card').contains('tr', 'aws.md').should('contain.text', 'holds a “aws-key”').and('not.contain.text', 'placeholder').find('input[type=checkbox]').should('be.disabled');
-    cy.tid('import-card').should('contain.text', '2 selected to upload.');
-    // Nothing is approved by looking: the server holds the list as it was made.
-    cy.request(`${SYNC}/imports`).its('body.uploads.0.items').then((items) => expect(items.map((i) => i.approved)).to.deep.eq([false, false, false]));
-    cy.tid('import-card').contains('tr', 'deploys.md').find('input[type=checkbox]').uncheck();
-    cy.contains('button', 'Approve 1…').click();
-    cy.get('[role=alertdialog]').should('contain.text', 'alex-laptop uploads it at its next sync');
+    cy.tid('import-card').contains('tr', 'house-style.md').should('contain.text', 'wrote it on').contains('a', 'Open').should('have.attr', 'href').and('contain', '#/me/memories/memory/');
+    // The file with a secret says only why it stays.
+    cy.tid('import-card').contains('button', 'Why?').click();
+    cy.get('[role=dialog]').should('contain.text', 'it is not uploaded and its text is not shown').and('not.contain.text', 'placeholder').contains('button', 'Done').click();
+    cy.tid('import-card').contains('tr', 'deploys.md').contains('button', 'Add a tag').click();
+    cy.tid('import-card').find('input[role=combobox]').type('deploy{enter}');
+    cy.tid('import-card').contains('button', 'Save tags').click();
+    cy.tid('import-need').should('not.exist');
+    cy.get('button[aria-label="Review deploys.md"]').click();
+    cy.get('[role=dialog]').should('contain.text', 'File 2 of 3 from alex-laptop').and('contain.text', 'Deploy from main.');
+    cy.get('[role=dialog]').contains('button', 'Edit').click();
+    cy.get('[role=dialog] textarea').clear().type('Deploy from the release branch.');
+    cy.get('[role=dialog]').should('contain.text', 'Edited by you').and('contain.text', 'the next sync writes it back to the file');
+    cy.get('[role=dialog]').contains('button', 'Done').click();
+    // Nothing is approved by looking or editing: the server holds the list as it was made.
+    items().then((list) => expect(list.map((i) => i.approved)).to.deep.eq([false, false, false, false]));
+    cy.contains('button', 'Upload 2 and write 1…').click();
+    cy.get('[role=alertdialog]').should('contain.text', 'Apply this sync?').and('contain.text', 'alex-laptop uploads 2 files to the brain and writes 1 memory into its folder, at its next sync.');
     cy.get('[role=alertdialog]').contains('button', 'Cancel').click();
-    cy.request(`${SYNC}/imports`).its('body.uploads.0.items').then((items) => expect(items.map((i) => i.approved)).to.deep.eq([false, false, false]));
-    cy.contains('button', 'Approve 1…').click();
-    cy.get('[role=alertdialog]').contains('button', 'Approve').click();
-    cy.tid('import-said').should('contain.text', 'Approved 1 file.');
-    cy.request(`${SYNC}/imports`).its('body.uploads.0.items').then((items) => expect(items.map((i) => i.approved)).to.deep.eq([true, false, false]));
+    items().then((list) => expect(list.map((i) => i.approved)).to.deep.eq([false, false, false, false]));
+    cy.contains('button', 'Upload 2 and write 1…').click();
+    cy.get('[role=alertdialog]').contains('button', 'Upload 2 and write 1').click();
+    cy.contains('The import is applied. alex-laptop uploads and writes the files at its next sync.').should('exist');
+    cy.get('nav[aria-label="My memories"]').contains('a', 'Import').find('.n').should('not.exist');
+    items().then((list) => {
+      const by = Object.fromEntries(list.map((i) => [i.name, i]));
+      expect([by['prefer-tabs.md'].approved, by['deploys.md'].approved, by['aws.md'].approved, by['house-style'].approved]).to.deep.eq([true, true, false, true]);
+      expect(by['deploys.md']).to.include({ body: 'Deploy from the release branch.' });
+      expect(by['deploys.md'].tags).to.deep.eq(['deploy']);
+    });
   });
 
   it('shows a paused sync in Paused syncs, deletes nothing before a yes, and throws the list away on a no', () => {
@@ -234,15 +262,15 @@ describe('Sync in the console', () => {
     cy.tid('import-asked').should('contain.text', 'The machine will list its memory files');
     // The machine's next session: the load says it was asked, the reporter uploads the list, and the ask ends.
     cy.asReporter('GET', `/api/fleet/sessions/${edSession}/brain/load`, undefined, 'Ed').its('body.importAsked').should('eq', true);
-    cy.asReporter('POST', `/api/fleet/sessions/${edSession}/brain/sync/uploads`, { harness: 'claude-code', folderId: 'e2e-f-9', kind: 'import', label: 'The ed memory folder', files: [{ name: 'prefer-tabs.md', content: file('prefer-tabs', 'Use tabs.', { type: 'user' }) }, { name: 'a-note.md', content: file('a-note', 'A note.', { type: 'reference' }) }] }, 'Ed').its('status').should('eq', 201);
+    cy.asReporter('POST', `/api/fleet/sessions/${edSession}/brain/sync/uploads`, { harness: 'claude-code', folderId: 'e2e-f-9', kind: 'import', label: 'The ed memory folder', files: [{ name: 'prefer-tabs.md', content: file('prefer-tabs', 'Use tabs.', { type: 'user', tags: ['style'] }) }, { name: 'a-note.md', content: file('a-note', 'A note.', { type: 'reference', tags: ['style'] }) }] }, 'Ed').its('status').should('eq', 201);
     cy.asReporter('GET', `/api/fleet/sessions/${edSession}/brain/load`, undefined, 'Ed').its('body.importAsked').should('not.exist');
     cy.openConsole('#/me/memories/import');
-    cy.tid('import-card').should('contain.text', 'Approving makes the memories at once.');
-    cy.contains('button', 'Approve 2…').click();
-    cy.get('[role=alertdialog]').should('contain.text', 'a memory of yours now');
-    cy.get('[role=alertdialog]').contains('button', 'Approve').click();
+    cy.contains('button', 'Upload 2 and write 0…').click();
+    cy.get('[role=alertdialog]').should('contain.text', '2 files become memories of yours now.');
+    cy.get('[role=alertdialog]').contains('button', 'Upload 2 and write 0').click();
     // The list is carried out and leaves the page; what was said stays.
-    cy.tid('import-said').should('contain.text', 'They are memories of yours now.').and('contain.text', '1 file was left out: a Global memory must be of type user or feedback, and this folder has no project.');
+    cy.contains('The import is applied. The files are memories of yours now.').should('exist');
+    cy.contains('1 file was left out: a Global memory must be of type user or feedback, and this folder has no project.').should('exist');
     cy.request(`${brain}/memories?project=global`).its('body.rows').should((rows) => expect(rows.map((r) => r.name)).to.include('prefer-tabs'));
   });
 });

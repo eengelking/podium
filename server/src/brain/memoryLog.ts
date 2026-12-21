@@ -119,6 +119,12 @@ export const BRAIN_METHODS = {
   syncUpload: 'internal',
   syncUploadsOf: 'internal',
   approveSyncUpload: 'metadata',
+  // A person's Review change to a file of their own upload, and what their approval left out (#1678): only the sync service holds them.
+  editSyncUploadItem: 'internal',
+  noteFirstSync: 'internal',
+  settleSyncUpload: 'internal',
+  noteSyncUploadSent: 'internal',
+  syncUploadEdit: 'internal',
   deleteSyncUpload: 'metadata',
   openConflict: 'internal',
   conflictsOf: 'metadata',
