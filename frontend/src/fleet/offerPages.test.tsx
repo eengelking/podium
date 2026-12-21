@@ -185,17 +185,17 @@ describe("the menu and the Overview", () => {
     const nav = await screen.findByRole("navigation", { name: "My memories" });
     const link = within(within(nav).getByRole("group", { name: "Needs you" })).getByRole("link", { name: /^Inbox/ });
     await waitFor(() => expect(within(link).getByText("3")).toBeTruthy());
-    const word = await screen.findByTestId("overview-inbox");
-    expect(word.textContent).toBe("3 offers in your Inbox");
-    expect(within(word).getByRole("link")).toHaveAttribute("href", "#/me/memories/inbox");
+    const tile = await screen.findByTestId("need-offers");
+    expect(tile).toHaveTextContent("Offers in your Inbox3");
+    expect(tile).toHaveAttribute("href", "#/me/memories/inbox");
   });
-  it("says one offer in the singular and nothing for none, and keeps the count when the route cannot be read", async () => {
+  it("shows one offer and None for none, and keeps the count when the route cannot be read", async () => {
     showPage("#/me/memories", fakeOffers({ inbox: vi.fn(async () => page([summary()], 1)) }));
-    expect((await screen.findByTestId("overview-inbox")).textContent).toBe("1 offer in your Inbox");
+    await waitFor(() => expect(screen.getByTestId("need-offers")).toHaveTextContent("Offers in your Inbox1"));
     cleanup();
     showPage("#/me/memories", fakeOffers({ inbox: vi.fn(async () => Promise.reject(refused("no"))) }));
     await screen.findByRole("navigation", { name: "My memories" });
-    expect(screen.queryByTestId("overview-inbox")).toBeNull();
+    expect(screen.getByTestId("need-offers")).toHaveTextContent("Offers in your InboxNoneNothing waiting.");
   });
   it("reads the count again when the stream's counter moves, and not when the brain is off", async () => {
     const inboxFn = vi.fn(async () => page([summary()], 2));

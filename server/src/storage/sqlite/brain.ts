@@ -2,7 +2,7 @@
 // transaction that holds the lock for its callback as `Storage.tx` does. A list of ids to delete is at most one batch long, so its placeholders are bounded.
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 import type { AsyncLock } from '../lock.js';
-import type { DbProjectNotice, BrainCoreDb, DbEdge, DbFilter, DbRequestFilter, DbList, DbLog, DbMemory, DbReference, DbRequest, DbResource, DbScope, DbUseDay, DbVersion, DbVote, DbVoteEvent, DbWeight, DbQuery } from '../brainStore.js';
+import type { DbProjectNotice, BrainCoreDb, DbEdge, DbFilter, DbRequestFilter, DbList, DbLog, DbMemory, DbReference, DbRequest, DbResource, DbScope, DbUseDay, DbVisit, DbVersion, DbVersionAuthor, DbVote, DbVoteEvent, DbWeight, DbQuery } from '../brainStore.js';
 
 const MEMORY = `id, kind, owner_id, project_id, type, state, version_id, written_by, written_by_name, approved_by, approved_at, source_memory, source_version, created_at, updated_at, last_used,
   trashed_at, trashed_by, trashed_by_name, trashed_from, deleted_at, deleted_by, deleted_by_name, delete_reason, rev, last_change, versions_checked_at, checked_at, checked_by, checked_by_name, pinned_at, trash_reason,
@@ -292,6 +292,7 @@ export function sqliteBrainDb(db: DatabaseSync, lock: AsyncLock): BrainCoreDb {
     // order-insensitive: the store reads the rows into a map by person id and answers in person-id order itself.
     personMemoryCountRows: (ownerIds) => lock.run(() => db.prepare(`SELECT owner_id, SUM(CASE WHEN state IN ('active', 'flagged') THEN 1 ELSE 0 END) AS live, SUM(CASE WHEN state = 'trashed' THEN 1 ELSE 0 END) AS trashed FROM brain_memories
       WHERE kind = 'personal' AND owner_id IN (${marks(ownerIds.length)}) GROUP BY owner_id`).all(...ownerIds) as unknown as { owner_id: number; live: number; trashed: number }[]),
+    versionAuthorRows: (ids) => lock.run(() => db.prepare(`SELECT id, author_kind, author_id, author_name FROM brain_versions WHERE id IN (${marks(ids.length)}) ORDER BY id`).all(...ids) as unknown as DbVersionAuthor[]),
     // order-insensitive: the weights are read into a map by id.
     weightRows: (ids) => lock.run(() => db.prepare(`SELECT id, state, weight_use, weight_vote, weight_at FROM brain_memories WHERE id IN (${marks(ids.length)})`).all(...ids) as unknown as DbWeight[]),
     setWeightRow: async (id, use, vote, at) => void (await run('UPDATE brain_memories SET weight_use = ?, weight_vote = ?, weight_at = ? WHERE id = ?', use, vote, at, id)),
@@ -308,6 +309,12 @@ export function sqliteBrainDb(db: DatabaseSync, lock: AsyncLock): BrainCoreDb {
     insertVoteEventRow: async (e) => void (await run('INSERT INTO brain_vote_events (vote_id, memory_id, event, reason, amount, t) VALUES (?, ?, ?, ?, ?, ?)', e.vote_id, e.memory_id, e.event, e.reason, e.amount, e.t)),
     voteEventRows: (memoryId) => lock.run(() => db.prepare('SELECT vote_id, memory_id, event, reason, amount, t FROM brain_vote_events WHERE memory_id = ? ORDER BY seq').all(memoryId) as unknown as DbVoteEvent[]),
     useDayRows: (memoryId) => lock.run(() => db.prepare('SELECT memory_id, day, kind, n FROM brain_use_days WHERE memory_id = ? ORDER BY day, kind').all(memoryId) as unknown as DbUseDay[]),
+    visitRow: (personId) => get<DbVisit>('SELECT person_id, seen_at, since_at FROM brain_visits WHERE person_id = ?', personId),
+    saveVisitRow: async (v) => void (await run('INSERT INTO brain_visits (person_id, seen_at, since_at) VALUES (?, ?, ?) ON CONFLICT(person_id) DO UPDATE SET seen_at = excluded.seen_at, since_at = excluded.since_at', v.person_id, v.seen_at, v.since_at)),
+    useDaysOfOwner: (ownerId, fromDay, toDay) => lock.run(() => db.prepare(`SELECT d.day AS day, d.kind AS kind, SUM(d.n) AS n FROM brain_use_days d JOIN brain_memories m ON m.id = d.memory_id
+      WHERE m.kind = 'personal' AND m.owner_id = ? AND d.day >= ? AND d.day <= ? GROUP BY d.day, d.kind ORDER BY d.day, d.kind`).all(ownerId, fromDay, toDay) as unknown as { day: number; kind: string; n: number }[]),
+    voteCountsOnOwner: (ownerId, since) => lock.run(() => db.prepare(`SELECT v.reason AS reason, COUNT(*) AS n FROM brain_votes v JOIN brain_memories m ON m.id = v.memory_id
+      WHERE m.kind = 'personal' AND m.owner_id = ? AND v.t >= ? GROUP BY v.reason ORDER BY v.reason`).all(ownerId, since) as unknown as { reason: string; n: number }[]),
     addUseDay: async (memoryId, day, kind) => void (await run('INSERT INTO brain_use_days (memory_id, day, kind, n) VALUES (?, ?, ?, 1) ON CONFLICT(memory_id, day, kind) DO UPDATE SET n = n + 1', memoryId, day, kind)),
     useMarkExists: async (m) => (await get('SELECT 1 AS x FROM brain_use_marks WHERE memory_id = ? AND person_id = ? AND day = ? AND kind = ?', m.memory_id, m.person_id, m.day, m.kind)) !== undefined,
     insertUseMark: async (m) => void (await run('INSERT INTO brain_use_marks (memory_id, person_id, day, kind) VALUES (?, ?, ?, ?)', m.memory_id, m.person_id, m.day, m.kind)),

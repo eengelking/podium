@@ -1,7 +1,7 @@
 // My memories (#1402, SPEC 13.8, mockup/podium-my-memories.html): the console page where a signed-in person sees and looks after what their agents remember. It opens on their projects and Global, lists each with its filters and
 // sort, opens one memory, and has Recently deleted, their own log and, for a maintainer who is not an Admin, the project's log. It asks only gated routes, on opening and when the stream's content-free `brain` counter moves
 // (at most once a second); nothing asks on a timer. The page shows what the person may read and nothing else, and the text of a memory is drawn as text.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactElement, type ReactNode } from "react";
 import "./admin/admin.css";
 import "./myMemories.css";
 import { Pager } from "./admin/Pager";
@@ -13,11 +13,13 @@ import { ProjectLogPage } from "./ProjectLog";
 import { dayOf, daysLeft, deletedBy, deletedWhy, hashOf, plural, raiseRestored, refusalOf, restoreTip, useLive, useMemoriesView, type MemoriesView } from "./memoriesView";
 import { Tip } from "./components/Tip";
 import { RequestsPage } from "./RequestsPage";
+import { Overview, requestsTarget } from "./OverviewPage";
+import { noNeeds, totalOf, type Needs } from "./overviewModel";
 import { OFFER_ACT_WORDS } from "./recordLines";
 import { InboxPage, useInboxCount } from "./OfferPages";
 import { ReviewerSettingsPage, ReviewPage, useReviewCount } from "./ReviewPages";
 import { ConflictsPage, ImportPage, PausedPage, useSyncCounts } from "./SyncPages";
-import { offersApi, requestsApi, reviewApi, syncApi, type AccessNoticesApi, type MemoriesApi, type MemoryListRow, type MemoryLogEntry, type MemoryOverview, type OffersApi, type RequestsApi, type ReviewApi, type SyncApi } from "./respondApi";
+import { brainSwitchesApi, offersApi, requestsApi, reviewApi, syncApi, type AccessNoticesApi, type BrainSwitchesApi, type MemoriesApi, type MemoryListRow, type MemoryLogEntry, type MemoryOverview, type OffersApi, type RequestsApi, type ReviewApi, type SyncApi } from "./respondApi";
 import { ADMIN } from "./people";
 import type { RespondMe } from "./types";
 
@@ -40,6 +42,8 @@ interface Props {
   review?: ReviewApi;
   /** The memories offered to one member (#1405). */
   offers?: OffersApi;
+  /** The person's machines and their brain switches, which say whether the brain is on anywhere (#1673). */
+  brainAccess?: Pick<BrainSwitchesApi, "access">;
   access: Pick<AccessNoticesApi, "record">;
   /** The stream's `brain` counter and `access-notices` counter. */
   rev: number;
@@ -69,6 +73,10 @@ export function MyMemoriesPage(props: Props) {
   const waiting = useSyncCounts(sync, props.rev, person && brainOn);
   const reviewCount = useReviewCount(props.review ?? reviewApi, props.rev, person && brainOn);
   const inboxCount = useInboxCount(props.offers ?? offersApi, props.rev, person && brainOn);
+  const off = useBrainOff(props.brainAccess ?? brainSwitchesApi, props.rev, person && brainOn);
+  // What waits on the person: the server counts the requests, and the five pages that count their own rows keep their live counts (the Overview and the menu show the same numbers).
+  const needs: Needs = { ...noNeeds, requests: overview?.needs?.requests ?? 0, offers: inboxCount, conflicts: waiting.conflicts, imports: waiting.imports, paused: waiting.paused, review: reviewCount };
+  needs.total = totalOf(needs);
 
   let body;
   if (!me) body = <p className="hint">Loading…</p>;
@@ -77,7 +85,7 @@ export function MyMemoriesPage(props: Props) {
   else if (!brainOn) body = <Blank title="The brain is off">An Admin has turned the brain off for this server, so nothing is saved or shown here.</Blank>;
   else if (err && !overview) body = <div className="errbox" role="alert">Could not load your memories: {err}</div>;
   else if (!overview) body = <p className="hint">Loading…</p>;
-  else body = <Body {...props} view={view} overview={overview} inbox={inboxCount} admin={me.admin} meId={me.id} meName={me.name ?? ""} refresh={loadOverview} />;
+  else body = <Body {...props} view={view} overview={overview} needs={needs} off={off} admin={me.admin} meId={me.id} meName={me.name ?? ""} refresh={loadOverview} />;
 
   return (
     <main className="adminv" aria-label="My memories">
@@ -88,7 +96,7 @@ export function MyMemoriesPage(props: Props) {
       )}
       {person && brainOn && overview ? (
         <div className="shell">
-          <Nav view={view} overview={overview} waiting={waiting} review={reviewCount} inbox={inboxCount} />
+          <Nav view={view} overview={overview} needs={needs} />
           <div className="apage">
             <div className="apage-in">
               {overview.indexing === true && (
@@ -115,59 +123,137 @@ export function MyMemoriesPage(props: Props) {
   );
 }
 
-function Nav({ view, overview, waiting, review, inbox }: { view: MemoriesView; overview: MemoryOverview; waiting: { imports: number; paused: number; conflicts: number }; review: number; inbox: number }) {
-  const link = (to: MemoriesView, label: string, count?: number, current = false) => (
+/** The icon of a group's heading (the board's NAV_ICON): a home, a folder, a circled mark, a bin and a gear. */
+const GROUP_ICON: Record<string, ReactElement> = {
+  home: (
+    <>
+      <path d="M3 9.5 10 3.5l7 6V17H3Z" />
+      <path d="M8 17v-4.5h4V17" />
+    </>
+  ),
+  folder: <path d="M2.5 5h5l1.5 2h8.5v9h-15Z" />,
+  needs: (
+    <>
+      <circle cx="10" cy="10" r="7.5" />
+      <path d="M10 6v4.5M10 13.5v.1" />
+    </>
+  ),
+  bin: <path d="M4 6h12M8 6V4h4v2M6 6l1 11h6l1-11" />,
+  gear: (
+    <>
+      <circle cx="10" cy="10" r="2.6" />
+      <path d="M10 2.5v2.2M10 15.3v2.2M2.5 10h2.2M15.3 10h2.2M4.7 4.7l1.6 1.6M13.7 13.7l1.6 1.6M4.7 15.3l1.6-1.6M13.7 6.3l1.6-1.6" />
+    </>
+  ),
+};
+
+function Nav({ view, overview, needs }: { view: MemoriesView; overview: MemoryOverview; needs: Needs }) {
+  /** `need` counts are the ones that wait on the person: shown only above 0, in the need colour, and read as "waiting". Other counts stay quiet grey. */
+  const link = (to: MemoriesView, label: string, count?: number, current = false, need = false) => (
     <a key={label} className="navbtn" href={hashOf(to)} aria-current={current ? "page" : undefined}>
       <span>{label}</span>
-      {count !== undefined && <span className="n">{count}</span>}
+      {count !== undefined && (!need || count > 0) && (
+        <span className={need ? "n mm-needn" : "n"}>
+          {count}
+          {need && <span className="vh"> waiting</span>}
+        </span>
+      )}
     </a>
   );
-  const onProject = (id: number) => (view.view === "project" || view.view === "projectLog" || view.view === "requests") && view.id === id;
+  const group = (name: string, icon: string, children: ReactNode) => (
+    <div className="ngroup" role="group" aria-label={name}>
+      <span className="gh">
+        <svg className="gi" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+          {GROUP_ICON[icon]}
+        </svg>
+        <span className="gt">{name}</span>
+      </span>
+      {children}
+    </div>
+  );
+  const onProject = (id: number) => (view.view === "project" || view.view === "projectLog") && view.id === id;
   return (
     <nav className="nav" aria-label="My memories">
       <div className="navin">
-        <div className="ngroup" role="group" aria-label="My memories">
-          <span className="gh">
-            <span className="gt">My memories</span>
-          </span>
-          {link({ view: "overview" }, "Overview", undefined, view.view === "overview")}
-        </div>
-        <div className="ngroup" role="group" aria-label="Projects">
-          <span className="gh">
-            <span className="gt">Projects</span>
-          </span>
-          {overview.projects.map((p) => link({ view: "project", id: p.id }, p.name, p.personal + p.shared, onProject(p.id)))}
-          {link({ view: "global" }, "Global", overview.global, view.view === "global")}
-        </div>
-        <div className="ngroup" role="group" aria-label="Needs you">
-          <span className="gh">
-            <span className="gt">Needs you</span>
-          </span>
-          {link({ view: "inbox" }, "Inbox", inbox, view.view === "inbox")}
-          {link({ view: "conflicts" }, "Conflicts", waiting.conflicts, view.view === "conflicts")}
-          {link({ view: "import" }, "Import", waiting.imports, view.view === "import")}
-          {link({ view: "paused" }, "Paused syncs", waiting.paused, view.view === "paused")}
-        </div>
-        <div className="ngroup" role="group" aria-label="Upkeep">
-          <span className="gh">
-            <span className="gt">Upkeep</span>
-          </span>
-          {link({ view: "trash" }, "Recently deleted", overview.trash, view.view === "trash")}
-          {link({ view: "review" }, "Review", review, view.view === "review")}
-          {link({ view: "log" }, "My log", undefined, view.view === "log")}
-        </div>
-        <div className="ngroup" role="group" aria-label="Settings">
-          <span className="gh">
-            <span className="gt">Settings</span>
-          </span>
-          {link({ view: "reviewer" }, "Reviewer", undefined, view.view === "reviewer")}
-        </div>
+        {group("My memories", "home", link({ view: "overview" }, "Overview", needs.total, view.view === "overview", true))}
+        {group(
+          "Projects",
+          "folder",
+          <>
+            {overview.projects.map((p) => link({ view: "project", id: p.id }, p.name, p.personal + p.shared, onProject(p.id)))}
+            {link({ view: "global" }, "Global", overview.global, view.view === "global")}
+          </>,
+        )}
+        {group(
+          "Needs you",
+          "needs",
+          <>
+            {link(requestsTarget(overview), "Requests", needs.requests, view.view === "requests", true)}
+            {link({ view: "inbox" }, "Inbox", needs.offers, view.view === "inbox", true)}
+            {link({ view: "conflicts" }, "Conflicts", needs.conflicts, view.view === "conflicts", true)}
+            {link({ view: "import" }, "Import", needs.imports, view.view === "import", true)}
+            {link({ view: "paused" }, "Paused syncs", needs.paused, view.view === "paused", true)}
+          </>,
+        )}
+        {group(
+          "Upkeep",
+          "bin",
+          <>
+            {link({ view: "trash" }, "Recently deleted", overview.trash, view.view === "trash")}
+            {link({ view: "review" }, "Review", needs.review, view.view === "review", true)}
+            {link({ view: "log" }, "My log", undefined, view.view === "log")}
+          </>,
+        )}
+        {group(
+          "Settings",
+          "gear",
+          <>
+            {link({ view: "settingsMemories" }, "Memories", undefined, view.view === "settingsMemories")}
+            {link({ view: "settingsTags" }, "Tags", undefined, view.view === "settingsTags")}
+            {link({ view: "reviewer" }, "Reviewer", undefined, view.view === "reviewer")}
+          </>,
+        )}
       </div>
     </nav>
   );
 }
 
-function Body(props: Props & { view: MemoriesView; overview: MemoryOverview; inbox: number; admin: boolean; meId: number | null; meName: string; refresh: () => Promise<void> }) {
+/** Whether the brain is off on every one of the person's machines (the Overview is then an introduction); null until the switches are read, and false when they cannot be. */
+function useBrainOff(api: Pick<BrainSwitchesApi, "access">, rev: number, active: boolean): boolean | null {
+  const [off, setOff] = useState<boolean | null>(null);
+  const load = useCallback(async () => {
+    if (!active) return;
+    try {
+      setOff((await api.access()).reporters.every((r) => !r.on));
+    } catch {
+      setOff(false);
+    }
+  }, [api, active]);
+  useLive(rev, load, String(active));
+  return off;
+}
+
+/** Settings > Memories and Settings > Tags are drawn in the board; their pages come with #1689 (SPEC 13.8 "Not yet"). Until then each says so. */
+function SettingsLater({ title, lead }: { title: string; lead: string }) {
+  return (
+    <>
+      <PageHeader title={title} lead={lead} />
+      <Panel>
+        <div className="mm-pad mm-intro" data-testid="settings-later">
+          <h2>This page is not built yet</h2>
+          <p>It arrives with issue 1689. Until then, the brain&apos;s switches for each machine are in My reporters, in its Memories window.</p>
+          <div className="row2">
+            <a className="btn" href="#/me/reporters">
+              Open My reporters
+            </a>
+          </div>
+        </div>
+      </Panel>
+    </>
+  );
+}
+
+function Body(props: Props & { view: MemoriesView; overview: MemoryOverview; needs: Needs; off: boolean | null; admin: boolean; meId: number | null; meName: string; refresh: () => Promise<void> }) {
   const { view, overview, api } = props;
   const requests = props.requests ?? requestsApi;
   const projects: ProjectInfo[] = overview.projects.map((p) => ({ id: p.id, name: p.name, maintainer: p.maintainer }));
@@ -176,11 +262,11 @@ function Body(props: Props & { view: MemoriesView; overview: MemoryOverview; inb
   };
   switch (view.view) {
     case "global":
-      return <MemoryListPage api={api} access={props.access} sync={props.sync ?? syncApi} target={{ global: true }} admin={props.admin} rev={props.rev} accessRev={props.accessRev} now={props.now} indexing={overview.indexing === true} />;
+      return <MemoryListPage key={`global${JSON.stringify(view.preset ?? {})}`} api={api} access={props.access} sync={props.sync ?? syncApi} target={{ global: true }} preset={view.preset} lastVisit={overview.lastVisit ?? null} admin={props.admin} rev={props.rev} accessRev={props.accessRev} now={props.now} indexing={overview.indexing === true} />;
     case "project": {
       const p = projects.find((x) => x.id === view.id);
       return p ? (
-        <MemoryListPage key={p.id} api={api} requests={requests} review={props.review ?? reviewApi} sync={props.sync ?? syncApi} access={props.access} offers={props.offers ?? offersApi} target={{ global: false, project: p }} admin={props.admin} rev={props.rev} accessRev={props.accessRev} now={props.now} indexing={overview.indexing === true} onRenamed={() => void props.refresh()} />
+        <MemoryListPage key={`${p.id}${JSON.stringify(view.preset ?? {})}`} preset={view.preset} lastVisit={overview.lastVisit ?? null} api={api} requests={requests} review={props.review ?? reviewApi} sync={props.sync ?? syncApi} access={props.access} offers={props.offers ?? offersApi} target={{ global: false, project: p }} admin={props.admin} rev={props.rev} accessRev={props.accessRev} now={props.now} indexing={overview.indexing === true} onRenamed={() => void props.refresh()} />
       ) : (
         <NotYours go={go({ view: "overview" })} />
       );
@@ -224,12 +310,16 @@ function Body(props: Props & { view: MemoriesView; overview: MemoryOverview; inb
       return <ReviewPage api={props.review ?? reviewApi} rev={props.rev} now={props.now} projects={projects} selected={view.id ?? null} />;
     case "inbox":
       return <InboxPage api={props.offers ?? offersApi} rev={props.rev} now={props.now} selected={view.id ?? null} sent={view.sent === true} />;
+    case "settingsMemories":
+      return <SettingsLater title="Memories" lead="Which of your machines save and find memories, and what each may do." />;
+    case "settingsTags":
+      return <SettingsLater title="Tags" lead="The tags on your memories, and what they hold." />;
     case "reviewer":
       return <ReviewerSettingsPage api={props.review ?? reviewApi} rev={props.rev} />;
     case "log":
       return <MyLog api={api} rev={props.rev} meId={props.meId} />;
     default:
-      return <Overview overview={overview} inbox={props.inbox} />;
+      return <Overview overview={overview} needs={props.needs} api={api} off={props.off} rev={props.rev} />;
   }
 }
 
@@ -243,77 +333,6 @@ function NotYours({ go }: { go: () => void }) {
         Back to My memories
       </button>
       </Blank>
-    </>
-  );
-}
-
-function Overview({ overview, inbox }: { overview: MemoryOverview; inbox: number }) {
-  const most = Math.max(1, ...overview.projects.map((p) => p.personal + p.shared), overview.global);
-  const empty = overview.projects.every((p) => p.personal + p.shared === 0) && overview.global === 0 && overview.trash === 0;
-  return (
-    <>
-      <PageHeader title="My memories" lead="What your agents remember in each project, which are project memories its members read, and what you deleted lately. Only you see your personal memories, and you are told whenever an Admin reads one." />
-      {inbox > 0 && (
-        <p className="hint" data-testid="overview-inbox">
-          <a className="mm-open" href={hashOf({ view: "inbox" })}>
-            {inbox} {inbox === 1 ? "offer" : "offers"} in your Inbox
-          </a>
-        </p>
-      )}
-      {empty && (
-        <Panel>
-          <div className="mm-pad mm-intro">
-            <h2>Nothing is saved yet</h2>
-            <p>Your agents save memories here once the brain is on for one of your machines. You turn it on for each machine in My reporters.</p>
-            <p>
-              <a className="btn" href="#/me/reporters">
-                Open My reporters
-              </a>
-            </p>
-          </div>
-        </Panel>
-      )}
-      <div className="mm-wall mm-wall-p">
-        {overview.projects.map((p) => (
-          <div key={p.id} className="card mm-pcard" data-testid="project-card">
-            <div className="mm-cardh">
-              <h3>
-                <a className="mm-open" href={hashOf({ view: "project", id: p.id })}>
-                  {p.name}
-                </a>
-              </h3>
-              <span className="mm-hbar">
-                <i style={{ ["--w" as string]: `${((p.personal + p.shared) / most) * 100}%` }} aria-hidden="true" />
-                <span>{plural(p.personal + p.shared, "memory", "memories")}</span>
-              </span>
-            </div>
-            <div className="mm-pstats">
-              <div className="mm-pst">
-                <span className="k">Yours</span>
-                <b>{p.personal}</b>
-              </div>
-              <div className="mm-pst">
-                <span className="k">Project memories</span>
-                <b>{p.shared}</b>
-              </div>
-            </div>
-          </div>
-        ))}
-        <div className="card mm-pcard">
-          <div className="mm-cardh">
-            <h3>
-              <a className="mm-open" href={hashOf({ view: "global" })}>
-                Global
-              </a>
-            </h3>
-            <span className="mm-hbar">
-              <i style={{ ["--w" as string]: `${(overview.global / most) * 100}%` }} aria-hidden="true" />
-              <span>{plural(overview.global, "memory", "memories")}</span>
-            </span>
-          </div>
-          <p className="hint mm-allok">Your own preferences, which your agents use in every project.</p>
-        </div>
-      </div>
     </>
   );
 }

@@ -7,13 +7,21 @@ import { dropNotice, raiseNotice } from "./components/noticeStore";
 import { Panel, Section } from "./admin/Page";
 import { whenOf } from "./recordLines";
 import { RespondError, type MemoryListRow, type TrashedByKind } from "./respondApi";
+import type { QuickKey } from "./memoryListModel";
 
 const MEMORIES_HASH = "#/me/memories";
 
+/** How a list opens when the Overview sends the person to it (#1673): one quick filter pressed, the State filter on Flagged, or sorted by last use. */
+export interface ListPreset {
+  quick?: QuickKey;
+  flagged?: boolean;
+  sort?: "used";
+}
+
 export type MemoriesView =
   | { view: "overview" }
-  | { view: "global" }
-  | { view: "project"; id: number }
+  | { view: "global"; preset?: ListPreset }
+  | { view: "project"; id: number; preset?: ListPreset }
   | { view: "projectLog"; id: number }
   /** A project's Requests page (#1404); `request` is the one opened in its window. */
   | { view: "requests"; id: number; request?: string }
@@ -31,13 +39,42 @@ export type MemoriesView =
   /** Settings > Reviewer (#1407). */
   | { view: "reviewer" }
   /** The Inbox of memories offered to the person, and the offers they sent (#1405); `id` is the offer opened, `sent` the Sent tab. */
-  | { view: "inbox"; id?: string; sent?: boolean };
+  | { view: "inbox"; id?: string; sent?: boolean }
+  /** Settings > Memories and Settings > Tags: their pages come with #1689, and each says so until then. */
+  | { view: "settingsMemories" }
+  | { view: "settingsTags" };
+
+const QUICK_KEYS: readonly string[] = ["stale", "down", "never", "since"];
+/** The list's opening state an address carries: `?quick=since`, `?state=flagged`, `?sort=used`. Anything else is nothing. */
+function presetOf(query: string): ListPreset | undefined {
+  const q = new URLSearchParams(query);
+  const quick = q.get("quick");
+  const out: ListPreset = {
+    ...(quick !== null && QUICK_KEYS.includes(quick) ? { quick: quick as QuickKey } : {}),
+    ...(q.get("state") === "flagged" ? { flagged: true } : {}),
+    ...(q.get("sort") === "used" ? { sort: "used" as const } : {}),
+  };
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+const queryOf = (p: ListPreset | undefined): string => {
+  if (!p) return "";
+  const q = new URLSearchParams();
+  if (p.quick) q.set("quick", p.quick);
+  if (p.flagged) q.set("state", "flagged");
+  if (p.sort) q.set("sort", p.sort);
+  const s = q.toString();
+  return s ? `?${s}` : "";
+};
 
 /** Where `#/me/memories/...` points: the page's views have an address each, so a reload and the back button keep the person where they were. An address that names nothing is the overview. */
 export function viewOf(hash: string): MemoriesView {
-  const path = hash.startsWith(MEMORIES_HASH) ? hash.slice(MEMORIES_HASH.length).split("?")[0]!.split("/").filter(Boolean) : [];
+  const rest = hash.startsWith(MEMORIES_HASH) ? hash.slice(MEMORIES_HASH.length) : "";
+  const [pathText = "", query = ""] = rest.split("?");
+  const path = pathText.split("/").filter(Boolean);
   const [a, b, c] = path;
-  if (a === "global") return { view: "global" };
+  const preset = presetOf(query);
+  if (a === "global") return preset ? { view: "global", preset } : { view: "global" };
+  if (a === "settings") return b === "memories" ? { view: "settingsMemories" } : b === "tags" ? { view: "settingsTags" } : { view: "overview" };
   if (a === "trash") return { view: "trash" };
   if (a === "log") return { view: "log" };
   if (a === "import") return { view: "import" };
@@ -53,7 +90,7 @@ export function viewOf(hash: string): MemoriesView {
       const open = path[3];
       return open && /^[0-9a-f-]{8,64}$/.test(open) ? { view: "requests", id: Number(b), request: open } : { view: "requests", id: Number(b) };
     }
-    return { view: "project", id: Number(b) };
+    return preset ? { view: "project", id: Number(b), preset } : { view: "project", id: Number(b) };
   }
   return { view: "overview" };
 }
@@ -61,7 +98,11 @@ export function viewOf(hash: string): MemoriesView {
 export const hashOf = (v: MemoriesView): string => {
   switch (v.view) {
     case "global":
-      return `${MEMORIES_HASH}/global`;
+      return `${MEMORIES_HASH}/global${queryOf(v.preset)}`;
+    case "settingsMemories":
+      return `${MEMORIES_HASH}/settings/memories`;
+    case "settingsTags":
+      return `${MEMORIES_HASH}/settings/tags`;
     case "trash":
       return `${MEMORIES_HASH}/trash`;
     case "log":
@@ -81,7 +122,7 @@ export const hashOf = (v: MemoriesView): string => {
     case "memory":
       return `${MEMORIES_HASH}/memory/${v.id}`;
     case "project":
-      return `${MEMORIES_HASH}/project/${v.id}`;
+      return `${MEMORIES_HASH}/project/${v.id}${queryOf(v.preset)}`;
     case "projectLog":
       return `${MEMORIES_HASH}/project/${v.id}/log`;
     case "requests":

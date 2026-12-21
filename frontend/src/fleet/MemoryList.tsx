@@ -20,7 +20,7 @@ import { MaintainerProposals } from "./ReviewPages";
 import { useOpenConflicts } from "./SyncPages";
 import { AlertLines, type AlertLine } from "./recordLines";
 import { toldPhrase } from "./requestParts";
-import { codeOf, hashOf, plural, refusalOf, useLive, Weight } from "./memoriesView";
+import { codeOf, hashOf, plural, refusalOf, useLive, Weight, type ListPreset } from "./memoriesView";
 import { FlagDialog } from "./RequestForms";
 import { syncApi, type AccessNoticesApi, type MemoriesApi, type MemoryListRow, type OffersApi, type RequestsApi, type ReviewApi, type SyncApi } from "./respondApi";
 
@@ -47,15 +47,15 @@ export type ListTarget = { global: true } | { global: false; project: ProjectInf
 
 type Dialog = { kind: "rename" | "bulk-tag" | "bulk-untag" | "bulk-share" | "bulk-del" } | { kind: "share" | "delete" | "down" | "flag"; id: string };
 
-export function MemoryListPage({ api, access, requests, review, offers, sync = syncApi, target, admin, rev, accessRev, now, indexing = false, onRenamed }: { api: MemoriesApi; access: Pick<AccessNoticesApi, "record">; requests?: RequestsApi; review?: ReviewApi; offers?: OffersApi; sync?: SyncApi; target: ListTarget; admin: boolean; rev: number; accessRev: number; now: number; indexing?: boolean; onRenamed?: () => void }) {
+export function MemoryListPage({ api, access, requests, review, offers, sync = syncApi, target, admin, rev, accessRev, now, indexing = false, onRenamed, preset, lastVisit = null }: { api: MemoriesApi; access: Pick<AccessNoticesApi, "record">; requests?: RequestsApi; review?: ReviewApi; offers?: OffersApi; sync?: SyncApi; target: ListTarget; admin: boolean; rev: number; accessRev: number; now: number; indexing?: boolean; onRenamed?: () => void; preset?: ListPreset; lastVisit?: number | null }) {
   const [q, setQ] = useState("");
   const [said, setSaid] = useState("");
   const [type, setType] = useState("");
-  const [state, setState] = useState<"" | StateWord>("");
+  const [state, setState] = useState<"" | StateWord>(preset?.flagged ? "Flagged" : "");
   const [scope, setScope] = useState<"" | "personal" | "project">("");
   const [by, setBy] = useState<"" | "mine" | "others">("");
-  const [quick, setQuick] = useState<QuickKey[]>([]);
-  const [sort, setSort] = useState<SortKey>("weight");
+  const [quick, setQuick] = useState<QuickKey[]>(preset?.quick ? [preset.quick] : []);
+  const [sort, setSort] = useState<SortKey>(preset?.sort ?? "weight");
   const [dir, setDir] = useState<1 | -1>(-1);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(50);
@@ -137,10 +137,10 @@ export function MemoryListPage({ api, access, requests, review, offers, sync = s
   const filtered = isFiltered(view);
   const found = useMemo(() => {
     const base = searching ? (hits ? rowsAll.filter((m) => hits.ids.includes(m.id)) : []) : rowsAll;
-    return sortRows(filterRows(base, view, conflicts, now), sort, dir, conflicts, now);
+    return sortRows(filterRows(base, view, conflicts, now, lastVisit), sort, dir, conflicts, now);
     // `view` is built from the states below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rowsAll, searching, hits, parsed, type, state, scope, by, quick, sort, dir, conflicts, now, target.global]);
+  }, [rowsAll, searching, hits, parsed, type, state, scope, by, quick, sort, dir, conflicts, now, target.global, lastVisit]);
   const pages = Math.max(1, Math.ceil(found.length / pageSize));
   const at = Math.min(page, pages);
   const slice = found.slice((at - 1) * pageSize, at * pageSize);
@@ -379,7 +379,7 @@ export function MemoryListPage({ api, access, requests, review, offers, sync = s
           </span>
           {QUICK.map((x) => (
             <button key={x.key} type="button" className="btn sm" aria-pressed={quick.includes(x.key)} onClick={() => toggleQuick(x.key)}>
-              {x.label} <span className="mm-qn">{rowsAll.filter((m) => x.test(m, now)).length}</span>
+              {x.label} <span className="mm-qn">{rowsAll.filter((m) => x.test(m, now, lastVisit)).length}</span>
             </button>
           ))}
         </div>

@@ -366,6 +366,7 @@ export const NOT_A_READ: Record<string, string> = {
   voteEventRows: 'inside the adapters, for the weight history, which holds no person; no route returns the rows (#1400)',
   weightHistory: 'the weight history of a memory (vote events and daily counts) holds no voter and no reader, so there is no one to tell; the project list reads it for the weight of each memory, through `brainListView.ts` (#1674), and the console adds a read entry here if it ever carries a person (#1400)',
   voteOf: "a person's own vote on a memory, for that person alone; no route calls it, and a reason is shown to the owner or the maintainers of a project memory by the console issue, which adds its read entry here (#1400)",
+  voteCountsOnOwner: 'inside the adapters, for `votesOnOwner`, which answers two numbers (the votes up and down on the person\'s own memories since a time) to that person alone through the Overview of My memories, with no voter, reason or text (#1673)',
   matching: 'inside the in-process index: it returns ids and scores, and the service checks each page through the store before anything is shown (#1399)',
 };
 

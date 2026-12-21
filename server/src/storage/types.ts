@@ -23,7 +23,7 @@ import type { PeerLimits } from './settings.js';
 import type { BrainReviewApi } from './brainReviewRows.js';
 import type { BrainOffersApi } from './brainOfferRows.js';
 import type {
-  BrainActor, BrainEdge, ChatSource, ImportAsk, MergeNotice, SyncFolderChange, SyncFolderNote, SyncFolderRow, SyncIndexSize, BrainLimits, BrainLimitsResult, BrainReader, BrainRequest, BrainSweep, ConflictChoice, ConflictRow, MirrorEntryIn, MirrorFolder, MirrorRow, NewConflict, NewSyncUpload, SyncSetItem, SyncUpload, DecidedRequest, FlagResult, NewRequest, ProjectAct, RequestQuery, IndexedMemory, IndexPage, ListedMemory, LogEntry, MemoryFilter, MemoryRow, MemorySummary, MemoryView, NewLogEntry, NewMemory, NewShown, ProjectNoticeIn, ProjectNoticeRow, ReadableList, SaveMemory, StoredMemoryQuery, SweepOptions, TagCount, VersionRow,
+  BrainActor, BrainActorKind, BrainEdge, ChatSource, ImportAsk, MergeNotice, SyncFolderChange, SyncFolderNote, SyncFolderRow, SyncIndexSize, BrainLimits, BrainLimitsResult, BrainReader, BrainRequest, BrainSweep, ConflictChoice, ConflictRow, MirrorEntryIn, MirrorFolder, MirrorRow, NewConflict, NewSyncUpload, SyncSetItem, SyncUpload, DecidedRequest, FlagResult, NewRequest, ProjectAct, RequestQuery, IndexedMemory, IndexPage, ListedMemory, LogEntry, MemoryFilter, MemoryRow, MemorySummary, MemoryView, NewLogEntry, NewMemory, NewShown, ProjectNoticeIn, ProjectNoticeRow, ReadableList, SaveMemory, StoredMemoryQuery, SweepOptions, TagCount, VersionRow,
 } from './brainRows.js';
 import type {
   DirectoryRuleRow, MAINTAINER_SORTS, MemberProject, PROJECT_GROUP_SORTS, PROJECT_SORTS, ProjectChangeRow, ProjectDetail, ProjectGroupRow, MaintainAsk, ProjectListRow, ProjectMaintainerRow, ProjectPick,
@@ -1960,6 +1960,19 @@ export interface BrainStore {
   voteOf(memoryId: string, personId: number): Promise<OwnVote | undefined>;
   /** The history of a memory's weight: its vote events and the daily counts. It holds no voter and no reader. */
   weightHistory(memoryId: string): Promise<WeightHistory>;
+  /**
+   * Notes that the person opened the Overview of My memories (#1673) and answers with the end of their visit before this one (`previous`, null for a first visit). A visit ends after 30 minutes without an open, so a reload
+   * keeps the `previous` the person was shown, and an open after the gap makes the last open the new `previous`.
+   */
+  recordVisit(personId: number, now: number): Promise<{ previous: number | null }>;
+  /** The `previous` a visit would answer, read without recording one (the menu's plain call): null for a person who never opened the dashboard. Writes nothing. */
+  visitOf(personId: number): Promise<{ previous: number | null }>;
+  /** Who wrote each of these versions (an unknown id has no entry), in version-id order: the kind of author, their id and the name they had then. It holds no text and notes nothing in the memory log, and is the way to say who made a change. */
+  versionAuthors(versionIds: string[]): Promise<{ versionId: string; kind: BrainActorKind; id: string; name: string }[]>;
+  /** The daily counts of uses of the person's own personal memories (trashed ones too) from UTC day `fromDay` to `toDay`, summed over the memories, by day and then kind (days with none are left out). No memory and no reader is in it. At most 400 days. */
+  usesOfOwner(ownerId: number, fromDay: number, toDay: number): Promise<{ day: number; kind: UseKind; n: number }[]>;
+  /** How many current votes on the person's own personal memories were made at or after `since`, up and down, by anyone (the person included). */
+  votesOnOwner(ownerId: number, since: number): Promise<{ up: number; down: number }>;
   /** The weights of these memories as the index holds them; `weight` is null for a tombstone and for an id that is no memory. At most 200 ids. */
   weightsOf(ids: string[]): Promise<{ id: string; weight: StoredWeight | null }[]>;
   /** Calls `listener` with the memories whose weight a committed write set, and with the settings when they changed. A listener that fails never fails the write. Resolves with a function that removes it. */

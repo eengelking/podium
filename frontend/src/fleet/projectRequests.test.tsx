@@ -148,7 +148,7 @@ describe("the page when the Admin's flag arrives late", () => {
     expect(api.overview).not.toHaveBeenCalled();
     r.rerender(ui(true));
     await waitFor(() => expect(api.overview).toHaveBeenCalledTimes(1));
-    expect(await screen.findAllByTestId("project-card")).toHaveLength(2);
+    expect(await screen.findByTestId("overview-needs")).toBeInTheDocument();
   });
 });
 

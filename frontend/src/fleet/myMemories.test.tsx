@@ -59,11 +59,14 @@ function fakeApi(over: Partial<Record<keyof MemoriesApi, unknown>> = {}): Memori
 
 const access = () => ({ record: vi.fn(async (..._a: unknown[]) => ({ ok: true as const, serverTime: NOW, project: "podium", total: 0, page: 1, pageSize: 25, rows: [] as ProjectRecordLine[], asks: { total: 0, page: 1, pageSize: 25, rows: [] } })) });
 
-function show(hash: string, api: MemoriesApi = fakeApi(), me: RespondMe | null = ME, extra: { rev?: number; accessApi?: ReturnType<typeof access>; brainOn?: boolean; overview?: MemoryOverview } = {}) {
+/** The person's machines for the Overview: the brain is on for one of them, unless a test says otherwise. */
+const machines = (on: boolean) => ({ access: vi.fn(async () => ({ on: true, reporters: [{ key: "k1", on }], projects: [], agents: [], others: [] })) }) as never;
+
+function show(hash: string, api: MemoriesApi = fakeApi(), me: RespondMe | null = ME, extra: { rev?: number; accessApi?: ReturnType<typeof access>; brainOn?: boolean; overview?: MemoryOverview; machinesOn?: boolean } = {}) {
   window.location.hash = hash;
   if (extra.overview) (api as unknown as { overview: unknown }).overview = vi.fn(async () => extra.overview);
   const accessApi = extra.accessApi ?? access();
-  const ui = (rev: number) => <MyMemoriesPage me={me} brainOn={extra.brainOn ?? true} api={api} access={accessApi} rev={rev} accessRev={0} now={NOW} />;
+  const ui = (rev: number) => <MyMemoriesPage me={me} brainOn={extra.brainOn ?? true} api={api} brainAccess={machines(extra.machinesOn ?? true)} access={accessApi} rev={rev} accessRev={0} now={NOW} />;
   const r = render(ui(extra.rev ?? 0));
   return { api, accessApi, rerender: (rev: number) => r.rerender(ui(rev)) };
 }
@@ -163,20 +166,266 @@ describe("who sees the page", () => {
   });
 });
 
+/** What the server's dashboard sends (#1673): a visit on day 20, two changes, thirty days of use, and one project with something to look at. */
+const VISIT = NOW - 3 * DAY;
+const DASH: MemoryOverview = {
+  ...OVERVIEW,
+  lastVisit: VISIT,
+  needs: { requests: 2, offers: 0, conflicts: 0, imports: 0, paused: 0, review: 0, total: 2 },
+  since: {
+    changed: 2,
+    uses: 9,
+    votes: { up: 4, down: 1 },
+    rows: [
+      { id: "11111111-1111-1111-1111-111111111111", name: "Prefer tabs", kind: "personal", projectId: 3, version: "v2", changedAt: NOW - DAY, by: "worker", byKind: "agent", byYou: false },
+      { id: "33333333-3333-3333-3333-333333333333", name: "Shared deploy", kind: "project", projectId: null, version: "v1", changedAt: NOW - 2 * DAY, by: "Ed", byKind: "person", byYou: true },
+    ],
+  },
+  usage: Array.from({ length: 30 }, (_, i) => ({ day: NOW - (29 - i) * DAY, use: i % 7, notRelevant: 0 })),
+  health: {
+    projects: [
+      { id: 3, name: "podium", memories: 3, stale: 2, down: 1, never: 0, flagged: 1 },
+      { id: 5, name: "shop", memories: 0, stale: 0, down: 0, never: 0, flagged: 0 },
+    ],
+    global: { id: null, name: "Global", memories: 1, stale: 1, down: 0, never: 1, flagged: 0 },
+    total: { memories: 4, stale: 3, down: 1, never: 1, flagged: 1 },
+    truncated: false,
+  },
+};
+
 describe("the overview", () => {
-  it("lists each project with its counts, Global and the nav with Recently deleted and My log", async () => {
-    show("#/me/memories");
-    expect(await screen.findAllByTestId("project-card")).toHaveLength(2);
+  it("lists each project, Global and the nav with its icons, Recently deleted and My log", async () => {
+    show("#/me/memories", fakeApi(), ME, { overview: DASH });
+    expect(await screen.findAllByTestId("health-card")).toHaveLength(3);
     const nav = screen.getByRole("navigation", { name: "My memories" });
     expect(within(nav).getByRole("link", { name: /podium/ })).toHaveAttribute("href", "#/me/memories/project/3");
     expect(within(nav).getByRole("link", { name: /Recently deleted/ })).toHaveTextContent("1");
-    expect(within(nav).getByRole("link", { name: "Overview" })).toHaveAttribute("aria-current", "page");
+    expect(within(nav).getByRole("link", { name: /Overview/ })).toHaveAttribute("aria-current", "page");
     expect(within(nav).getByRole("link", { name: /My log/ })).toBeInTheDocument();
+    expect(nav.querySelectorAll("svg.gi")).toHaveLength(5);
+    expect(within(nav).getByRole("link", { name: "Memories" })).toHaveAttribute("href", "#/me/memories/settings/memories");
+    expect(within(nav).getByRole("link", { name: "Tags" })).toHaveAttribute("href", "#/me/memories/settings/tags");
   });
-  it("says nothing is saved yet, and where to turn the brain on", async () => {
+  it("shows what waits in the need colour with a hidden word, and never a 0", async () => {
+    show("#/me/memories", fakeApi(), ME, { overview: DASH });
+    const nav = await screen.findByRole("navigation", { name: "My memories" });
+    const overview = within(nav).getByRole("link", { name: /Overview/ });
+    expect(overview).toHaveTextContent("2 waiting");
+    expect(overview.querySelector(".n")).toHaveClass("mm-needn");
+    expect(within(nav).getByRole("link", { name: /Requests/ })).toHaveTextContent("2 waiting");
+    expect(within(nav).getByRole("link", { name: "Inbox" })).toHaveTextContent(/^Inbox$/);
+    expect(within(nav).getByRole("link", { name: "Review" })).toHaveTextContent(/^Review$/);
+    expect(within(nav).getByRole("link", { name: "Paused syncs" })).not.toHaveTextContent("0");
+  });
+  it("opens the six tiles on their pages, with None when nothing waits", async () => {
+    show("#/me/memories", fakeApi(), ME, { overview: DASH });
+    const tiles = within(await screen.findByTestId("overview-needs"));
+    expect(tiles.getAllByRole("link")).toHaveLength(6);
+    expect(tiles.getByTestId("need-requests")).toHaveAttribute("href", "#/me/memories/project/3/requests");
+    expect(tiles.getByTestId("need-requests")).toHaveTextContent("Changes to approve2Members and agents ask to change project memories.");
+    expect(tiles.getByTestId("need-requests")).toHaveClass("mm-need");
+    expect(tiles.getByTestId("need-offers")).toHaveAttribute("href", "#/me/memories/inbox");
+    expect(tiles.getByTestId("need-offers")).toHaveTextContent("Offers in your InboxNoneNothing waiting.");
+    expect(tiles.getByTestId("need-offers")).not.toHaveClass("mm-need");
+    for (const [k, to] of [["conflicts", "conflicts"], ["imports", "import"], ["paused", "paused"], ["review", "review"]] as const) expect(tiles.getByTestId(`need-${k}`)).toHaveAttribute("href", `#/me/memories/${to}`);
+    expect(screen.getByText("Each waits for your decision. Nothing changes until you make it.")).toBeInTheDocument();
+  });
+  it("says nothing waits, and has no project to send Requests to for a person in none", async () => {
+    show("#/me/memories", fakeApi(), ME, { overview: { ...DASH, projects: [], needs: { ...DASH.needs!, requests: 0, total: 0 } } });
+    expect(await screen.findByText("Nothing waits on you right now.")).toBeInTheDocument();
+    expect(screen.getByTestId("need-requests")).toHaveAttribute("href", "#/me/memories");
+  });
+  it("leads with the last visit and shows what changed since", async () => {
+    show("#/me/memories", fakeApi(), ME, { overview: DASH });
+    expect(await screen.findByText(/what changed since you last looked on .* UTC\./)).toBeInTheDocument();
+    const since = within(screen.getByTestId("overview-since"));
+    expect(since.getByText("Memories your agents changed").parentElement).toHaveTextContent("2");
+    expect(since.getByText("Times your memories were used").parentElement).toHaveTextContent("9");
+    expect(since.getByText("Votes on your memories").parentElement).toHaveTextContent("+4, −1");
+    const rows = within(screen.getByTestId("what-changed"));
+    expect(rows.getByRole("link", { name: "Prefer tabs" })).toHaveAttribute("href", "#/me/memories/memory/11111111-1111-1111-1111-111111111111");
+    expect(rows.getByText(/podium\. Changed by your agent worker/)).toBeInTheDocument();
+    expect(rows.getByText(/Global\. Changed by you/)).toBeInTheDocument();
+    expect(rows.getByTestId("list-them-all")).toHaveAttribute("href", "#/me/memories/project/3?quick=since");
+  });
+  it("says nothing changed, and leads without a visit on the first one", async () => {
+    show("#/me/memories", fakeApi(), ME, { overview: { ...DASH, lastVisit: null, since: { ...DASH.since!, changed: 0, rows: [] } } });
+    expect(await screen.findByText("Nothing changed since your last visit.")).toBeInTheDocument();
+    expect(screen.getByText("What your agents remember across all your projects, and what waits on you.")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Since your last visit" })).toBeInTheDocument();
+    expect(screen.queryByText("Your last visit")).toBeNull();
+    expect(screen.getByTestId("list-them-all")).toHaveAttribute("href", "#/me/memories/project/3?quick=since");
+  });
+  it("draws 30 bars in two tones with a marker, a legend and the numbers, and opens the list sorted by last use", async () => {
+    render(<Notices />);
+    show("#/me/memories", fakeApi(), ME, { overview: DASH });
+    const chart = await screen.findByTestId("usage-chart");
+    const bars = [...chart.querySelectorAll<HTMLElement>(".mm-col")];
+    expect(bars).toHaveLength(30);
+    expect(bars.filter((b) => b.classList.contains("mm-col-new"))).toHaveLength(3);
+    // The bars are a pointer shortcut: hidden from assistive technology and not focusable.
+    for (const b of bars) {
+      expect(b).toHaveAttribute("aria-hidden", "true");
+      expect(b.tagName).toBe("SPAN");
+      expect(b.hasAttribute("tabindex")).toBe(false);
+    }
+    expect(bars[29]!.title).toMatch(/uses?\. .*\. Since your last visit$/);
+    expect(bars[0]!.title).not.toMatch(/Since your last visit/);
+    // Each row of the numbers has the real button.
+    const rowButtons = screen.getAllByTestId("chart-day");
+    expect(rowButtons).toHaveLength(30);
+    expect(rowButtons[0]).toHaveAccessibleName(/^[A-Z][a-z]{2} \d+, \d+ uses?: list memories by last use$/);
+    expect(screen.getByText("Your last visit")).toBeInTheDocument();
+    expect(screen.getByText(/Since your last visit/, { selector: ".mm-key2" })).toHaveTextContent("Before it");
+    const table = within(screen.getByTestId("usage-chart")).getByRole("table");
+    expect(within(table).getAllByRole("row")).toHaveLength(31);
+    fireEvent.click(bars[3]!);
+    expect(window.location.hash).toBe("#/me/memories/project/3?sort=used");
+    expect(await screen.findByText("Sorted by last used")).toBeInTheDocument();
+    act(() => {
+      window.location.hash = "#/me/memories";
+    });
+    fireEvent.click((await screen.findAllByTestId("chart-day"))[5]!);
+    expect(window.location.hash).toBe("#/me/memories/project/3?sort=used");
+  });
+  it("draws one tone and no marker on a first visit, and none of the chart's numbers without data", async () => {
+    show("#/me/memories", fakeApi(), ME, { overview: { ...DASH, lastVisit: null, usage: [] } });
+    expect(await screen.findByTestId("usage-chart")).toBeInTheDocument();
+    expect(screen.queryAllByTestId("chart-day")).toHaveLength(0);
+    expect(document.querySelectorAll(".mm-col")).toHaveLength(0);
+    expect(screen.queryByText("Your last visit")).toBeNull();
+  });
+  it("shows the health totals and one card per project and Global, each number opening that list filtered", async () => {
+    show("#/me/memories", fakeApi(), ME, { overview: DASH });
+    const row = within(await screen.findByTestId("overview-health"));
+    expect(row.getByText("Not checked in 90 days").parentElement).toHaveTextContent("3Of 4 memories.");
+    expect(row.getByText("Flagged").parentElement).toHaveTextContent("1");
+    const cards = screen.getAllByTestId("health-card");
+    const podium = within(cards[0]!);
+    expect(podium.getByRole("link", { name: "2 in podium: not checked in 90 days" })).toHaveAttribute("href", "#/me/memories/project/3?quick=stale");
+    expect(podium.getByRole("link", { name: "1 in podium: voted down" })).toHaveAttribute("href", "#/me/memories/project/3?quick=down");
+    expect(podium.getByRole("link", { name: "1 in podium: flagged" })).toHaveAttribute("href", "#/me/memories/project/3?state=flagged");
+    expect(podium.queryByText("Nothing here needs a look.")).toBeNull();
+    expect(within(cards[1]!).getByText("Nothing here needs a look.")).toBeInTheDocument();
+    const global = within(cards[2]!);
+    expect(global.getByRole("link", { name: "1 in Global: never used" })).toHaveAttribute("href", "#/me/memories/global?quick=never");
+    expect(global.getByRole("link", { name: "Global" })).toHaveAttribute("href", "#/me/memories/global");
+  });
+  it("says when the figures are of the newest memories only", async () => {
+    show("#/me/memories", fakeApi(), ME, { overview: { ...DASH, health: { ...DASH.health!, truncated: true } } });
+    expect(await screen.findByText(/newest 1000 memories/)).toBeInTheDocument();
+  });
+  it("opens What changed in Changes mode against the current version, and switches to Text", async () => {
+    const api = fakeApi({
+      get: vi.fn(async () => detail({}, { versions: [{ id: "v2", t: NOW - DAY, authorKind: "agent", authorName: "worker", current: true }, { id: "v1", t: NOW - 5 * DAY, authorKind: "person", authorName: "Ed", current: false }] })),
+      version: vi.fn(async (_id: string, vid: string) => ({ ok: true, version: { id: vid, t: NOW, authorName: "x", name: "Prefer tabs", description: "", body: vid === "v1" ? "Use tabs.\nold line" : "Use tabs.\nnew line", tags: [] } })),
+    });
+    show("#/me/memories", api, ME, { overview: DASH });
+    fireEvent.click(await screen.findByRole("button", { name: "What changed in Prefer tabs" }));
+    const dialog = await screen.findByTestId("overview-version");
+    const diff = await within(dialog).findByTestId("request-diff");
+    // Only the current and the previous version were read.
+    expect((api.version as ReturnType<typeof vi.fn>).mock.calls.map((c) => c[1]).sort()).toEqual(["v1", "v2"]);
+    expect(diff).toHaveTextContent("old line");
+    expect(diff).toHaveTextContent("new line");
+    expect(within(dialog).getByRole("button", { name: "Changes" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(dialog).getByLabelText("Compared with")).toHaveValue("v2");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Text" }));
+    expect(within(dialog).getByTestId("version-text")).toHaveTextContent("old line");
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByTestId("overview-version")).toBeNull());
+  });
+  it("reads another version only when it is picked in Compared with", async () => {
+    const api = fakeApi({
+      get: vi.fn(async () => detail({}, { versions: [{ id: "v3", t: NOW, authorKind: "agent", authorName: "worker", current: true }, { id: "v2", t: NOW - DAY, authorKind: "agent", authorName: "worker", current: false }, { id: "v1", t: NOW - 5 * DAY, authorKind: "person", authorName: "Ed", current: false }] })),
+      version: vi.fn(async (_id: string, vid: string) => ({ ok: true, version: { id: vid, t: NOW, authorName: "x", name: "Prefer tabs", description: "", body: `body ${vid}`, tags: [] } })),
+    });
+    show("#/me/memories", api, ME, { overview: DASH });
+    fireEvent.click(await screen.findByRole("button", { name: "What changed in Prefer tabs" }));
+    const dialog = await screen.findByTestId("overview-version");
+    await within(dialog).findByTestId("request-diff");
+    const calls = () => (api.version as ReturnType<typeof vi.fn>).mock.calls.map((c) => c[1]).sort();
+    expect(calls()).toEqual(["v2", "v3"]);
+    fireEvent.change(within(dialog).getByLabelText("Compared with"), { target: { value: "v1" } });
+    await waitFor(() => expect(calls()).toEqual(["v1", "v2", "v3"]));
+    expect(await within(dialog).findByTestId("request-diff")).toHaveTextContent("body v1");
+    fireEvent.change(within(dialog).getByLabelText("Compared with"), { target: { value: "v3" } });
+    expect(calls()).toEqual(["v1", "v2", "v3"]);
+  });
+  it("opens a memory with one version as Text, and says when it cannot be read", async () => {
+    show("#/me/memories", fakeApi(), ME, { overview: DASH });
+    fireEvent.click(await screen.findByRole("button", { name: "What changed in Prefer tabs" }));
+    const dialog = await screen.findByTestId("overview-version");
+    expect(await within(dialog).findByTestId("version-text")).toHaveTextContent("old text");
+    expect(within(dialog).getByRole("button", { name: "Changes" })).toBeDisabled();
+    expect(within(dialog).getByText(/This is what agents get now/)).toBeInTheDocument();
+  });
+  it("says why the history could not be read", async () => {
+    show("#/me/memories", fakeApi({ get: vi.fn(async () => Promise.reject(new RespondError(404, { error: "gone" }))) }), ME, { overview: DASH });
+    fireEvent.click(await screen.findByRole("button", { name: "What changed in Prefer tabs" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("gone");
+  });
+  it("is an introduction while the brain is off on every machine and nothing waits or is held, and opens Settings > Memories", async () => {
+    const bare: MemoryOverview = { ...DASH, projects: [], global: 0, trash: 0, needs: { requests: 0, offers: 0, conflicts: 0, imports: 0, paused: 0, review: 0, total: 0 } };
+    show("#/me/memories", fakeApi(), ME, { overview: bare, machinesOn: false });
+    expect(await screen.findByText("The brain is off on all your machines")).toBeInTheDocument();
+    expect(screen.getByText("What your agents remember, across all your projects, once the brain is on.")).toBeInTheDocument();
+    expect(screen.getAllByRole("listitem").filter((li) => li.closest(".mm-intro"))).toHaveLength(3);
+    expect(screen.getByRole("link", { name: "Open Memories" })).toHaveAttribute("href", "#/me/memories/settings/memories");
+    expect(screen.queryByTestId("overview-needs")).toBeNull();
+  });
+  it("never hides what waits behind the introduction: with the brain off, work waiting or memories held show the dashboard", async () => {
+    show("#/me/memories", fakeApi(), ME, { overview: DASH, machinesOn: false });
+    expect(await screen.findByTestId("need-requests")).toHaveTextContent("2");
+    expect(screen.queryByTestId("overview-off")).toBeNull();
+  });
+  it("asks for the dashboard only on the Overview, and the plain overview everywhere else", async () => {
+    const api = fakeApi();
+    show("#/me/memories", api, ME, { overview: DASH });
+    await screen.findByTestId("overview-needs");
+    const calls = (api.overview as ReturnType<typeof vi.fn>).mock.calls;
+    expect(calls.some((c) => c[0] === true)).toBe(true);
+    expect(calls.some((c) => c.length === 0)).toBe(true);
+    cleanup();
+    const other = fakeApi();
+    show("#/me/memories/project/3", other, ME, { overview: DASH });
+    await screen.findByRole("button", { name: /Never used/ });
+    expect((other.overview as ReturnType<typeof vi.fn>).mock.calls.every((c) => c.length === 0)).toBe(true);
+  });
+  it("says so when the dashboard cannot be read, and keeps what waits on the person", async () => {
+    const overview = vi.fn(async (dashboard?: boolean) => (dashboard ? Promise.reject(new RespondError(500, { error: "slow" })) : DASH));
+    show("#/me/memories", fakeApi({ overview }));
+    expect(await screen.findByText(/Could not load the rest of the page: slow/)).toBeInTheDocument();
+    expect(screen.getByTestId("need-requests")).toHaveTextContent("2");
+  });
+  it("shows the dashboard, with nothing waiting, when the machines cannot be read or the server is older", async () => {
+    show("#/me/memories", fakeApi());
+    expect(await screen.findByTestId("overview-needs")).toBeInTheDocument();
+    expect(screen.getByText("Nothing waits on you right now.")).toBeInTheDocument();
+    expect(screen.queryByTestId("overview-off")).toBeNull();
+  });
+  it("opens Settings > Memories and Tags with a page that says when it arrives", async () => {
+    show("#/me/memories/settings/tags", fakeApi(), ME, { overview: DASH });
+    expect(await screen.findByRole("heading", { name: "Tags", level: 1 })).toBeInTheDocument();
+    expect(screen.getByTestId("settings-later")).toHaveTextContent("issue 1689");
+    cleanup();
+    show("#/me/memories/settings/memories", fakeApi(), ME, { overview: DASH });
+    expect(await screen.findByRole("heading", { name: "Memories", level: 1 })).toBeInTheDocument();
+  });
+  it("opens a list with the quick filter pressed, the State on Flagged, or sorted by last use", async () => {
+    show("#/me/memories/project/3?quick=since", fakeApi(), ME, { overview: DASH });
+    expect(await screen.findByRole("button", { name: /Changed since your last visit/ })).toHaveAttribute("aria-pressed", "true");
+    cleanup();
+    show("#/me/memories/project/3?state=flagged", fakeApi(), ME, { overview: DASH });
+    expect(await screen.findByLabelText("State")).toHaveValue("Flagged");
+    cleanup();
+    show("#/me/memories/global?sort=used", fakeApi(), ME, { overview: DASH });
+    expect(await screen.findByLabelText("Sort by")).toHaveValue("used");
+  });
+  it("shows an empty person the dashboard with zeros and no project cards", async () => {
     show("#/me/memories", fakeApi({ overview: vi.fn(async () => ({ ok: true, projects: [], global: 0, trash: 0 })) }));
-    expect(await screen.findByText("Nothing is saved yet")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Open My reporters" })).toHaveAttribute("href", "#/me/reporters");
+    expect(await screen.findByTestId("overview-needs")).toBeInTheDocument();
+    expect(screen.queryAllByTestId("health-card")).toHaveLength(0);
   });
 });
 
@@ -258,7 +507,7 @@ describe("a project's list", () => {
     expect(screen.getByRole("button", { name: /Not checked in 90 days\s*2/ })).toHaveAttribute("aria-pressed", "false");
     expect(screen.getByRole("button", { name: /Voted down\s*1/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Never used\s*1/ })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Changed since your last visit/ })).toBeNull();
+    expect(screen.getByRole("button", { name: /Changed since your last visit\s*0/ })).toHaveAttribute("aria-pressed", "false");
     expect(screen.getByText(/Search looks in the title, description, text and tags/)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("State"), { target: { value: "Flagged" } });
     expect(await names()).toEqual(["Shared deploy"]);

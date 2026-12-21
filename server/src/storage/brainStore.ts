@@ -147,6 +147,10 @@ export interface DbVote { memory_id: string; person_id: number; vote_id: string;
 /** A row of the weight history: it holds no person, and its vote id leads to none. */
 export interface DbVoteEvent { vote_id: string; memory_id: string; event: string; reason: string; amount: number; t: number }
 export interface DbUseDay { memory_id: string; day: number; kind: string; n: number }
+/** Who wrote a version: its author's kind, id and the name they had then. */
+export interface DbVersionAuthor { id: string; author_kind: string; author_id: string; author_name: string }
+/** When a person last opened the Overview (`seen_at`, slid on every open) and the time that was when the visit before this one ended (`since_at`, null for a first visit). */
+export interface DbVisit { person_id: number; seen_at: number; since_at: number | null }
 /** Says a person's use of a memory of one kind was counted on a day. `seq` is the database's own insertion order, which the sweep removes by. */
 interface DbUseMark { memory_id: string; person_id: number; day: number; kind: string }
 /** A row of the memory log (#1427). It holds no text of a memory: `loaded` is the JSON list of the ids a session was given. */
@@ -311,6 +315,16 @@ export interface BrainDb extends BrainSyncDb {
   saveBrainLimitsRow(json: string): Promise<void>;
   /** For each of these people (at most 1000), by person id: their personal memories that are active or flagged, and those in the trash. A person with none has no row. */
   personMemoryCountRows(ownerIds: number[]): Promise<{ owner_id: number; live: number; trashed: number }[]>;
+  /** A person's visit row (#1673), and undefined when they never opened the Overview. */
+  visitRow(personId: number): Promise<DbVisit | undefined>;
+  /** Inserts the visit row, or replaces the person's. */
+  saveVisitRow(v: DbVisit): Promise<void>;
+  /** The daily use counts of the person's own personal memories (trashed ones too) from UTC day `fromDay` to `toDay`, summed over the memories, by day and then kind. No memory and no reader is in the answer. */
+  useDaysOfOwner(ownerId: number, fromDay: number, toDay: number): Promise<{ day: number; kind: string; n: number }[]>;
+  /** The current votes on the person's own personal memories made at or after `since`, counted by reason, in reason order. Votes by anyone, the person included. */
+  voteCountsOnOwner(ownerId: number, since: number): Promise<{ reason: string; n: number }[]>;
+  /** Who wrote each of these versions, by version id (at most one batch of ids). No text. */
+  versionAuthorRows(ids: string[]): Promise<DbVersionAuthor[]>;
   /** The weight columns of these memories, in no order the caller relies on. At most one batch of ids. */
   weightRows(ids: string[]): Promise<DbWeight[]>;
   /** Sets the weight columns of a memory. It is not a change of the memory, so its change counter and time stay. */
@@ -392,6 +406,12 @@ const INDEX_BATCH_MAX = 200;
 const SUMMARIES_MAX = 200;
 /** The most people one `personMemoryCounts` call counts. */
 const PERSON_COUNTS_MAX = 1000;
+/** A visit to the Overview ends after this long without one (#1673): a reload inside it keeps the "last visit" the person was shown. */
+const VISIT_GAP_MS = 30 * 60 * 1000;
+/** How many versions one query asks the author of. */
+const VERSION_AUTHORS_AT_ONCE = 200;
+/** The most days one `usesOfOwner` call counts, less one (a chart of 30 days is 29). */
+const USE_DAYS_MAX = 399;
 /** The most memories a list by weight reads to order them: the index holds the faded weight, so the database cannot sort by it. */
 const WEIGHT_SORT_MAX = 5000;
 /** The most tags a list returns. */
@@ -2360,6 +2380,50 @@ export function brainStoreOver(db: BrainDb): BrainStore {
       if (ids.length === 0) return [];
       const rows = new Map((await db.personMemoryCountRows(ids)).map((r) => [Number(r.owner_id), r]));
       return ids.map((personId) => ({ personId, memories: Number(rows.get(personId)?.live ?? 0), trashed: Number(rows.get(personId)?.trashed ?? 0) }));
+    },
+
+    async recordVisit(personId, now) {
+      checkId(personId, 'A person');
+      checkTime(now);
+      return db.tx(async () => {
+        const row = await db.visitRow(personId);
+        const since = row === undefined ? null : now - Number(row.seen_at) >= VISIT_GAP_MS ? Number(row.seen_at) : row.since_at === null ? null : Number(row.since_at);
+        await db.saveVisitRow({ person_id: personId, seen_at: row === undefined ? now : Math.max(now, Number(row.seen_at)), since_at: since });
+        return { previous: since };
+      });
+    },
+
+    async versionAuthors(versionIds) {
+      const ids = [...new Set(versionIds)].sort(byCodeUnit);
+      const out: { versionId: string; kind: BrainActorKind; id: string; name: string }[] = [];
+      for (let i = 0; i < ids.length; i += VERSION_AUTHORS_AT_ONCE) {
+        for (const r of await db.versionAuthorRows(ids.slice(i, i + VERSION_AUTHORS_AT_ONCE))) out.push({ versionId: r.id, kind: r.author_kind as BrainActorKind, id: r.author_id, name: r.author_name });
+      }
+      return out;
+    },
+
+    async visitOf(personId) {
+      checkId(personId, 'A person');
+      const row = await db.visitRow(personId);
+      return { previous: row === undefined || row.since_at === null ? null : Number(row.since_at) };
+    },
+
+    async usesOfOwner(ownerId, fromDay, toDay) {
+      checkId(ownerId, 'A person');
+      if (!Number.isSafeInteger(fromDay) || !Number.isSafeInteger(toDay) || toDay < fromDay || toDay - fromDay > USE_DAYS_MAX) throw new BrainError('invalid', `Uses are counted for at most ${USE_DAYS_MAX + 1} days`);
+      return (await db.useDaysOfOwner(ownerId, fromDay, toDay)).map((r) => ({ day: Number(r.day), kind: r.kind as UseKind, n: Number(r.n) }));
+    },
+
+    async votesOnOwner(ownerId, since) {
+      checkId(ownerId, 'A person');
+      checkTime(since);
+      let up = 0;
+      let down = 0;
+      for (const r of await db.voteCountsOnOwner(ownerId, since)) {
+        if (r.reason === 'up') up += Number(r.n);
+        else down += Number(r.n);
+      }
+      return { up, down };
     },
 
     async setWeightSettings(patch, now, o): Promise<WeightSettingsResult> {

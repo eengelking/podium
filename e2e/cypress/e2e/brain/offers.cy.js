@@ -80,8 +80,9 @@ describe('offering a memory to one member', () => {
   it('tells a member of the offer in the menu and on the Overview, and opens it whole under the warning, as text', () => {
     as(w, 'Sam');
     open('#/me/memories');
-    cy.get('nav[aria-label="My memories"]').contains('a', 'Inbox').find('.n').should('have.text', '1');
-    cy.tid('overview-inbox').should('have.text', '1 offer in your Inbox').find('a').click();
+    cy.get('nav[aria-label="My memories"]').contains('a', 'Inbox').find('.n').should('have.text', '1 waiting');
+    cy.tid('overview-off').should('not.exist');
+    cy.get('[data-testid="need-' + 'offers"]').should('contain.text', 'Offers in your Inbox').and('contain.text', '1').click();
     cy.get('h1').should('have.text', 'Inbox');
     cy.tid('inbox-row').should('have.length', 1).and('contain.text', 'retry_once').and('contain.text', 'Alex');
     cy.tid('inbox-warning').should('contain.text', 'Written by another person.').and('contain.text', 'Read all of it before you save it.');
@@ -182,7 +183,7 @@ describe('offering a memory to one member', () => {
     cy.then(() => otherCall(w, 'Alex', 'GET', `/memories/${ID.cap_note}`).its('body.memory.version').then((version) =>
       otherCall(w, 'Alex', 'POST', `/memories/${ID.cap_note}/offers`, { to: w.ids.Sam, version }).its('status').should('eq', 201)));
     cy.tid('inbox-row', { timeout: 20000 }).should('have.length', 1).and('contain.text', 'cap_note');
-    cy.get('nav[aria-label="My memories"]').contains('a', 'Inbox').find('.n').should('have.text', '1');
+    cy.get('nav[aria-label="My memories"]').contains('a', 'Inbox').find('.n').should('have.text', '1 waiting');
   });
 
   it('tells a member of an offer in the lower-right corner and in their reporter, with no memory text, and takes both back when it is withdrawn or the member leaves the project', () => {

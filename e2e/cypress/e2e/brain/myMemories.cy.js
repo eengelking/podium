@@ -30,19 +30,18 @@ describe('My memories', () => {
     });
   });
 
-  it('opens on the person\'s projects and Global, says nothing is saved yet, and has a link in the top bar from another page', () => {
+  it('opens on the Overview dashboard with nothing waiting, and has a link in the top bar from another page (the dashboard is overview.cy.js)', () => {
     cy.signIn('Alex');
     cy.openConsole('#/me/reporters');
     cy.contains('a.btn', 'My memories').click();
     cy.get('[data-testid=page-pill]').should('have.text', 'My memories');
-    cy.contains('h2', 'Nothing is saved yet').should('exist');
+    cy.tid('overview-needs').should('exist');
     cy.get('nav[aria-label="My memories"]').within(() => {
       cy.contains('a', 'Overview').should('have.attr', 'aria-current', 'page');
       cy.contains('a', 'Global').should('exist');
       cy.contains('a', 'Recently deleted').should('exist');
       cy.contains('a', 'My log').should('exist');
     });
-    cy.contains('a.btn', 'Open My reporters').should('have.attr', 'href', '#/me/reporters');
   });
 
   it('shows a memory an agent saves without a reload', () => {

@@ -309,4 +309,96 @@ export function brainWeightCases(o: Openers): void {
     expect(await rows(shared.id)).toEqual([1, 2, 1, 0]);
     expect((await s.brain.weightsOf([shared.id]))[0]!.weight).toEqual(before);
   });
+
+  onEachAdapter(o, 'the uses and votes on a person\'s own memories are summed for the Overview, and no other person\'s are in it (#1673)', async (s) => {
+    const ed = await person(s, 'ed');
+    const bo = await person(s, 'bo');
+    const cy = await person(s, 'cy');
+    const a = await memory(s, ed.id);
+    const b = await memory(s, ed.id, { content: { type: 'feedback', name: 'Other', description: 'd', body: 'b', tags: [], resources: [] } });
+    const theirs = await memory(s, bo.id);
+    const shared = await memory(s, ed.id, { kind: 'project', ownerId: undefined, projectId: 9 } as Partial<NewMemory>);
+    const day = Math.floor(T0 / DAY_MS);
+    // Two people use two of ed's memories on one day, one uses one of them on the next, and ed's "not relevant" counts on its own.
+    await use(s, a, ed.id, T0);
+    await use(s, a, bo.id, T0 + 1);
+    await use(s, b, bo.id, T0 + 2);
+    await use(s, a, bo.id, T0 + DAY_MS);
+    await use(s, a, ed.id, T0 + 3, 'not-relevant');
+    await use(s, theirs, ed.id, T0 + 4);
+    await use(s, shared, bo.id, T0 + 5);
+    expect(await s.brain.usesOfOwner(ed.id, day, day + 1)).toEqual([{ day, kind: 'not-relevant', n: 1 }, { day, kind: 'use', n: 3 }, { day: day + 1, kind: 'use', n: 1 }]);
+    expect(await s.brain.usesOfOwner(ed.id, day + 1, day + 5)).toEqual([{ day: day + 1, kind: 'use', n: 1 }]);
+    expect(await s.brain.usesOfOwner(bo.id, day, day)).toEqual([{ day, kind: 'use', n: 1 }]);
+    expect(await s.brain.usesOfOwner(cy.id, day, day + 30)).toEqual([]);
+    await expect(s.brain.usesOfOwner(ed.id, day, day - 1)).rejects.toMatchObject({ code: 'invalid' });
+    await expect(s.brain.usesOfOwner(ed.id, day, day + 400)).rejects.toMatchObject({ code: 'invalid' });
+    await expect(s.brain.usesOfOwner(0, day, day)).rejects.toMatchObject({ code: 'invalid' });
+    // Votes: current votes on ed's own memories at or after a time, up and down apart; a project memory and another person's memory are not counted.
+    await vote(s, a, bo.id, 'up', T0 + 10);
+    await vote(s, a, cy.id, 'wrong', T0 + 20);
+    await vote(s, a, ed.id, 'outdated', T0 + 30);
+    await vote(s, b, cy.id, 'unsafe', T0 + 5);
+    await vote(s, shared, cy.id, 'wrong', T0 + 40);
+    await vote(s, theirs, cy.id, 'wrong', T0 + 40);
+    expect(await s.brain.votesOnOwner(ed.id, T0)).toEqual({ up: 1, down: 3 });
+    expect(await s.brain.votesOnOwner(ed.id, T0 + 10)).toEqual({ up: 1, down: 2 });
+    expect(await s.brain.votesOnOwner(ed.id, T0 + 31)).toEqual({ up: 0, down: 0 });
+    expect(await s.brain.votesOnOwner(bo.id, 0)).toEqual({ up: 0, down: 1 });
+    // A withdrawn vote is no longer one.
+    await s.brain.withdrawVote(a.id, cy.id, T0 + 50);
+    expect(await s.brain.votesOnOwner(ed.id, T0)).toEqual({ up: 1, down: 2 });
+    await expect(s.brain.votesOnOwner(0, 0)).rejects.toMatchObject({ code: 'invalid' });
+    // A trashed memory's uses and votes are still the person's.
+    await s.brain.trashMemory(b.id, ADMIN, T0 + 60);
+    expect(await s.brain.usesOfOwner(ed.id, day, day)).toEqual([{ day, kind: 'not-relevant', n: 1 }, { day, kind: 'use', n: 3 }]);
+    expect(await s.brain.votesOnOwner(ed.id, T0)).toEqual({ up: 1, down: 2 });
+  });
+
+  onEachAdapter(o, 'a visit to the Overview keeps the visit before it for 30 minutes, and goes with the person (#1673)', async (s, name) => {
+    const adapter = o.adapters.find((a) => a.name === name)!;
+    const ed = await person(s, 'ed');
+    const bo = await person(s, 'bo');
+    const MIN = 60_000;
+    // A first visit has no visit before it, and a reload inside the gap keeps that.
+    // Reading the visit writes nothing: a person who never opened the Overview has none.
+    expect(await s.brain.visitOf(ed.id)).toEqual({ previous: null });
+    expect(await adapter.countWhere(s, 'brain_visits', 'person_id', ed.id)).toBe(0);
+    expect(await s.brain.recordVisit(ed.id, T0)).toEqual({ previous: null });
+    expect(await s.brain.visitOf(ed.id)).toEqual({ previous: null });
+    expect(await adapter.countWhere(s, 'brain_visits', 'person_id', ed.id)).toBe(1);
+    expect(await s.brain.recordVisit(ed.id, T0 + 29 * MIN)).toEqual({ previous: null });
+    // The gap is counted from the last open, so one who keeps the page open is in one visit.
+    expect(await s.brain.recordVisit(ed.id, T0 + 58 * MIN)).toEqual({ previous: null });
+    // After 30 minutes without an open, the last open is the end of the visit before.
+    expect(await s.brain.recordVisit(ed.id, T0 + 88 * MIN)).toEqual({ previous: T0 + 58 * MIN });
+    expect(await s.brain.recordVisit(ed.id, T0 + 100 * MIN)).toEqual({ previous: T0 + 58 * MIN });
+    expect(await s.brain.visitOf(ed.id)).toEqual({ previous: T0 + 58 * MIN });
+    expect(await s.brain.recordVisit(ed.id, T0 + 200 * MIN)).toEqual({ previous: T0 + 100 * MIN });
+    // An older time (a clock that moved back) never moves the last open back.
+    expect(await s.brain.recordVisit(ed.id, T0)).toEqual({ previous: T0 + 100 * MIN });
+    // Each person has their own.
+    expect(await s.brain.recordVisit(bo.id, T0 + 300 * MIN)).toEqual({ previous: null });
+    expect(await adapter.countWhere(s, 'brain_visits', 'person_id', ed.id)).toBe(1);
+    await expect(s.brain.recordVisit(0, T0)).rejects.toMatchObject({ code: 'invalid' });
+    await expect(s.brain.visitOf(0)).rejects.toMatchObject({ code: 'invalid' });
+    await expect(s.brain.recordVisit(ed.id, 1.5)).rejects.toThrow(RangeError);
+    // The row goes with the person.
+    await s.people.deleteMany([bo.id], T0 + 400 * MIN);
+    await s.brain.purgePerson(bo.id, T0 + 400 * MIN);
+    expect(await adapter.countWhere(s, 'brain_visits', 'person_id', bo.id)).toBe(0);
+  });
+
+  onEachAdapter(o, 'the author of each version is read without any text, for the Overview\'s list of changes (#1673)', async (s) => {
+    const ed = await person(s, 'ed');
+    const m = await memory(s, ed.id);
+    const saved = await s.brain.saveMemory(m.id, { version: m.versionId!, content: { type: 'feedback', name: 'Prefer tabs', description: 'When editing', body: 'Use tabs, always.', tags: [], resources: [] }, author: { kind: 'person', id: String(ed.id), name: 'ed' } }, T0 + 5);
+    const got = await s.brain.versionAuthors([saved.memory.versionId!, m.versionId!, m.versionId!, 'no-such-version']);
+    expect(got).toHaveLength(2);
+    expect(got.find((a) => a.versionId === m.versionId)).toEqual({ versionId: m.versionId, kind: 'agent', id: '7', name: 'worker' });
+    expect(got.find((a) => a.versionId === saved.memory.versionId)).toEqual({ versionId: saved.memory.versionId, kind: 'person', id: String(ed.id), name: 'ed' });
+    expect(await s.brain.versionAuthors([])).toEqual([]);
+    // More ids than one query asks at a time still answers for all of them.
+    expect(await s.brain.versionAuthors([m.versionId!, ...Array.from({ length: 450 }, (_, i) => `none-${i}`)])).toHaveLength(1);
+  });
 }
