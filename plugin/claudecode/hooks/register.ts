@@ -1936,7 +1936,7 @@ async function start($: Engine, e: { cwd: string; surface: string | null }): Pro
         first();
         void flush($, true);
       }),
-    offline: offlineDir ? new OfflineSessions({ fs: hostOfflineFs(hostIO($)), dir: offlineDir, now: nowMs, mode: () => opts.brain, user: () => who.userName.trim(), server: () => serverBase() }) : null,
+    offline: offlineDir ? new OfflineSessions({ fs: hostOfflineFs(hostIO($)), dir: offlineDir, now: nowMs, mode: () => opts.brain, user: () => who.userName.trim(), server: () => serverBase(), tell: tellPersonOfConflict }) : null,
     downUntil: 0,
     callOn: async (method, path, body, waitMs) => {
       // Memory mode's own calls (the load and a prompt's search) are not tried again for a while after Podium was not reached: the offline copy answers at once, and a hung server costs one deadline and not one a prompt.
@@ -2239,6 +2239,13 @@ async function sendRecording($: Engine, now: number): Promise<void> {
 }
 
 // ---- memory mode (#1430) ------------------------------------------------------------------------
+
+/** A save made offline that could not be applied (#1686): one toast and transcript line, for the person only. With no screen attached nobody would see it, so it is kept for later. */
+async function tellPersonOfConflict(line: string): Promise<boolean> {
+  if (!rt || (await rt.engine.surfaces()) === 0) return false
+  rt.engine.tell(line)
+  return true
+}
 
 /** What `MemoryMode` needs of this reporter: its session, one call to Podium (through the offline copy), a clock, and a way to tell the person. */
 function memoryHost(): MemoryHost {

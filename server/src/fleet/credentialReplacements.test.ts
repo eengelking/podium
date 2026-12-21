@@ -74,9 +74,13 @@ describe('a replaced credential is told to the person and to the maintainers of 
     await w.cr.firstUse(w.sam.id, 'console', null);
     const rows = (await w.storage.credentialHistory.listFor(w.sam.id, { page: 1, pageSize: 25 })).rows;
     expect(rows.map((r) => [r.kind, r.firstUsedAt, r.firstUsedDetail]).sort()).toEqual([['config_reissued', NOW + 6 * 60_000, '10.0.0.5'], ['token_rotated', NOW + 5 * 60_000, null]]);
-    const words = (await w.cr.noticesFor(w.sam.id)).map((n) => n.text);
+    const lines = await w.cr.callouts(w.sam.id);
+    const words = lines.map((n) => n.text);
     expect(words.some((t) => t.startsWith('The new console token was first used to sign in on'))).toBe(true);
     expect(words.some((t) => t.includes('The new certificate first connected on') && t.includes('from 10.0.0.5'))).toBe(true);
+    // The two replacements are warnings and stay; the two first uses are information and fold past three lines (#1686).
+    expect((await w.cr.noticesFor(w.sam.id)).map((n) => n.severity)).toEqual(['warning', 'warning', undefined]);
+    expect((await w.cr.noticesFor(w.sam.id)).at(-1)!.text).toBe('2 more first uses of new credentials are listed on My reporters.');
   });
 
   it('shows each notice under one id for as long as it is owed (30 days), so a reporter shows it once, and then lets it go', async () => {
@@ -91,15 +95,18 @@ describe('a replaced credential is told to the person and to the maintainers of 
     expect((await w.storage.credentialHistory.listFor(w.sam.id, { page: 1, pageSize: 25 })).total).toBe(1);
   });
 
-  it('keeps at most three lines and says how many more wait on My reporters, so none is silently dropped', async () => {
+  it('never folds a replaced credential, and folds only the first-use lines past three, saying how many more wait on My reporters', async () => {
     const w = await setup();
     for (let i = 0; i < 5; i++) {
       w.advance(1000);
       await w.cr.replaced({ name: 'Dana', id: w.dana.id }, { id: w.sam.id, name: 'Sam' }, 'token_rotated');
     }
-    const words = (await w.cr.noticesFor(w.sam.id)).map((n) => n.text);
-    expect(words).toHaveLength(3);
-    expect(words[2]).toMatch(/^3 more replaced credentials are listed on My reporters\./);
+    const lines = await w.cr.noticesFor(w.sam.id);
+    expect(lines).toHaveLength(5);
+    expect(lines.map((n) => n.severity)).toEqual(['warning', 'warning', 'warning', 'warning', 'warning']);
+    w.advance(1000);
+    await w.cr.firstUse(w.sam.id, 'console', null);
+    expect((await w.cr.noticesFor(w.sam.id)).filter((n) => n.severity === 'warning')).toHaveLength(5);
   });
 
   it('finds who replaced a certificate by its fingerprint, for the refusal', async () => {

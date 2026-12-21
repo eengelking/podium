@@ -219,6 +219,9 @@ describe('the reviewer\'s tools (#1407)', () => {
     w.server.routes['GET /brain/review/queue'] = { status: 403, body: { ok: false, code: 'no-run', error: 'There is no review run for this session.' } }
     expect(await callTool($, w, 'podium_brain_review_queue', {})).toBe('Not listed. There is no review run for this session. Do not retry this call.')
     expect(brainCalls(w)).toHaveLength(3)
+    // A run that is over says how, in Podium's words, to the model (#1686).
+    w.server.routes['GET /brain/review/queue'] = { status: 403, body: { ok: false, code: 'no-run', error: 'This run ended: the Reviewer was switched off.' } }
+    expect(await callTool($, w, 'podium_brain_review_queue', {})).toBe('Not listed. This run ended: the Reviewer was switched off. Do not retry this call.')
   })
 
   test('their calls leave no trace in the feed, the stored activity or a recording', { options: { brain: 'sync', userName: 'Ed', activityFeed: true, sessionRecording: true } }, async ($, on) => {

@@ -140,7 +140,7 @@ export class ProjectNotices {
 
   /** The notices as a person's reporter sessions show them: callouts that go to the person and never to the model, the words of a reporter's own when a notice has them. */
   async callouts(personId: number): Promise<AdminNotice[]> {
-    return (await this.d.brain().projectNoticesOwed(personId, this.d.now())).map((r) => ({ id: r.id, at: r.createdAt, text: r.terminal ?? `${r.head} ${r.rest}` }));
+    return (await this.d.brain().projectNoticesOwed(personId, this.d.now())).map((r) => ({ id: r.id, at: r.createdAt, text: r.terminal ?? `${r.head} ${r.rest}`, severity: r.severity }));
   }
 }
 

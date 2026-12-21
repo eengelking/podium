@@ -895,7 +895,7 @@ text: "<Admin> (an Admin) is reading your Podium group.", or "... paused the lin
 report carries them as `adminNotices` ([6.1](../06-reporter-protocol/06-01-endpoint.md#responses)). A reading's callout is built from its record
 every time a session reports, for every Admin who read a thread of that person in the last 5 minutes, whichever of the person's sessions reports and
 whenever it began, so a restart of the server or a session that started late loses none; the reporter shows each id once. An Admin's stop on a person's messaging links (pause, resume, remove), on a public channel they opened (an edit, a removal) or on their pin of a message (a removal, "<Admin> (an Admin) removed your pin of a message in <place>.", #1036) is kept
-on the person's `act:<id>` thread with its words (#1328), and every session of theirs that reports shows it, with one id, until the person has seen it in the console, at most 8 for a session; the other stops are held by the server for 5 minutes. They are for the person only and are never sent to the model.
+on the person's `act:<id>` thread with its words (#1328), and every session of theirs that reports shows it, with one id, until the person has seen it in the console, at most 64 for a session; the other stops are held by the server for 5 minutes. They are for the person only and are never sent to the model.
 
 **An Admin's read of a request's words (#1389).** A held message waiting for its owner's approval, and the reason an agent gives when it asks for access, are
 content. Admin > Reporters lists the requests without them. Reading one is a separate, confirmed act ([7.1](07-01-endpoints.md#admin-api)), refused when it
@@ -915,16 +915,18 @@ an owner reading their own tells no one, and the admin secret, which is no perso
   read ... on Nov 30 at 14:02 UTC." after it, under one id, so a session shows a read once. A read stays owed until the owner's console has drawn it, for at
   most 90 days, and a session that starts later gets it with its date. In a held message's words only, a session name
   over 60 characters is cut to 59 and `…`, so the longest line fits the 300 characters a reporter keeps.
-- **How many lines.** The callouts of reads keep the whole reply's `adminNotices` within 5, the lines OpenCode's board holds. They take the room the other
-  notices leave, after those notices: the newest reads (a live one first), listed oldest first, and when they do not all fit, the last line is "<n> more Admin
-  reads are waiting for you on My reporters." An Admin is always named: where there are two or more reads and room for fewer than two lines, because the other
-  notices alone are 4 or more, the reads still add two, the first of them (a live one, else the newest) and the count, or both reads when there are only two.
-  One read adds its own line. The others are all sent. The reads go after them, or in the places that end at the 8th when more would follow, because a reporter
-  keeps the first 8 of a reply, so a line of the reads is never left out. In that case the lines can exceed what a screen or a reply holds: OpenCode's board
-  drops the earliest of the other notices, and with 7 or more others (with one read, 8 or more) the reporter does not take the others past the places the reads
-  leave: with two lines of reads, those from the 7th on.
+- **How many lines.** Every read has a line of its own, listed oldest first after the other notices, and a live one is `critical`. A read is never folded into a
+  count. The rules for a long reply are below.
 - **Admin log.** `peer_request_read`: "Root read a held message of Ed (Ed told, 2 sessions)", or "Root read the reason of <agent>'s access request to Ed (Ed
   told, 0 sessions: it waits up to 90 days)". The words are in the answer to the read and nowhere else: no record, notice, log row or server log line holds them.
+
+**What may fold (#1686).** Only a line the console grades as information (`severity: "info"`) folds into a count: "<n> more notices are in the console.", worded for its kind where the count is of one kind ("more group notices", "more project notices", "more first uses of new credentials are listed on My reporters"). A
+warning, a critical line and a line with no severity (an Admin's read or stop) is never folded or dropped. The severities are the console's: the access notices
+and alerts ([7.1](07-01-endpoints.md#admin-api)), the group notices, the project notices, and the replaced credentials (the replacement a warning, the first use
+information). The server folds each of these kinds past three lines, showing the warnings and critical lines and, in the room they leave, the newest
+information lines; one information line left over is shown, not counted. A reply holds at most 64 notices. A reporter from before #1686 keeps the first 8,
+so a longer reply puts the 7 that matter most first (critical, then warning and ungraded, then information, each newest first) and a count of the rest in the
+8th place, marked `legacy`, which a newer reporter skips. Past 64, information lines go first and the last line counts what is left out.
 
 **An Admin's stop or delete of a person's things (#1078).** An Admin who stops a recording, deletes a recording or stored activity, deletes a session
 with the admin secret, revokes a person's token or certificate, deletes a person, or removes one of a person's reporters tells that person, as a read does.

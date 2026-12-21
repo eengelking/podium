@@ -571,7 +571,7 @@ points are marked **Verified** with what it found (ARCHITECTURE "Mod API finding
 
 **A callout when an Admin reads or stops a conversation (#1034)**
 - When a reply carries `adminNotices` ([6.1](../06-reporter-protocol/06-01-endpoint.md#responses)), the mod shows each notice once, by its `id`, to the
-  person only: a `$.ui.toast` that stays up for 60 seconds ("Podium: <sentence>") and a `$.ui.log` line with the sentence. The OpenCode reporter shows a toast and, while the reading lasts (10 minutes at most), a board of up to 5 lines above the prompt; it writes no transcript line.
+  person only: a `$.ui.toast` that stays up for 60 seconds ("Podium: <sentence>") and a `$.ui.log` line with the sentence. The OpenCode reporter shows a toast and, while the reading lasts (10 minutes at most), a board above the prompt of 5 lines, plus every further warning, critical and ungraded line: past 5 only information lines leave it, counted in a last line, "<n> more notices are in the console." (#1686). A newer count line from the server replaces the earlier one of the same kind. It writes no transcript line. In Claude Code every notice has its own transcript line, so a toast that gives way to a newer one loses nothing.
   The sentence names the Admin and the conversation ("Root (an Admin) is reading your Podium group.") and holds no message text.
 - It is not a prompt, a turn, a tool's answer or system text, so the model never reads it, and it is shown whether or not the
   `peers` option is on. An older server sends none, and an older mod ignores the field.

@@ -99,11 +99,6 @@ const personOfThread = (thread: string, prefix: string): number | null => {
   return /^\d+$/.test(rest) ? Number(rest) : null;
 };
 
-/** The reads of requests keep a reply within this many notices, the lines OpenCode's board holds (`BOARD_LINES`, `plugin/opencode/notice.ts`). */
-const REPLY_LINES = 5;
-/** A reporter keeps the first this many notices of a reply (`MAX_ADMIN_NOTICES`, `plugin/core/transport.ts`). */
-const REPLY_KEPT = 8;
-
 const rowKey = (r: AdminReadRow & { thread: string }): string => `${r.thread}\n${r.admin}\n${r.startedAt}`;
 
 /** The kinds of an Admin's stop that a reporter shows from the record (#1328), an Admin's removal of a person's pin (#1036), and an Admin's assignment of a departed person's pins (#1515). */
@@ -113,7 +108,7 @@ const STOP_KINDS: ReadonlySet<AdminReadKind> = new Set<AdminReadKind>(['links_pa
 const later = (stops: AdminNotice[], held: AdminNotice[]): AdminNotice[] => [...stops, ...held].sort((a, b) => a.at - b.at);
 
 /** A session shows at most this many owed stops at once (#1328), the newest. */
-const MAX_STOPS = 8;
+const MAX_STOPS = 64;
 
 /** A thread that records a read of a session's content: a replay (#1075), an ask or stored Activity (#1073, #1074), or a group channel its person is in (#1490). A session peer messaging does not know is told of these. */
 const isSessionRead = (thread: string): boolean => thread.startsWith('replay:') || thread.startsWith(PROJECT_READ_PREFIX) || thread.startsWith(PERSON_MEMORY_PREFIX) || parseSessionThread(thread) !== null || groupChannelOfThread(thread) !== null;
@@ -358,12 +353,8 @@ export class AdminReads {
       out.push({ id: `rd-${r.startedAt.toString(36)}-${codeOf(`${r.thread}|${nameKey(r.admin)}`)}`, at: r.startedAt, text: `${r.thread.startsWith(PROJECT_READ_PREFIX) ? readerWho(r.admin) : this.whoIs(r.admin)} ${subject.phrase}.` });
     }
     const rest = [...out.sort((a, b) => a.at - b.at || a.id.localeCompare(b.id)), ...later(stops, held)];
-    // The reads of requests take the room the others leave of REPLY_LINES, and still name one Admin (with a count of the rest) when they leave none, so a read is
-    // never left out. The others are all sent.
-    const reads = requestNotices(await this.requestReadsToTell(person, recent), REPLY_LINES - rest.length);
-    // They go after the others, because OpenCode's board drops the earliest lines first; never past the place a reporter's cut would take them.
-    const at = Math.min(rest.length, REPLY_KEPT - reads.length);
-    return [...rest.slice(0, at), ...reads, ...rest.slice(at)];
+    // Every read of a request has its own line after the others (#1686); a long reply is put in order for an older reporter by the route (`noticeFold.ts`).
+    return [...rest, ...requestNotices(await this.requestReadsToTell(person, recent))];
   }
 
   /**

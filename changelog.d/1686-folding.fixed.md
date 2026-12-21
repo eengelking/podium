@@ -1,0 +1,1 @@
+Warning and critical callouts, and every Admin read and stop, are no longer folded into "N more notices are in the console" or dropped from a reporter's terminal or OpenCode's board. Only information lines fold (#1686). A read of a held message's or a request's words now has one line each. One reply holds at most 64 notices; past that the rest, of any severity, are counted.

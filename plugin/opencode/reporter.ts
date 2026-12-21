@@ -86,7 +86,7 @@ export interface ReporterDeps {
    */
   attached?: () => boolean;
   /** Tells the person something once, in a place they see: what a recording of their session is doing (#353). Absent: nothing is shown. */
-  notify?: (line: string, opts?: { durationMs?: number; id?: string; admin?: boolean }) => void;
+  notify?: (line: string, opts?: { durationMs?: number; id?: string; admin?: boolean; severity?: string }) => void;
   /** What is wrong with the secure connection right now, or null (#948). Its status word leads `statusText`. */
   problem?: () => { status: string } | null;
   /** What answering may do in OpenCode, and what the person allowed. Absent: the reporter only watches. */
@@ -162,6 +162,8 @@ export interface Summary {
   messaging: { option: boolean; canPrompt: boolean; reported: boolean; serverSays: boolean };
 }
 
+/** The callouts held for a TUI part that has not attached; past it only information lines are given up. */
+const ADMIN_HELD_MAX = 200;
 /** How long after a callout was offered to the TUI part, with no word that it was shown, it is offered again. A report goes out every few seconds, so this is a few reports. */
 const ADMIN_OFFER_AGAIN_MS = 10_000;
 
@@ -219,7 +221,7 @@ export class Reporter {
     // Also the way a file diff goes back to the server, so it exists with answering off.
     this.responder = new Responder(deps.fetch, { serverUrl: opts.serverUrl }, { now: deps.now, sleep: a?.sleep ?? ((ms) => new Promise<boolean>((r) => setTimeout(() => r(true), ms))) });
     this.answering = a ? new Answering(this.responder, a.host, a.consent, deps.now, deps.log) : null;
-    this.offline = deps.offline ? new OfflineSessions({ fs: deps.offline.fs, dir: deps.offline.dir, now: deps.now, mode: () => opts.brain ?? 'off', user: () => opts.userName ?? '', server: () => opts.serverUrl }) : null;
+    this.offline = deps.offline ? new OfflineSessions({ fs: deps.offline.fs, dir: deps.offline.dir, now: deps.now, mode: () => opts.brain ?? 'off', user: () => opts.userName ?? '', server: () => opts.serverUrl, tell: (line, id) => this.tellConflict(line, id) }) : null;
     this.memory = deps.memory ? new OpenCodeMemory(this.memoryHost(deps.memory)) : null;
     this.peers = opts.peers && deps.prompt ? new Peers({ responder: this.responder, prompt: deps.prompt, notify: deps.notify, now: deps.now, owner: () => opts.userName, machine: () => opts.machine?.name ?? null, callMs: deps.peerCallMs, log: deps.log }) : null;
   }
@@ -443,6 +445,8 @@ export class Reporter {
     setWatchedBackground(root, o.activityFeed && o.backgroundOutput ? t.watchBackground.filter((id) => root.watched.includes(id)) : []);
     this.takeRecording(root, t.recording);
     this.takeAdminNotices(t);
+    // A conflict line that nobody could see yet is offered again (#1686).
+    void this.offline?.tellPending();
   }
 
   /**
@@ -455,9 +459,12 @@ export class Reporter {
   private takeAdminNotices(t: Transport): void {
     const confirms = !!this.deps.attached;
     if (confirms && !this.deps.attached!()) {
-      // Held, not dropped: none that was shown (or is held already) is added again, and the oldest go past 50.
+      // Held, not dropped: none that was shown (or is held already) is added again. Past the room only information lines go, the oldest first (#1686).
       for (const n of t.adminNotices) if (!this.adminSeen.has(n.id)) this.adminHeld.set(n.id, n);
-      for (const id of this.adminHeld.keys()) if (this.adminHeld.size <= 50) break; else this.adminHeld.delete(id);
+      for (const [id, n] of this.adminHeld) {
+        if (this.adminHeld.size <= ADMIN_HELD_MAX) break;
+        if (n.severity === 'info') this.adminHeld.delete(id);
+      }
       return;
     }
     const list = [...new Map([...this.adminHeld, ...t.adminNotices.map((n): [string, AdminNotice] => [n.id, n])]).values()];
@@ -470,15 +477,34 @@ export class Reporter {
       if (confirms && told !== undefined && now - told < ADMIN_OFFER_AGAIN_MS) continue;
       if (!confirms) this.adminSeen.add(n.id);
       else this.adminOffered.set(n.id, now);
-      this.deps.notify?.(adminNoticeToast(n), { durationMs: ADMIN_NOTICE_TOAST_MS, id: n.id, admin: true });
+      this.deps.notify?.(adminNoticeToast(n), { durationMs: ADMIN_NOTICE_TOAST_MS, id: n.id, admin: true, ...(n.severity ? { severity: n.severity } : {}) });
     }
-    for (const id of this.adminOffered.keys()) if (this.adminOffered.size <= 100) break; else this.adminOffered.delete(id);
+    for (const id of this.adminOffered.keys()) if (this.adminOffered.size <= 500) break; else this.adminOffered.delete(id);
   }
 
-  /** The TUI part showed the Admin callout `id` (#1051): it is not offered again. */
+  /** The TUI part showed the callout `id` (#1051), an Admin's or a conflict's: it is not offered again. */
   adminShown(id: string): void {
     this.adminSeen.add(id);
     this.adminOffered.delete(id);
+    void this.offline?.told(id);
+  }
+
+  /**
+   * A save made offline that could not be applied (#1686): a line for the person only, shown the way an Admin callout is. False while it is not known to have been shown, so it is kept and offered
+   * again: with no TUI part attached nobody would see it, and one that is attached says when it did (`adminShown`).
+   */
+  private tellConflict(line: string, id: string): boolean {
+    const say = this.deps.notify;
+    if (!say) return false;
+    const confirms = !!this.deps.attached;
+    if (confirms) {
+      if (this.adminSeen.has(id)) return true;
+      const told = this.adminOffered.get(id);
+      if (!this.deps.attached!() || (told !== undefined && this.deps.now() - told < ADMIN_OFFER_AGAIN_MS)) return false;
+      this.adminOffered.set(id, this.deps.now());
+    }
+    say(line, { durationMs: ADMIN_NOTICE_TOAST_MS, id, admin: true });
+    return !confirms;
   }
 
   /** Takes the server's grant for the recording and tells the owner what changed. Capture needs the owner's option on as well; with it off nothing is captured. */

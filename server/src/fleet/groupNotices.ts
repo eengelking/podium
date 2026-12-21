@@ -3,11 +3,11 @@
 // a group and who did it. An acknowledgement is logged without any text.
 import type { AdminNotice } from './chatAdminNotices.js';
 import { adminWho } from './credentialReplacements.js';
-import { codeOf } from './requestReads.js';
+import { foldInfo } from './noticeFold.js';
 import type { GroupNotice } from '../storage/rows.js';
 import type { Storage } from '../storage/types.js';
 
-/** The lines a session is shown at most; the rest is counted. */
+/** The lines a session is shown; past them the information lines that do not fit are counted, and no other line is left out (#1686). */
 const LINES = 3;
 /** The most people the cache holds; a new one past it drops the oldest. */
 const MAX_TRACKED = 1000;
@@ -97,18 +97,12 @@ export class GroupNotices {
       else if (n.action === 'revoked') text = `${who} revoked ${p}’s access, which removed them from the group ${group}.`;
       else text = `${who} restored ${p}’s access, which put them back in the group ${group}.`;
     }
-    return { id, at, text };
+    return { id, at, text, severity: n.severity };
   }
 
-  /** The callouts of a person's reporter sessions: at most three lines, newest kept, oldest first like every list of callouts, and the last says how many more wait in the console. */
+  /** The callouts of a person's reporter sessions, oldest first like every list of callouts: the warnings and critical lines all, information lines folded past three, the last line saying how many. */
   async noticesFor(personId: number): Promise<AdminNotice[]> {
     const lines = (await this.owedTo(personId)).flatMap((n) => GroupNotices.callout(n) ?? []);
-    lines.sort((a, b) => b.at - a.at || b.id.localeCompare(a.id));
-    if (lines.length <= LINES) return lines.reverse();
-    const shown = lines.slice(0, LINES - 1);
-    const rest = lines.slice(LINES - 1);
-    shown.reverse();
-    shown.push({ id: `gn-more-${rest.length}-${codeOf(rest.map((l) => l.id).join('|'))}`, at: rest[0]!.at, text: `${rest.length} more group notices are in the console.` });
-    return shown;
+    return foldInfo(lines, LINES, 'gn', (n) => `${n} more group notices are in the console.`);
   }
 }

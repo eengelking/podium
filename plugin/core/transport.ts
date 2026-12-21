@@ -25,7 +25,7 @@ const MAX_WATCHED = 201;
 const MAX_DIFF_REQUESTS = 4;
 /** Messages and commands one reply can hand over (#206). */
 const MAX_DELIVERIES = 20;
-const MAX_ADMIN_NOTICES = 8;
+const MAX_ADMIN_NOTICES = 64;
 
 /** Why a refusal is one the user can act on (#850): a v2 report an older server cannot read (its 400 names `$.v`), or a session id kept by another harness. */
 function rejectReasonOf(status: number, text: string, version: number): 'version' | 'harness' | null {
@@ -282,7 +282,7 @@ export class Transport {
           this.peers = body.peers === true;
           this.peerDeliveries = this.peers && Array.isArray(body.peerDeliveries) ? body.peerDeliveries.filter(isPeerDelivery).slice(0, PEER_LIMITS.deliveries) : [];
           this.peerRequests = this.peers && Array.isArray(body.peerRequests) ? body.peerRequests.filter(isPeerRequest).slice(0, PEER_LIMITS.requests) : [];
-          this.adminNotices = Array.isArray(body.adminNotices) ? body.adminNotices.filter(isAdminNotice).slice(0, MAX_ADMIN_NOTICES) : [];
+          this.adminNotices = Array.isArray(body.adminNotices) ? body.adminNotices.filter(isAdminNotice).filter((n) => !n.legacy).slice(0, MAX_ADMIN_NOTICES) : [];
           this.recording = isRecordingGrant(body.recording) ? body.recording : null;
         } catch {
           // a 200 without a JSON body still acks what was sent

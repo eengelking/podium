@@ -1,0 +1,1 @@
+A save made offline that ends as a conflict is told to the person in one terminal line, in Claude Code and OpenCode. The line goes to the person only, never to the model, and waits until a terminal can show it (#1686).

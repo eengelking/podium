@@ -771,6 +771,19 @@ describe('the callout an Admin\'s reading shows the person (#1034)', () => {
     expect(w.submitted).toEqual([])
     expect(w.commands).toEqual([])
   }
+  test('shows every warning and critical line of a long reply, each with its own transcript line, and the count of folded information lines (#1686)', async ($, on) => {
+    const w = world(on)
+    const many: AdminNotice[] = Array.from({ length: 12 }, (_, i) => ({ id: `an-${i}`, at: NOW, text: `Admin removed you from the group g${i}.`, severity: i % 2 ? 'warning' as const : 'critical' as const }))
+    const count: AdminNotice = { id: 'an-more-3', at: NOW, text: '3 more notices are in the console.' }
+    w.server.adminNotices = [...many.slice(0, 7), { id: 'an-old-more', at: NOW, text: '7 more notices are in the console.', legacy: true }, ...many.slice(7), count]
+    await started($, w)
+    await nextReply(w)
+    const want = [...many, count].map((x) => x.text)
+    expect(w.logs.filter((l) => l.includes('group g') || l.includes('more notices'))).toEqual(want)
+    expect(w.toasts.filter((t) => t.includes('group g') || t.includes('more notices'))).toEqual(want.map((t) => `Podium: ${t}`))
+    expect(w.submitted).toEqual([])
+  })
+
   test('tells a time in this machine\'s own time when the server says where it is, and shows an older server\'s sentence whole (#1434)', async ($, on) => {
     const at = new Date(2026, 10, 26, 14, 2).getTime()
     const utc = 'Nov 26 at 10:02 PM UTC'
