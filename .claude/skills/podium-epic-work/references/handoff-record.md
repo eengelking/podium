@@ -15,7 +15,7 @@ Use the ones that apply, in this order. Leave out a field that has nothing to sa
 3. **Schema steps:** the migration number per adapter, because the next `db` issue needs the highest ones (`SQLite 87,
    PostgreSQL 62, MariaDB 62`). If no schema changed, say so, because the reader may assume it did.
 4. **Left out:** what the issue named and you did not build, each with where it went (`#1586`, or "no issue yet"). This is the
-   field that stops work being dropped. An item with no issue is told to the maintainer, not buried.
+   field that stops work being dropped. An item with no issue is told to the maintainer, not buried. A part of an accepted mockup names the maintainer's yes (`PROJECT.md`, "UI Standards").
 5. **Differs from the spec or the issue:** where the code and a spec page, the issue or a mockup disagree, and which one you
    followed. Never resolve it on your own (`CLAUDE.md`, Do Not): flag it and ask the maintainer before you build, then record here which they chose.
 6. **Now free or now blocked:** a slot released (`the db slot is free`), a file the next issue can now touch, a gate that has

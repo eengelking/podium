@@ -23,7 +23,7 @@ import type { PeerLimits } from './settings.js';
 import type { BrainReviewApi } from './brainReviewRows.js';
 import type { BrainOffersApi } from './brainOfferRows.js';
 import type {
-  BrainActor, BrainActorKind, BrainEdge, ChatSource, ImportAsk, MergeNotice, SyncFolderChange, SyncFolderNote, SyncFolderRow, SyncIndexSize, BrainLimits, BrainLimitsResult, BrainReader, BrainRequest, BrainSweep, ConflictChoice, ConflictRow, MirrorEntryIn, MirrorFolder, MirrorRow, NewConflict, NewSyncUpload, SyncSetItem, SyncUpload, DecidedRequest, FlagResult, NewRequest, ProjectAct, RequestQuery, IndexedMemory, IndexPage, ListedMemory, LogEntry, MemoryFilter, MemoryRow, MemorySummary, MemoryView, NewLogEntry, NewMemory, NewShown, ProjectNoticeIn, ProjectNoticeRow, ReadableList, SaveMemory, StoredMemoryQuery, SweepOptions, TagCount, VersionRow,
+  BrainActor, BrainActorKind, BrainEdge, ChatSource, ImportAsk, MergeNotice, SyncFolderChange, SyncFolderNote, SyncFolderRow, SyncIndexSize, BrainLimits, BrainLimitsResult, BrainReader, BrainRequest, BrainSweep, ConflictChoice, ConflictRow, MirrorEntryIn, MirrorFolder, MirrorRow, NewConflict, NewSyncUpload, SyncSetItem, SyncUpload, SyncFirst, BrainContentIn, DecidedRequest, FlagResult, NewRequest, ProjectAct, RequestQuery, IndexedMemory, IndexPage, ListedMemory, LogEntry, MemoryFilter, MemoryRow, MemorySummary, MemoryView, NewLogEntry, NewMemory, NewShown, ProjectNoticeIn, ProjectNoticeRow, ReadableList, SaveMemory, StoredMemoryQuery, SweepOptions, TagCount, VersionRow,
 } from './brainRows.js';
 import type {
   DirectoryRuleRow, MAINTAINER_SORTS, MemberProject, PROJECT_GROUP_SORTS, PROJECT_SORTS, ProjectChangeRow, ProjectDetail, ProjectGroupRow, MaintainAsk, ProjectListRow, ProjectMaintainerRow, ProjectPick,
@@ -1768,6 +1768,24 @@ export interface BrainStore {
   syncUploadsOf(personId: number): Promise<SyncUpload[]>;
   /** Approves the files at these positions of an upload, or all. Resolves with how many were newly approved; `not-found` for an upload that is not there. */
   approveSyncUpload(id: string, positions: number[] | 'all'): Promise<number>;
+  /**
+   * A person's Review change to one file of an upload (#1678): the type, description, tags and text, checked and cleaned as a save is; the name and the resources stay. The item's hash stays the file's own, so the
+   * approval still matches the file, and `origin` records that it was changed and by whom. `not-found` for no such item; `invalid` for a file with a secret or a memory the sync writes.
+   */
+  editSyncUploadItem(id: string, pos: number, content: BrainContentIn, editor: string, now: number, limits?: Partial<BrainLimits>): Promise<void>;
+  /** Adds to what a folder keeps of its approved first sync (#1678): the files and memories left out, the versions to write back and the versions whose file reads otherwise; `applied`, when named, replaces the one kept. `not-found` for no such folder. */
+  noteFirstSync(folder: MirrorFolder, add: Partial<SyncFirst>): Promise<void>;
+  /**
+   * A sync carried a first sync's list out (#1678). An approved Review change whose file was not uploaded yet (a same-named conflict is uploaded by a later sync) stays in the list, marked `kept`, and everything else goes,
+   * the whole list when nothing waits. Resolves with how many stay. What stays is purged with any upload, 7 days after the list was made.
+   */
+  settleSyncUpload(id: string): Promise<number>;
+  /** The file at this place of a list was uploaded with its Review change: it is noted, and a change kept past its list's confirm is removed. Nothing for a place with no change. */
+  noteSyncUploadSent(id: string, pos: number): Promise<void>;
+  /**
+   * The approved Review change of the file with this hash in the person's lists of the folder, the newest list first, or none (#1678). Every new file a sync uploads asks it, so only the files of that hash are read.
+   */
+  syncUploadEdit(personId: number, folder: MirrorFolder, hash: string): Promise<{ uploadId: string; item: SyncUpload['items'][number] } | undefined>;
   /** Removes an upload once a sync has carried it out. True when it was there. */
   deleteSyncUpload(id: string): Promise<boolean>;
   /**

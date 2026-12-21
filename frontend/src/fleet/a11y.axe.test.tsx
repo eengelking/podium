@@ -31,7 +31,8 @@ import { MemoryPane } from "./components/MemoryPane";
 import { FolderList } from "./BrainFolders";
 import { MemoryPage } from "./MemoryPage";
 import { MemoryListPage } from "./MemoryList";
-import { ConflictsPage, ImportPage, PausedPage } from "./SyncPages";
+import { ImportPage } from "./ImportPage";
+import { ConflictsPage, PausedPage } from "./SyncPages";
 import type { MemoriesApi, MemoryDetail, OffersApi, ReviewApi, SyncApi, SyncFolder } from "./respondApi";
 import { RequestReadsProvider } from "./requestReads";
 import { RespondProvider } from "./useRespond";
@@ -472,7 +473,7 @@ describe("axe on the console's pages (#636)", () => {
   // The sync of memory files in the console (#1411): each page and state with something on it, the questions that open over them, and the notice a merge leaves.
   describe("the sync of memory files (#1411)", () => {
     const NOW = 1_800_000_000_000;
-    const item = (pos: number, over: object = {}) => ({ pos, name: `file-${pos}.md`, memoryId: null, scan: null, approved: false, type: "feedback", title: `Title ${pos}`, description: `About ${pos}`, bytes: 120, tags: [], ...over });
+    const item = (pos: number, over: object = {}) => ({ pos, name: `file-${pos}.md`, memoryId: null, scan: null, approved: false, type: "feedback", title: `Title ${pos}`, description: `About ${pos}`, body: "", tags: [], write: false, origin: null, ...over });
     const upload = (over: object = {}) => ({ id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", kind: "import", reporterKey: "k1", machine: "ed-mbp", memoryMode: false, harness: "claude-code", folderId: "f1", createdAt: NOW - 86_400_000, endsAt: NOW + 6 * 86_400_000, items: [item(0), item(1), item(2, { scan: "aws-key" })], ...over });
     const rec = (body: string) => ({ type: "feedback", name: "Prefer tabs", description: "When editing", body, tags: [], resources: [] });
     const folder = (over: Partial<SyncFolder> = {}): SyncFolder => ({
@@ -482,6 +483,7 @@ describe("axe on the console's pages (#636)", () => {
     const syncOf = (over: Record<string, unknown> = {}) =>
       ({
         imports: vi.fn(async () => ({ ok: true, uploads: [upload(), upload({ id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", kind: "pause", items: [item(0, { memoryId: "m1", title: "Prefer tabs" })] })] })),
+        waiting: vi.fn(async () => ({ ok: true, uploads: [] })),
         approve: vi.fn(async () => ({ ok: true, approved: 1 })),
         discard: vi.fn(async () => ({ ok: true })),
         folders: vi.fn(async () => ({ ok: true, projects: [{ id: 3, name: "podium" }], folders: [folder(), folder({ folderId: "f2", label: "A folder that moved", state: "moved", relinkTo: [{ folderId: "f1", label: "The podium memory folder", files: 12 }] }), folder({ folderId: "f3", label: "First one", state: "first" })] })),
@@ -495,11 +497,18 @@ describe("axe on the console's pages (#636)", () => {
         ...over,
       }) as unknown as SyncApi;
 
-    it("Import, with a file that holds a secret, the choice of what to write and the question before an approval", async () => {
-      render(<main aria-label="My memories"><ImportPage api={syncOf()} rev={0} now={NOW} /></main>);
+    it("Import, with a file that holds a secret and one that needs a tag, the Review window and the question before it is applied", async () => {
+      const items = [item(0, { tags: ["web"], body: "A text" }), item(1, { body: "Another" }), item(2, { scan: "aws-key", body: "" }), item(3, { title: "labels", memoryId: "m1", write: true, origin: { by: "you", name: "Ed", at: NOW }, body: "x" })];
+      const api = syncOf({ imports: vi.fn(async () => ({ ok: true, uploads: [upload({ items })] })), tags: vi.fn(async () => ({ ok: true, tags: [] })) });
+      render(<main aria-label="My memories"><ImportPage api={api} rev={0} /></main>);
       await screen.findByTestId("import-card");
       expect(await violations(document.body, [])).toEqual([]);
-      fireEvent.click(screen.getByRole("button", { name: "Approve 2…" }));
+      fireEvent.click(screen.getByRole("button", { name: "Review file-0.md" }));
+      expect(await violations(document.body, [])).toEqual([]);
+      fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+      expect(await violations(document.body, [])).toEqual([]);
+      fireEvent.click(screen.getByRole("button", { name: "Done" }));
+      fireEvent.click(screen.getByRole("button", { name: "Upload 1 and write 1…" }));
       expect(screen.getByRole("alertdialog")).toBeInTheDocument();
       expect(await violations(document.body, [])).toEqual([]);
     });
@@ -550,7 +559,7 @@ describe("axe on the console's pages (#636)", () => {
 
   it("a project's memory list with its filters, quick filters, selection bar, tags in place and Actions menu open (#1674)", async () => {
     const NOW = 1_800_000_000_000;
-    const syncOf = () => ({ conflicts: vi.fn(async () => ({ ok: true, conflicts: [] })), imports: vi.fn(async () => ({ ok: true, uploads: [] })), folders: vi.fn(async () => ({ ok: true, folders: [], projects: [] })) }) as unknown as SyncApi;
+    const syncOf = () => ({ conflicts: vi.fn(async () => ({ ok: true, conflicts: [] })), waiting: vi.fn(async () => ({ ok: true, uploads: [] })), imports: vi.fn(async () => ({ ok: true, uploads: [] })), folders: vi.fn(async () => ({ ok: true, folders: [], projects: [] })) }) as unknown as SyncApi;
     const offers = { inbox: vi.fn(async () => ({ ok: true, total: 0, page: 1, pageSize: 100, rows: [] })) } as unknown as OffersApi;
     const review = { proposals: vi.fn(async () => ({ ok: true, total: 0, page: 1, pageSize: 100, counts: { open: 0, decided: 0 }, rows: [] })) } as unknown as ReviewApi;
     const mk = (i: number, over: object = {}) => ({ id: `0000000${i}-0000-0000-0000-000000000000`, kind: "personal", projectId: 3, type: "feedback", state: "active", name: `Memory ${i}`, description: "About it", tags: ["style"], pinned: i === 0, updatedAt: NOW - i * 86_400_000, lastUsed: i % 2 ? null : NOW - 3_600_000, checkedAt: i === 1 ? NOW : null, weight: 3 - i / 10, writtenByName: "Ed", mine: i !== 2, version: "v1", ...over });

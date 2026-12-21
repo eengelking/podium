@@ -250,7 +250,18 @@ adds nothing new.
   reporter that has trashed more than 10 memories in that time pauses (a repeated or waiting delete counts once), so repeating a small sync does not get round the guard.
 - **A first sync is a dry run.** It writes and uploads nothing. The console shows what it would do in both directions: the
   files it would upload (**Import**), with each file's secret-scan result, the files it would write, and the size of the index.
-  The person approves, one by one or all at once, and only then does anything change on either side.
+  The person approves once, the files and memories they choose, and only then does anything change on either side. A file needs
+  at least one tag to be uploaded from this list. **What is not approved is left out** (#1678): the server keeps, for the folder,
+  the left-out file names and memory ids, and no later sync uploads those files or writes those memories. A file with a secret
+  is not one of them: once the secret is gone, a later sync treats it as any new file.
+- **A change made in Review is what the brain holds** (#1678). The reporter uploads the file as it is, the server saves the
+  change as the memory's next version, by the person, and the next sync writes it back to the file. Those write-backs do not
+  count toward the mass-change guard below. A file the approving sync does not upload (the same name as a memory with other
+  content) is uploaded by a later sync, and the server holds its approved tags and changes until then, for the 7 days any
+  upload is kept. A file changed in between is a different file, and takes none of them. The type chosen in Review is the
+  memory's type in sync and memory mode alike: in a folder with no project it must be `user` or `feedback`, and a file of
+  another type that was changed to one of them is written back with it. A folder whose approved first sync mirrored nothing
+  is remembered as past its first sync.
 - **A secret is never uploaded.** Before any upload the reporter scans the file with the patterns of 13.2. A file that matches is
   not uploaded, and the person sees its name and the pattern's name, never the matched text. The server scans again and refuses.
 - **A machine that has been away too long reconciles in full.** A mirror whose last sync is older than the tombstone retention

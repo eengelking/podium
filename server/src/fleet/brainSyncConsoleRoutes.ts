@@ -4,7 +4,7 @@
 // All of it is the signed-in person's own data (a file's name and what it would become, the two texts of a conflict). Nothing here reads for an Admin: the admin secret has no person and is refused `admin-read-needs-notice`, and
 // a named Admin is a person like any other, whose id the store is asked for and whose own uploads and conflicts are all they ever get, so no one is told because no one else reads (PROJECT.md, "An Admin Never Reads in
 // Silence"). Another person's upload or conflict is `not-found`, and so is one that is not there. A conflict's texts are reached through `fleet.brainFor`, so each is in the person's own memory log.
-import type { Request, Response, Router } from 'express';
+import type { NextFunction, Request, Response, Router } from 'express';
 import { asyncHandler } from './asyncHandler.js';
 import { jsonBody } from '../jsonBody.js';
 import { CODE_STATUS } from './brainCall.js';
@@ -13,10 +13,22 @@ import { contentOf, recordIn } from './brainSync.js';
 import type { BrowserHelpers, PeerDeps } from './peerRoutes.js';
 import { conflictParts, mergeRecords } from '../../../plugin/core/brainMerge.js';
 import type { SyncRecord, SyncRecordIn } from '../../../plugin/core/brainSync.js';
-import { BrainError, type BrainActor, type ConflictChoice, type ConflictRow } from '../storage/brainRows.js';
+import { BRAIN_TYPES, BrainError, type BrainActor, type ConflictChoice, type ConflictRow } from '../storage/brainRows.js';
+import type { ImportEdit } from './brainSync.js';
 
 const NO_PERSON_WORDS = 'the admin secret has no files or conflicts of its own: sign in with your own name and token';
 const ID = /^[0-9a-f-]{36}$/;
+const TYPES: readonly string[] = BRAIN_TYPES;
+
+/** The Review changes of an approval (#1678): at most one list of a thousand, each naming its file and only the fields it changes. */
+function editsOf(value: unknown): ImportEdit[] {
+  if (value === undefined) return [];
+  const words = (v: unknown): boolean => v === undefined || typeof v === 'string';
+  const ok = (e: unknown): boolean =>
+    isObject(e) && Number.isInteger(e.pos) && (e.pos as number) >= 0 && words(e.description) && words(e.body) && (e.type === undefined || TYPES.includes(e.type as string)) && (e.tags === undefined || (Array.isArray(e.tags) && e.tags.every((t) => typeof t === 'string')));
+  if (!Array.isArray(value) || value.length > 1000 || !value.every(ok)) throw invalid('edits is a list of the files that were changed');
+  return value as ImportEdit[];
+}
 
 export function mountBrainSyncConsoleRoutes(browser: Router, d: PeerDeps, h: BrowserHelpers): void {
   const { fleet } = d;
@@ -84,7 +96,18 @@ export function mountBrainSyncConsoleRoutes(browser: Router, d: PeerDeps, h: Bro
     });
   }));
 
-  browser.post('/brain/sync/imports/:id/approve', jsonBody({ limit: '16kb' }), asyncHandler(async (req, res) => {
+  // What the menu's counts are made of (#1678): the lists with no file's name or text, so that a count asked at every change of the brain sends none.
+  browser.get('/brain/sync/waiting', asyncHandler(async (req, res) => {
+    const me = await viewer(req, res);
+    if (!me) return;
+    await attempt(res, async () => void res.json({ ok: true, uploads: await fleet.brainSync.waiting(me.id) }));
+  }));
+
+  // The body holds the texts changed in Review, so it has its own parser (`hasOwnBody`), and the sign-in is checked before it is read.
+  const signedIn = asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
+    if (await viewer(req, res)) next();
+  });
+  browser.post('/brain/sync/imports/:id/approve', signedIn, jsonBody({ limit: '4mb' }), asyncHandler(async (req, res) => {
     const me = await viewer(req, res);
     if (!me) return;
     await attempt(res, async () => {
@@ -94,11 +117,14 @@ export function mountBrainSyncConsoleRoutes(browser: Router, d: PeerDeps, h: Bro
       if (body.all === true) positions = 'all';
       else if (Array.isArray(body.positions) && body.positions.length <= 1000 && body.positions.every((p) => Number.isInteger(p) && (p as number) >= 0)) positions = body.positions as number[];
       else throw invalid('Send all: true, or positions: a list of file positions');
-      const approved = await fleet.brainSync.approve(me.id, id, positions);
+      const edits = editsOf(body.edits);
       // A reporter in memory mode runs no sync that would carry an approval out, so an approved import is made here, as the person's own memories (SPEC 13.12, uploading only: the local files stay).
       const upload = (await fleet.brainSync.imports(me.id)).find((u) => u.id === id);
       const mode = upload?.kind === 'import' ? await fleet.storage.brainAccess.modeOf(upload.reporterKey) : null;
-      const made = mode !== null && mode.personId === me.id && mode.chosen === 'memory' && mode.on ? await fleet.brainSync.applyImport({ personId: me.id, author: me.author, brain: fleet.brainFor({ personId: me.id }) }, id) : null;
+      const inMemory = mode !== null && mode.personId === me.id && mode.chosen === 'memory' && mode.on;
+      const brain = fleet.brainFor({ personId: me.id });
+      const approved = await fleet.brainSync.approve(me.id, id, { positions, edits }, { name: me.author.name, limits: await brain.brainLimits(), keepLeft: !inMemory });
+      const made = inMemory ? await fleet.brainSync.applyImport({ personId: me.id, author: me.author, brain }, id) : null;
       void fleet.brainChanged([]);
       res.json({ ok: true, approved, ...(made ? { made: made.made, skipped: made.skipped, duplicates: made.duplicates, notGlobal: made.notGlobal } : {}) });
     });

@@ -142,7 +142,8 @@ export async function overviewNeeds(d: PeerDeps, requests: BrainRequests, who: W
     brain.openConflictsOf(who.id),
     new BrainReviewService(d, requests).list(actor, { state: 'open' }),
   ]);
-  const n = { requests: toDecide, offers: offers.total, conflicts: conflicts.length, imports: uploads.filter((u) => u.kind === 'import').length, paused: uploads.filter((u) => u.kind === 'pause').length, review: review.counts.open };
+  // A first sync that was applied waits for its machine, not for the person.
+  const n = { requests: toDecide, offers: offers.total, conflicts: conflicts.length, imports: uploads.filter((u) => u.kind === 'import' && !u.items.some((i) => i.approved)).length,paused: uploads.filter((u) => u.kind === 'pause').length, review: review.counts.open };
   return { ...n, total: n.requests + n.offers + n.conflicts + n.imports + n.paused + n.review };
 }
 

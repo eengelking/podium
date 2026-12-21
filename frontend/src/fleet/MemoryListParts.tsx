@@ -192,7 +192,7 @@ const IconXSmall = () => (
  * A memory's tags (the board's section 15, one component everywhere): in view mode each tag is a button that lists the memories that have it, and the dashed + Tag or the space after the last chip opens the editor
  * in place. In edit mode: chips with an X, a field, suggestions with how many memories each tag has, and Save tags and Cancel. `form` is the editor always open, saved with its form.
  */
-export function TagField({ ctx, tags, label, canEdit, counts, hit, onFilter, onSave, form, onChange }: { ctx: string; tags: string[]; label: string; canEdit: boolean; counts: ReadonlyMap<string, number>; hit?: (tag: string) => boolean; onFilter?: (tag: string) => void; onSave?: (tags: string[]) => Promise<void>; form?: boolean; onChange?: (tags: string[]) => void }) {
+export function TagField({ ctx, tags, label, canEdit, counts, hit, onFilter, onSave, form, onChange, need }: { ctx: string; tags: string[]; label: string; canEdit: boolean; counts: ReadonlyMap<string, number>; hit?: (tag: string) => boolean; onFilter?: (tag: string) => void; onSave?: (tags: string[]) => Promise<void>; form?: boolean; onChange?: (tags: string[]) => void; need?: boolean }) {
   const id = useId().replace(/:/g, "");
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<string[]>(tags);
@@ -315,9 +315,16 @@ export function TagField({ ctx, tags, label, canEdit, counts, hit, onFilter, onS
     return (
       <div className="mm-tags" data-tf={ctx}>
         {tags.map((t) => {
+          // With nothing to filter, a chip is text and not a control.
+          if (!onFilter)
+            return (
+              <span key={t} className="chip mm-tag">
+                {t}
+              </span>
+            );
           const hot = hit?.(t) === true;
           return (
-            <button key={t} type="button" className={`chip mm-tag${hot ? " mm-on" : ""}`} aria-label={`Show memories tagged ${t}${hot ? ", matches your search" : ""}`} onClick={() => onFilter?.(t)}>
+            <button key={t} type="button" className={`chip mm-tag${hot ? " mm-on" : ""}`} aria-label={`Show memories tagged ${t}${hot ? ", matches your search" : ""}`} onClick={() => onFilter(t)}>
               {t}
               {hot && <span className="vh"> (matches your search)</span>}
             </button>
@@ -330,6 +337,7 @@ export function TagField({ ctx, tags, label, canEdit, counts, hit, onFilter, onS
             {tags.length ? <span className="mm-addw">Tag</span> : "Add a tag"}
           </button>
         )}
+        {need && tags.length === 0 && <span className="mm-need">Needs a tag</span>}
         {canEdit && <button type="button" className="mm-tagrest" aria-hidden="true" tabIndex={-1} onClick={start} />}
       </div>
     );
@@ -443,13 +451,14 @@ export function useNeeds({ projectId, memoryIds, pending, rev, sync = syncApi, o
     async () => {
       if (projectId === null) return;
       const next: Record<string, number> = {};
-      const asked = await Promise.allSettled([sync.conflicts(), sync.imports(), sync.folders(), offers.inbox(1, 100), review.proposals("open", 1, 100)]);
+      const asked = await Promise.allSettled([sync.conflicts(), sync.waiting(), sync.folders(), offers.inbox(1, 100), review.proposals("open", 1, 100)]);
       const [conflicts, imports, folders, inbox, proposals] = asked;
       if (conflicts.status === "fulfilled") next.conflicts = conflicts.value.conflicts.filter((c) => memoryIds.has(c.memoryId)).length;
       const here = new Set(folders.status === "fulfilled" ? folders.value.folders.filter((f) => f.projectId === projectId).map((f) => `${f.reporterKey}|${f.folderId}`) : []);
       if (imports.status === "fulfilled") {
         const mine = imports.value.uploads.filter((u) => here.has(`${u.reporterKey}|${u.folderId}`));
-        next.import = mine.some((u) => u.kind === "import") ? 1 : 0;
+        // An import that was applied waits for its machine, not for the person.
+        next.import = mine.some((u) => u.kind === "import" && !u.applied) ? 1 : 0;
         next.paused = mine.filter((u) => u.kind === "pause").length;
       }
       if (inbox.status === "fulfilled") next.inbox = inbox.value.rows.filter((o) => o.projectId === projectId).length;

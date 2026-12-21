@@ -1,6 +1,6 @@
 ---
 name: podium-epic-work
-description: How an orchestrator works an epic in Podium - reading the epic and what is really in progress, choosing the next item that is not blocked (and whether it can run beside work already in flight), starting it, and writing the result back into the epic after its PR merges. Load this when the maintainer says "pri" followed by an epic number, "wni" for an epic, "work on epic N", "what is next in the epic", "can this run in parallel with that", or "update the epic"; when an issue has a Part-of line naming an epic and you are about to start or finish it; and after `prm` for an issue that belongs to an epic. Use it even when the request never says "epic", for example "start the next brain issue". To file a new epic and its children, use podium-epic-create.
+description: How an orchestrator works an epic in Podium - reading the epic and what is really in progress, choosing the next item that is not blocked (and whether it can run beside work already in flight), starting it, and writing the result back into the epic after its PR merges. Load this when the maintainer says "pri" followed by an epic number, "wni" for an epic, "work on epic N", "what is next in the epic", "can this run in parallel with that", or "update the epic"; when an issue has a Part-of line naming an epic and you are about to start or finish it; after `prm` for an issue that belongs to an epic; and when a UAT pass compares an epic's pages with their mockups. Use it even when the request never says "epic", for example "start the next brain issue". To file a new epic and its children, use podium-epic-create.
 ---
 
 # Working an epic
@@ -52,3 +52,14 @@ When `prm` has confirmed the merge and closed the issue, update the epic **the s
 7. **Check:** run `node scripts/epic-status.mjs <N>` again. Your item is DONE and adds no drift. If yours was the last child, tell the maintainer; only they close an epic, after the `documentation-sync` pass its Definition of Done names, which is the release's documentation review issue (`/podium-pre-release`) and no child's.
 
 Then run `node scripts/gh-mentions.mjs` and open your final message with its block if it prints one (`PROJECT.md`).
+
+## 5. UAT against the mockup
+
+For a UAT issue, or any pass that says a page matches what was accepted. `PROJECT.md`, "UI Standards", says what counts as a failure and what is minor drift. Do this for every page in scope:
+
+- [ ] Find the accepted mockup (the epic's **Mockups** table, or `node scripts/mockup-inventory.mjs`) and list every view, dialog and state it draws. That list is what gets checked.
+- [ ] Seed a throwaway server, never the maintainer's own, so that every state on the list exists.
+- [ ] Open the built page beside its frame and compare **structure first**: layout and order; every control, with none missing and none extra; states and defaults; each flow clicked through to its result.
+- [ ] Then compare words: labels, headings, notices and dialog copy.
+- [ ] Record each view as **PASS**, **FAIL** (what differs), **minor drift** (with the reason) or **NOT REACHED**. A page or a state that has content in the mockup and was seen only empty, or was not seeded or not opened, is NOT REACHED, never a pass.
+- [ ] A page passes only when every view on the list is PASS or minor drift. A "not built" line in the spec excuses a difference only when it has the DECISIONS entry or recorded approval that `PROJECT.md` asks for. One with neither is reported to the maintainer.

@@ -5,7 +5,7 @@ import {
   SYNC_LOCAL_CHANGES_MAX, SYNC_TRASHES_DAY_MAX, SYNC_TRASHES_MAX, syncNormalizedName,
   type SyncHold, type SyncOutcome, type SyncPause, type SyncPlanAnswer, type SyncPlanEntry, type SyncPlanEntryIn, type SyncPlanFileIn, type SyncReason,
 } from '../../../plugin/core/brainSync.js';
-import type { MirrorRow, SyncSetItem, SyncUpload } from '../storage/brainRows.js';
+import type { MirrorRow, SyncFirst, SyncSetItem, SyncUpload } from '../storage/brainRows.js';
 
 export interface SyncPlanInput {
   /** `both` only when the person set it and the reporter may write; otherwise `pull`. */
@@ -24,6 +24,8 @@ export interface SyncPlanInput {
   upload: SyncUpload | null;
   /** How many memories this reporter trashed in the last 24 hours, with the ones this plan would trash already counted (`noteSyncTrash`). */
   trashesToday: number;
+  /** What the approval of the first sync left behind (#1678): left-out files and memories are never uploaded or written, and the write-backs of Review edits are not counted as a mass change. */
+  firstSync?: SyncFirst;
 }
 
 export interface SyncPlanResult {
@@ -48,7 +50,8 @@ export function planSync(i: SyncPlanInput): SyncPlanResult {
   const mirrorOf = new Map(i.mirrors.map((m) => [m.memoryId, m]));
   const setOf = new Map(i.set.map((m) => [m.memoryId, m]));
   const pull = i.direction === 'pull';
-  const first = i.mirrors.length === 0 && i.entries.length === 0;
+  // A folder whose approved first sync mirrored nothing has no mirror and no entry, and is still past its first sync (#1678).
+  const first = i.mirrors.length === 0 && i.entries.length === 0 && i.firstSync?.applied !== true;
   const restored = !i.changeKnown || (i.entries.length > 0 && i.mirrors.length === 0);
   if (!i.changeKnown) notices.push('restore');
 
@@ -66,14 +69,18 @@ export function planSync(i: SyncPlanInput): SyncPlanResult {
   const out: Draft[] = [];
   const done = new Set<string>();
 
+  const asFile = new Map(i.firstSync?.asFile.map((a) => [a.version, a.hash]));
   for (const e of i.entries) {
     if (done.has(e.memoryId)) continue;
     done.add(e.memoryId);
-    out.push(entryOutcome(e, mirrorOf.get(e.memoryId), setOf.get(e.memoryId), { pull, released: i.released.has(e.memoryId), draft }));
+    out.push(entryOutcome(e, mirrorOf.get(e.memoryId), setOf.get(e.memoryId), { pull, released: i.released.has(e.memoryId), asFile, draft }));
   }
 
   // Files with no entry, then the memories with no entry: a file is matched to a memory by content, then by normalized name, and a memory no file matched is written as a new file.
-  const free = i.set.filter((m) => !done.has(m.memoryId) && !i.released.has(m.memoryId));
+  const leftMemories = new Set(i.firstSync?.leftMemories);
+  const leftFiles = new Set(i.firstSync?.leftFiles);
+  const rewrite = new Set(i.firstSync?.rewrite);
+  const free = i.set.filter((m) => !done.has(m.memoryId) && !i.released.has(m.memoryId) && !leftMemories.has(m.memoryId));
   const adopted = new Set<string>();
   const onlyFirst = first || restored;
   const allNames = new Map<string, string[]>();
@@ -85,6 +92,8 @@ export function planSync(i: SyncPlanInput): SyncPlanResult {
       out.push(draft({ outcome: 'nothing', reason: 'adopt', memoryId: same.memoryId, file: f.file, name: same.name, version: same.versionId, rebase: true }));
       continue;
     }
+    // A file the person left out of the first sync stays where it is, whatever it holds now.
+    if (leftFiles.has(f.file)) continue;
     const named = syncNormalizedName(f.name);
     const sameName = (allNames.get(named) ?? []).filter((id) => !adopted.has(id));
     // A memory that already has an entry (a sync after a restore has entries and no mirrors) has its outcome; a second one for it would be two answers for one memory.
@@ -115,7 +124,8 @@ export function planSync(i: SyncPlanInput): SyncPlanResult {
 
   // The guards. A sync that would write or delete more than 20 local files or trash more than 3 memories waits, and so does a reporter that trashed more than 10 in a day; a first sync, a sync after a restore
   // and an entry of a mirror that expired wait too. Each stops before any of it is done.
-  const localChanges = out.filter((d) => d.outcome === 'write' || d.outcome === 'merge' || (d.outcome === 'delete' && d.on === 'file')).length;
+  // A write that puts a Review edit back into its file was asked for by the approval, so it is not a mass change.
+  const localChanges = out.filter((d) => (d.outcome === 'write' && !rewrite.has(d.version ?? '')) || d.outcome === 'merge' || (d.outcome === 'delete' && d.on === 'file')).length;
   const trashing = out.filter((d) => d.outcome === 'delete' && d.on === 'server');
   const reasons: SyncHold[] = [];
   if (first) reasons.push('first-sync');
@@ -156,6 +166,8 @@ function strip(d: Draft): SyncPlanEntry {
 interface Context {
   pull: boolean;
   released: boolean;
+  /** The file's hash behind a version the file does not read as, by version id. */
+  asFile: ReadonlyMap<string, string>;
   draft: (d: Partial<Draft> & Pick<Draft, 'outcome' | 'reason'>) => Draft;
 }
 
@@ -186,6 +198,8 @@ function entryOutcome(e: SyncPlanEntryIn, m: MirrorRow | undefined, s: SyncSetIt
   }
   // The memory is live: if the folder's set does not have it, it left (its project moved, a rule changed, Include Global was turned off, an Admin deleted it): the file stays and is never uploaded again.
   if (s === undefined) return at('left-the-set', 'drop');
+  // The file is what it was when its base was made from it with a Review change it cannot show (#1678): it has not changed, and the memory is written over it.
+  if (!missing && c.asFile.get(m.baseVersion) === e.hash) return at('fast-forward', 'write', { check: s.hash, ...own });
   const server = m.currentHash === m.baseHash ? 'same' : 'changed';
   const open = m.conflictId !== null;
   if (missing) {
