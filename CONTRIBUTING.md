@@ -217,7 +217,7 @@ a file `changelog.d/<issue-or-slug>.<type>.md` that holds the text of one entry 
 and the release-prep PR folds the fragments into it (DECISIONS 67).
 
 A change to the UI also follows the standards in `docs/standards/`, and starts with a mockup, made the way
-`/podium-mockup` says. A PR into `development` does not edit the standards,
+`/podium-mockup` says. The UI is built to the accepted mockup (`.claude/PROJECT.md`, "UI Standards"). A PR into `development` does not edit the standards,
 the same way it does not bump the version. If the maintainer approved a change to a token, a component, a variant or a pattern rule,
 add a fragment of the type `standards` (`changelog.d/<issue-or-slug>.standards.md`) that names the change and the approval; the release assembles it into a line that starts `Standards:`. A change that changes no
 standard needs no line. Either way the release-prep PR brings the standards in line (`npm run standards:sync`, then
