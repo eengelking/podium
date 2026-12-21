@@ -652,10 +652,9 @@ export function auditedBrain(store: BrainStore, log: MemoryLog, who: Toucher): A
     },
     async actProject(act, by, now, limits) {
       const out = await store.actProject(act, by, now, limits);
-      if (!out.changed) return out;
-      if (act.action === 'link') {
+      if (out.changed && act.action === 'link') {
         if (out.edge) await Promise.all([noteById('link', now, out.edge.fromId), noteById('link', now, out.edge.toId)]);
-      } else {
+      } else if (out.changed) {
         const made = out.memory ?? undefined;
         await note(act.action === 'add' ? 'create' : act.action === 'update' ? 'change' : 'delete', now, made, made && act.action !== 'remove' ? { version: await numberOf(made.id) } : {});
       }
