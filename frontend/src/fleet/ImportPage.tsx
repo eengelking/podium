@@ -362,9 +362,9 @@ function ImportCard({ u, api, counts, reload, folder, reloadFolder, onDone }: { 
               </span>
               <Tip bare className="mm-tipw" text={`The harness on ${machine} may load this folder's index into every session. Pinned only keeps it smaller.`}>
                 {(tip) => (
-                  <span className="hint mm-idx" tabIndex={0} aria-describedby={tip}>
+                  <button type="button" className="hint mm-idx" aria-describedby={tip}>
                     Index about {bytesOf(folder.pinnedOnly ? folder.index.pinned.bytes : folder.index.all.bytes)}
-                  </span>
+                  </button>
                 )}
               </Tip>
             </>
