@@ -78,3 +78,29 @@ describe("the log", () => {
     expect(w.what).toBe("Cleared the flag on the memory m1");
   });
 });
+
+describe("text that is made to be slow (#1675)", () => {
+  // A memory is written by another person or their agent, so its Markdown must read in time that grows with its length: no pattern backs up on these.
+  const within = (ms: number, run: () => void) => {
+    const t0 = performance.now();
+    run();
+    const took = performance.now() - t0;
+    expect(took).toBeLessThan(ms);
+  };
+
+  it("reads many unclosed [[ and ** openers, and long runs of spaces after a bullet or a #, in a blink", () => {
+    within(500, () => {
+      expect(toIds("[[a".repeat(20000), targets)).toBe("[[a".repeat(20000));
+      blocksOf(`-${" ".repeat(50000)}x`);
+      blocksOf(`#${" ".repeat(50000)}x`);
+      render(<Md text={"** a ".repeat(4000) + "[[b ".repeat(4000)} targets={targets} />);
+    });
+  });
+
+  it("still reads the line with a bullet or # and its spaces, and bold with a lone * inside", () => {
+    expect(blocksOf("-     spaced")).toEqual([{ kind: "list", tag: "ul", items: [{ text: "spaced", sub: false }] }]);
+    expect(blocksOf("##   Head")).toEqual([{ kind: "h", text: "Head" }]);
+    const { container } = render(<Md text="a **b*c** d" targets={targets} />);
+    expect(container.querySelector("b")?.textContent).toBe("b*c");
+  });
+});

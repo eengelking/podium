@@ -26,7 +26,7 @@ export function targetsOf(items: readonly { id: string; name: string }[]): LinkT
 export const toNames = (text: string, t: LinkTargets): string => text.replace(/\[\[id:([0-9a-f-]+)\]\]/g, (all, id: string) => (t.byId.has(id) ? `[[${t.byId.get(id)}]]` : all));
 /** The text with each `[[title]]` of a known memory written as `[[id:...]]`, so a rename never breaks the link. */
 export const toIds = (text: string, t: LinkTargets): string =>
-  text.replace(/\[\[([^\]]+)\]\]/g, (all, ref: string) => {
+  text.replace(/\[\[([^[\]]+)\]\]/g, (all, ref: string) => {
     if (ref.startsWith("id:")) return all;
     const id = t.byTitle.get(titleKey(ref));
     return id ? `[[id:${id}]]` : all;
@@ -65,7 +65,7 @@ function Inline({ text, targets, words }: { text: string; targets: LinkTargets; 
           );
         return (
           <Fragment key={i}>
-            {part.split(/(\*\*.+?\*\*|\[\[[^\]]+\]\])/).map((piece, j) => {
+            {part.split(/(\*\*(?:[^*]|\*(?!\*))+\*\*|\[\[[^[\]]+\]\])/).map((piece, j) => {
               if (piece.startsWith("**") && piece.endsWith("**") && piece.length > 4)
                 return (
                   <b key={j}>
@@ -101,7 +101,7 @@ export function blocksOf(text: string): Block[] {
   const out: Block[] = [];
   let list: ListBlock | null = null;
   for (const line of text.split("\n")) {
-    const li = /^(\s*)(?:([-*])|\d+\.)\s+(.*)$/.exec(line);
+    const li = /^(\s*)(?:([-*])|\d+\.)\s(.*)$/.exec(line);
     if (li) {
       const tag = li[2] ? "ul" : "ol";
       const sub = (li[1] ?? "").length >= 2;
@@ -109,12 +109,12 @@ export function blocksOf(text: string): Block[] {
         list = { kind: "list", tag, items: [] };
         out.push(list);
       }
-      list.items.push({ text: li[3] ?? "", sub });
+      list.items.push({ text: (li[3] ?? "").trimStart(), sub });
       continue;
     }
     list = null;
-    const h = /^#+\s*(.*)$/.exec(line);
-    if (h) out.push({ kind: "h", text: h[1] ?? "" });
+    const h = /^#+(.*)$/.exec(line);
+    if (h) out.push({ kind: "h", text: (h[1] ?? "").trimStart() });
     else if (line.trim()) out.push({ kind: "p", text: line });
   }
   return out;
