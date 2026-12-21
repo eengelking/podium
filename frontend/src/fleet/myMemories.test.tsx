@@ -648,7 +648,7 @@ describe("a project's list", () => {
 describe("the strip of what needs the person in a project", () => {
   const sync = (over: Partial<Record<string, unknown>> = {}) => ({
     conflicts: vi.fn(async () => ({ ok: true, conflicts: [{ id: "c1", memoryId: ID1, name: "x", machine: "m", harness: "h", folderId: "f1", createdAt: NOW }] })),
-    imports: vi.fn(async () => ({ ok: true, uploads: [{ id: "u1", kind: "import", reporterKey: "k", folderId: "f1", machine: "m", memoryMode: false, harness: "h", createdAt: NOW, endsAt: NOW, items: [] }, { id: "u2", kind: "pause", reporterKey: "k", folderId: "f1", machine: "m", memoryMode: false, harness: "h", createdAt: NOW, endsAt: NOW, items: [] }, { id: "u3", kind: "pause", reporterKey: "k", folderId: "other", machine: "m", memoryMode: false, harness: "h", createdAt: NOW, endsAt: NOW, items: [] }] })),
+    waiting: vi.fn(async () => ({ ok: true, uploads: [{ id: "u1", kind: "import", reporterKey: "k", folderId: "f1", harness: "h", applied: false }, { id: "u2", kind: "pause", reporterKey: "k", folderId: "f1", harness: "h", applied: false }, { id: "u3", kind: "pause", reporterKey: "k", folderId: "other", harness: "h", applied: false }] })),
     folders: vi.fn(async () => ({ ok: true, folders: [{ reporterKey: "k", folderId: "f1", projectId: 3 }, { reporterKey: "k", folderId: "other", projectId: 5 }], projects: [] })),
     merges: vi.fn(async () => ({ merges: [] })),
     ...over,
@@ -666,8 +666,19 @@ describe("the strip of what needs the person in a project", () => {
     expect(within(strip).getByRole("link", { name: "1 conflict to resolve" })).toHaveAttribute("href", "#/me/memories/conflicts");
     expect(within(strip).getByRole("link", { name: "1 paused sync" })).toHaveAttribute("href", "#/me/memories/paused");
   });
+  it("does not ask to check an import that was applied and waits for its machine", async () => {
+    const applied = sync({ conflicts: vi.fn(async () => ({ ok: true, conflicts: [] })), waiting: vi.fn(async () => ({ ok: true, uploads: [{ id: "u1", kind: "import", reporterKey: "k", folderId: "f1", harness: "h", applied: true }] })) });
+    const offers = { inbox: vi.fn(async () => ({ ok: true, total: 0, page: 1, pageSize: 100, rows: [] })) };
+    const review = { proposals: vi.fn(async () => ({ ok: true, total: 0, page: 1, pageSize: 100, counts: { open: 0, decided: 0 }, rows: [] })) };
+    window.location.hash = "#/me/memories/project/3";
+    render(<MyMemoriesPage me={ME} brainOn api={withList()} access={access()} sync={applied as never} offers={offers as never} review={review as never} rev={0} accessRev={0} now={NOW} />);
+    await table();
+    await waitFor(() => expect(applied.folders).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByRole("region", { name: /Needs you in/ })).toBeNull();
+  });
   it("is not there when nothing waits", async () => {
-    const quiet = sync({ conflicts: vi.fn(async () => ({ ok: true, conflicts: [] })), imports: vi.fn(async () => ({ ok: true, uploads: [] })) });
+    const quiet = sync({ conflicts: vi.fn(async () => ({ ok: true, conflicts: [] })), waiting: vi.fn(async () => ({ ok: true, uploads: [] })) });
     const offers = { inbox: vi.fn(async () => ({ ok: true, total: 0, page: 1, pageSize: 100, rows: [] })) };
     const review = { proposals: vi.fn(async () => ({ ok: true, total: 0, page: 1, pageSize: 100, counts: { open: 0, decided: 0 }, rows: [] })) };
     window.location.hash = "#/me/memories/project/3";

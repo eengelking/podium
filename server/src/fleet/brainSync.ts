@@ -9,9 +9,9 @@ import type {
   SyncConfirmAnswer, SyncConfirmRequest, SyncConflictAnswer, SyncConflictRequest, SyncFolderRef, SyncPlanAnswer, SyncPlanRequest, SyncPushAnswer, SyncPushRequest, SyncRecordIn, SyncUploadAnswer, SyncUploadFileIn, SyncUploadRequest, SyncVersionAnswer,
 } from '../../../plugin/core/brainSync.js';
 import { SYNC_CALL_MAX, SYNC_TRASHES_DAY_MAX, SYNC_TRASHES_MAX } from '../../../plugin/core/brainSync.js';
-import type { BrainActor, BrainContentIn, BrainReader, MirrorFolder, VersionRow } from '../storage/brainRows.js';
+import type { BrainActor, BrainContentIn, BrainLimits, BrainReader, BrainType, MemoryView, MirrorFolder, SyncOrigin, SyncUpload, VersionRow } from '../storage/brainRows.js';
 import { slicer } from '../storage/batches.js';
-import { BrainError, DAY_MS, SYNC_FOLDER_MAX, SYNC_HARNESS_MAX, SYNC_UPLOAD_KEEP_DAYS, uploadStub } from '../storage/brainRows.js';
+import { BrainError, DAY_MS, SYNC_FOLDER_MAX, SYNC_HARNESS_MAX, SYNC_UPLOAD_KEEP_DAYS, checkedContent, contentHash, uploadHash, uploadStub } from '../storage/brainRows.js';
 import type { BrainAccessApi, BrainStore } from '../storage/types.js';
 import type { AuditedBrain } from '../brain/memoryLog.js';
 import type { BrainGrant } from '../brain/switches.js';
@@ -20,7 +20,23 @@ import { MEMORY_ID } from './brainCall.js';
 import { Refused, checkContent, invalid, isObject } from './brainMemoryRoutes.js';
 
 /** The store's methods that hold or return the text of a file without changing a memory. Only this service has them. */
-type Internal = Pick<BrainStore, 'saveSyncUpload' | 'syncUpload' | 'syncUploadsOf' | 'approveSyncUpload' | 'deleteSyncUpload' | 'openConflict'>;
+type Internal = Pick<BrainStore, 'saveSyncUpload' | 'syncUpload' | 'syncUploadsOf' | 'approveSyncUpload' | 'editSyncUploadItem' | 'noteFirstSync' | 'settleSyncUpload' | 'noteSyncUploadSent' | 'syncUploadEdit' | 'deleteSyncUpload' | 'openConflict'>;
+
+/** A person's change to one file of a waiting list, in Review (#1678). A field that is not named is left as the file has it. */
+export interface ImportEdit {
+  pos: number;
+  type?: BrainType;
+  description?: string;
+  body?: string;
+  tags?: string[];
+}
+
+/** Where a memory the folder does not have came from, for the list the person reads: who wrote its current version, or the offer or copy it began as. */
+function originOf(view: MemoryView, current: VersionRow): SyncOrigin {
+  if (view.sourceMemory !== null) return { by: view.approvedBy === null ? 'copy' : 'offer', name: view.writtenByName, at: view.createdAt };
+  const by = current.authorKind === 'agent' ? 'agent' : current.authorKind === 'person' ? 'you' : 'review';
+  return { by, name: current.authorName, at: current.t };
+}
 
 /** Who is calling: the person's reader, the reporter's grant, the agent behind the session, and the store that writes the memory log for them. */
 export interface SyncCaller {
@@ -30,7 +46,7 @@ export interface SyncCaller {
   brain: AuditedBrain;
 }
 
-/** One file of a waiting upload as the console shows it: no body. */
+/** One item of a waiting upload as the console shows it: a file to upload, or a memory the sync writes (`write`). */
 interface ImportItem {
   pos: number;
   name: string;
@@ -40,8 +56,10 @@ interface ImportItem {
   type: string;
   title: string;
   description: string;
-  bytes: number;
+  body: string;
   tags: string[];
+  write: boolean;
+  origin: SyncOrigin | null;
 }
 /** A first or a paused sync's upload as the console shows it. `endsAt` is when it is purged if nobody approved it. */
 export interface ImportUpload {
@@ -250,17 +268,24 @@ export class BrainSync {
   }
 
   /**
-   * The person's waiting uploads for the console (#1411, SPEC 13.5 "A first sync is a dry run", 13.8): each file with its name, the scan's result (a pattern's name, never the matched text), what it would become and how large it is,
-   * and the day the upload is purged unapproved. It is the person's own data, so it is asked for by their id and never for another's; the body of a file is not sent, because the person checks what it is called and what it is for.
+   * The person's waiting uploads for the console (#1411, #1678, SPEC 13.5 "A first sync is a dry run", 13.8): each file with its name, the scan's result (a pattern's name, never the matched text), what it would become, its text
+   * for Review, and the day the upload is purged unapproved. An item that is a memory the sync writes says where it came from. It is the person's own data, so it is asked for by their id and never for another's; a file with a
+   * secret has no text here or anywhere on the server.
    */
   async imports(personId: number): Promise<ImportUpload[]> {
-    return (await this.store.syncUploadsOf(personId)).map((u) => ({
+    // A list that only holds changes kept for a later upload asks the person nothing, so it is not one of their lists.
+    return (await this.store.syncUploadsOf(personId)).filter((u) => u.items.length === 0 || u.items.some((i) => !i.origin?.kept)).map((u) => ({
       id: u.id, kind: u.kind, reporterKey: u.reporterKey, harness: u.harness, folderId: u.folderId, createdAt: u.createdAt, endsAt: u.createdAt + SYNC_UPLOAD_KEEP_DAYS * DAY_MS,
       items: u.items.map((i) => ({
         pos: i.pos, name: i.name, memoryId: i.memoryId, scan: i.scan, approved: i.approved, type: i.content.type, title: i.content.name, description: i.content.description,
-        bytes: i.content.body.length + i.content.resources.reduce((n, r) => n + r.content.length, 0), tags: i.content.tags,
+        body: i.content.body, tags: i.content.tags, write: i.origin !== null && i.origin.by !== 'edit', origin: i.origin,
       })),
     }));
+  }
+
+  /** The same lists as far as a count needs them (#1678): which folder each is of and whether it was applied, and no file's name or text. */
+  async waiting(personId: number): Promise<{ id: string; kind: 'import' | 'pause'; reporterKey: string; harness: string; folderId: string; applied: boolean }[]> {
+    return (await this.imports(personId)).map((u) => ({ id: u.id, kind: u.kind, reporterKey: u.reporterKey, harness: u.harness, folderId: u.folderId, applied: u.items.some((i) => i.approved) }));
   }
 
   /** An upload of this person's, or `not-found`: another person's and one that is not there are one answer. */
@@ -269,12 +294,51 @@ export class BrainSync {
     if (!u || u.personId !== personId) throw new BrainError('not-found', 'No such upload');
   }
 
-  /** Approves the files at these positions of the person's upload, or all, for the reporter's next plan to carry out. Resolves with how many were newly approved. A file the scan found a secret in is never approved. */
-  async approve(personId: number, id: string, positions: number[] | 'all'): Promise<number> {
+  /**
+   * Approves the files at these positions of the person's upload, or all, for the reporter's next plan to carry out, with the changes they made in Review. Resolves with how many were newly approved. A file the scan found
+   * a secret in is never approved, and on a first sync's list a file needs at least one tag: a named one without is refused, and `all` leaves it out (#1678). When the sync keeps running (`keepLeft`), what was not approved
+   * is noted with the folder, so that no later sync uploads or writes it.
+   */
+  async approve(personId: number, id: string, ask: { positions: number[] | 'all'; edits?: ImportEdit[] }, by: { name: string; limits: BrainLimits; keepLeft: boolean }, now = this.now()): Promise<number> {
     await this.ownUpload(personId, id);
     const u = (await this.store.syncUpload(id))!;
-    const open = new Set(u.items.filter((i) => i.scan === null).map((i) => i.pos));
-    return this.store.approveSyncUpload(id, positions === 'all' ? [...open] : positions.filter((p) => open.has(p)));
+    // A first sync's list is applied once: what was not approved then is left out, so a second approval would contradict it.
+    if (u.kind === 'import' && u.items.some((i) => i.approved)) throw invalid('This list was applied already');
+    const tags = new Map(u.items.map((i) => [i.pos, i.content.tags]));
+    const changed: { pos: number; content: BrainContentIn }[] = [];
+    for (const e of ask.edits ?? []) {
+      const item = u.items.find((i) => i.pos === e.pos);
+      if (!item || item.scan !== null || (item.origin !== null && item.origin.by !== 'edit')) throw invalid('Only a file that is to be uploaded can be edited');
+      const content: BrainContentIn = { ...item.content, type: e.type ?? item.content.type, description: e.description ?? item.content.description, body: e.body ?? item.content.body, tags: e.tags ?? item.content.tags };
+      checkContent(content, by.limits, item.content);
+      tags.set(e.pos, checkedContent(content, by.limits, item.content).tags);
+      changed.push({ pos: e.pos, content });
+    }
+    const gated = (i: SyncUpload['items'][number]): boolean => u.kind === 'import' && (i.origin === null || i.origin.by === 'edit') && tags.get(i.pos)!.length === 0;
+    const open = u.items.filter((i) => i.scan === null);
+    const named = ask.positions === 'all' ? null : new Set(ask.positions);
+    const chosen = open.filter((i) => (named === null ? !gated(i) : named.has(i.pos)));
+    if (chosen.some(gated)) throw invalid('A file needs a tag before it can go up');
+    for (const e of changed) await this.store.editSyncUploadItem(id, e.pos, e.content, by.name, now, by.limits);
+    const approved = await this.store.approveSyncUpload(id, chosen.map((i) => i.pos));
+    // With nothing approved the list still waits, so nothing of it is left out yet.
+    if (u.kind === 'import' && by.keepLeft && chosen.length > 0) await this.leaveOut(u, open.filter((i) => !i.approved && !chosen.includes(i)));
+    return approved;
+  }
+
+  /** Notes what the approval of a first sync left behind, so that no later sync uploads or writes it (#1678). */
+  private async leaveOut(u: SyncUpload, left: SyncUpload['items']): Promise<void> {
+    if (left.length === 0) return;
+    const file = (i: SyncUpload['items'][number]): boolean => i.origin === null || i.origin.by === 'edit';
+    try {
+      await this.store.noteFirstSync(
+        { reporterKey: u.reporterKey, harness: u.harness, folderId: u.folderId },
+        { leftFiles: left.filter(file).map((i) => i.name), leftMemories: left.flatMap((i) => (i.memoryId === null ? [] : [i.memoryId])) },
+      );
+    } catch (err) {
+      // A list whose folder was never listed (no reporter planned a sync for it) has nothing to keep the note on, and no sync to hold back.
+      if (!(err instanceof BrainError && err.code === 'not-found')) throw err;
+    }
   }
 
   /**
@@ -299,7 +363,8 @@ export class BrainSync {
     for (const i of u.items) {
       await rest();
       if (!i.approved || i.scan !== null) continue;
-      if (have.has(i.hash)) {
+      const hash = i.origin?.by === 'edit' ? contentHash(i.content) : i.hash;
+      if (have.has(hash)) {
         duplicates++;
         skipped++;
         continue;
@@ -312,7 +377,7 @@ export class BrainSync {
         }
         checkContent(content, limits);
         await c.brain.createMemory({ kind: 'personal', ownerId: c.personId, projectId, content, author: c.author }, now);
-        have.add(i.hash);
+        have.add(hash);
         made++;
       } catch (err) {
         if (!(err instanceof Refused || err instanceof BrainError)) throw err;
@@ -354,7 +419,7 @@ export class BrainSync {
       req.upload === undefined ? Promise.resolve(null) : this.upload(c, req.upload, folder),
       c.brain.latestChange(),
     ]);
-    const input = { direction, folder: req.folder, changeKnown: known, entries: req.entries, files: req.files, released: new Set(req.released), mirrors, set, upload, trashesToday: 0 };
+    const input = { direction, folder: req.folder, changeKnown: known, entries: req.entries, files: req.files, released: new Set(req.released), mirrors, set, upload, trashesToday: 0, firstSync: noted.first };
     let out = planSync(input);
     // A trash this plan would make is counted for the reporter now, so that one that waits for its person, or is asked for again, counts once toward the rolling day.
     if (out.wouldTrash.length > 0) {
@@ -383,9 +448,25 @@ export class BrainSync {
       const chosen = req.harness !== undefined && req.folderId !== undefined ? await c.brain.syncFolder({ reporterKey: c.grant.reporterKey, harness: req.harness, folderId: req.folderId }) : undefined;
       const projectId = req.global === true ? null : ((chosen?.personId === c.reader.personId ? chosen.projectId : null) ?? c.reader.projectId);
       if (req.global !== true && projectId === null) throw new Refused(422, 'no-project', 'This directory has no project, so only a Global memory (of type user or feedback) can be created here.');
-      if (projectId === null && content.type !== 'user' && content.type !== 'feedback') throw invalid('A Global memory is of type user or feedback');
-      checkContent(content, limits);
-      const m = await c.brain.createMemory({ kind: 'personal', ownerId: c.reader.personId, projectId, content, author: c.author }, now);
+      // The approved Review change of the file whose text this is, if there is one: of a waiting list, or one kept for this upload.
+      const edited = req.harness === undefined || req.folderId === undefined ? undefined : await this.store.syncUploadEdit(c.reader.personId, this.folderOf(c, { harness: req.harness, folderId: req.folderId }), uploadHash(content, checkedContent(content, limits, uploadStub(content))));
+      // The person's Review type is the type, here as in memory mode (#1678).
+      const global = (type: string): boolean => type === 'user' || type === 'feedback';
+      const type = edited?.item.content.type ?? content.type;
+      if (projectId === null && !global(type)) throw invalid('A Global memory is of type user or feedback');
+      // The memory's first version is the file's own content, so that it is the file's base. A folder with no project cannot hold every type a file has: such a file's first version takes the Review type.
+      const holds = projectId !== null || global(content.type);
+      const first = holds ? content : { ...content, type };
+      checkContent(first, limits);
+      const m = await c.brain.createMemory({ kind: 'personal', ownerId: c.reader.personId, projectId, content: first, author: c.author }, now);
+      // The person changed this file in Review: their change is the memory's next version, and the reporter is told of the first, so its next sync writes the change back to the file (#1678).
+      if (edited) {
+        const ref = { harness: req.harness!, folderId: req.folderId! };
+        await this.applyEdit(c, ref, m.id, m.versionId!, edited.item, now);
+        // The file does not read as that first version, so the plan is told what it does read as, and writes it over (#1678).
+        if (!holds) await this.store.noteFirstSync(this.folderOf(c, ref), { rewrite: [m.versionId!], asFile: [{ version: m.versionId!, hash: contentHash({ ...m.current!.content, type: content.type }) }] });
+        await this.store.noteSyncUploadSent(edited.uploadId, edited.item.pos);
+      }
       return { ok: true, memoryId: m.id, version: m.versionId!, created: true, changed: true, change: await c.brain.latestChange() };
     }
     if (req.version === undefined) throw invalid('A push names the version it was made from');
@@ -399,6 +480,16 @@ export class BrainSync {
     // A merge the sync made by itself: two edits that merge cleanly can still disagree in meaning, so the memory carries a notice until its person looks at it (SPEC 13.5, #1411).
     if (req.mergedFrom !== undefined && out.changed) await c.brain.noteMergeNotice(id, out.memory.versionId!, now);
     return { ok: true, memoryId: id, version: out.memory.versionId!, created: false, changed: out.changed, change: await c.brain.latestChange() };
+  }
+
+  /** Saves a Review change over the memory just made from the file, as the person, and notes the version so the write back is not counted as a mass change. */
+  private async applyEdit(c: SyncCaller, ref: SyncFolderRef, memoryId: string, version: string, item: SyncUpload['items'][number], now: number): Promise<void> {
+    const out = await c.brain.changeMemory(memoryId, (current) => ({
+      version,
+      content: { ...current.content, type: item.content.type, description: item.content.description, body: item.content.body, tags: item.content.tags },
+      author: { kind: 'person', id: String(c.reader.personId), name: item.origin!.name },
+    }), now);
+    if (out.changed) await this.store.noteFirstSync(this.folderOf(c, ref), { rewrite: [out.memory.versionId!] });
   }
 
   async conflict(c: SyncCaller, req: SyncConflictRequest, now = this.now()): Promise<SyncConflictAnswer> {
@@ -418,12 +509,14 @@ export class BrainSync {
     for (const [pos, f] of req.files.entries()) {
       await rest();
       let content: BrainContentIn;
+      let origin: SyncOrigin | null = null;
       if (f.content !== undefined) content = contentOf(f.content);
       else if (f.memoryId != null && f.scan == null) {
         // A file the person only sees the name of, or whose text is the server's: the memory's own current text stands in for it.
         await this.own(c, f.memoryId, ['active', 'flagged', 'trashed']);
         const view = await c.brain.memoryView(f.memoryId);
         content = view?.current?.content ?? this.stub(f.name);
+        if (view?.current) origin = originOf(view, view.current);
       } else content = this.stub(f.name);
       try {
         checkContent(content, limits, uploadStub(content));
@@ -431,7 +524,7 @@ export class BrainSync {
         if (err instanceof Refused) throw new Refused(err.status, err.code, `File ${pos + 1}: ${err.message}`);
         throw err;
       }
-      items.push({ name: f.name, memoryId: f.memoryId ?? null, scan: f.scan ?? null, content });
+      items.push({ name: f.name, memoryId: f.memoryId ?? null, scan: f.scan ?? null, content, origin });
     }
     const folder = this.folderOf(c, req);
     // An empty import list from a reporter that was asked to list its files ends the ask and stores nothing: the folder holds none, holds too many, cannot be read, or the list was refused, and asking again would not change it (#1411).
@@ -496,7 +589,12 @@ export class BrainSync {
       }
       if (trashed.length > 0) await c.brain.removeMirrors(folder, trashed);
     }
-    if (upload) await c.brain.deleteSyncUpload(upload.id);
+    // A first sync's list keeps the approved changes of the files this sync did not upload, for the sync that does (#1678).
+    if (upload?.kind === 'import') await this.store.settleSyncUpload(upload.id);
+    else if (upload) await c.brain.deleteSyncUpload(upload.id);
+    // A first sync that was applied and mirrored nothing is remembered, or the next sync would be taken for the first again; once something is mirrored the note goes.
+    const row = await c.brain.syncFolder(folder);
+    if (row && (upload?.kind === 'import' || row.first.applied)) await this.store.noteFirstSync(folder, { applied: (await c.brain.mirrorsOf(folder, now)).length === 0 });
     return { ok: true, mirrors, dropped, trashed, notTrashed, change: await c.brain.latestChange() };
   }
 }

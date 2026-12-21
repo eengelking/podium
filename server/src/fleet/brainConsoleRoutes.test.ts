@@ -135,6 +135,8 @@ describe('the overview dashboard (#1673)', () => {
     const folder = (folderId: string) => ({ reporterKey: 'ed-key', harness: 'claude-code', folderId });
     const up = (kind: 'import' | 'pause', folderId: string) => w.storage.brain.saveSyncUpload({ ...folder(folderId), personId: w.ed.person.id, kind, items: [{ name: 'x.md', content: text('x') }] }, NOW + 6);
     await up('import', 'f1');
+    // An applied first sync waits for its machine, not for the person.
+    await w.storage.brain.approveSyncUpload((await up('import', 'f0')).id, 'all');
     await up('pause', 'f2');
     await up('pause', 'f3');
     // A conflict: the file and the server both changed the memory.

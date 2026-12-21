@@ -18,7 +18,8 @@ import { noNeeds, totalOf, type Needs } from "./overviewModel";
 import { OFFER_ACT_WORDS } from "./recordLines";
 import { InboxPage, useInboxCount } from "./OfferPages";
 import { ReviewerSettingsPage, ReviewPage, useReviewCount } from "./ReviewPages";
-import { ConflictsPage, ImportPage, PausedPage, useSyncCounts } from "./SyncPages";
+import { ImportPage } from "./ImportPage";
+import { ConflictsPage, PausedPage, useSyncCounts } from "./SyncPages";
 import { brainSwitchesApi, offersApi, requestsApi, reviewApi, syncApi, type AccessNoticesApi, type BrainSwitchesApi, type MemoriesApi, type MemoryListRow, type MemoryLogEntry, type MemoryOverview, type OffersApi, type RequestsApi, type ReviewApi, type SyncApi } from "./respondApi";
 import { ADMIN } from "./people";
 import type { RespondMe } from "./types";
@@ -301,7 +302,7 @@ function Body(props: Props & { view: MemoriesView; overview: MemoryOverview; nee
     case "trash":
       return <TrashPage api={api} rev={props.rev} now={props.now} projects={projects} />;
     case "import":
-      return <ImportPage api={props.sync ?? syncApi} rev={props.rev} now={props.now} />;
+      return <ImportPage api={props.sync ?? syncApi} rev={props.rev} />;
     case "paused":
       return <PausedPage api={props.sync ?? syncApi} rev={props.rev} />;
     case "conflicts":

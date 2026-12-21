@@ -5,7 +5,7 @@ import { referencesOf } from './brainReferences.js';
 import { chunksByWeight, slicer, turn } from './batches.js';
 import { pageIn } from './projectRows.js';
 import {
-  BRAIN_LIMIT_RANGES, CONFLICT_KEEP_DAYS, SYNC_ENTRIES_MAX, SYNC_FOLDER_MAX, SYNC_HARNESS_MAX, SYNC_UPLOAD_KEEP_DAYS, TRASH_REASON_MAX, DECISION_REASON_MAX, DECISION_REASON_MIN, PROJECT_NOTICE_OWED_MAX, PROJECT_NOTICE_SHOWN_MS, REQUEST_REASON_MAX, brainLimitError, BrainError, DAY_MS, LOG_LOADED_MAX, LOG_QUERY_MAX, FLAG_REASON_MAX, MEMORY_ACTS, QUERY_KEEP_DAYS, byCodeUnit, QUERY_TEXT_MAX, REQUEST_KEEP_DAYS, VERSIONS_KEEP_RECENT, VERSION_KEEP_DAYS, actorRef, checkedContent, cleanText, contentHash, limitsOf, mayRead, randomId, trashEndsAt, uploadStub,
+  BRAIN_LIMIT_RANGES, CONFLICT_KEEP_DAYS, SYNC_ENTRIES_MAX, SYNC_FOLDER_MAX, SYNC_HARNESS_MAX, SYNC_UPLOAD_KEEP_DAYS, TRASH_REASON_MAX, DECISION_REASON_MAX, DECISION_REASON_MIN, PROJECT_NOTICE_OWED_MAX, PROJECT_NOTICE_SHOWN_MS, REQUEST_REASON_MAX, brainLimitError, BrainError, DAY_MS, LOG_LOADED_MAX, LOG_QUERY_MAX, FLAG_REASON_MAX, MEMORY_ACTS, QUERY_KEEP_DAYS, byCodeUnit, QUERY_TEXT_MAX, REQUEST_KEEP_DAYS, VERSIONS_KEEP_RECENT, VERSION_KEEP_DAYS, actorRef, checkedContent, cleanText, contentHash, limitsOf, mayRead, randomId, trashEndsAt, uploadStub, uploadHash, type SyncFirst, type SyncOrigin,
   type BrainActor, type BrainActorKind, type ChatSource, type BrainContent, type BrainDeleteReason, type BrainEdge, type BrainKind, type BrainLimits, type BrainReferenceKind,
   type BrainLimitsResult, type ConflictResolution, type ConflictRow, type MirrorFolder, type MirrorRow, type BrainRequest, type BrainRequestAction, type BrainRequestState, type BrainState, type BrainSweep, type BrainType, type IndexedMemory, type ListedMemory, type LogEntry, type MemoryAct, type MemoryFilter, type MemoryRow, type MemorySummary, type MemoryView, type NewLogEntry, type NewMemory,
   type SaveMemory, type SyncSetItem, type SyncUpload, type SyncFolderRow, type SyncIndexSize, type MergeNotice, type SweepOptions, type VersionRow, type BrainContentIn, type BrainReader, type DecidedRequest, type FlagResult, type NewRequest, type ProjectAct, type ProjectNoticeIn, type RequestQuery,
@@ -14,7 +14,7 @@ import {
   addToWeight, dayOf, fadeTo, settingsOf, settledWeight, useAmount, voteAmount, weightAt, weightSettingError, weightStateOf, WEIGHT_KEYS, USE_KINDS, VOTE_REASONS,
   type StoredWeight, type UseKind, type UseResult, type VoteEvent, type VoteReason, type VoteResult, type WeightChange, type WeightHistory, type WeightSettings, type WeightSettingsResult, type WeightState,
 } from './brainWeight.js';
-import type { BrainSyncDb, DbConflict, DbFolder, DbMirror, DbSyncFolder } from './brainSyncDb.js';
+import type { BrainSyncDb, DbConflict, DbFolder, DbMirror, DbSyncFolder, DbUploadItem } from './brainSyncDb.js';
 import type { Paged, PageIn } from './rows.js';
 import type { BrainStore } from './types.js';
 
@@ -998,7 +998,12 @@ export function brainStoreOver(db: BrainDb): BrainStore {
   const syncFolderOf = (r: DbSyncFolder): SyncFolderRow => ({
     ...folderOfRow(r), personId: r.person_id, label: r.label, files: Number(r.files), present: r.present === 1, seenProjectId: r.seen_project_id === null ? null : Number(r.seen_project_id),
     projectId: r.project_id === null ? null : Number(r.project_id), includeGlobal: r.include_global === 1, pinnedOnly: r.pinned_only === 1, settingsAt: r.settings_at === null ? null : Number(r.settings_at),
-    adoptFrom: r.adopt_from, seenAt: Number(r.seen_at),
+    adoptFrom: r.adopt_from, first: firstOf(r.first_sync_json), seenAt: Number(r.seen_at),
+  });
+  const firstOf = (json: string | null): SyncFirst => ({ leftFiles: [], leftMemories: [], rewrite: [], asFile: [], applied: false, ...(json === null ? {} : (JSON.parse(json) as Partial<SyncFirst>)) });
+  const uploadItemOf = (i: DbUploadItem) => ({
+    pos: i.pos, name: i.name, memoryId: i.memory_id, hash: i.hash, scan: i.scan, approved: i.approved === 1, content: JSON.parse(i.content_json) as BrainContent,
+    origin: i.origin_json === null ? null : (JSON.parse(i.origin_json) as SyncOrigin),
   });
   /** The memories a folder mirrors, each with its description (for the size of the index): the owner's own personal memories of the project and, when asked, their Global ones, and only the pinned when asked. */
   async function setOf(ownerId: number, projectId: number | null, includeGlobal: boolean, pinnedOnly: boolean): Promise<{ item: SyncSetItem; description: string }[]> {
@@ -1483,8 +1488,8 @@ export function brainStoreOver(db: BrainDb): BrainStore {
       for (const [pos, i] of input.items.entries()) {
         const content = checkedContent(i.content, l, uploadStub(i.content));
         items.push({
-          upload_id: '', pos, name: syncText('A file name', i.name, 300), memory_id: i.memoryId == null ? null : syncText('A memory id', i.memoryId, 64), hash: contentHash({ ...content, resources: content.resources.map((r, k) => ({ ...r, id: i.content.resources[k]!.id ?? '' })) }),
-          scan: i.scan == null ? null : syncText('A scan result', i.scan, 120), approved: 0, content_json: JSON.stringify(content),
+          upload_id: '', pos, name: syncText('A file name', i.name, 300), memory_id: i.memoryId == null ? null : syncText('A memory id', i.memoryId, 64), hash: uploadHash(i.content, content),
+          scan: i.scan == null ? null : syncText('A scan result', i.scan, 120), approved: 0, content_json: JSON.stringify(content), origin_json: i.origin == null ? null : JSON.stringify(i.origin),
         });
         await rest();
       }
@@ -1515,9 +1520,7 @@ export function brainStoreOver(db: BrainDb): BrainStore {
     async syncUpload(id) {
       const u = await db.uploadRow(id);
       if (!u) return undefined;
-      const items = (await db.uploadItemRows(id)).map((i) => ({
-        pos: i.pos, name: i.name, memoryId: i.memory_id, hash: i.hash, scan: i.scan, approved: i.approved === 1, content: JSON.parse(i.content_json) as BrainContent,
-      }));
+      const items = (await db.uploadItemRows(id)).map(uploadItemOf);
       return { ...folderOfRow(u), id: u.id, personId: u.person_id, kind: u.kind as 'import' | 'pause', createdAt: u.created_at, items };
     },
 
@@ -1525,9 +1528,7 @@ export function brainStoreOver(db: BrainDb): BrainStore {
       checkId(personId, 'A person');
       const out: SyncUpload[] = [];
       for (const u of await db.uploadRowsOfPerson(personId)) {
-        const items = (await db.uploadItemRows(u.id)).map((i) => ({
-          pos: i.pos, name: i.name, memoryId: i.memory_id, hash: i.hash, scan: i.scan, approved: i.approved === 1, content: JSON.parse(i.content_json) as BrainContent,
-        }));
+        const items = (await db.uploadItemRows(u.id)).map(uploadItemOf);
         out.push({ ...folderOfRow(u), id: u.id, personId: u.person_id, kind: u.kind as 'import' | 'pause', createdAt: u.created_at, items });
       }
       return out;
@@ -1541,7 +1542,69 @@ export function brainStoreOver(db: BrainDb): BrainStore {
       return named.length === 0 ? 0 : db.approveUploadItems(id, named);
     },
 
+    async editSyncUploadItem(id, pos, input, editor, now, limits) {
+      checkTime(now);
+      const l = await limitsFor(limits);
+      const row = (await db.uploadItemRows(id)).find((i) => i.pos === pos);
+      if (!row) throw new BrainError('not-found', 'No such file in the upload');
+      if (row.scan !== null || row.origin_json !== null && (JSON.parse(row.origin_json) as SyncOrigin).by !== 'edit') throw new BrainError('invalid', 'Only a file that is to be uploaded can be edited');
+      const current = JSON.parse(row.content_json) as BrainContent;
+      const content = checkedContent({ ...input, name: current.name, resources: current.resources }, l, current);
+      await db.updateUploadItemContent(id, pos, JSON.stringify(content), JSON.stringify({ by: 'edit', name: cleanText(editor).slice(0, 255), at: now } satisfies SyncOrigin));
+    },
+
     deleteSyncUpload: (id) => db.deleteUploadRow(id),
+
+    async settleSyncUpload(id) {
+      return db.tx(async () => {
+        const rows = await db.uploadItemRows(id);
+        const waits = rows.filter((r) => r.approved === 1 && r.scan === null && r.origin_json !== null && ((o: SyncOrigin) => o.by === 'edit' && !o.sent)(JSON.parse(r.origin_json) as SyncOrigin));
+        if (waits.length === 0) {
+          await db.deleteUploadRow(id);
+          return 0;
+        }
+        for (const r of rows) if (!waits.includes(r)) await db.deleteUploadItemRow(id, r.pos);
+        for (const r of waits) await db.updateUploadItemContent(id, r.pos, r.content_json, JSON.stringify({ ...(JSON.parse(r.origin_json!) as SyncOrigin), kept: true }));
+        return waits.length;
+      });
+    },
+
+    async syncUploadEdit(personId, folder, hash) {
+      checkId(personId, 'A person');
+      const f = checkedFolder(folder);
+      for (const u of (await db.uploadRowsOfPerson(personId)).reverse()) {
+        if (u.reporter_key !== f.reporter_key || u.harness !== f.harness || u.folder_id !== f.folder_id) continue;
+        const row = (await db.uploadItemRowsOfHash(u.id, hash)).find((i) => i.approved === 1 && i.origin_json !== null && (JSON.parse(i.origin_json) as SyncOrigin).by === 'edit');
+        if (row) return { uploadId: u.id, item: uploadItemOf(row) };
+      }
+      return undefined;
+    },
+
+    async noteSyncUploadSent(id, pos) {
+      await db.tx(async () => {
+        const rows = await db.uploadItemRows(id);
+        const row = rows.find((r) => r.pos === pos);
+        const origin = row?.origin_json == null ? null : (JSON.parse(row.origin_json) as SyncOrigin);
+        if (!row || origin?.by !== 'edit') return;
+        // An edit held past its list's confirm has nothing left to do once it is sent, so it goes, with the list when it was the last.
+        if (!origin.kept) await db.updateUploadItemContent(id, pos, row.content_json, JSON.stringify({ ...origin, sent: true }));
+        else if (rows.length === 1) await db.deleteUploadRow(id);
+        else await db.deleteUploadItemRow(id, pos);
+      });
+    },
+
+    async noteFirstSync(folder, add) {
+      const f = checkedFolder(folder);
+      await db.tx(async () => {
+        const have = await db.syncFolderRow(f);
+        if (!have) throw new BrainError('not-found', 'No such folder');
+        const was = firstOf(have.first_sync_json);
+        const join = (a: string[], b: string[] = []): string[] => [...new Set([...a, ...b])].slice(-SYNC_ENTRIES_MAX);
+        const asFile = [...new Map([...was.asFile, ...(add.asFile ?? [])].map((a) => [a.version, a])).values()].slice(-SYNC_ENTRIES_MAX);
+        const next: SyncFirst = { leftFiles: join(was.leftFiles, add.leftFiles), leftMemories: join(was.leftMemories, add.leftMemories), rewrite: join(was.rewrite, add.rewrite), asFile, applied: add.applied ?? was.applied };
+        await db.updateSyncFolderRow({ ...have, first_sync_json: JSON.stringify(next) });
+      });
+    },
 
     async openConflict(input, now, limits) {
       checkTime(now);
@@ -1601,7 +1664,7 @@ export function brainStoreOver(db: BrainDb): BrainStore {
         const mine = have !== undefined && have.person_id === personId;
         const base: DbSyncFolder = mine
           ? have
-          : { ...f, person_id: personId, label, files: 0, present: 1, seen_project_id: null, project_id: null, include_global: 0, pinned_only: 0, settings_at: null, adopt_from: null, seen_at: now };
+          : { ...f, person_id: personId, label, files: 0, present: 1, seen_project_id: null, project_id: null, include_global: 0, pinned_only: 0, settings_at: null, adopt_from: null, first_sync_json: null, seen_at: now };
         const next: DbSyncFolder = {
           ...base, label, files: note.files, present: note.present ? 1 : 0, seen_project_id: note.projectId, seen_at: now,
           adopt_from: note.adopted !== undefined && note.adopted === base.adopt_from ? null : base.adopt_from,
@@ -1663,7 +1726,7 @@ export function brainStoreOver(db: BrainDb): BrainStore {
         await db.moveFolderRows(a, b.folder_id);
         await db.deleteSyncFolderRow(a);
         const next: DbSyncFolder = {
-          ...fresh, project_id: old.project_id, include_global: old.include_global, pinned_only: old.pinned_only, settings_at: old.settings_at, adopt_from: old.folder_id,
+          ...fresh, project_id: old.project_id, include_global: old.include_global, pinned_only: old.pinned_only, settings_at: old.settings_at, adopt_from: old.folder_id, first_sync_json: old.first_sync_json,
         };
         await db.updateSyncFolderRow(next);
         return next;

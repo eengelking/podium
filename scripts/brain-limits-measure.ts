@@ -383,13 +383,14 @@ export async function measureScenario(storage: Storage, kind: string, scenario: 
 
   // A first import: the list of files a reporter sends (stored whole for the person to approve), the approval, and the memories made from it. In `sync` mode the reporter pushes each approved file; in `memory` mode the
   // server makes them (`applyImport`). Both are measured: the push is one new memory a call, as the reporter makes it.
-  const files = Array.from({ length: o.imports }, (_, i) => ({ name: `memory-${i}.md`, memoryId: null, scan: null, content: importContent(words, o.importChars) }));
+  const files = Array.from({ length: o.imports }, (_, i) => ({ name: `memory-${i}.md`, memoryId: null, scan: null, content: { ...importContent(words, o.importChars), tags: ['import'] } }));
   const up = await step(
     `import list of ${o.imports} files`,
     () => fleet.brainSync.uploadList(caller(), { harness: 'claude-code', folderId: 'import-folder', kind: 'import', label: 'import', files }, now()),
     (a) => ({ files: a.files, textMb: r1((files.length * o.importChars) / 1e6) }),
   );
-  const approved = await step('approve all', () => fleet.brainSync.approve(sam.id, up.id, 'all'), (n) => ({ approved: n }));
+  const importLimits = await storage.brain.brainLimits();
+  const approved = await step('approve all', () => fleet.brainSync.approve(sam.id, up.id, { positions: 'all' }, { name: 'sam', limits: importLimits, keepLeft: false }), (n) => ({ approved: n }));
   expectCount(approved, o.imports);
   await step(
     `make ${o.imports} memories from the approved list`,

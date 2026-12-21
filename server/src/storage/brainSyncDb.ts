@@ -9,8 +9,8 @@ export interface DbMirror extends DbFolder { memory_id: string; base_version: st
 export interface DbTrashMark { reporter_key: string; memory_id: string; t: number }
 /** A first sync's or a paused sync's upload, for its person to approve. */
 export interface DbUpload extends DbFolder { id: string; person_id: number; kind: string; created_at: number }
-/** One file of an upload. `content_json` is the cleaned text of the file's record, and `hash` is the hash of that content. */
-export interface DbUploadItem { upload_id: string; pos: number; name: string; memory_id: string | null; hash: string; scan: string | null; approved: number; content_json: string }
+/** One file of an upload. `content_json` is the cleaned text of the file's record, `hash` is the hash of the file as the reporter sent it, and `origin_json` says where the text comes from (#1678). */
+export interface DbUploadItem { upload_id: string; pos: number; name: string; memory_id: string | null; hash: string; scan: string | null; approved: number; content_json: string; origin_json: string | null }
 /** A conflict: the local side is a version on a side branch (`side_version`, whose parent is `base_version`), and `server_version` is the memory's version it was made against. */
 export interface DbConflict extends DbFolder {
   id: string;
@@ -37,6 +37,8 @@ export interface DbSyncFolder extends DbFolder {
   settings_at: number | null;
   adopt_from: string | null;
   seen_at: number;
+  /** What the approval of the first sync left behind (#1678), as JSON, or null. */
+  first_sync_json: string | null;
 }
 /** A memory whose current version a sync merged by itself, which its person has not looked at (#1411). */
 export interface DbMergeNotice { memory_id: string; version_id: string; created_at: number }
@@ -73,8 +75,14 @@ export interface BrainSyncDb {
   uploadRowsOfPerson(personId: number): Promise<DbUpload[]>;
   /** The files of an upload, by position. */
   uploadItemRows(uploadId: string): Promise<DbUploadItem[]>;
+  /** The files of an upload that have this hash, by position. */
+  uploadItemRowsOfHash(uploadId: string, hash: string): Promise<DbUploadItem[]>;
   /** Marks these positions of an upload approved. Resolves with how many were marked. */
   approveUploadItems(uploadId: string, positions: number[]): Promise<number>;
+  /** Sets the text and the origin of one file of an upload. */
+  updateUploadItemContent(uploadId: string, pos: number, contentJson: string, originJson: string): Promise<void>;
+  /** Removes one file of an upload. */
+  deleteUploadItemRow(uploadId: string, pos: number): Promise<void>;
   /** Removes an upload and its files. True when it existed. */
   deleteUploadRow(id: string): Promise<boolean>;
   /** The uploads made before the time, oldest first, then by id. */

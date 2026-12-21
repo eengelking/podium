@@ -671,7 +671,7 @@ describe('the console\'s folders, a merge notice and the ask to list memory file
     const w = await setup({ mode: 'memory', direction: 'off' });
     const ask = (body: object, who = w.edIn) => who.put(`${API}/import-ask`).set(H).send(body);
     const load = () => request(w.app).get(`/api/fleet/sessions/s1/brain/load`).set('X-Podium-Token', w.ed.token);
-    const files = [{ name: 'prefer-tabs.md', content: record('prefer tabs', { type: 'user' }) }, { name: 'a-project-note.md', content: record('project note', { type: 'project' }) }, { name: 'aws.md', scan: 'aws-key', content: record('aws') }];
+    const files = [{ name: 'prefer-tabs.md', content: record('prefer tabs', { type: 'user', tags: ['web'] }) }, { name: 'a-project-note.md', content: record('project note', { type: 'project', tags: ['web'] }) }, { name: 'aws.md', scan: 'aws-key', content: record('aws') }];
     // Nobody asked: the reporter cannot upload in memory mode, and the load says nothing of an import.
     expect((await w.ed_.upload('s1', { ...FOLDER, kind: 'import', files })).body).toMatchObject({ code: 'brain-off' });
     expect((await load()).body.importAsked).toBeUndefined();
@@ -754,9 +754,9 @@ describe('what a review of the console\'s sync found (#1411)', () => {
 
   it('does not make a second copy of a file whose memory the person has already in the project, and says how many it left out', async () => {
     const w = await setup({ mode: 'memory', direction: 'off' });
-    await w.mine(w.ed.person.id, w.alpha.id, 'tabs');
+    await w.mine(w.ed.person.id, w.alpha.id, 'tabs', { tags: ['web'] });
     await w.storage.brain.askImport(w.ed.person.id, w.edKey, NOW);
-    const up = await w.ed_.upload('s1', { ...FOLDER, kind: 'import', files: [{ name: 'tabs.md', content: record('tabs') }, { name: 'new.md', content: record('new one') }] });
+    const up = await w.ed_.upload('s1', { ...FOLDER, kind: 'import', files: [{ name: 'tabs.md', content: record('tabs', { tags: ['web'] }) }, { name: 'new.md', content: record('new one', { tags: ['web'] }) }] });
     const approved = await w.edIn.post(`${API}/imports/${up.body.id}/approve`).set(H).send({ all: true });
     expect(approved.body).toEqual({ ok: true, approved: 2, made: 1, skipped: 1, duplicates: 1, notGlobal: 0 });
     const names = (await w.storage.brain.listMemories({ ownerId: w.ed.person.id, kind: 'personal' })).rows.length;
@@ -822,8 +822,134 @@ describe('what a live test of the sync console found (#1411)', () => {
   it('says why a file was left out of a memory-mode import: a Global memory is of type user or feedback', async () => {
     const w = await setup({ mode: 'memory', direction: 'off' });
     await w.storage.brain.askImport(w.ed.person.id, w.edKey, NOW);
-    const up = await w.ed_.upload('s3', { ...NOPROJECT, kind: 'import', files: [{ name: 'a.md', content: record('a note', { type: 'reference' }) }, { name: 'b.md', content: record('a habit', { type: 'user' }) }] });
+    const up = await w.ed_.upload('s3', { ...NOPROJECT, kind: 'import', files: [{ name: 'a.md', content: record('a note', { type: 'reference', tags: ['web'] }) }, { name: 'b.md', content: record('a habit', { type: 'user', tags: ['web'] }) }] });
     const approved = await w.edIn.post(`${API}/imports/${up.body.id}/approve`).set(H).send({ all: true });
     expect(approved.body).toEqual({ ok: true, approved: 2, made: 1, skipped: 1, duplicates: 0, notGlobal: 1 });
+  });
+});
+
+describe('a first sync approved with Review changes and items left out (#1678)', () => {
+  const API = '/api/fleet/respond/brain/sync';
+  it('says where each memory the folder lacks came from: the person, their agent, an offer, a copy or an approved change', async () => {
+    const w = await setup();
+    const me = w.ed.person.id;
+    const make = (name: string, over: object) => w.storage.brain.createMemory({ kind: 'personal', ownerId: me, projectId: w.alpha.id, content: content(name), author: { kind: 'person', id: String(me), name: 'Ed' }, ...over }, NOW);
+    const source = await w.mine(me, w.alpha.id, 'source');
+    const from = { memoryId: source.id, versionId: source.versionId! };
+    const made = [
+      await make('mine', {}),
+      await make('from offer', { author: { kind: 'person', id: '99', name: 'Priya' }, approvedBy: { kind: 'person', id: String(me), name: 'Ed' }, source: from }),
+      await make('copied', { source: from }),
+      await make('approved', { author: { kind: 'request', id: 'r1', name: 'a request' } }),
+      source,
+    ];
+    await w.ed_.upload('s1', { ...FOLDER, kind: 'import', files: made.map((m, i) => ({ name: `m${i}`, memoryId: m.id })) });
+    const items = (await w.edIn.get(`${API}/imports`)).body.uploads[0].items as { origin: { by: string; name: string } }[];
+    expect(items.map((i) => [i.origin.by, i.origin.name])).toEqual([['you', 'Ed'], ['offer', 'Priya'], ['copy', 'Ed'], ['review', 'a request'], ['agent', expect.any(String)]]);
+  });
+
+  it('keeps the approved tags and edits of a file that shares its name with a memory until a later sync uploads it', async () => {
+    const w = await setup();
+    const same = await w.mine(w.ed.person.id, w.alpha.id, 'tabs');
+    const rec = { ...content('tabs', { body: 'the file says otherwise' }), resources: [] };
+    const other = { ...content('spaces'), resources: [] };
+    const files = [{ file: 'tabs.md', name: rec.name, hash: sha(rec) }, { file: 'spaces.md', name: other.name, hash: sha(other) }];
+    expect((await w.ed_.plan('s1', w.plan({ files }))).body.entries[0]).toMatchObject({ outcome: 'conflict', reason: 'same-name' });
+    const listed = await w.ed_.upload('s1', { ...FOLDER, kind: 'import', files: [{ name: 'tabs.md', memoryId: same.id, content: rec }, { name: 'spaces.md', content: other }] });
+    await w.edIn.post(`${API}/imports/${listed.body.id}/approve`).set(H).send({ positions: [0, 1], edits: [{ pos: 0, tags: ['web'], body: 'reviewed' }, { pos: 1, tags: ['web'] }] });
+    // The approving sync uploads the other file. The same-named one is a conflict the reporter keeps nothing for, and the list is confirmed.
+    const pushed = await w.ed_.push('s1', { memoryId: null, record: other, ...FOLDER });
+    await w.ed_.confirm('s1', { ...FOLDER, entries: [{ memoryId: pushed.body.memoryId, version: pushed.body.version }], dropped: [], trashed: [], upload: listed.body.id });
+    // Nothing is asked of the person again.
+    expect((await w.edIn.get(`${API}/imports`)).body.uploads).toEqual([]);
+    const later = await w.ed_.plan('s1', w.plan({ entries: [{ memoryId: pushed.body.memoryId, baseVersion: pushed.body.version, hash: sha(other) }], files: [files[0]] }));
+    expect(later.body.entries.find((e: { file: string | null }) => e.file === 'tabs.md')).toMatchObject({ outcome: 'import-needed' });
+    const late = await w.ed_.push('s1', { memoryId: null, record: rec, ...FOLDER });
+    expect((await w.storage.brain.memoryView(late.body.memoryId))!.current!.content).toMatchObject({ body: 'reviewed', tags: ['web'] });
+    // Once uploaded, nothing of the list stays.
+    expect(await w.storage.brain.syncUploadsOf(w.ed.person.id)).toEqual([]);
+  });
+
+  it('refuses a Review type a Global memory cannot be, as memory mode does, and makes nothing', async () => {
+    const w = await setup();
+    const rec = { ...content('habit', { type: 'user' }), resources: [] };
+    const NOPROJECT = { ...FOLDER, folderId: 'folder-3' };
+    const up = await w.ed_.upload('s3', { ...NOPROJECT, kind: 'import', files: [{ name: 'habit.md', content: rec }] });
+    expect((await w.edIn.post(`${API}/imports/${up.body.id}/approve`).set(H).send({ positions: [0], edits: [{ pos: 0, type: 'reference', tags: ['web'] }] })).body).toEqual({ ok: true, approved: 1 });
+    expect((await w.ed_.push('s3', { memoryId: null, record: rec, global: true, ...NOPROJECT })).body).toMatchObject({ code: 'invalid', error: 'A Global memory is of type user or feedback' });
+    expect((await w.storage.brain.listMemories({ ownerId: w.ed.person.id })).total).toBe(0);
+  });
+
+  it('takes the Review type in a folder with no project though the file\'s own type cannot be Global, and writes the file back to match', async () => {
+    const w = await setup();
+    const NOPROJECT = { ...FOLDER, folderId: 'folder-3' };
+    const rec = { ...content('house rule', { type: 'project' }), resources: [] };
+    const files = [{ file: 'rule.md', name: rec.name, hash: sha(rec) }];
+    const plan = (over: object) => w.ed_.plan('s3', w.plan({ ...NOPROJECT, includeGlobal: true, ...over }));
+    await plan({ files });
+    const up = await w.ed_.upload('s3', { ...NOPROJECT, kind: 'import', files: [{ name: 'rule.md', content: rec }] });
+    // Only the type and the tags change, so the memory's first version is its only one.
+    await w.edIn.post(`${API}/imports/${up.body.id}/approve`).set(H).send({ positions: [0], edits: [{ pos: 0, type: 'feedback', tags: ['web'] }] });
+    const pushed = await w.ed_.push('s3', { memoryId: null, record: rec, global: true, ...NOPROJECT });
+    expect(pushed.body).toMatchObject({ ok: true, created: true });
+    const id = pushed.body.memoryId as string;
+    expect((await w.storage.brain.memoryView(id))!.current!.content).toMatchObject({ type: 'feedback', tags: ['web'] });
+    await w.ed_.confirm('s3', { ...NOPROJECT, entries: [{ memoryId: id, version: pushed.body.version }], dropped: [], trashed: [], upload: up.body.id });
+    // The file still says `project`: the next sync writes the memory over it, and does not push the file over the memory.
+    const next = await plan({ entries: [{ memoryId: id, baseVersion: pushed.body.version, hash: sha(rec) }] });
+    const current = (await w.storage.brain.memoryView(id))!.versionId;
+    expect(next.body.entries).toMatchObject([{ memoryId: id, outcome: 'write', version: current }]);
+    expect(next.body.pause).toBeNull();
+    // Once written, the file is the memory and nothing is left to do.
+    const written = (await w.storage.brain.memoryVersion(current!))!.hash;
+    await w.ed_.confirm('s3', { ...NOPROJECT, entries: [{ memoryId: id, version: current }], dropped: [], trashed: [] });
+    expect((await plan({ entries: [{ memoryId: id, baseVersion: current, hash: written }] })).body.entries).toMatchObject([{ outcome: 'nothing' }]);
+  });
+
+  it('remembers that the first sync was applied when nothing of it was mirrored, so a same-named file is uploaded by the next sync', async () => {
+    const w = await setup();
+    const same = await w.mine(w.ed.person.id, w.alpha.id, 'tabs');
+    const rec = { ...content('tabs', { body: 'the file says otherwise' }), resources: [] };
+    const files = [{ file: 'tabs.md', name: rec.name, hash: sha(rec) }];
+    await w.ed_.plan('s1', w.plan({ files }));
+    const listed = await w.ed_.upload('s1', { ...FOLDER, kind: 'import', files: [{ name: 'tabs.md', memoryId: same.id, content: rec }] });
+    await w.edIn.post(`${API}/imports/${listed.body.id}/approve`).set(H).send({ positions: [0], edits: [{ pos: 0, tags: ['web'] }] });
+    const carried = await w.ed_.plan('s1', w.plan({ files, upload: listed.body.id }));
+    expect(carried.body.entries.filter((e: { held?: string }) => e.held !== undefined)).toEqual([]);
+    await w.ed_.confirm('s1', { ...FOLDER, entries: [], dropped: [], trashed: [], upload: listed.body.id });
+    const later = await w.ed_.plan('s1', w.plan({ files }));
+    const entry = later.body.entries.find((e: { file: string | null }) => e.file === 'tabs.md');
+    expect([entry.outcome, entry.held ?? null]).toEqual(['import-needed', null]);
+    const late = await w.ed_.push('s1', { memoryId: null, record: rec, ...FOLDER });
+    expect((await w.storage.brain.memoryView(late.body.memoryId))!.current!.content.tags).toEqual(['web']);
+  });
+
+  it('saves the change over the uploaded file and writes it back at the next sync, and never uploads or writes what was left out', async () => {
+    const w = await setup();
+    const out = await w.mine(w.ed.person.id, w.alpha.id, 'written');
+    const skipped = await w.mine(w.ed.person.id, w.alpha.id, 'not written');
+    const rec = { ...content('prefer tabs'), resources: [] };
+    const left = { ...content('left out'), resources: [] };
+    const files = [{ file: 'tabs.md', name: rec.name, hash: sha(rec) }, { file: 'left.md', name: left.name, hash: sha(left) }];
+    const first = await w.ed_.plan('s1', w.plan({ files }));
+    expect(first.body.pause.reasons).toEqual(['first-sync']);
+    const listed = await w.ed_.upload('s1', { ...FOLDER, kind: 'import', files: [{ name: 'tabs.md', content: rec }, { name: 'left.md', content: left }, { name: 'written', memoryId: out.id }, { name: 'not written', memoryId: skipped.id }] });
+    const items = (await w.edIn.get(`${API}/imports`)).body.uploads[0].items;
+    expect(items.map((i: { write: boolean; origin: { by: string } | null }) => [i.write, i.origin?.by ?? null])).toEqual([[false, null], [false, null], [true, 'agent'], [true, 'agent']]);
+    const approved = await w.edIn.post(`${API}/imports/${listed.body.id}/approve`).set(H).send({ positions: [0, 2], edits: [{ pos: 0, tags: ['web'], body: 'changed in review' }] });
+    expect(approved.body).toEqual({ ok: true, approved: 2 });
+    // The next plan uploads the approved file and writes the approved memory, and says nothing of the ones left out.
+    const carried = await w.ed_.plan('s1', w.plan({ files, upload: listed.body.id }));
+    expect(carried.body.entries.map((e: { file: string | null; memoryId: string | null; outcome: string; held?: string }) => [e.file ?? e.memoryId, e.outcome, e.held ?? null])).toEqual([['tabs.md', 'import-needed', null], [out.id, 'write', null]]);
+    const pushed = await w.ed_.push('s1', { memoryId: null, record: rec, ...FOLDER });
+    expect(pushed.body).toMatchObject({ ok: true, created: true });
+    const view = (await w.storage.brain.memoryView(pushed.body.memoryId))!;
+    expect(view.current!.content).toMatchObject({ body: 'changed in review', tags: ['web'] });
+    expect(view.current!.authorKind).toBe('person');
+    expect(view.versionId).not.toBe(pushed.body.version);
+    await w.ed_.confirm('s1', { ...FOLDER, entries: [{ memoryId: pushed.body.memoryId, version: pushed.body.version }, { memoryId: out.id, version: out.versionId }], dropped: [], trashed: [], upload: listed.body.id });
+    const next = await w.ed_.plan('s1', w.plan({ entries: [{ memoryId: pushed.body.memoryId, baseVersion: pushed.body.version, hash: sha(rec) }, { memoryId: out.id, baseVersion: out.versionId, hash: await w.hashOf(out) }], files: [files[1]] }));
+    expect(next.body.entries.filter((e: { outcome: string }) => e.outcome !== 'nothing').map((e: { memoryId: string; outcome: string; version: string }) => [e.memoryId, e.outcome, e.version])).toEqual([[pushed.body.memoryId, 'write', view.versionId]]);
+    expect(next.body.entries.map((e: { file: string | null }) => e.file)).not.toContain('left.md');
   });
 });

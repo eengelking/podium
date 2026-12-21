@@ -6,7 +6,7 @@ import type { StoredWeight } from './brainWeight.js';
 
 const BRAIN_KINDS = ['personal', 'project'] as const;
 export type BrainKind = (typeof BRAIN_KINDS)[number];
-const BRAIN_TYPES = ['user', 'feedback', 'project', 'reference'] as const;
+export const BRAIN_TYPES = ['user', 'feedback', 'project', 'reference'] as const;
 export type BrainType = (typeof BRAIN_TYPES)[number];
 /** A memory is `active`, `flagged` (still returned), `trashed` (kept with its text for the trash window) or `deleted` (a tombstone, no text). */
 const BRAIN_STATES = ['active', 'flagged', 'trashed', 'deleted'] as const;
@@ -551,6 +551,11 @@ export function contentHash(c: BrainContent): string {
   return createHash('sha256').update(text).digest('hex');
 }
 
+/** The hash an upload item is given (and a reporter's file has): the checked content's, with a resource the file had no id for as an empty id. */
+export function uploadHash(input: BrainContentIn, content: BrainContent): string {
+  return contentHash({ ...content, resources: content.resources.map((r, k) => ({ ...r, id: input.resources[k]!.id ?? '' })) });
+}
+
 const limitWords = (what: string, max: number, name: keyof BrainLimits): BrainError => new BrainError('over-limit', `${what} is longer than the limit of ${max} characters`, name);
 
 /**
@@ -746,12 +751,41 @@ export interface ConflictRow extends MirrorFolder {
   resolvedVersion: string | null;
 }
 
+/**
+ * Where an upload item's text comes from, for the list its person reads (#1678). `edit` is a file whose text or tags the person changed in Review, with their name; every other kind is a memory the brain has that the
+ * folder does not (a sync writes it), and says who wrote its current version: the person, their agent, an offer they saved, a copy they made or a change they approved. Never any text of the memory.
+ */
+export interface SyncOrigin {
+  by: 'edit' | 'you' | 'agent' | 'offer' | 'copy' | 'review';
+  name: string;
+  at: number;
+  /** Of an edit: the file was uploaded with it, so nothing of it waits. */
+  sent?: boolean;
+  /** Of an edit: its list was carried out before the file was uploaded, so the edit is held for the sync that uploads it (`settleSyncUpload`). */
+  kept?: boolean;
+}
+
 /** A file of a first or a paused sync's upload: its name, the memory it was matched to (if any), the secret scan's result (a pattern name, never the matched text), and its record. */
 interface NewSyncUploadItem {
   name: string;
   memoryId?: string | null;
   scan?: string | null;
   content: BrainContentIn;
+  origin?: SyncOrigin | null;
+}
+
+/**
+ * What a folder keeps of the first sync its person approved (#1678, SPEC 13.5): the files and memories they left out, which a later sync never uploads or writes, and the versions that hold their Review edits, which a sync
+ * writes back to the files without counting them toward the mass-change guard.
+ */
+export interface SyncFirst {
+  leftFiles: string[];
+  leftMemories: string[];
+  rewrite: string[];
+  /** Versions whose file still reads otherwise, by the file's hash: a file of a type a folder with no project cannot hold, changed in Review. The next sync writes such a version over the file. */
+  asFile: { version: string; hash: string }[];
+  /** The approved first sync was carried out and mirrored nothing, so the folder is not on its first sync although it has no mirror. */
+  applied: boolean;
 }
 
 /** A first or a paused sync's upload, which is the person's own data. */
@@ -770,6 +804,7 @@ interface SyncUploadItem {
   scan: string | null;
   approved: boolean;
   content: BrainContent;
+  origin: SyncOrigin | null;
 }
 
 export interface SyncUpload extends MirrorFolder {
@@ -826,6 +861,8 @@ export interface SyncFolderRow extends MirrorFolder {
   settingsAt: number | null;
   /** After a re-link, the folder id whose state the reporter takes over, until it says it did. */
   adoptFrom: string | null;
+  /** What the person's approval of the first sync left behind. */
+  first: SyncFirst;
   seenAt: number;
 }
 

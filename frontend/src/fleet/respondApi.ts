@@ -1033,7 +1033,23 @@ export const memoryQueriesApi = {
   list: (sessionId: string, page = 1, pageSize = 25) => callRespond<MemoryQueriesRead>("GET", `/brain/queries${query({ session: sessionId, page, pageSize })}`),
 };
 
-/** One file of a waiting first or paused sync, as the person checks it: no body (#1411). */
+/** Where a memory the sync writes came from, or that the person changed a file in Review (#1678): who and when, never text. */
+export interface SyncOrigin {
+  by: "edit" | "you" | "agent" | "offer" | "copy" | "review";
+  name: string;
+  at: number;
+}
+
+/** A person's change to one file of a waiting list in Review (#1678); a field that is not named is left as the file has it. */
+export interface ImportEdit {
+  pos: number;
+  type?: string;
+  description?: string;
+  body?: string;
+  tags?: string[];
+}
+
+/** One item of a waiting first or paused sync, as the person checks it (#1411, #1678): a file to upload, or a memory the sync writes (`write`). A file with a secret has no text. */
 export interface ImportItem {
   pos: number;
   name: string;
@@ -1044,8 +1060,10 @@ export interface ImportItem {
   type: string;
   title: string;
   description: string;
-  bytes: number;
+  body: string;
   tags: string[];
+  write: boolean;
+  origin: SyncOrigin | null;
 }
 /** A first sync's (`import`) or a paused sync's (`pause`) list. `endsAt` is when it is purged if nobody approved it. */
 export interface ImportUpload {
@@ -1144,7 +1162,11 @@ export const syncApi = {
   merges: () => callRespond<{ ok: true; merges: MergeNotice[] }>("GET", "/brain/sync/merges"),
   mergeSeen: (memoryId: string) => callRespond<{ ok: true; cleared: boolean }>("POST", "/brain/sync/merges/seen", { memoryId }),
   imports: () => callRespond<{ ok: true; uploads: ImportUpload[] }>("GET", "/brain/sync/imports"),
-  approve: (id: string, what: { positions: number[] } | { all: true }) => callRespond<{ ok: true; approved: number; made?: number; skipped?: number; duplicates?: number; notGlobal?: number }>("POST", `/brain/sync/imports/${encodeURIComponent(id)}/approve`, what),
+  /** The same lists for a count (#1678): which folder each is of and whether it was applied, and no file's name or text. */
+  waiting: () => callRespond<{ ok: true; uploads: { id: string; kind: "import" | "pause"; reporterKey: string; harness: string; folderId: string; applied: boolean }[] }>("GET", "/brain/sync/waiting"),
+  /** The tags the person has used, which the tag editor of Import suggests (the Inbox's list of them). */
+  tags: () => callRespond<{ ok: true; tags: { tag: string; count: number }[] }>("GET", "/brain/offer-tags"),
+  approve: (id: string, what: { positions: number[]; edits?: ImportEdit[] } | { all: true }) => callRespond<{ ok: true; approved: number; made?: number; skipped?: number; duplicates?: number; notGlobal?: number }>("POST", `/brain/sync/imports/${encodeURIComponent(id)}/approve`, what),
   discard: (id: string) => callRespond<{ ok: true }>("DELETE", `/brain/sync/imports/${encodeURIComponent(id)}`),
   conflicts: () => callRespond<{ ok: true; conflicts: SyncConflictRow[] }>("GET", "/brain/sync/conflicts"),
   conflict: (id: string) => callRespond<{ ok: true } & SyncConflictDetail>("GET", `/brain/sync/conflicts/${encodeURIComponent(id)}`),
