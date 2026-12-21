@@ -166,8 +166,8 @@ export const noticeWords = {
     if (state === 'rejected') return { kind: 'request-rejected', severity: 'info', projectId: r.projectId, project, head: 'Your request was rejected.', rest: `${by} rejected your request to ${verb} ${memory}. Reason: ${o.reason ?? ''}`, link, requestId: r.id };
     return { kind: 'request-stale', severity: 'warning', projectId: r.projectId, project, head: 'Your request is out of date.', rest: `${memory} changed after you sent it. A maintainer can only reject it.`, link, requestId: r.id };
   },
-  flag(who: string, project: string, memory: string, n: number, at: number, link: NoticeLink): NoticeIn {
-    return { kind: 'flag', severity: 'info', projectId: link.projectId, project, head: `${who} flagged a memory in ${project}.`, rest: `${memory}. ${n} of ${at} flags. It is still visible.`, link };
+  flag(who: string, project: string, n: number, at: number, link: NoticeLink): NoticeIn {
+    return { kind: 'flag', severity: 'warning', projectId: link.projectId, project, head: `${who} flagged a memory in ${project}.`, rest: `${n} of ${at} flags. At ${at} it is hidden from members and agents.`, link };
   },
   hidden(project: string, memory: string, n: number, link: NoticeLink): NoticeIn {
     return { kind: 'hidden', severity: 'warning', projectId: link.projectId, project, head: `${memory} in ${project} is hidden.`, rest: `${n} different people flagged it. Members and agents no longer get it until you clear the flags.`, link, terminal: `${memory} in ${project} is hidden after ${n} flags. Members and agents no longer get it until you clear the flags in the console.` };

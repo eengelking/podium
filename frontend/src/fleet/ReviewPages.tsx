@@ -8,10 +8,10 @@ import { PageHeader, Panel, Section } from "./admin/Page";
 import { Blank } from "./components/Blank";
 import { IconCheck, IconClock, IconInfo, IconOff, IconWarn, IconX } from "./components/Icons";
 import { Modal } from "./components/Modal";
-import { hashOf, plural, refusalOf, useLive } from "./memoriesView";
+import { hashOf, plural, raiseRestored, raiseSaid, refusalOf, useLive } from "./memoriesView";
 import { whenOf } from "./recordLines";
 import { diffOf, TextDiff } from "./requestParts";
-import type { ReviewApi, ReviewChange, ReviewPreview, ReviewProposal, ReviewProposalDetail, ReviewProposalList, ReviewRun, ReviewState } from "./respondApi";
+import { memoriesApi, type ReviewApi, type ReviewChange, type ReviewPreview, type ReviewProposal, type ReviewProposalDetail, type ReviewProposalList, type ReviewRun, type ReviewState } from "./respondApi";
 
 /** The most characters of a rejection's reason the server takes. */
 const REASON_MAX = 200;
@@ -52,7 +52,6 @@ export function useReviewCount(api: ReviewApi, rev: number, on: boolean): number
 export function ReviewerSettingsPage({ api, rev }: { api: ReviewApi; rev: number }) {
   const [state, setState] = useState<{ reviewer: boolean; brainOn: boolean } | null>(null);
   const [err, setErr] = useState("");
-  const [said, setSaid] = useState("");
   const [busy, setBusy] = useState(false);
   const load = useCallback(async () => {
     try {
@@ -67,12 +66,11 @@ export function ReviewerSettingsPage({ api, rev }: { api: ReviewApi; rev: number
   const toggle = async () => {
     if (!state || busy) return;
     setBusy(true);
-    setSaid("");
     try {
       const r = await api.setReviewer(!state.reviewer);
       setState({ reviewer: r.reviewer, brainOn: r.brainOn });
       setErr("");
-      if (!r.reviewer && r.ended > 0) setSaid(`${plural(r.ended, "open run", "open runs")} ended.`);
+      if (!r.reviewer && r.ended > 0) raiseSaid({ id: "reviewer-runs", title: `${plural(r.ended, "open run", "open runs")} ended`, text: "" });
     } catch (e) {
       setErr(refusalOf(e));
     } finally {
@@ -111,11 +109,6 @@ export function ReviewerSettingsPage({ api, rev }: { api: ReviewApi; rev: number
             <div className="errbox mm-pad" role="alert">
               {err}
             </div>
-          )}
-          {said && (
-            <p className="hint mm-pad" role="status" data-testid="reviewer-said">
-              {said}
-            </p>
           )}
         </Panel>
       )}
@@ -298,7 +291,6 @@ export function ReviewPage({ api, rev, now, projects, selected }: { api: ReviewA
   const [list, setList] = useState<ReviewProposalList | null>(null);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
-  const [said, setSaid] = useState("");
   const load = useCallback(async () => {
     try {
       const [s, r, l] = await Promise.all([api.settings(), api.runs(), api.proposals(tab, page, pageSize)]);
@@ -319,7 +311,7 @@ export function ReviewPage({ api, rev, now, projects, selected }: { api: ReviewA
     setBusy(true);
     try {
       await api.end(id);
-      setSaid("The run ended. Its proposals stay here.");
+      raiseSaid({ id: "review-run", title: "The run ended", text: "Its proposals stay here." });
       await reload();
     } catch (e) {
       setErr(refusalOf(e));
@@ -358,15 +350,10 @@ export function ReviewPage({ api, rev, now, projects, selected }: { api: ReviewA
           </Panel>
         )}
         {reviewer ? (
-          <StartReview api={api} projects={projects} rev={rev} onStarted={() => (setSaid("The review started."), void reload())} />
+          <StartReview api={api} projects={projects} rev={rev} onStarted={() => (raiseSaid({ id: "review-run", title: "The review started", text: "" }), void reload())} />
         ) : (
           <p className="hint">
             Your Reviewer switch is off, so no new run can start. <a href={SETTINGS_HASH}>Open Settings &gt; Reviewer</a>.
-          </p>
-        )}
-        {said && (
-          <p className="hint" role="status" data-testid="review-said">
-            {said}
           </p>
         )}
         {err && (
@@ -414,7 +401,7 @@ export function ReviewPage({ api, rev, now, projects, selected }: { api: ReviewA
                 row={pick}
                 maintainer={projects.find((p) => p.id === pick.projectId)?.maintainer === true}
                 projectName={projects.find((p) => p.id === pick.projectId)?.name ?? "the project"}
-                onDecided={(words) => (setSaid(words), void reload())}
+                onDecided={() => void reload()}
               />
             </div>
           )}
@@ -439,7 +426,19 @@ function Who({ row }: { row: ReviewProposal }) {
   );
 }
 
-function ProposalDetail({ api, row, maintainer, projectName, onDecided }: { api: ReviewApi; row: ReviewProposal; maintainer: boolean; projectName: string; onDecided: (words: string) => void }) {
+/** The lower-right card of an approved proposal (#1683, the board's section 32). A delete can be undone from it. */
+function sayApproved(row: ReviewProposal, projectName: string): void {
+  const name = row.name ?? "The memory";
+  const text = { edit: "has a new version.", flag: "is flagged.", merge: "is replaced by the other memory.", delete: "is in Recently deleted." }[row.change];
+  const undo = () =>
+    void memoriesApi.restore(row.memoryId).then(
+      () => raiseRestored({ id: row.memoryId, name }, projectName),
+      (e: unknown) => raiseSaid({ id: "review-decided", title: "Not restored", text: refusalOf(e) }),
+    );
+  raiseSaid({ id: "review-decided", title: "Done", text: `${name} ${text}`, ...(row.change === "delete" ? { act: { label: "Undo: restore it", run: undo } } : {}) });
+}
+
+function ProposalDetail({ api, row, maintainer, projectName, onDecided }: { api: ReviewApi; row: ReviewProposal; maintainer: boolean; projectName: string; onDecided: () => void }) {
   const [d, setD] = useState<ReviewProposalDetail | null>(null);
   const [err, setErr] = useState("");
   const [asking, setAsking] = useState<null | "approve" | "reject">(null);
@@ -586,9 +585,10 @@ function ProposalDetail({ api, row, maintainer, projectName, onDecided }: { api:
           api={api}
           row={row}
           onClose={() => (setAsking(null), opener.current?.focus())}
-          onDone={(words) => {
+          onDone={() => {
             setAsking(null);
-            onDecided(words);
+            sayApproved(row, projectName);
+            onDecided();
           }}
         />
       )}
@@ -599,7 +599,8 @@ function ProposalDetail({ api, row, maintainer, projectName, onDecided }: { api:
           onClose={() => (setAsking(null), opener.current?.focus())}
           onDone={() => {
             setAsking(null);
-            onDecided("Rejected. The memory stays as it is.");
+            raiseSaid(row.stale ? { id: "review-decided", title: "Dismissed", text: "The memory stays as it is." } : { id: "review-decided", title: "Rejected", text: "Nothing changed." });
+            onDecided();
           }}
         />
       )}
@@ -614,7 +615,7 @@ const APPROVE_WORDS: Record<ReviewChange, { title: string; text: string; yes: st
   delete: { title: "Approve this delete?", text: "The memory goes to Recently deleted, where you can restore it for 30 days. Agents stop getting it.", yes: "Delete it" },
 };
 
-function ApproveDialog({ api, row, onClose, onDone }: { api: ReviewApi; row: ReviewProposal; onClose: () => void; onDone: (words: string) => void }) {
+function ApproveDialog({ api, row, onClose, onDone }: { api: ReviewApi; row: ReviewProposal; onClose: () => void; onDone: () => void }) {
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const no = useRef<HTMLButtonElement>(null);
@@ -624,7 +625,7 @@ function ApproveDialog({ api, row, onClose, onDone }: { api: ReviewApi; row: Rev
     setBusy(true);
     try {
       await api.approve(row.id);
-      onDone("Approved.");
+      onDone();
     } catch (e) {
       setErr(refusalOf(e));
     } finally {
@@ -713,7 +714,6 @@ function RejectProposal({ api, row, onClose, onDone }: { api: ReviewApi; row: Re
  */
 export function MaintainerProposals({ api, projectId, projectName, rev }: { api: ReviewApi; projectId: number; projectName: string; rev: number }) {
   const [rows, setRows] = useState<ReviewProposal[]>([]);
-  const [said, setSaid] = useState("");
   const load = useCallback(async () => {
     try {
       setRows((await api.proposals("open", 1, 25, projectId)).rows.filter((p) => p.change === "flag" && p.state === "open"));
@@ -723,20 +723,15 @@ export function MaintainerProposals({ api, projectId, projectName, rev }: { api:
     }
   }, [api, projectId]);
   const reload = useLive(rev, load, `maintain|${projectId}`);
-  if (rows.length === 0 && !said) return null;
+  if (rows.length === 0) return null;
   return (
     <Section id="rv-maint" title="Flag proposals waiting" help={`A member's review agent proposes that a project memory of ${projectName} is flagged. You decide it, and an approval is your own flag.`}>
       <div data-testid="maintainer-proposals">
         {rows.map((p) => (
           <Panel key={p.id} className="mm-card">
-            <ProposalDetail api={api} row={p} maintainer projectName={projectName} onDecided={(words) => (setSaid(words), void reload())} />
+            <ProposalDetail api={api} row={p} maintainer projectName={projectName} onDecided={() => void reload()} />
           </Panel>
         ))}
-        {said && (
-          <p className="hint" role="status" data-testid="maintainer-said">
-            {said}
-          </p>
-        )}
       </div>
     </Section>
   );

@@ -20,6 +20,12 @@ const suggest = (item) => {
 const LONG_WHY = 'The release notes are published last, not first.';
 /** The memory's current version id, which a request names, read as Alex so the browser's own sign-in is left as it is. */
 const versionNow = (id) => otherCall(w, 'Alex', 'GET', `/memories/${id}`).its('body.memory.version');
+/** What an action said, in the lower-right card (#1683): read from the list of notices, then the list is closed again. */
+const told = (text) => {
+  cy.openNotices().should('contain.text', text);
+  cy.closeNotices();
+};
+
 
 describe('project requests', () => {
   before(() => {
@@ -71,7 +77,7 @@ describe('project requests', () => {
       cy.contains('Waiting for a maintainer').should('exist');
       cy.get('button[aria-label="Withdraw the request for release_checklist"]').click();
     });
-    cy.tid('requests-said').should('have.text', 'Withdrawn. Nothing was changed.');
+    told('Withdrawn. Nothing was changed.');
     cy.contains('Waiting for a maintainer').should('not.exist');
     cy.request({ url: `/api/fleet/respond/brain/projects/${w.pid}/requests?state=decided`, log: false }).its('body.rows').should((rows) => {
       expect(rows).to.have.length(1);
@@ -124,7 +130,7 @@ describe('project requests', () => {
     cy.get('#rj-why').clear().type('Keep the paths out of the checklist.');
     cy.contains('button', 'Reject request').should('not.have.attr', 'aria-disabled');
     cy.contains('button', 'Reject request').click();
-    cy.tid('requests-said').should('have.text', 'Rejected. Sam is told, with your reason.');
+    told('Request rejected. Sam is told, and reads your reason. release_checklist is not touched.');
     cy.contains('button', 'Pending 0').should('exist');
     cy.contains('button', 'Decided 2').click();
     row('release_checklist').should('contain.text', 'Rejected').and('contain.text', 'Alex');
@@ -154,7 +160,7 @@ describe('project requests', () => {
     cy.get('[data-testid=request-diff]').should('contain.text', 'Run every check.');
     cy.contains('button', 'Approve').should('not.have.attr', 'aria-disabled');
     cy.contains('button', 'Approve').click();
-    cy.tid('requests-said').should('have.text', 'Approved. Sam is told.');
+    told('Request approved. Members see the new version of release_checklist. Sam is told.');
     cy.contains('button', 'Decided 3').click();
     row('release_checklist').should('contain.text', 'Approved').and('contain.text', 'Alex');
     open(memoryPage(ID.checklist));
@@ -191,7 +197,7 @@ describe('project requests', () => {
     cy.contains('button', 'Reject…').click();
     cy.get('#rj-why').type('It was made from version 2 and the memory moved.');
     cy.contains('button', 'Reject request').click();
-    cy.tid('requests-said').should('contain.text', 'Rejected. Sam is told, with your reason.');
+    told('Request rejected. Sam is told, and reads your reason.');
   });
 
   it('tells a person who has a suggestion form open that the memory changed, learning of it from the stream, and starts again from the new version', () => {
@@ -241,14 +247,14 @@ describe('project requests', () => {
     row('release_checklist').find('button.mm-open').click();
     cy.tid('request-link').should('contain.text', 'The other memory replaces release_checklist, both of them current versions.');
     cy.contains('button', 'Approve').click();
-    cy.tid('requests-said').should('have.text', 'Approved. Sam is told.');
+    told('Request approved. Members see the new version of release_checklist. Sam is told.');
     row('deploy_notes').find('button.mm-open').click();
     cy.get('#rq-title').should('have.text', 'Request to remove deploy_notes');
     cy.contains('dt', 'Kind').next().should('contain.text', 'Remove a memory of shop. Approving moves it to Recently deleted.');
     cy.contains('button', 'Approve').click();
-    // Both approvals say the same words, so the page is left only once the list has been read again and nothing waits.
+    // The page is left only once the list has been read again and nothing waits.
     cy.contains('button', 'Pending 0').should('exist');
-    cy.tid('requests-said').should('have.text', 'Approved. Sam is told.');
+    told('Request approved: removed. deploy_notes is in Recently deleted until');
     open(page());
     cy.tid('memory-list').should('contain.text', 'release_checklist').and('not.contain.text', 'deploy_notes');
   });

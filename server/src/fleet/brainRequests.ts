@@ -626,7 +626,7 @@ export class BrainRequests {
     const name = memory?.current?.content.name ?? 'a memory';
     const link: NoticeLink = { label: 'Open the memory', page: 'memory', projectId, memoryId };
     // One notice for each flagger and memory, so that the clearing takes back exactly these.
-    await this.fleet.projectNotices.tell(told.people, { ...noticeWords.flag(a.name, project?.name ?? '', name, r.flaggers, limits.flagsToHide, link), key: `flag:${memoryId}:${a.personId}`, memoryId });
+    await this.fleet.projectNotices.tell(told.people, { ...noticeWords.flag(a.name, project?.name ?? '', r.flaggers, limits.flagsToHide, link), key: `flag:${memoryId}:${a.personId}`, memoryId });
     if (r.becameHidden) await this.fleet.projectNotices.tell(told.people, { ...noticeWords.hidden(project?.name ?? '', name, r.flaggers, { ...link, label: 'Review it' }), key: `hidden:${memoryId}`, memoryId });
   }
 

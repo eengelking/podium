@@ -365,95 +365,172 @@ it("keeps the focus in the popup after an X that dismisses a notice, as Hide kep
   });
 });
 
-describe("a notice that clears itself", () => {
-  const own = (over: Partial<CornerNotice> = {}) => note("a", { autoHideMs: 9000, ...over });
+describe("a notice that folds into the list (#1683)", () => {
+  const listedCount = () => bell().textContent;
 
-  it("clears after its wait, and waits while the pointer or focus is on it, a full wait after both leave (WCAG 2.2.1)", () => {
+  it("leaves the corner after its wait and stays listed and counted, not dismissed", () => {
     vi.useFakeTimers();
-    const expire = vi.fn();
-    show([own({ onExpire: expire })]);
+    const close = vi.fn();
+    show([note("a", { onClose: close })]);
+    wait(9_999);
+    expect(popup()).not.toBeNull();
+    wait(2);
+    expect(popup()).toBeNull();
+    expect(listedCount()).toContain("1 notice");
+    expect(close).not.toHaveBeenCalled();
+    openList();
+    expect(listed()).toEqual(["Info: Note a"]);
+    expect(document.querySelector(".ncd")).toBeNull();
+    fireEvent.click(button("Close notice: Note a"));
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not come back to the corner when a new notice arrives, and the pager does not count it", () => {
+    vi.useFakeTimers();
+    const { draw } = show([note("a")]);
+    wait(10_001);
+    draw([note("a"), note("b", { severity: "warn" })]);
+    expect(shown()).toBe("Warning: Note b");
+    expect(position()).toBeNull();
+  });
+
+  it("waits while the pointer or focus is on it, a full wait after both leave (WCAG 2.2.1)", () => {
+    vi.useFakeTimers();
+    show([note("a")]);
     const n = screen.getByTestId("corner-notice");
     fireEvent.mouseEnter(n);
     wait(30_000);
-    expect(expire).not.toHaveBeenCalled();
     fireEvent.focus(n);
     fireEvent.mouseLeave(n);
     wait(30_000);
-    expect(expire).not.toHaveBeenCalled();
     // Focus moving inside the notice keeps it held; leaving it releases it.
     const inside = document.createElement("button");
     n.appendChild(inside);
     fireEvent.blur(n, { relatedTarget: inside });
     wait(30_000);
-    expect(expire).not.toHaveBeenCalled();
+    expect(popup()).not.toBeNull();
     fireEvent.blur(n, { relatedTarget: null });
-    wait(8_999);
-    expect(expire).not.toHaveBeenCalled();
+    wait(9_999);
+    expect(popup()).not.toBeNull();
     wait(2);
-    expect(expire).toHaveBeenCalledTimes(1);
+    expect(popup()).toBeNull();
   });
 
   it("draws a line along the card's bottom edge that runs for the wait and turns dashed while held", () => {
-    show([own()]);
+    show([note("a")]);
     const n = screen.getByTestId("corner-notice");
     const line = n.querySelector(".ncd")!;
     expect(line).toHaveAttribute("aria-hidden", "true");
     expect(line).not.toHaveClass("held");
-    expect((line.querySelector("i") as HTMLElement).style.animationDuration).toBe("9000ms");
+    expect((line.querySelector("i") as HTMLElement).style.animationDuration).toBe("10000ms");
     fireEvent.mouseEnter(n);
     expect(line).toHaveClass("held");
     fireEvent.mouseLeave(n);
     expect(line).not.toHaveClass("held");
   });
 
-  it("draws no line on a notice that stays until it is dealt with", () => {
-    show([note("a"), note("c", { severity: "crit", autoHideMs: 9000 })]);
+  it.each([
+    ["a warning", { severity: "warn" as const }],
+    ["a critical notice", { severity: "crit" as const }],
+    ["an Acknowledge card", { onAck: () => {} }],
+    ["a live read", { stays: "It stays in the list while the read is live." }],
+    ["one whose link leads to something to decide", { decide: true }],
+  ])("never folds %s, and draws no line", (_, over) => {
+    vi.useFakeTimers();
+    show([note("a", over)]);
+    wait(60_000);
+    expect(popup()).not.toBeNull();
     expect(document.querySelector(".ncd")).toBeNull();
   });
 
-  it("counts only while it can be seen: paged away or hidden it waits, and the list shows it again", () => {
-    vi.useFakeTimers();
-    const expire = vi.fn();
-    show([own({ onExpire: expire, onAck: () => {} }), note("b")]);
-    fireEvent.click(button("Next"));
-    wait(30_000);
-    expect(expire).not.toHaveBeenCalled();
-    fireEvent.click(button("Back"));
+  it("puts a card that asks for a decision only away with its X, and dismisses nothing", () => {
+    const close = vi.fn();
+    show([note("a", { decide: true, onClose: close })]);
     fireEvent.click(button("Close notice: Note a (stays in the list)"));
-    wait(30_000);
-    expect(expire).not.toHaveBeenCalled();
+    expect(popup()).toBeNull();
     openList();
-    wait(9_001);
-    expect(expire).toHaveBeenCalledTimes(1);
+    expect(listed()).toEqual(["Info: Note a"]);
+    expect(close).not.toHaveBeenCalled();
+  });
+
+  it("counts only while it can be seen: paged away it waits, and the open list counts it", () => {
+    vi.useFakeTimers();
+    show([note("a", { severity: "warn" }), note("b")]);
+    wait(30_000);
+    fireEvent.click(button("Next"));
+    wait(9_000);
+    fireEvent.click(button("Back"));
+    wait(30_000);
+    fireEvent.click(button("Next"));
+    expect(shown()).toBe("Info: Note b");
+    fireEvent.click(button("Back"));
+    openList();
+    wait(10_001);
+    fireEvent.click(button("Close notifications"));
+    expect(position()).toBeNull();
   });
 
   it("waits while the tab is hidden", () => {
     vi.useFakeTimers();
-    const expire = vi.fn();
     const state = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
-    show([own({ onExpire: expire })]);
+    show([note("a")]);
     wait(30_000);
-    expect(expire).not.toHaveBeenCalled();
+    expect(popup()).not.toBeNull();
     state.mockReturnValue("visible");
     act(() => void document.dispatchEvent(new Event("visibilitychange")));
-    wait(9_001);
-    expect(expire).toHaveBeenCalledTimes(1);
+    wait(10_001);
+    expect(popup()).toBeNull();
+  });
+});
+
+describe("confirmations (#1683, Q22)", () => {
+  const confirm = (over: Partial<CornerNotice> = {}) => act(() => raiseNotice(note("c", { onClose: () => dropNotice("c"), ...over })));
+
+  it("goes entirely when it has no action", () => {
+    vi.useFakeTimers();
+    show([]);
+    confirm();
+    wait(10_001);
+    expect(popup()).toBeNull();
+    expect(bell()).toHaveTextContent("No notices");
   });
 
-  it("never clears a critical notice, whatever it asks for", () => {
+  it("folds when it has an action, which stays reachable in the list, and a second press shows a new card", () => {
     vi.useFakeTimers();
-    const expire = vi.fn();
-    show([own({ severity: "crit", onExpire: expire })]);
+    show([]);
+    confirm({ actions: <button type="button">Undo: restore it</button> });
     wait(60_000);
-    expect(expire).not.toHaveBeenCalled();
-    expect(screen.getByRole("alert")).toBeInTheDocument();
+    expect(popup()).toBeNull();
+    expect(bell()).toHaveTextContent("1 notice");
+    openList();
+    expect(within(list()!).getByRole("button", { name: "Undo: restore it" })).toBeInTheDocument();
+    fireEvent.click(button("Close notifications"));
+    confirm({ actions: <button type="button">Undo: restore it</button> });
+    expect(shown()).toBe("Info: Note c");
+    expect(bell()).toHaveTextContent("1 notice");
+    act(() => dropNotice("c"));
   });
 
-  it("clears without an expiry handler and keeps a notice with no wait", () => {
+  it("never folds or goes when it keeps something still to do, and its X ends it", () => {
     vi.useFakeTimers();
-    show([note("a", { autoHideMs: 1000 }), note("b")]);
-    wait(5000);
-    expect(position()).toBe("1 of 2");
+    show([]);
+    confirm({ keeps: true });
+    wait(60_000);
+    expect(popup()).not.toBeNull();
+    expect(document.querySelector(".ncd")).toBeNull();
+    fireEvent.click(button("Close notice: Note c"));
+    expect(bell()).toHaveTextContent("No notices");
+  });
+
+  it("goes at the end of its life when it is given one, seen or not", () => {
+    vi.useFakeTimers();
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    show([]);
+    act(() => raiseNotice(note("c"), 60_000));
+    wait(59_999);
+    expect(popup()).not.toBeNull();
+    wait(2);
+    expect(popup()).toBeNull();
   });
 });
 

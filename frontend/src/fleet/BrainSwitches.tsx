@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { lowerBrainMode, MEMORY_MODE_LIMITS, type BrainMode } from "../../../plugin/core/protocol";
 import { Panel, Section } from "./admin/Page";
+import { raiseSaid } from "./memoriesView";
 import { CancelButton } from "./components/CancelButton";
 import { IconCheck, IconOff, IconWarn } from "./components/Icons";
 import { Modal } from "./components/Modal";
@@ -44,7 +45,9 @@ export interface BrainState {
   setAgent: (r: BrainReporter, project: { id: number; name: string }, allow: boolean) => Promise<void>;
 }
 
-const failWords = (e: unknown): string => (e instanceof Error && e.message ? e.message : "the server did not answer");
+const NEXT_SESSION = "It takes effect at its next session.";
+
+const failWords =(e: unknown): string => (e instanceof Error && e.message ? e.message : "the server did not answer");
 
 /** One read of the brain's switches, asked again when the stream's `brain` counter (`rev`) moves or the Admin turns the flag on or off, and the changes the page makes. Nothing asks on a timer (#1395). */
 export function useBrainAccess(api: BrainSwitchesApi | undefined, on: boolean, brainOn: boolean, rev: number): BrainState {
@@ -69,13 +72,15 @@ export function useBrainAccess(api: BrainSwitchesApi | undefined, on: boolean, b
   }, [on, api, brainOn, rev, reload]);
 
   /** Shows a change at once, saves it, and reads again so the page holds what the server holds. */
-  const change = async (said: string, show: (r: BrainAccess) => BrainAccess, save: () => Promise<unknown>) => {
+  // `card` is the lower-right card of a machine's switch, for the changes the board draws one for (#1683).
+  const change = async (said: string, show: (r: BrainAccess) => BrainAccess, save: () => Promise<unknown>, card?: { r: BrainReporter; text: string }) => {
     if (!api) return;
     setErr("");
     setSaid(said);
     setData((d) => d && show(d));
     try {
       await save();
+      if (card) raiseSaid({ id: `machine-${card.r.key}`, title: `${card.r.machine} updated`, text: card.text });
     } catch (e) {
       setErr(`Could not save the change: ${failWords(e)}. Nothing changed.`);
     }
@@ -94,12 +99,13 @@ export function useBrainAccess(api: BrainSwitchesApi | undefined, on: boolean, b
     loadErr,
     err,
     said,
-    setMode: (r, mode) => change(`Mode on ${r.machine}: ${WORD[mode]}.`, edit(r, derive(r, { mode, on: true })), () => api!.setMode(r.key, mode)),
-    setOn: (r, to) => change(`Brain on ${r.machine}: ${to ? "On" : "Off"}.`, edit(r, derive(r, { on: to })), () => api!.setOn(r.key, to)),
+    setMode: (r, mode) => change(`Mode on ${r.machine}: ${WORD[mode]}.`, edit(r, derive(r, { mode, on: true })), () => api!.setMode(r.key, mode), { r, text: `Mode: ${WORD[mode]}. ${NEXT_SESSION}` }),
+    setOn: (r, to) =>
+      change(`Brain on ${r.machine}: ${to ? "On" : "Off"}.`, edit(r, derive(r, { on: to })), () => api!.setOn(r.key, to), { r, text: to ? `Brain: on. ${NEXT_SESSION}` : "Its agents no longer use the brain, and its folders stop syncing." }),
     setAccess: (r, access) =>
-      change(`Brain on ${r.machine}: ${access === "readwrite" ? "Read and write" : "Read"}.`, edit(r, derive(r, { access, on: true })), () => api!.setAccess(r.key, access, !r.on)),
+      change(`Brain on ${r.machine}: ${access === "readwrite" ? "Read and write" : "Read"}.`, edit(r, derive(r, { access, on: true })), () => api!.setAccess(r.key, access, !r.on), { r, text: `Brain: ${access === "readwrite" ? "read and write" : "read"}. ${NEXT_SESSION}` }),
     setSyncDirection: (r, direction) =>
-      change(direction === "off" ? "Its folders stop syncing. Files already there stay." : `Sync: ${direction === "pull" ? "pull" : "both ways"}.`, edit(r, { syncDirection: direction }), () => api!.setSyncDirection(r.key, direction)),
+      change(direction === "off" ? "Its folders stop syncing. Files already there stay." : `Sync: ${direction === "pull" ? "pull" : "both ways"}.`, edit(r, { syncDirection: direction }), () => api!.setSyncDirection(r.key, direction), { r, text: direction === "off" ? "Its folders stop syncing. Files already there stay." : `Sync: ${direction === "pull" ? "pull" : "both ways"}. It starts at its next session.` }),
     setImportAsk: (r, ask) => change(ask ? `Asked ${r.machine} to list its memory files.` : `Took back the ask to list ${r.machine}'s memory files.`, edit(r, { importAsked: ask }), () => api!.importAsk(r.key, ask)),
     setAgent: (r, project, allow) =>
       change(

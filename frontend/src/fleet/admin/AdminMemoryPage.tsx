@@ -11,7 +11,7 @@ import { ACT_WORDS, PURGE_CODE_WORDS, toldNames, type BrainLog, type BrainMemory
 import { Pager } from "./Pager";
 import { Panel, Section } from "./Page";
 import { RemoveMemory, type Removed } from "./RemoveMemory";
-import { ConfirmReadDialog, ReadBanner, ReadWaiting, sayDone, toldSentence, useTold } from "./ToldRead";
+import { ConfirmReadDialog, ReadBanner, ReadWaiting, sayDone, sayPurged, toldSentence, useTold } from "./ToldRead";
 
 /** Whose memory it is as the page that opened it knows: the person whose list it came from, or the project. */
 export type MemoryScope = { kind: "person"; person: { id: number; name: string } } | { kind: "project"; project: { id: number; name: string } };
@@ -166,7 +166,7 @@ export function AdminMemoryPage(props: { api: AdminApi; id: string; name: string
   };
   const done = (purged: boolean) => (r: Removed) => {
     const people = r.told === 0 ? "" : ` ${r.told === 1 ? "1 person is" : `${r.told} people are`} told.`;
-    if (purged) sayDone("memory-removed", "Purged. Now rotate the secret", `Every copy Podium holds is gone.${people}`);
+    if (purged) sayPurged(people);
     else sayDone("memory-removed", "Deleted", `${m.name ?? "The memory"} is in Recently deleted${r.endsAt ? ` until ${dayOf(r.endsAt)}` : ""}.${people}`);
     setRemoving(null);
     opener.current = null;

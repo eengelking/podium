@@ -163,10 +163,20 @@ export function ReadWaiting({ told, onBack, what }: { told: Told<unknown>; onBac
   return <div className="empty">Loading…</div>;
 }
 
-/** How long a confirmation of what the Admin just did stays in the lower-right corner. */
-const DONE_LIFE_MS = 20_000;
+/** A confirmation of what an Admin did never stays longer than Admin takes to lock by itself (`ADMIN_IDLE_MS` on the server), seen or not. */
+const DONE_LIFE_MS = 10 * 60_000;
 
-/** The corner's confirmation of a stopped read, a delete or a purge (#1506): it stays until its X, though the page that raised it goes. */
+/** The corner's confirmation of a stopped read or a delete (#1506): it goes by itself once seen (#1683), though the page that raised it goes. */
 export function sayDone(id: string, title: string, text: string): void {
-  raiseNotice({ id, severity: "info", name: title, onClose: () => dropNotice(id), body: <><b>{title}</b> {text}</> }, DONE_LIFE_MS);
+  raiseNotice({ id, severity: "info", name: title, reply: true, onClose: () => dropNotice(id), body: <><b>{title}</b> {text}</> }, DONE_LIFE_MS);
+}
+
+/**
+ * The corner's word after a purge (#1683): the Admin still has to rotate the secret, so it stays until its X. It has no life: it holds no memory's name or text, so Admin locking need not take it away, and a
+ * change of who is signed in does. Each purge has its own.
+ */
+export function sayPurged(people: string): void {
+  const id = `memory-purged-${Date.now()}`;
+  const title = "Purged. Now rotate the secret";
+  raiseNotice({ id, severity: "info", name: title, reply: true, keeps: true, onClose: () => dropNotice(id), body: <><b>{title}</b> Every copy Podium holds is gone.{people}</> });
 }

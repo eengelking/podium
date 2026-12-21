@@ -3,7 +3,7 @@
 // Paging and closing the list dismiss nothing, and the X of a notice that still needs the person (an Acknowledge card, a live Admin read) only closes it where it is shown.
 // What each notice says is in the spec of its source (wall/notices, chat/chat-concluded, chat/chat-group-notices, admin/credential-replaced); the area pinned at
 // 1040 px and below is also in shell/responsive.cy.js. Not asserted here (unit tests in frontend/src/fleet/components/NoticeCorner.test.tsx and console.test.tsx):
-// the focus staying inside the list on Tab (Cypress cannot press it), the confirmation's wait under pointer and focus, and a notice that cannot be dismissed
+// the focus staying inside the list on Tab (Cypress cannot press it), the folding wait under pointer and focus, and a notice that cannot be dismissed
 // (nothing raises one yet).
 // Order: in each describe the tests run in order on one server and a later one reads what an earlier one left; each describe resets the server once, in `before`.
 import { personKey, seeded } from '../../../support/commands';
@@ -209,6 +209,24 @@ describe('notifications: three notices of three severities', () => {
     pager().should('contain.text', '1 of 5');
   });
 
+  it('yields to a focused message box and to a message menu: only the Critical card stays, above the box, and the rest come back (#1683)', () => {
+    cy.atWidth(1440);
+    asEd('#/chat', 5);
+    pager().should('contain.text', '1 of 5');
+    cy.tid('chat-box').focus();
+    pager().should('not.exist');
+    card().should('have.length', 1).and('have.attr', 'data-severity', 'crit');
+    corner().should(($c) => {
+      const box = Cypress.$('.ch-composer')[0].getBoundingClientRect();
+      expect($c[0].getBoundingClientRect().bottom, 'above the message box').to.be.at.most(box.top);
+    });
+    // Nothing is dismissed: the area still counts all five.
+    cy.noticeBell().should('contain.text', '5 notices');
+    cy.tid('chat-box').blur();
+    pager().should('contain.text', 'of 5');
+    corner().should(($c) => expect($c[0].ownerDocument.defaultView.innerHeight - $c[0].getBoundingClientRect().bottom, 'back in the corner').to.be.closeTo(14, 1));
+  });
+
   it('closes the list with Esc in wall mode, returns the focus and stays in wall mode', () => {
     asEd('#/', 5);
     cy.window().then((win) => {
@@ -237,7 +255,7 @@ describe('notifications: three notices of three severities', () => {
 
   it('passes axe with the popup and with the list, light and dark, at 1440 and 400 px, and never scrolls the page sideways', () => {
     for (const mode of ['light', 'dark']) {
-      for (const width of [1440, 400]) {
+      for (const width of [1914, 1440, 400]) {
         cy.atWidth(width);
         cy.signIn('Ed');
         cy.visit('/#/history', { onBeforeLoad: (win) => win.localStorage.setItem('podium.theme', JSON.stringify({ theme: 'podium', mode })) });
@@ -246,14 +264,16 @@ describe('notifications: three notices of three severities', () => {
         card().should('have.length', 1);
         corner().should(($c) => {
           const r = $c[0].getBoundingClientRect();
-          const dock = Cypress.$('[data-testid="notice-dock"]')[0].getBoundingClientRect();
+          const win = $c[0].ownerDocument.defaultView;
           expect(r.left, 'inside the window').to.be.at.least(0);
           expect(r.right, 'inside the window').to.be.at.most(width);
-          expect(r.bottom, 'above the notifications area').to.be.at.most(dock.top);
+          expect(win.innerHeight - r.bottom, '14 px above the bottom of the window, over the notifications area').to.be.closeTo(14, 1);
+          expect(win.document.documentElement.clientWidth - r.right, '14 px from the right').to.be.closeTo(14, 1);
         });
         noPageScroll();
         cy.checkA11y();
-        cy.openNotices();
+        // At 400 px the stack is drawn over the notifications area, the bell with it, while a card is shown (#1683, ruled), so the press goes through to the bell.
+        cy.noticeBell().click({ force: width === 400 });
         list().should(($l) => {
           const r = $l[0].getBoundingClientRect();
           expect(r.left, 'inside the window').to.be.at.least(0);
@@ -315,6 +335,20 @@ describe('notifications: three runners cleared at once are one window of three',
     pager().should('contain.text', '2 of 3');
     cy.openNotices();
     listed().should('have.length', 3).and(($c) => expect(named($c)).to.deep.eq([...NAMES].sort()));
+  });
+
+  it('folds each Info card into the list after its wait: the corner empties and all three stay counted and listed (#1683)', () => {
+    cy.signIn('Ed');
+    cy.openConsole('#/history');
+    cy.noticeBell({ timeout: 30000 }).should('contain.text', '3 notices');
+    card().find('.ncd').should('exist');
+    // One card at a time counts down, about 10 s each.
+    corner().should('exist');
+    cy.get('.corner', { timeout: 60000 }).should('not.exist');
+    cy.noticeBell().should('contain.text', '3 notices').and('contain.text', '3 info');
+    cy.openNotices();
+    listed().should('have.length', 3);
+    cy.closeNotices();
   });
 
   it('dismisses one of the three from the list and keeps the other two', () => {

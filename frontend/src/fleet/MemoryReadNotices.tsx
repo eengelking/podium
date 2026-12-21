@@ -1,7 +1,7 @@
 // What Admins do to a person's own memories, told to that person in the one lower-right notice (#1403, SPEC 13.3 and 13.13, PROJECT.md "An Admin Never Reads in Silence", mockup/podium-memory-notices.html). There is no
 // switch that turns it off. The server decides who is owed what and words it; this reads it again each time the stream's `access-notices` counter moves (never on a timer for a change) and hands each to the corner,
 // so it shows on any page. Every sentence is a text node: a name is never trusted as markup.
-// - An Admin reading the person's memories now is Critical with no X, and goes at the moment its read lapses (about 30 seconds after the Admin stops). Admins reading at once are one notice.
+// - An Admin reading the person's memories now is Critical, its X only puts the card away, and it goes at the moment its read lapses (about 30 seconds after the Admin stops). Admins reading at once are one notice.
 // - A read that ended is Info, and its X tells the server it was seen.
 // - A delete or a purge of one of the person's memories is Critical until the person closes it with its X: a purge cannot be undone.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -71,7 +71,7 @@ export function MemoryReadNotices({ api, on, rev }: { api: MemoryNoticesApi; on:
         severity: "crit",
         name: g.text,
         testId: "memory-read-live",
-        stays: "It cannot be dismissed while the read is live.",
+        stays: "It stays in the list while the read is live.",
         actions: <a href={hashOf({ view: "overview" })}>Open My memories</a>,
         body: (
           <>

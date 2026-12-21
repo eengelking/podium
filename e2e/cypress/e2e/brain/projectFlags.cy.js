@@ -117,7 +117,7 @@ describe('project maintainers, asks and flags', () => {
     cy.tid('flag-badge').should('have.text', '1 Flagged');
     as(w, 'Alex');
     open('#/');
-    notice('Sam flagged a memory in shop.').should('contain.text', 'deploy_notes. 1 of 3 flags. It is still visible.');
+    notice('Sam flagged a memory in shop.').should('contain.text', '1 of 3 flags. At 3 it is hidden from members and agents.');
   });
 
   it('shows a maintainer who flagged a memory, when and why on hover and in the Why it was flagged section, and a member only how many', () => {

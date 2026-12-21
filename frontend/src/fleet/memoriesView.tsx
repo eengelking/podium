@@ -221,58 +221,49 @@ export function restoreTip(projectName: string, kind: TrashedByKind | undefined,
   return `Puts it back in ${projectName} as it was${onPage ? ", with its history" : ""}.${kind === "admin" ? " It comes back personal, because an Admin deleted it." : ""}`;
 }
 
-const MEMORY_NOTICE_LIFE_MS = 30_000;
-
 /** The lower-right notice after a restore (#1679, #1506): the memory is back in its project, with Open it when the person is not on its page. */
 export function raiseRestored(m: { id: string; name: string; trashedByKind?: TrashedByKind }, project: string, onPage = false): void {
   const id = "memory-restored";
-  raiseNotice(
-    {
-      id,
-      severity: "info",
-      name: "Restored",
-      reply: true,
-      autoHideMs: 8000,
-      onClose: () => dropNotice(id),
-      body: (
-        <>
-          <b>Restored</b> {m.name} is back in {project}
-          {m.trashedByKind === "admin" ? ", personal, because an Admin deleted it" : ""}.
-        </>
-      ),
-      actions: onPage ? undefined : (
-        <a className="btn sm" href={hashOf({ view: "memory", id: m.id })} onClick={() => dropNotice(id)}>
-          Open it
-        </a>
-      ),
-    },
-    MEMORY_NOTICE_LIFE_MS,
-  );
+  raiseNotice({
+    id,
+    severity: "info",
+    name: "Restored",
+    reply: true,
+    onClose: () => dropNotice(id),
+    body: (
+      <>
+        <b>Restored</b> {m.name} is back in {project}
+        {m.trashedByKind === "admin" ? ", personal, because an Admin deleted it" : ""}.
+      </>
+    ),
+    actions: onPage ? undefined : (
+      <a className="btn sm" href={hashOf({ view: "memory", id: m.id })} onClick={() => dropNotice(id)}>
+        Open it
+      </a>
+    ),
+  });
 }
 
 /** The lower-right notice after a delete (#1679): where it went, until when, and Undo: restore it. */
 export function raiseDeleted(m: { id: string; name: string }, endsAt: number | null, undo: () => void): void {
   const id = "memory-deleted";
-  raiseNotice(
-    {
-      id,
-      severity: "info",
-      name: "Deleted",
-      reply: true,
-      onClose: () => dropNotice(id),
-      body: (
-        <>
-          <b>Deleted</b> {m.name} is in Recently deleted{endsAt === null ? "" : ` until ${dayOf(endsAt)}`}.
-        </>
-      ),
-      actions: (
-        <button type="button" className="btn sm" onClick={() => (dropNotice(id), undo())}>
-          Undo: restore it
-        </button>
-      ),
-    },
-    MEMORY_NOTICE_LIFE_MS,
-  );
+  raiseNotice({
+    id,
+    severity: "info",
+    name: "Deleted",
+    reply: true,
+    onClose: () => dropNotice(id),
+    body: (
+      <>
+        <b>Deleted</b> {m.name} is in Recently deleted{endsAt === null ? "" : ` until ${dayOf(endsAt)}`}.
+      </>
+    ),
+    actions: (
+      <button type="button" className="btn sm" onClick={() => (dropNotice(id), undo())}>
+        Undo: restore it
+      </button>
+    ),
+  });
 }
 
 /**
@@ -280,38 +271,34 @@ export function raiseDeleted(m: { id: string; name: string }, endsAt: number | n
  * One card per `id`, so a second press replaces the first.
  */
 export function raiseSaid(s: { id: string; title: string; text: string; act?: { label: string; run: () => void }; href?: { label: string; href: string } }): void {
-  raiseNotice(
-    {
-      id: s.id,
-      severity: "info",
-      name: s.title,
-      reply: true,
-      autoHideMs: s.act ? undefined : 8000,
-      onClose: () => dropNotice(s.id),
-      body: (
-        <>
-          <b>{s.title}.</b> {s.text}
-        </>
-      ),
-      actions: s.act ? (
-        <button
-          type="button"
-          className="btn sm"
-          onClick={() => {
-            dropNotice(s.id);
-            s.act!.run();
-          }}
-        >
-          {s.act.label}
-        </button>
-      ) : s.href ? (
-        <a className="btn sm" href={s.href.href} onClick={() => dropNotice(s.id)}>
-          {s.href.label}
-        </a>
-      ) : undefined,
-    },
-    MEMORY_NOTICE_LIFE_MS,
-  );
+  raiseNotice({
+    id: s.id,
+    severity: "info",
+    name: s.title,
+    reply: true,
+    onClose: () => dropNotice(s.id),
+    body: (
+      <>
+        <b>{s.title}.</b> {s.text}
+      </>
+    ),
+    actions: s.act ? (
+      <button
+        type="button"
+        className="btn sm"
+        onClick={() => {
+          dropNotice(s.id);
+          s.act!.run();
+        }}
+      >
+        {s.act.label}
+      </button>
+    ) : s.href ? (
+      <a className="btn sm" href={s.href.href} onClick={() => dropNotice(s.id)}>
+        {s.href.label}
+      </a>
+    ) : undefined,
+  });
 }
 
 export const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;

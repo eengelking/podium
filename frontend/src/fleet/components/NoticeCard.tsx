@@ -1,7 +1,7 @@
 // One notice as the popup and the list draw it (#1506, #1547): the severity's shape, word and color, the time, the text, and its own controls.
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { IconCritical, IconInfo, IconWarn } from "./Icons";
-import type { Entry, Severity } from "./noticeStore";
+import { FOLD_MS, folds, needsPerson, type Entry, type Severity } from "./noticeStore";
 
 export const SEVERITY_WORD: Record<Severity, string> = { crit: "Critical", warn: "Warning", info: "Info" };
 export const SEVERITY_ICON: Record<Severity, () => ReactNode> = { crit: () => <IconCritical />, warn: () => <IconWarn />, info: () => <IconInfo /> };
@@ -43,7 +43,7 @@ export function NoticeCard({
   const word = SEVERITY_WORD[n.severity];
   const ack = n.stays ? undefined : n.onAck;
   // A notice that needs nothing from the person is dismissed by its X; one that still needs them is only put away, and stays in the list and the area.
-  const needsAction = Boolean(n.stays || n.onAck);
+  const needsAction = needsPerson(n);
   const close = needsAction || !n.onClose ? onPutAway : n.onClose;
   return (
     <section
@@ -81,10 +81,10 @@ export function NoticeCard({
           {n.stays && <span className="cstays">{n.stays}</span>}
         </div>
       )}
-      {n.autoHideMs !== undefined && n.severity !== "crit" && (
+      {folds(n) && !n.folded && (
         // The wait that is running, along the bottom edge; dashed while the pointer or focus holds it (Expiry in NoticeCorner starts it again after).
         <span className={`ncd${held ? " held" : ""}`} aria-hidden="true">
-          <i style={{ animationDuration: `${n.autoHideMs}ms` }} />
+          <i style={{ animationDuration: `${FOLD_MS}ms` }} />
         </span>
       )}
     </section>

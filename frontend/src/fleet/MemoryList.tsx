@@ -20,7 +20,7 @@ import { MaintainerProposals } from "./ReviewPages";
 import { useOpenConflicts } from "./SyncPages";
 import { AlertLines, type AlertLine } from "./recordLines";
 import { toldPhrase } from "./requestParts";
-import { codeOf, hashOf, plural, refusalOf, useLive, Weight, type ListPreset } from "./memoriesView";
+import { codeOf, hashOf, plural, raiseSaid, refusalOf, useLive, Weight, type ListPreset } from "./memoriesView";
 import { holdMarks } from "./searchMarks";
 import { ClearFlagDialog, FlagDialog } from "./RequestForms";
 import { syncApi, type AccessNoticesApi, type MemoriesApi, type MemoryListRow, type OffersApi, type RequestsApi, type ReviewApi, type SyncApi } from "./respondApi";
@@ -50,7 +50,6 @@ type Dialog = { kind: "rename" | "bulk-tag" | "bulk-untag" | "bulk-share" | "bul
 
 export function MemoryListPage({ api, access, requests, review, offers, sync = syncApi, target, admin, rev, accessRev, now, indexing = false, onRenamed, preset, lastVisit = null }: { api: MemoriesApi; access: Pick<AccessNoticesApi, "record">; requests?: RequestsApi; review?: ReviewApi; offers?: OffersApi; sync?: SyncApi; target: ListTarget; admin: boolean; rev: number; accessRev: number; now: number; indexing?: boolean; onRenamed?: () => void; preset?: ListPreset; lastVisit?: number | null }) {
   const [q, setQ] = useState(preset?.tag ? `#${preset.tag}` : "");
-  const [said, setSaid] = useState("");
   const [type, setType] = useState("");
   const [state, setState] = useState<"" | StateWord>(preset?.flagged ? "Flagged" : "");
   const [scope, setScope] = useState<"" | "personal" | "project">("");
@@ -176,32 +175,33 @@ export function MemoryListPage({ api, access, requests, review, offers, sync = s
   // What a change from the list says, in the app's lower-right notice, and the list asks again.
   const tell = (s: Said) => {
     const id = `mm-list-${Date.now()}`;
-    raiseNotice(
-      {
-        id,
-        severity: "info",
-        name: s.title,
-        autoHideMs: s.undo ? undefined : 8000,
-        onClose: () => dropNotice(id),
-        body: (
-          <>
-            <b>{s.title}.</b> {s.text}
-          </>
-        ),
-        actions: s.undo ? (
-          <button
-            type="button"
-            className="btn sm"
-            onClick={() => {
-              void s.undo!.run().then(() => (dropNotice(id), loadAll()), (e: unknown) => setActErr(refusalOf(e)));
-            }}
-          >
-            {s.undo.label}
-          </button>
-        ) : undefined,
-      },
-      s.undo ? 30_000 : 10_000,
-    );
+    raiseNotice({
+      id,
+      severity: "info",
+      name: s.title,
+      reply: true,
+      onClose: () => dropNotice(id),
+      body: (
+        <>
+          <b>{s.title}.</b> {s.text}
+        </>
+      ),
+      actions: s.undo ? (
+        <button
+          type="button"
+          className="btn sm"
+          onClick={() => {
+            void s.undo!.run().then(() => (dropNotice(id), loadAll()), (e: unknown) => setActErr(refusalOf(e)));
+          }}
+        >
+          {s.undo.label}
+        </button>
+      ) : s.title.startsWith("Offered") ? (
+        <a className="btn sm" href={hashOf({ view: "inbox", sent: true })} onClick={() => dropNotice(id)}>
+          See sent offers
+        </a>
+      ) : undefined,
+    });
     setActErr("");
     setPicked(new Set());
     void loadAll();
@@ -292,13 +292,9 @@ export function MemoryListPage({ api, access, requests, review, offers, sync = s
       {ps && <NoMaintainerBar state={ps} />}
       {ps && requests && (
         <div className="mm-askline">
-          <AskToMaintain api={requests} state={ps} onChanged={project.set} onSaid={setSaid} />
+          {/* The same card the memory's page raises: the sentence without its stop is the title. */}
+          <AskToMaintain api={requests} state={ps} onChanged={project.set} onSaid={(t) => raiseSaid({ id: "memory-ask", title: t.replace(/\.$/, ""), text: "" })} />
         </div>
-      )}
-      {said && (
-        <p className="hint" role="status">
-          {said}
-        </p>
       )}
       {review && !target.global && target.project.maintainer && <MaintainerProposals api={review} projectId={target.project.id} projectName={target.project.name} rev={rev} />}
       {logs && alerts.length > 0 && <AlertLines alerts={alerts} project={() => `${name}: a join, read and leave`} />}

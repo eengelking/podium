@@ -12,7 +12,7 @@ import { MemoryTable, type SortChoice } from "./MemoryTable";
 import { Pager } from "./Pager";
 import { PageHeader, Panel } from "./Page";
 import { RemoveMemory } from "./RemoveMemory";
-import { ConfirmReadDialog, ReadBanner, ReadWaiting, sayDone, toldSentence, useTold } from "./ToldRead";
+import { ConfirmReadDialog, ReadBanner, ReadWaiting, sayDone, sayPurged, toldSentence, useTold } from "./ToldRead";
 
 const TYPES = ["", "user", "feedback", "project", "reference"] as const;
 const BASE_SORTS: SortChoice[] = [
@@ -189,7 +189,7 @@ function MemoriesList(props: { api: AdminApi; project: { id: number; name: strin
           onClose={() => setRemoving(null)}
           onDone={(r) => {
             const people = r.told === 0 ? "" : ` ${r.told === 1 ? "1 person is" : `${r.told} people are`} told.`;
-            if (removing.purge) sayDone("memory-removed", "Purged. Now rotate the secret", `Every copy Podium holds is gone.${people}`);
+            if (removing.purge) sayPurged(people);
             else sayDone("memory-removed", "Deleted", `${removing.m.name} is in Recently deleted.${people}`);
             setRemoving(null);
             told.reload();

@@ -186,7 +186,7 @@ describe("an Admin's read of a group channel (#1433, decision B1)", () => {
     expect(n).toHaveAttribute("data-severity", "crit");
     expect(within(n).getByText("Dana (an Admin) is reading the channel platform.").tagName).toBe("B");
     expect(n).toHaveTextContent("Everyone in it is told while an Admin reads. The notice clears about 30 seconds after Dana stops.");
-    expect(within(n).getByText("It cannot be dismissed while the read is live.")).toBeInTheDocument();
+    expect(within(n).getByText("It stays in the list while the read is live.")).toBeInTheDocument();
     expect(within(n).getByRole("link", { name: "Open the channel" })).toHaveAttribute("href", "#/chat");
     // Its X only puts the popup away: a live read stays listed and counted until it ends (#1657).
     expect(within(n).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual([expect.stringMatching(/^Close notice: /)]);
@@ -285,7 +285,7 @@ describe("an Admin's read of a project's memory (#1433, view 6)", () => {
     expect(n).toHaveAttribute("data-severity", "crit");
     expect(within(n).getByText("Root (an Admin, not a member) is reading shop’s memory log.").tagName).toBe("B");
     expect(n).toHaveTextContent("The notice clears about 30 seconds after Root stops.");
-    expect(within(n).getByText("It cannot be dismissed while the read is live.")).toBeInTheDocument();
+    expect(within(n).getByText("It stays in the list while the read is live.")).toBeInTheDocument();
     // Its X only puts the popup away: a live read stays listed and counted until it ends (#1657).
     expect(within(n).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual([expect.stringMatching(/^Close notice: /)]);
     a.held.plive = [];

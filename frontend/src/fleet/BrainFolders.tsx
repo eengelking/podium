@@ -5,7 +5,7 @@ import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { Pager, PAGE_SIZES } from "./admin/Pager";
 import { CancelButton } from "./components/CancelButton";
 import { IconWarn } from "./components/Icons";
-import { refusalOf } from "./memoriesView";
+import { raiseSaid, refusalOf } from "./memoriesView";
 import { whenOf } from "./recordLines";
 import type { BrainReporter, SyncApi, SyncFolder, SyncFolderChoice } from "./respondApi";
 
@@ -90,11 +90,13 @@ export function FolderList({ r, api, rev, escape, onRows }: { r: BrainReporter; 
     return true;
   };
   const ref = (f: SyncFolder) => ({ reporterKey: f.reporterKey, harness: f.harness, folderId: f.folderId });
-  const choose = async (f: SyncFolder, change: SyncFolderChoice, words: string) => {
+  // `card` is the lower-right card's line, for the changes the board draws one for (#1683).
+  const choose = async (f: SyncFolder, change: SyncFolderChoice, words: string, card?: string) => {
     setErr("");
     try {
       await api.setFolder(ref(f), change);
       setSaid(words);
+      if (card) raiseSaid({ id: `folder-${f.folderId}`, title: "Folder updated", text: card });
     } catch (e) {
       setErr(`Could not save the change: ${refusalOf(e).replace(/\.$/, "")}. Nothing changed.`);
     }
@@ -106,6 +108,7 @@ export function FolderList({ r, api, rev, escape, onRows }: { r: BrainReporter; 
       await api.relink(ref(f), target);
       setAsking(null);
       setSaid("Folder re-linked. Its next sync compares it with the brain as before.");
+      raiseSaid({ id: `folder-${f.folderId}`, title: "Folder re-linked", text: "Its next sync compares the folder with the brain as before." });
     } catch (e) {
       setErr(`Could not re-link the folder: ${refusalOf(e).replace(/\.$/, "")}. Nothing changed.`);
     }
@@ -178,9 +181,11 @@ export function FolderList({ r, api, rev, escape, onRows }: { r: BrainReporter; 
                         className="field sm mm-projsel"
                         disabled={gone}
                         value={f.projectId ?? ""}
-                        onChange={(e) =>
-                          void choose(f, { projectId: e.target.value === "" ? null : Number(e.target.value) }, e.target.value === "" ? "The folder has no project, so it does not sync." : `The folder maps to ${projects.find((p) => p.id === Number(e.target.value))?.name ?? "that project"} from its next sync.`)
-                        }
+                        onChange={(e) => {
+                          const to = e.target.value === "" ? null : Number(e.target.value);
+                          const name = projects.find((p) => p.id === to)?.name ?? "that project";
+                          void choose(f, { projectId: to }, to === null ? "The folder has no project, so it does not sync." : `The folder maps to ${name} from its next sync.`, `It maps to ${to === null ? "no project" : name} from its next sync.`);
+                        }}
                       >
                         <option value="">Not set</option>
                         {projects.map((p) => (
@@ -198,7 +203,7 @@ export function FolderList({ r, api, rev, escape, onRows }: { r: BrainReporter; 
                           aria-checked={f.includeGlobal}
                           aria-label={`Include Global memories in ${f.label}`}
                           disabled={gone}
-                          onClick={() => void choose(f, { includeGlobal: !f.includeGlobal }, f.includeGlobal ? "Your Global memories stop being written there. Files already there stay." : "Your Global memories are written there too, at the next sync.")}
+                          onClick={() => void choose(f, { includeGlobal: !f.includeGlobal }, f.includeGlobal ? "Your Global memories stop being written there. Files already there stay." : "Your Global memories are written there too, at the next sync.", f.includeGlobal ? "Your Global memories stop being written here. Files already there stay." : "Your Global memories are written into this folder too, at its next sync.")}
                         />
                         <span>{f.includeGlobal ? "On" : "Off"}</span>
                       </span>

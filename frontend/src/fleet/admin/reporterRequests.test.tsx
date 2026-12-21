@@ -331,6 +331,8 @@ describe("the Admin's list of requests (#1389)", () => {
 
   // The Admin's unlock is its own: the console may see no sign-in change, and Admin's page may be gone when the idle lock falls.
   it("takes Stopped reading away after as long as Admin takes to lock by itself (#1547)", async () => {
+    // A tab nobody looks at: the card does not count down, and still goes when Admin would lock.
+    const unseen = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
     server();
     await openReporter();
     await readIt();
@@ -339,6 +341,7 @@ describe("the Admin's list of requests (#1389)", () => {
     expect(screen.getByText("Stopped reading")).toBeInTheDocument();
     await tick(6000);
     expect(screen.queryByText("Stopped reading")).toBeNull();
+    unseen.mockRestore();
   });
 
   it("takes Stopped reading away when Admin is opened again and finds itself locked (#1547)", async () => {

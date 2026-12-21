@@ -6,6 +6,7 @@ import { MyMemoriesPage } from "./MyMemories";
 import { clearMarks, holdMarks, marksOf } from "./searchMarks";
 import { hashOf, viewOf, agoOf, daysLeft } from "./memoriesView";
 import { resetNoticeBoard, useNotices, useStatusLine } from "./components/noticeStore";
+import { NoticeCorner } from "./components/NoticeCorner";
 import { RespondError, type MemoriesApi, type MemoryDetail, type MemoryListRow, type MemoryOverview, type ProjectRecordLine } from "./respondApi";
 import type { RespondMe } from "./types";
 
@@ -883,6 +884,8 @@ describe("the selected rows", () => {
     await waitFor(() => expect(within(dlg).getByRole("button", { name: "Share 1 with Priya" })).toBeEnabled());
     fireEvent.click(within(dlg).getByRole("button", { name: "Share 1 with Priya" }));
     await waitFor(() => expect(offers.offer).toHaveBeenCalledWith(ID1, 7, "v1"));
+    render(<NoticeCorner />);
+    expect(await screen.findByRole("link", { name: "See sent offers" })).toHaveAttribute("href", "#/me/memories/inbox/sent");
   });
 });
 

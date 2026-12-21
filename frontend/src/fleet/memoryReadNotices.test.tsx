@@ -59,7 +59,7 @@ describe("an Admin reading a person's memories (#1403)", () => {
     expect(n).toHaveAttribute("data-severity", "crit");
     expect(within(n).getByText("Dana (an Admin) is reading your memories.").tagName).toBe("B");
     expect(n).toHaveTextContent("The notice clears about 30 seconds after Dana stops.");
-    expect(within(n).getByText("It cannot be dismissed while the read is live.")).toBeInTheDocument();
+    expect(within(n).getByText("It stays in the list while the read is live.")).toBeInTheDocument();
     expect(within(n).getByRole("link", { name: "Open My memories" })).toHaveAttribute("href", "#/me/memories");
     // Its X only puts the popup away: a live read stays listed and counted until it ends (#1657).
     expect(within(n).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual([expect.stringMatching(/^Close notice: /)]);

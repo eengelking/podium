@@ -5,7 +5,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { MyMemoriesPage } from "./MyMemories";
 import { hashOf, viewOf } from "./memoriesView";
 import { MaintainerProposals, ReviewerSettingsPage, ReviewPage, useReviewCount } from "./ReviewPages";
-import { RespondError, type MemoriesApi, type MemoryOverview, type ReviewApi, type ReviewPreview, type ReviewProposal, type ReviewProposalDetail, type ReviewProposalList, type ReviewRun } from "./respondApi";
+import { resetNoticeBoard, useNotices } from "./components/noticeStore";
+import { memoriesApi, RespondError, type MemoriesApi, type MemoryOverview, type ReviewApi, type ReviewPreview, type ReviewProposal, type ReviewProposalDetail, type ReviewProposalList, type ReviewRun } from "./respondApi";
 import type { RespondMe } from "./types";
 
 const NOW = 1_800_000_000_000;
@@ -70,7 +71,10 @@ function showPage(hash: string, review: ReviewApi, rev = 0) {
 beforeEach(() => {
   window.location.hash = "";
 });
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  resetNoticeBoard();
+});
 
 describe("the address of the reviewer's views", () => {
   it("round-trips Review, a proposal and Settings > Reviewer", () => {
@@ -104,6 +108,59 @@ describe("the menu", () => {
   });
 });
 
+/** The lower-right cards an action raised, drawn where a test can read them. */
+function Said() {
+  return (
+    <div data-testid="said">
+      {useNotices().map((n) => (
+        <div key={n.key}>
+          {n.body}
+          {n.actions}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+const CARD = (over: Partial<ReviewProposal>) => proposal(over);
+
+describe("the lower-right card of a decided proposal (#1683)", () => {
+  const approve = async (p: ReviewProposal) => {
+    render(<Said />);
+    render(<ReviewPage api={fakeReview({ proposals: vi.fn(async () => list([p])), proposal: vi.fn(async () => detail(p)) })} rev={0} now={NOW} projects={PROJECTS} selected={null} />);
+    fireEvent.click(await screen.findByTestId("review-approve"));
+    fireEvent.click(await screen.findByTestId("review-approve-yes"));
+  };
+
+  it("undoes an approved delete from the card, and says when it cannot", async () => {
+    const restore = vi.spyOn(memoriesApi, "restore").mockResolvedValueOnce({ ok: true, id: "m", state: "active" }).mockRejectedValueOnce(new Error("Gone."));
+    await approve(CARD({ change: "delete" }));
+    await waitFor(() => expect(screen.getByTestId("said")).toHaveTextContent("Done. prefer-tabs is in Recently deleted."));
+    fireEvent.click(screen.getByRole("button", { name: "Undo: restore it" }));
+    await waitFor(() => expect(screen.getByTestId("said")).toHaveTextContent("Restored prefer-tabs is back in"));
+    cleanup();
+    await approve(CARD({ change: "delete" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Undo: restore it" }));
+    await waitFor(() => expect(screen.getByTestId("said")).toHaveTextContent("Not restored. Gone."));
+    expect(restore).toHaveBeenCalledTimes(2);
+  });
+
+  it("says a merge replaced the memory", async () => {
+    await approve(CARD({ change: "merge" }));
+    await waitFor(() => expect(screen.getByTestId("said")).toHaveTextContent("Done. prefer-tabs is replaced by the other memory."));
+  });
+
+  it("says an out-of-date proposal was dismissed", async () => {
+    const p = CARD({ stale: true });
+    render(<Said />);
+    render(<ReviewPage api={fakeReview({ proposals: vi.fn(async () => list([p])), proposal: vi.fn(async () => detail(p)) })} rev={0} now={NOW} projects={PROJECTS} selected={null} />);
+    fireEvent.click(await screen.findByTestId("review-reject"));
+    fireEvent.change(await screen.findByTestId("review-reject-reason"), { target: { value: "old" } });
+    fireEvent.click(screen.getByTestId("review-reject-yes"));
+    await waitFor(() => expect(screen.getByTestId("said")).toHaveTextContent("Dismissed. The memory stays as it is."));
+  });
+});
+
 describe("Settings > Reviewer", () => {
   it("is off until the person turns it on, and says what it needs", async () => {
     const api = fakeReview({ settings: vi.fn(async () => ({ ok: true, reviewer: false, brainOn: true })) });
@@ -117,17 +174,19 @@ describe("Settings > Reviewer", () => {
     await waitFor(() => expect(screen.getByTestId("reviewer-switch").getAttribute("aria-checked")).toBe("true"));
   });
   it("says how many open runs turning it off ended", async () => {
+    render(<Said />);
     const api = fakeReview({ setReviewer: vi.fn(async () => ({ ok: true, reviewer: false, ended: 2, brainOn: true })) });
     render(<ReviewerSettingsPage api={api} rev={0} />);
     fireEvent.click(await screen.findByTestId("reviewer-switch"));
-    expect((await screen.findByTestId("reviewer-said")).textContent).toBe("2 open runs ended.");
+    await waitFor(() => expect(screen.getByTestId("said")).toHaveTextContent("2 open runs ended."));
   });
   it("says nothing of runs when none was open, and the brain being off", async () => {
+    render(<Said />);
     const api = fakeReview({ settings: vi.fn(async () => ({ ok: true, reviewer: true, brainOn: false })) });
     render(<ReviewerSettingsPage api={api} rev={0} />);
     fireEvent.click(await screen.findByTestId("reviewer-switch"));
     await waitFor(() => expect(api.setReviewer).toHaveBeenCalledWith(false));
-    expect(screen.queryByTestId("reviewer-said")).toBeNull();
+    expect(screen.getByTestId("said")).toBeEmptyDOMElement();
   });
   it("shows the server's refusal, and a refusal to read", async () => {
     const bad = fakeReview({ setReviewer: vi.fn(async () => Promise.reject(refused("Not now."))) });
@@ -161,6 +220,7 @@ describe("the Review page", () => {
     expect((await screen.findByRole("alert")).textContent).toBe("Sign in.");
   });
   it("lists an open run with its counts and ends it", async () => {
+    render(<Said />);
     const api = fakeReview({ runs: vi.fn(async () => ({ ok: true, runs: [run(), run({ id: "old", open: false })] })) });
     render(<ReviewPage api={api} rev={0} now={NOW} projects={PROJECTS} selected={null} />);
     const line = await screen.findByTestId("review-run");
@@ -170,7 +230,7 @@ describe("the Review page", () => {
     expect(screen.getAllByTestId("review-run")).toHaveLength(1);
     fireEvent.click(screen.getByTestId("review-end-run"));
     await waitFor(() => expect(api.end).toHaveBeenCalledWith("run-1"));
-    expect((await screen.findByTestId("review-said")).textContent).toContain("The run ended");
+    await waitFor(() => expect(screen.getByTestId("said")).toHaveTextContent("The run ended. Its proposals stay here."));
   });
   it("says a run's session is gone and counts its time in hours when long", async () => {
     const api = fakeReview({ runs: vi.fn(async () => ({ ok: true, runs: [run({ session: null, live: false, expiresAt: NOW + 120 * 60_000 })] })) });
@@ -189,6 +249,7 @@ describe("the Review page", () => {
 
 describe("starting a run", () => {
   it("asks which live session, shows what it may read and an estimate, and starts it on confirm", async () => {
+    render(<Said />);
     const api = fakeReview();
     render(<ReviewPage api={api} rev={0} now={NOW} projects={PROJECTS} selected={null} />);
     const est = await screen.findByTestId("review-estimate");
@@ -202,7 +263,7 @@ describe("starting a run", () => {
     expect(screen.getByTestId("review-why").textContent).toContain("needs Read and write");
     fireEvent.click(screen.getByTestId("review-start"));
     await waitFor(() => expect(api.start).toHaveBeenCalledWith(3, "s1"));
-    expect((await screen.findByTestId("review-said")).textContent).toBe("The review started.");
+    await waitFor(() => expect(screen.getByTestId("said")).toHaveTextContent("The review started."));
   });
   it("loads the other project's preview when it is picked", async () => {
     const api = fakeReview();
@@ -407,6 +468,7 @@ describe("what each kind of proposal shows", () => {
 
 describe("deciding a proposal", () => {
   it("asks first, puts the focus on Cancel, and approves on the confirm", async () => {
+    render(<Said />);
     const api = fakeReview();
     render(<ReviewPage api={api} rev={0} now={NOW} projects={PROJECTS} selected={null} />);
     fireEvent.click(await screen.findByTestId("review-approve"));
@@ -416,7 +478,7 @@ describe("deciding a proposal", () => {
     expect(api.approve).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId("review-approve-yes"));
     await waitFor(() => expect(api.approve).toHaveBeenCalledWith(ID1));
-    expect((await screen.findByTestId("review-said")).textContent).toBe("Approved.");
+    await waitFor(() => expect(screen.getByTestId("said")).toHaveTextContent("Done. prefer-tabs has a new version."));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   });
   it("Cancel closes the question and decides nothing", async () => {
@@ -444,6 +506,7 @@ describe("deciding a proposal", () => {
     }
   });
   it("rejects only with a reason of 1 to 200 characters, and sends it trimmed", async () => {
+    render(<Said />);
     const api = fakeReview();
     render(<ReviewPage api={api} rev={0} now={NOW} projects={PROJECTS} selected={null} />);
     fireEvent.click(await screen.findByTestId("review-reject"));
@@ -455,7 +518,7 @@ describe("deciding a proposal", () => {
     expect(screen.getByTestId("review-reject-yes").getAttribute("aria-disabled")).toBeNull();
     fireEvent.click(screen.getByTestId("review-reject-yes"));
     await waitFor(() => expect(api.reject).toHaveBeenCalledWith(ID1, "It is right."));
-    expect((await screen.findByTestId("review-said")).textContent).toBe("Rejected. The memory stays as it is.");
+    await waitFor(() => expect(screen.getByTestId("said")).toHaveTextContent("Rejected. Nothing changed."));
   });
   it("shows why a rejection was refused, and Cancel closes it", async () => {
     const api = fakeReview({ reject: vi.fn(async () => Promise.reject(refused("Decided already."))) });
@@ -472,6 +535,7 @@ describe("deciding a proposal", () => {
 describe("a project's page for a maintainer", () => {
   const flag = proposal({ change: "flag", kind: "project", starter: { id: 9, name: "Sam" }, name: "shared-deploy" });
   it("lists the flag proposals that wait, from every member's run, and decides one", async () => {
+    render(<Said />);
     const api = fakeReview({ proposals: vi.fn(async () => list([flag, proposal({ id: ID2, change: "edit", kind: "project", state: "requested" })])), proposal: vi.fn(async () => detail(flag)) });
     render(<MaintainerProposalsProbe api={api} />);
     const box = await screen.findByTestId("maintainer-proposals");
@@ -481,7 +545,7 @@ describe("a project's page for a maintainer", () => {
     fireEvent.click(await within(box).findByTestId("review-approve"));
     fireEvent.click(await screen.findByTestId("review-approve-yes"));
     await waitFor(() => expect(api.approve).toHaveBeenCalledWith(flag.id));
-    expect((await screen.findByTestId("maintainer-said")).textContent).toBe("Approved.");
+    await waitFor(() => expect(screen.getByTestId("said")).toHaveTextContent("Done. shared-deploy is flagged."));
   });
   it("shows nothing when none waits or the route refuses", async () => {
     const { container } = render(<MaintainerProposalsProbe api={fakeReview({ proposals: vi.fn(async () => Promise.reject(refused("no", "not-a-maintainer"))) })} />);

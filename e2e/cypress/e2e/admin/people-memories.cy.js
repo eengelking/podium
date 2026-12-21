@@ -168,7 +168,7 @@ describe('admin: People\'s memories, and every read told', () => {
     danaReadsAlex();
     alexOpensConsole(() => danaPings(`/brain/people/${alexId}/reading`));
     inList('Dana (an Admin) is reading your memories', { timeout: 20000 }).should('have.attr', 'data-severity', 'crit').and('contain.text', 'Critical').and('contain.text', 'The notice clears about 30 seconds after Dana stops.')
-      .and('contain.text', 'It cannot be dismissed while the read is live.').within(() => {
+      .and('contain.text', 'It stays in the list while the read is live.').within(() => {
         cy.get('button.x').should('exist');
         cy.contains('a', 'Open My memories').should('have.attr', 'href', '#/me/memories');
       });

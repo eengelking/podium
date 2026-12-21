@@ -2,9 +2,9 @@
 // mockup/podium-memory-notices.html views 3, 4 and 7), in the one lower-right notice (#1506, #1547). The server decides who is owed what and words it; this reads it again each time the stream's
 // `access-notices` counter moves (never on a timer for a change) and hands each to the corner, so it shows on any page. Every sentence is a text node: a name is never trusted as markup.
 // - An access notice has an X that hides it in this browser only; a removal from a group with a channel is one notice, and its X also acknowledges the group notice it stands for.
-// - The alert is Critical with its "stays" line and has no X and no Acknowledge: it goes by itself when the server stops sending it (30 days).
+// - The alert is Critical with its "stays" line, has no Acknowledge, and its X only puts the card away: it goes by itself when the server stops sending it (30 days).
 // - An Admin's read of a project's memory log or of a session shown its memories (`projectReads` of the same feed) is told the same two ways: live, then ended.
-// - A group-channel read that is live is Critical with no X, and goes at the moment its read lapses. A read that ended is Info, and its X tells the server it was seen.
+// - A group-channel read that is live is Critical, its X only puts the card away, and it goes at the moment its read lapses. A read that ended is Info, and its X tells the server it was seen.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useCornerNotices, type CornerNotice, type Severity } from "./components/noticeStore";
 import type { AccessAlertView, AccessNoticeView, AccessNoticesApi, GroupChannelReadEnded, GroupChannelReadLive, ProjectReadView } from "./respondApi";
@@ -173,7 +173,7 @@ export function AccessNotices({ api, on, rev }: { api: AccessNoticesApi; on: boo
         severity: "crit",
         name: g.text,
         testId: "group-read-live",
-        stays: "It cannot be dismissed while the read is live.",
+        stays: "It stays in the list while the read is live.",
         actions: <a href="#/chat">Open the channel</a>,
         body: (
           <>
@@ -206,7 +206,7 @@ export function AccessNotices({ api, on, rev }: { api: AccessNoticesApi; on: boo
         severity: "crit",
         name: g.text,
         testId: "project-read-live",
-        stays: "It cannot be dismissed while the read is live.",
+        stays: "It stays in the list while the read is live.",
         body: (
           <>
             <b>{g.text}</b> {CLEARS} {g.stops}.

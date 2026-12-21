@@ -127,7 +127,7 @@ describe('chat: the notices of a change to who can read a project, and of an Adm
     cy.wait('@reads');
     cy.chatRow(`g:${gid}`).find('[data-testid="chat-tag-reading"]').should('contain.text', 'Admin reading');
     inList(`Dana (an Admin) is reading the channel ${CREW}.`).should('have.attr', 'data-severity', 'crit').and('contain.text', 'Critical').and('contain.text', 'Everyone in it is told while an Admin reads.')
-      .and('contain.text', 'The notice clears about 30 seconds after Dana stops.').and('contain.text', 'It cannot be dismissed while the read is live.').within(() => {
+      .and('contain.text', 'The notice clears about 30 seconds after Dana stops.').and('contain.text', 'It stays in the list while the read is live.').within(() => {
         cy.get('button.x').should('exist');
         cy.contains('a', 'Open the channel').should('have.attr', 'href', '#/chat');
       });
@@ -167,7 +167,7 @@ describe('chat: the notices of a change to who can read a project, and of an Adm
     openAs(maya);
     cy.wait('@feed');
     inList(`Dana (an Admin, not a member) is reading ${PROJECT}’s memory log.`).should('have.attr', 'data-severity', 'crit').and('contain.text', 'Critical').and('contain.text', 'The notice clears about 30 seconds after Dana stops.')
-      .and('contain.text', 'It cannot be dismissed while the read is live.').within(() => cy.get('button.x').should('exist'));
+      .and('contain.text', 'It stays in the list while the read is live.').within(() => cy.get('button.x').should('exist'));
     cy.closeNotices();
     cy.contains('.cnote', 'is reading', { timeout: 60000 }).should('not.exist');
     inList(`Dana (an Admin, not a member) read ${PROJECT}’s memory log.`).should('have.attr', 'data-severity', 'info').and('contain.text', 'Info').find('button.x').click();

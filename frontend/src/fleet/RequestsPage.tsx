@@ -15,7 +15,8 @@ import { PageHeader, Panel } from "./admin/Page";
 import { SortTh } from "./admin/SortTh";
 import { IconBack, IconCheck, IconClock, IconWarn, IconX } from "./components/Icons";
 import { Modal } from "./components/Modal";
-import { codeOf, hashOf, refusalOf, useLive } from "./memoriesView";
+import { untilWord } from "./MemoryListDialogs";
+import { codeOf, hashOf, raiseSaid, refusalOf, useLive } from "./memoriesView";
 import { decidedWords, dayWords, diffOf, Findings, fromWords, KIND_LABEL, madeFrom, madeFromCell, reasonCount, TextDiff, titleOf } from "./requestParts";
 import { RespondError, type RequestDetail, type RequestList, type RequestRow, type RequestsApi } from "./respondApi";
 
@@ -121,7 +122,6 @@ export function RequestsPage(props: Props) {
   /** The confirmation an Admin who is not a member answers: the server's words, and the project it is about. */
   const [need, setNeed] = useState<{ words: string; project: string } | null>(null);
   const [confirmed, setConfirmed] = useState(false);
-  const [said, setSaid] = useState("");
 
   /** A member has no tabs: what they sent is asked for in every state, so a decided one stays in their list. Known once the server has said who is reading. */
   const [isMember, setIsMember] = useState(false);
@@ -221,11 +221,6 @@ export function RequestsPage(props: Props) {
       {props.admin && data.role === "maintainer" && (
         <p className="hint" role="note">
           You act as a maintainer, because you are a member. Each decision is a line in the Admin log.
-        </p>
-      )}
-      {said && (
-        <p className="hint" role="status" data-testid="requests-said">
-          {said}
         </p>
       )}
       {err && (
@@ -328,7 +323,7 @@ export function RequestsPage(props: Props) {
           )}
         </Panel>
       ) : (
-        <MemberList api={api} data={data} onChanged={(words) => (setSaid(words), void reload())} onPage={setPage} onSize={(s) => (setPageSize(s), setPage(1))} />
+        <MemberList api={api} data={data} onChanged={() => void reload()} onPage={setPage} onSize={(s) => (setPageSize(s), setPage(1))} />
       )}
       {props.open && (
         <RequestWindow
@@ -340,8 +335,7 @@ export function RequestsPage(props: Props) {
           meId={props.meId}
           confirm={confirmed}
           onClose={close}
-          onDecided={(words) => {
-            setSaid(words);
+          onDecided={() => {
             close();
             void reload();
           }}
@@ -386,7 +380,7 @@ function Empty({ tab, q, name, onClear, mine }: { tab: "pending" | "decided"; q:
 }
 
 /** A member's own requests: what each is, where it stands, and the version note when the memory moved on. */
-function MemberList({ api, data, onChanged, onPage, onSize }: { api: RequestsApi; data: RequestList; onChanged: (said: string) => void; onPage: (page: number) => void; onSize: (size: number) => void }) {
+function MemberList({ api, data, onChanged, onPage, onSize }: { api: RequestsApi; data: RequestList; onChanged: () => void; onPage: (page: number) => void; onSize: (size: number) => void }) {
   const [err, setErr] = useState("");
   const words = (r: RequestRow): string => {
     const sent = `${KIND_LABEL[r.action]}, sent ${dayWords(r.createdAt)}`;
@@ -397,7 +391,8 @@ function MemberList({ api, data, onChanged, onPage, onSize }: { api: RequestsApi
   const withdraw = async (r: RequestRow) => {
     try {
       await api.withdraw(r.id);
-      onChanged("Withdrawn. Nothing was changed.");
+      raiseSaid({ id: "request-withdrawn", title: "Withdrawn", text: "Nothing was changed." });
+      onChanged();
     } catch (e) {
       setErr(requestRefusal(e));
     }
@@ -499,7 +494,7 @@ const OFF_WORDS = (code: string | null, project: string, current: number | null 
 };
 
 /** One request opened: what it asks for, the diff, the warning again before an approval, who can decide it, and Approve and Reject. */
-function RequestWindow({ api, id, role, project, meId, confirm, onClose, onDecided, onStale }: { api: RequestsApi; id: string; role: RequestList["role"]; project: string; meId: number | null; confirm: boolean; onClose: () => void; onDecided: (said: string) => void; onStale: () => void }) {
+function RequestWindow({ api, id, role, project, meId, confirm, onClose, onDecided, onStale }: { api: RequestsApi; id: string; role: RequestList["role"]; project: string; meId: number | null; confirm: boolean; onClose: () => void; onDecided: () => void; onStale: () => void }) {
   const [d, setD] = useState<RequestDetail | null>(null);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -529,7 +524,13 @@ function RequestWindow({ api, id, role, project, meId, confirm, onClose, onDecid
     setBusy(true);
     try {
       await api.approve(r.id, r.baseVersion ?? undefined);
-      onDecided(`Approved. ${sender} is told.`);
+      const name = r.name ?? "the memory";
+      raiseSaid(
+        r.action === "remove"
+          ? { id: "request-decided", title: "Request approved: removed", text: `${name} is in Recently deleted until ${untilWord(Date.now())}. ${sender} is told.` }
+          : { id: "request-decided", title: "Request approved", text: `Members see the new version of ${name}. ${sender} is told.` },
+      );
+      onDecided();
     } catch (e) {
       // The window is read again, so a request that went out of date shows as one, and the words of the refusal stay above it.
       await load();
@@ -696,7 +697,8 @@ function RequestWindow({ api, id, role, project, meId, confirm, onClose, onDecid
           onClose={() => (setRejecting(false), opener.current?.focus())}
           onDone={() => {
             setRejecting(false);
-            onDecided(`Rejected. ${sender} is told, with your reason.`);
+            raiseSaid({ id: "request-decided", title: "Request rejected", text: `${sender} is told, and reads your reason. ${r.name ?? "The memory"} is not touched.` });
+            onDecided();
           }}
         />
       )}

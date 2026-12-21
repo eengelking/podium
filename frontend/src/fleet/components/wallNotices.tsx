@@ -6,14 +6,12 @@ import type { CornerNotice } from "./noticeStore";
  */
 export const CONCLUDED_NOTICE_ID = "concluded-direct-messages";
 
-/** How long the confirmation after a closed notice stays on screen, unless the pointer or focus is on it. */
-const CLOSED_MS = 9000;
-
-/** Which notice was closed: `until` is the release an update notice hid, `once` a concluded Direct Message. */
+/** Which notice was closed: `until` is the release an update notice hid, `once` a concluded Direct Message, `turn` which close of the console it was. */
 export interface ClosedNotice {
   name: string;
   until?: string;
   once?: boolean;
+  turn?: number;
 }
 
 /**
@@ -23,14 +21,12 @@ export interface ClosedNotice {
 export function closedNotice(c: ClosedNotice, onDismiss: () => void): CornerNotice {
   const { name, until, once } = c;
   return {
-    // One id per closed notice, so closing a second one while the first confirmation shows starts a fresh notice and a fresh 9 seconds.
-    id: `notice-closed:${name}:${until ?? ""}:${once ? "once" : ""}`,
+    // One id per close, so closing a second one starts a fresh notice and a fresh wait, though the first has folded into the list.
+    id: `notice-closed:${name}:${until ?? ""}:${once ? "once" : ""}:${c.turn ?? 0}`,
     severity: "info",
     name: "Notice closed",
     closeLabel: "Close this message",
     onClose: onDismiss,
-    autoHideMs: CLOSED_MS,
-    onExpire: onDismiss,
     // It answers what the person just did, so the popup shows it at once.
     reply: true,
     body: (

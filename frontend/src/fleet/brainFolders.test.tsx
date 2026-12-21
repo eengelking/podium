@@ -1,11 +1,28 @@
 // The Folders tab of a machine's Memories window (#1411, SPEC 13.5 and 13.8, mockup/podium-my-reporters-brain.html "foldersTab"): each memory folder with its project, Include Global memories, what to write to it and where it
 // stands, and re-linking a folder that moved. The server's answers are written out, so each case reads what a person sees.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
+import { resetNoticeBoard, useNotices } from "./components/noticeStore";
 import { FolderList, useEscape } from "./BrainFolders";
 import { RespondError, type BrainReporter, type SyncApi, type SyncFolder } from "./respondApi";
 
-afterEach(() => cleanup());
+
+/** The titles and words of the lower-right cards an action raised, as one line each (#1683). */
+const cardsSaid = (): string[] => {
+  const hook = renderHook(() => useNotices());
+  const found = hook.result.current.map((n) => {
+    const { container, unmount } = render(<p>{n.body}</p>);
+    const words = container.textContent!.trim();
+    unmount();
+    return `${words}${n.actions ? " +action" : ""}`;
+  });
+  hook.unmount();
+  return found;
+};
+afterEach(() => {
+  cleanup();
+  resetNoticeBoard();
+});
 
 const NOW = 1_800_000_000_000;
 const r: BrainReporter = { key: "k1", machine: "laptop", os: "macOS", version: "1.8.0", option: "memory", mode: "sync", on: true, access: "readwrite", syncDirection: "both", importAsked: false, effective: "sync", canWrite: true };
@@ -70,12 +87,15 @@ describe("the folders of a machine", () => {
     fireEvent.change(within(table).getByRole("combobox", { name: "Project for The podium memory folder" }), { target: { value: "5" } });
     await waitFor(() => expect(api.setFolder).toHaveBeenCalledWith(ref, { projectId: 5 }));
     expect(await screen.findByText("The folder maps to garden-api from its next sync.")).toBeInTheDocument();
+    expect(cardsSaid()).toContain("Folder updated. It maps to garden-api from its next sync.");
     fireEvent.change(within(table).getByRole("combobox", { name: "Project for The podium memory folder" }), { target: { value: "" } });
     await waitFor(() => expect(api.setFolder).toHaveBeenLastCalledWith(ref, { projectId: null }));
     expect(await screen.findByText("The folder has no project, so it does not sync.")).toBeInTheDocument();
+    expect(cardsSaid()).toContain("Folder updated. It maps to no project from its next sync.");
     fireEvent.click(within(table).getByRole("switch", { name: "Include Global memories in The podium memory folder" }));
     await waitFor(() => expect(api.setFolder).toHaveBeenLastCalledWith(ref, { includeGlobal: true }));
     expect(await screen.findByText("Your Global memories are written there too, at the next sync.")).toBeInTheDocument();
+    expect(cardsSaid()).toContain("Folder updated. Your Global memories are written into this folder too, at its next sync.");
     fireEvent.click(within(table).getByRole("button", { name: "Pinned only" }));
     await waitFor(() => expect(api.setFolder).toHaveBeenLastCalledWith(ref, { pinnedOnly: true }));
     expect(await screen.findByText("Pinned memories only are written at the next sync.")).toBeInTheDocument();
@@ -92,6 +112,7 @@ describe("the folders of a machine", () => {
     expect(api.setFolder).not.toHaveBeenCalled();
     fireEvent.click(within(table).getByRole("switch"));
     expect(await screen.findByText("Your Global memories stop being written there. Files already there stay.")).toBeInTheDocument();
+    expect(cardsSaid()).toContain("Folder updated. Your Global memories stop being written here. Files already there stay.");
     fireEvent.click(within(table).getByRole("button", { name: "Everything" }));
     expect(await screen.findByText("Everything is written at the next sync.")).toBeInTheDocument();
   });
@@ -118,6 +139,7 @@ describe("the folders of a machine", () => {
     fireEvent.click(within(screen.getByTestId("relink-ask")).getByRole("button", { name: "Re-link" }));
     await waitFor(() => expect(api.relink).toHaveBeenCalledWith({ reporterKey: "k1", harness: "claude-code", folderId: "f1" }, "f3"));
     expect(await screen.findByText("Folder re-linked. Its next sync compares it with the brain as before.")).toBeInTheDocument();
+    expect(cardsSaid()).toContain("Folder re-linked. Its next sync compares the folder with the brain as before.");
     expect(screen.queryByTestId("relink-ask")).toBeNull();
   });
 
