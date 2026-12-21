@@ -7,6 +7,7 @@ import { IconWarn, IconX } from "./components/Icons";
 import { Modal } from "./components/Modal";
 import { codeOf, refusalOf } from "./memoriesView";
 import { Findings } from "./requestParts";
+import { ReasonCount } from "./MemorySections";
 import type { MemoriesApi, RequestsApi, RequestWarning, SubmitBody } from "./respondApi";
 
 const BODY_MAX = 10_000;
@@ -567,35 +568,66 @@ export function FlagDialog({ memories, memory, told, limit, onClose, onDone }: {
   );
 }
 
-/** A maintainer clears every flag of a memory: a confirmation first, and the flags stay in the project's log. */
-export function ClearFlagsDialog({ memories, memory, onClose, onDone }: { memories: MemoriesApi; memory: { id: string; name: string }; onClose: () => void; onDone: (said: string) => void }) {
+/**
+ * Clear a flag (#1675, the board's section 33): the flagger clears their own, a maintainer every flag on the memory, each with a reason of 10 to 500 characters. The reason is checked and not stored: the memory's Log, which never holds free text, keeps who cleared it. The weight the flags took is given back.
+ */
+export function ClearFlagDialog({ memories, memory, all, onClose, onDone }: { memories: MemoriesApi; memory: { id: string; name: string }; all: boolean; onClose: () => void; onDone: (said: { title: string; text: string }) => void }) {
+  const [why, setWhy] = useState("");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
-  const cancel = useRef<HTMLButtonElement>(null);
+  const field = useRef<HTMLTextAreaElement>(null);
+  const short = why.trim().length < 10;
   const clear = async () => {
+    if (short) return setErr("Say why in at least 10 characters.");
     setBusy(true);
     try {
-      await memories.clearFlags(memory.id);
-      onDone("Flags cleared. Members and agents get the memory again.");
+      await (all ? memories.clearFlags(memory.id, why.trim()) : memories.clearMyFlag(memory.id, why.trim()));
+      onDone({ title: all ? "Flags cleared" : "Flag cleared", text: `${memory.name} is Active again. A line in its log says who cleared it.` });
     } catch (e) {
-      setErr(`The flags were not cleared. ${refusalOf(e)}`);
+      setErr(`${all ? "The flags were" : "Your flag was"} not cleared. ${refusalOf(e)}`);
     } finally {
       setBusy(false);
     }
   };
   return (
-    <Modal titleId="cf-title" title="Clear the flags?" sub={memory.name} className="sm mm-form" wrapClass="adminv" role="alertdialog" describedBy="cf-desc" initialFocus={cancel} onClose={onClose}>
+    <Modal titleId="cf-title" title={all ? `Clear the flags on ${memory.name}?` : `Clear your flag on ${memory.name}?`} className="sm mm-form" wrapClass="adminv" initialFocus={field} onClose={onClose}>
       <div className="sbody">
-        <p id="cf-desc" className="mm-nomargin">
-          Members and agents get this memory again. The flags and who made them stay in the project's log. Clearing them does not change the memory.
-        </p>
+        <div className="callout mm-ask">
+          <IconWarn className="wicon" />
+          <p>
+            {all ? "Every flag on it is cleared, and the weight the flags took is given back." : "Your flag is cleared, and the weight it took is given back."} The memory goes back to Active. A line in the memory's Log keeps who cleared it.
+          </p>
+        </div>
+        <div className="f mm-gap">
+          <label htmlFor="clr-why">Reason (required)</label>
+          <textarea
+            id="clr-why"
+            ref={field}
+            className="field"
+            rows={3}
+            maxLength={500}
+            value={why}
+            aria-invalid={why !== "" && short}
+            aria-describedby="clr-h"
+            onChange={(e) => (setWhy(e.target.value), setErr(""))}
+          />
+          <span className="hint" id="clr-h">
+            Say why the flag no longer applies. <ReasonCount len={why.length} />
+          </span>
+          {why !== "" && short && (
+            <p className="mm-ferr" id="clr-err" role="alert">
+              <IconWarn />
+              Say why in at least 10 characters.
+            </p>
+          )}
+        </div>
         <Failed text={err} />
       </div>
       <div className="sfoot">
-        <button type="button" className="btn pri" disabled={busy} onClick={() => void clear()}>
-          Clear flags
+        <button type="button" className="btn pri" aria-disabled={short || busy} onClick={() => void clear()}>
+          {all ? "Clear the flags" : "Clear my flag"}
         </button>
-        <button ref={cancel} type="button" className="btn" onClick={onClose}>
+        <button type="button" className="btn" onClick={onClose}>
           Cancel
         </button>
       </div>

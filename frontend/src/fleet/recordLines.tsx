@@ -39,6 +39,7 @@ interface Words {
 const ACT: Record<string, string> = {
   create: "Saved",
   change: "Changed",
+  unflag: "Cleared the flag on",
   request: "Asked to change",
   approval: "Approved a change to",
   rejection: "Rejected a change to",

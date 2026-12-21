@@ -568,6 +568,8 @@ export interface MemoryListRow {
   hidden?: boolean;
   /** The current version, which a change from the list names (#1674). Absent from an older server. */
   version?: string | null;
+  /** The reader has a flag of their own on it, which "Clear my flag…" clears (#1675). Absent from an older server. */
+  myFlag?: boolean;
   /** The reader wrote it: their own personal memory, or a project memory they or their agent wrote. Absent from an older server and from a search row. */
   mine?: boolean;
   /** At least one vote on it is a down vote. */
@@ -684,6 +686,20 @@ export interface MemoryOverview extends Partial<MemoryOverviewDashboard> {
   trash: number;
 }
 
+/** One version's content, for the version dialog. `type` and `resources` are there when the server sends them, and the Changes view then says what they changed too. */
+export interface MemoryVersionText {
+  id: string;
+  t: number;
+  authorName: string;
+  authorKind?: string;
+  name: string;
+  description: string;
+  body: string;
+  tags: string[];
+  type?: string;
+  resources?: { id?: string; name: string; description: string; content: string }[];
+}
+
 export interface MemoryDetail {
   ok: true;
   memory: {
@@ -724,13 +740,19 @@ export interface MemoryDetail {
     duplicateOf?: { id: string; name: string };
   };
   links: { id: string; kind: "related" | "supersedes"; direction: "to" | "from"; memoryId: string; name: string; description: string }[];
-  versions: { id: string; t: number; authorKind: string; authorName: string; current: boolean }[];
-  votes: { mine: { reason: string; t: number } | null; events: number; uses: number };
+  /** `label` is what the version changed ("Tags added errors", "Edited by an agent"), where the server says; the page words it itself from the author when it does not. */
+  versions: { id: string; t: number; authorKind: string; authorName: string; current: boolean; label?: string }[];
+  /** `up` and `down` are how many people voted each way, for Details > Votes. */
+  votes: { mine: { reason: string; t: number } | null; up: number; down: number; count: number; uses: number };
   adminReading: { admin: string; since: number; until: number }[];
   /** How many different people flagged it, for every reader; the Admin's limit that hides a project memory; and, for the owner of a personal memory and the maintainers of a project one only, who flagged it, when and why (#1586; a member never gets them). */
   flags: number;
   flagsToHide: number;
   flaggedBy?: { personId: number; person: string; at: number; reason?: string | null }[];
+  /** The reader has a flag of their own on it, which they may clear (#1675). */
+  canClearMyFlag?: boolean;
+  /** The reader may clear every flag on it: the owner of a personal memory, a maintainer of a project one, when it has any. */
+  canClearFlags?: boolean;
 }
 
 /** One entry of the memory log: who, when and what, never any text. */
@@ -785,7 +807,7 @@ export const memoriesApi = {
     callRespond<{ ok: true; more: boolean; cursor: string | null; rows: MemoryListRow[] }>("POST", "/brain/memories/search", b),
   trash: (page = 1, pageSize = 50) => callRespond<MemoryListPage>("GET", `/brain/trash${query({ page, pageSize })}`),
   get: (id: string) => callRespond<MemoryDetail>("GET", mem(id)),
-  version: (id: string, versionId: string) => callRespond<{ ok: true; version: { id: string; t: number; authorName: string; name: string; description: string; body: string; tags: string[] } }>("GET", `${mem(id)}/versions/${encodeURIComponent(versionId)}`),
+  version: (id: string, versionId: string) => callRespond<{ ok: true; version: MemoryVersionText }>("GET", `${mem(id)}/versions/${encodeURIComponent(versionId)}`),
   edit: (id: string, e: MemoryEdit) => callRespond<{ ok: true; id: string; version: string; changed: boolean }>("PUT", mem(id), e),
   remove: (id: string, version: string) => callRespond<{ ok: true; id: string; trashedAt: number; endsAt: number }>("DELETE", `${mem(id)}${query({ version })}`),
   restore: (id: string) => callRespond<{ ok: true; id: string; state: string }>("POST", `${mem(id)}/restore`),
@@ -802,8 +824,14 @@ export const memoriesApi = {
   projects: () => callRespond<{ projects: { id: number; name: string; maintainer?: boolean }[] }>("GET", "/brain/projects"),
   /** A member flags a project memory with the reason they chose (#1404); the maintainers are told, and at the Admin's limit of different people it is held back from members. */
   flag: (id: string, reason: string) => callRespond<{ ok: true; state: string }>("POST", `${mem(id)}/flag`, { reason }),
-  /** A maintainer clears every flag of a project memory. The flags stay in the project's log. */
-  clearFlags: (id: string) => callRespond<{ ok: true; state: string }>("DELETE", `${mem(id)}/flag`),
+  /** A maintainer clears every flag of a memory with a reason of 10 to 500 characters (#1675). The flags stay in the log, and the weight they took is given back. */
+  clearFlags: (id: string, reason: string) => callRespond<{ ok: true; state: string }>("DELETE", `${mem(id)}/flag`, { reason }),
+  // The routes of #1675's server work are these three calls, so a change of their shape is a change here only.
+  /** The flagger clears their own flag, with a reason of 10 to 500 characters. */
+  clearMyFlag: (id: string, reason: string) => callRespond<{ ok: true; state: string }>("DELETE", `${mem(id)}/flag/mine`, { reason }),
+  /** An owner links one of their own memories to another: `related`, or `supersedes` (this memory replaces it). */
+  addLink: (id: string, to: string, kind: "related" | "supersedes") => callRespond<{ ok: true }>("POST", `${mem(id)}/links`, { to, kind }),
+  removeLink: (id: string, to: string) => callRespond<{ ok: true }>("DELETE", `${mem(id)}/links/${encodeURIComponent(to)}`),
 };
 
 export type MemoriesApi = typeof memoriesApi;

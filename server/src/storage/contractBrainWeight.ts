@@ -108,7 +108,7 @@ export function brainWeightCases(o: Openers): void {
     expect(await s.brain.memoryHeader(voted.id)).toMatchObject({ rev: 1, updatedAt: T0 });
   });
 
-  onEachAdapter(o, 'an unsafe vote also flags the memory in the same step, and withdrawing it leaves the flag (#1400)', async (s) => {
+  onEachAdapter(o, 'an unsafe vote also flags the memory in the same step, and withdrawing or changing it withdraws the flag it made (#1400, #1675)', async (s) => {
     const ed = await person(s, 'ed');
     const bo = await person(s, 'bo');
     const m = await memory(s, ed.id);
@@ -123,15 +123,80 @@ export function brainWeightCases(o: Openers): void {
     // A second unsafe vote by another person is no new flag, and the same person's again is nothing.
     expect(await vote(s, m, bo.id, 'unsafe', T0 + 6)).toMatchObject({ event: 'cast', flagged: false });
     expect(await vote(s, m, ed.id, 'unsafe', T0 + 7)).toMatchObject({ event: 'unchanged' });
-    // Changed to wrong, or withdrawn, it stays flagged until it is cleared.
+    expect(await s.brain.flaggerCount(m.id)).toBe(2);
+    // Changed to wrong, the vote's flag goes; the other person's flag keeps the memory flagged.
     await vote(s, m, ed.id, 'wrong', T0 + 8);
-    await s.brain.withdrawVote(m.id, ed.id, T0 + 9);
-    await s.brain.withdrawVote(m.id, bo.id, T0 + 9);
+    expect(await s.brain.flaggerCount(m.id)).toBe(1);
     expect((await s.brain.memoryHeader(m.id))!.state).toBe('flagged');
-    expect(await s.brain.flagMemory(m.id, false, T0 + 10)).toMatchObject({ state: 'active' });
-    // A flagged memory can be voted on, and a vote of another reason does not flag one.
-    expect(await vote(s, m, ed.id, 'wrong', T0 + 11)).toMatchObject({ flagged: false });
+    // Withdrawn, the last flag goes and the memory is active again, and the index is told.
+    seen.length = 0;
+    expect(await s.brain.withdrawVote(m.id, bo.id, T0 + 9)).toMatchObject({ withdrawn: true, flagWithdrawn: true });
+    expect(await s.brain.flaggerCount(m.id)).toBe(0);
     expect((await s.brain.memoryHeader(m.id))!.state).toBe('active');
+    expect(seen).toEqual([[m.id]]);
+    expect(await s.brain.withdrawVote(m.id, ed.id, T0 + 10)).toMatchObject({ withdrawn: true, flagWithdrawn: false });
+    // A flag a person made with words of their own stays when their unsafe vote is withdrawn.
+    await s.brain.flag(m.id, bo.id, T0 + 11, undefined, 'It leaks a key.');
+    await vote(s, m, bo.id, 'unsafe', T0 + 12);
+    expect(await s.brain.withdrawVote(m.id, bo.id, T0 + 13)).toMatchObject({ withdrawn: true, flagWithdrawn: false });
+    expect(await s.brain.flaggerCount(m.id)).toBe(1);
+    expect(await s.brain.flagMemory(m.id, false, T0 + 14)).toMatchObject({ state: 'active' });
+    // A flagged memory can be voted on, and a vote of another reason does not flag one.
+    expect(await vote(s, m, ed.id, 'wrong', T0 + 15)).toMatchObject({ flagged: false });
+    expect((await s.brain.memoryHeader(m.id))!.state).toBe('active');
+  });
+
+  onEachAdapter(o, '"not relevant" is a fourth down vote that counts for less than wrong and does not flag (#1675)', async (s) => {
+    const ed = await person(s, 'ed');
+    const bo = await person(s, 'bo');
+    const m = await memory(s, ed.id);
+    const out = await vote(s, m, ed.id, 'not-relevant', T0 + 5);
+    expect(out).toMatchObject({ event: 'cast', flagged: false, flagAdded: false });
+    near(out.weight, -1);
+    expect((await s.brain.memoryHeader(m.id))!.state).toBe('active');
+    expect(await s.brain.voteOf(m.id, ed.id)).toMatchObject({ reason: 'not-relevant', amount: -1 });
+    // Changed to wrong it takes back what is left of it and adds -4; withdrawn it takes that back.
+    near((await vote(s, m, ed.id, 'wrong', T0 + 5)).weight, -4);
+    near((await vote(s, m, ed.id, 'not-relevant', T0 + 5)).weight, -1);
+    near((await s.brain.withdrawVote(m.id, ed.id, T0 + 5)).weight, 0);
+    expect((await s.brain.weightHistory(m.id)).events.map((e) => [e.event, e.reason])).toEqual([['cast', 'not-relevant'], ['changed', 'wrong'], ['changed', 'not-relevant'], ['withdrawn', 'not-relevant']]);
+    // It follows the Admin's "not relevant" amount.
+    await s.brain.setWeightSettings({ notRelevant: -3 }, T0 + 6);
+    near((await vote(s, m, bo.id, 'not-relevant', T0 + 7)).weight, -3);
+    await expect(s.brain.castVote({ memoryId: m.id, personId: bo.id, agent: null, reason: 'nope' as VoteReason }, T0 + 8)).rejects.toMatchObject({ code: 'invalid' });
+  });
+
+  onEachAdapter(o, 'a person clears only their own flag, and a maintainer clearing every flag gives back what the unsafe votes took (#1675)', async (s) => {
+    const ed = await person(s, 'ed');
+    const bo = await person(s, 'bo');
+    const cy = await person(s, 'cy');
+    const m = await memory(s, ed.id);
+    await s.brain.flag(m.id, bo.id, T0 + 1, undefined, 'It is out of date.');
+    await vote(s, m, cy.id, 'unsafe', T0 + 2);
+    expect(await s.brain.flaggerCount(m.id)).toBe(2);
+    const seen: string[][] = [];
+    s.brain.onChange((ids) => void seen.push(ids));
+    // A person with no flag clears nothing.
+    expect(await s.brain.unflag(m.id, ed.id, T0 + 3)).toMatchObject({ removed: false, flaggers: 2, voteWithdrawn: false });
+    expect(seen).toEqual([]);
+    // Bo's flag goes; cy's keeps the memory flagged.
+    expect(await s.brain.unflag(m.id, bo.id, T0 + 4)).toMatchObject({ removed: true, flaggers: 1, memory: { state: 'flagged' } });
+    expect(seen).toEqual([[m.id]]);
+    // Cy's flag came from an unsafe vote: clearing it takes the vote back too, and the memory is active.
+    const last = await s.brain.unflag(m.id, cy.id, T0 + 5);
+    expect(last).toMatchObject({ removed: true, flaggers: 0, voteWithdrawn: true, memory: { state: 'active' } });
+    expect(await s.brain.voteOf(m.id, cy.id)).toBeUndefined();
+    near((await s.brain.weightsOf([m.id]))[0]!.weight!.vote, 0);
+    await expect(s.brain.unflag('nope', bo.id, T0 + 6)).rejects.toMatchObject({ code: 'not-found' });
+    // Clearing every flag withdraws the unsafe votes of the flaggers and keeps the votes of others.
+    await vote(s, m, cy.id, 'unsafe', T0 + 7);
+    await vote(s, m, ed.id, 'wrong', T0 + 7);
+    await s.brain.flag(m.id, bo.id, T0 + 8, undefined, 'Wrong place.');
+    near((await s.brain.weightsOf([m.id]))[0]!.weight!.vote, -8);
+    expect(await s.brain.clearFlags(m.id, T0 + 9)).toMatchObject({ state: 'active' });
+    expect(await s.brain.voteOf(m.id, cy.id)).toBeUndefined();
+    expect(await s.brain.voteOf(m.id, ed.id)).toMatchObject({ reason: 'wrong' });
+    near((await s.brain.weightsOf([m.id]))[0]!.weight!.vote, -4);
   });
 
   onEachAdapter(o, 'the weight history holds every vote event and the daily counts, and no voter or reader (#1400)', async (s) => {

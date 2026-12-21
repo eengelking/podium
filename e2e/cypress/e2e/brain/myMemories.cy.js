@@ -124,14 +124,17 @@ describe('My memories', () => {
     alexReads();
     cy.contains('a.mm-open', 'feedback_prefer-tabs').click();
     cy.get('[data-testid=memory-body]').should('contain.text', '<b>never markup</b>').find('b').should('not.exist');
-    cy.contains('dt', 'Checked').next().should('have.text', 'Never');
+    cy.contains('dt', 'Last checked').next().should('contain.text', 'Never');
     cy.contains('button', 'Edit').click();
     cy.get('#e-body').clear().type('Use spaces.');
-    cy.get('#e-tags').clear().type('Style, spaces');
-    cy.contains('button', 'Save').click();
+    // The tags are the one tag editor, open in the form: a chip for each with an X, and the field adds one (Enter, a space or a comma).
+    cy.get('input[aria-label="Tags for this memory"]').type('spaces{enter}');
+    cy.contains('button', 'Save changes').click();
     cy.get('[data-testid=memory-body]').should('have.text', 'Use spaces.');
     cy.contains('.mm-tags .chip', 'spaces').should('exist');
-    cy.contains('li', 'Current').should('exist');
+    cy.get('[data-testid=memory-history]').contains('li', 'Current').should('exist');
+    cy.openNotices().contains('.cnote', 'Saved.').should('contain.text', 'Saved as a new version. The old one is in History.');
+    cy.closeNotices();
   });
 
   it('refuses an edit from a version an agent has since replaced, and does not overwrite it', () => {
@@ -159,11 +162,12 @@ describe('My memories', () => {
     alexReads();
     cy.contains('a.mm-open', 'feedback_prefer-tabs').click();
     cy.contains('button', 'Mark as checked').click();
-    cy.contains('dt', 'Checked').next().should('contain.text', 'today').and('contain.text', 'Alex');
+    cy.contains('dt', 'Last checked').next().should('contain.text', 'today').and('contain.text', 'Alex');
     cy.contains('button', 'Pin').click();
+    cy.contains('dt', 'Pinned').next().should('contain.text', 'Yes');
     cy.contains('button', 'Unpin').should('exist');
-    cy.contains('button', 'Up').click().should('have.attr', 'aria-pressed', 'true');
-    cy.contains('p', 'You voted up.').should('exist');
+    cy.contains('button', 'Vote up').click().should('have.attr', 'aria-pressed', 'true');
+    cy.contains('dt', 'Votes').next().should('have.text', '1 up, 0 down');
     cy.contains('a', 'Global').click();
     cy.get('[data-testid=memory-list] tbody tr').first().should('contain.text', 'feedback_prefer-tabs').and('contain.text', 'Pinned');
   });
@@ -172,8 +176,9 @@ describe('My memories', () => {
     alexReads();
     cy.contains('a.mm-open', 'user_short-commits').click();
     cy.contains('button', 'Delete…').click();
-    cy.get('[role=alertdialog]').should('contain.text', 'moves to Recently deleted');
-    cy.contains('[role=alertdialog] button', 'Keep it').click();
+    cy.get('#del-title').should('have.text', 'Delete user_short-commits?');
+    cy.get('[role=alertdialog]').should('contain.text', 'It waits in Recently deleted, with its text, until');
+    cy.contains('[role=alertdialog] button', 'Cancel').click();
     cy.get('[role=alertdialog]').should('not.exist');
     cy.contains('button', 'Delete…').click();
     cy.contains('[role=alertdialog] button', 'Delete').click();

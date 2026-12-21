@@ -918,7 +918,7 @@ describe("the Offer button of a memory", () => {
         current: true,
       },
     ],
-    votes: { mine: null, events: 0, uses: 0 },
+    votes: { mine: null, up: 0, down: 0, count: 0, uses: 0 },
     adminReading: [],
     flags: 0,
     flagsToHide: 3,
@@ -942,33 +942,40 @@ describe("the Offer button of a memory", () => {
       </>,
     );
 
-  it("offers a personal memory of a project at its current version and says so", async () => {
+  it("offers a personal memory of a project at its current version, the member picked in a search to pick, and says so", async () => {
     const offers = fakeOffers();
     show(detail(), offers);
-    fireEvent.click(await screen.findByTestId("memory-offer"));
+    fireEvent.click(await screen.findByTestId("memory-share"));
+    const dlg = await screen.findByRole("dialog", { name: "Share Prefer tabs" });
+    fireEvent.click(within(dlg).getByRole("radio", { name: /One member/ }));
     expect(offers.members).toHaveBeenCalledWith(3);
-    fireEvent.click((await screen.findAllByTestId("offer-member"))[0]!);
-    fireEvent.click(screen.getByTestId("offer-send"));
+    const who = await within(dlg).findByRole("combobox", { name: "Member of podium" });
+    await waitFor(() => expect(who).toHaveValue("Priya"));
+    fireEvent.click(within(dlg).getByRole("button", { name: "Share 1 with Priya" }));
     await waitFor(() => expect(offers.offer).toHaveBeenCalledWith(ID, 7, "v2"));
     const note = await screen.findByTestId("told");
-    expect(note.textContent).toBe("Offered to Priya. Priya has a copy of this version in their Inbox for 30 days.See sent offers");
+    expect(note.textContent).toBe("Offered to Priya. Priya has a copy of this version in their Inbox for 30 days. You can withdraw it from Inbox > Sent.See sent offers");
     expect(within(note).getByRole("link", { name: "See sent offers" })).toHaveAttribute("href", "#/me/memories/inbox/sent");
-    expect(screen.queryByTestId("offer-send")).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
   it("closes the dialog with Cancel and gives the page its focus back", async () => {
     show(detail(), fakeOffers());
-    fireEvent.click(await screen.findByTestId("memory-offer"));
+    fireEvent.click(await screen.findByTestId("memory-share"));
     fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
-    expect(screen.queryByTestId("offer-send")).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
-  it("says a Global memory cannot be offered, and offers none of a project memory", async () => {
+  it("gives a Global memory a (i) that says it cannot be offered to a member, and Share… to none of a Global or a project memory", async () => {
     show(detail({ project: null }), fakeOffers());
-    expect((await screen.findByTestId("memory-offer-global")).textContent).toBe("A Global memory cannot be offered, because it is about you.");
-    expect(screen.queryByTestId("memory-offer")).toBeNull();
+    const tipWrap = await screen.findByTestId("memory-offer-global");
+    const info = within(tipWrap).getByRole("button", { name: "About a Global memory" });
+    expect(info.getAttribute("aria-describedby")).not.toBeNull();
+    expect(info.className).toContain("mm-info");
+    expect(document.getElementById(info.getAttribute("aria-describedby")!)).toHaveTextContent("A Global memory cannot be offered to a member, because it is about you.");
+    expect(screen.queryByTestId("memory-share")).toBeNull();
     cleanup();
     show(detail({ kind: "project" }), fakeOffers());
-    await screen.findByText("Prefer tabs");
-    expect(screen.queryByTestId("memory-offer")).toBeNull();
+    await screen.findByRole("heading", { level: 1, name: "Prefer tabs" });
+    expect(screen.queryByTestId("memory-share")).toBeNull();
     expect(screen.queryByTestId("memory-offer-global")).toBeNull();
   });
 });

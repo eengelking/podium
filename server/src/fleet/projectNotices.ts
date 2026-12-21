@@ -175,6 +175,10 @@ export const noticeWords = {
   cleared(who: string, project: string, memory: string, link: NoticeLink): NoticeIn {
     return { kind: 'flags-cleared', severity: 'info', projectId: link.projectId, project, head: `${who} cleared the flags on ${memory} in ${project}.`, rest: 'It is read again by members and agents.', link };
   },
+  /** A flagger took back their own flag (#1675): told as a clearing is, with what is left of the flags, never why. */
+  unflagged(who: string, project: string, memory: string, flaggers: number, limit: number, link: NoticeLink): NoticeIn {
+    return { kind: 'flags-cleared', severity: 'info', projectId: link.projectId, project, head: `${who} took back their flag on ${memory} in ${project}.`, rest: flaggers === 0 ? 'It is read again by members and agents.' : `${flaggers} of ${limit} flags are left.`, link };
+  },
   askSent(project: string, withMaintainers: boolean, link: NoticeLink, key: string): NoticeIn {
     return { kind: 'ask-sent', severity: 'info', projectId: link.projectId, project, head: 'Asked.', rest: withMaintainers ? `The maintainers and the Admins are told that you want to maintain ${project}.` : `The Admins are told that you want to maintain ${project}.`, link, key };
   },

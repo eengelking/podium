@@ -1,5 +1,5 @@
-// SPEC 13.3, 13.7, 13.8 and 13.11, a memory offered to one member (#1405, mockup/podium-my-memories.html "Inbox"): Alex offers a personal memory of the project `shop` to Sam from the memory's page (the members of the
-// project, not Alex; the version bound; a Global memory has no Offer button and says why), Sam's Inbox shows it with the menu's count, the Overview's words and the warning that another person wrote it, the whole text as text,
+// SPEC 13.3, 13.7, 13.8 and 13.11, a memory offered to one member (#1405, mockup/podium-my-memories.html "Inbox"): Alex offers a personal memory of the project `shop` to Sam from the memory's page, in Share… > One member (#1675; the members of the
+// project, not Alex; the version bound; a Global memory has no Share… button and says why), Sam's Inbox shows it with the menu's count, the Overview's words and the warning that another person wrote it, the whole text as text,
 // and Save (a dialog that names the project, the offer's own first) puts a copy there; each answer is told in a lower-right notice; Decline, Block (the sender is not told, and a later offer reaches nothing) and Unblock; the sender's Sent list says waiting and closed and never how
 // an offer ended, and Withdraw ends one that waits; a new offer arrives on the open Inbox without a reload; the cap of 20 waiting offers is named in the dialog; the admin secret reads no offer. The member is told an offer
 // arrived in the lower-right corner and in their `podium-reporter` session (#1667), in words that hold no memory text, and both are taken back when the sender withdraws it or the member stops being a member of the
@@ -31,6 +31,13 @@ const offer = (name, who) =>
   );
 /** Reads a corner notice from the list of notices, then closes the list so the next call opens it again. */
 const told = (text) => cy.openNotices().contains('.cnote', text).should('exist').then(() => cy.closeNotices());
+/** Opens Share on the memory's page, chooses One member and picks the member in the dialog's search to pick (#1675: the one Share dialog replaced Offer to a member). */
+const shareWith = (who) => {
+  cy.tid('memory-share').click();
+  cy.get('[role=dialog]').contains('label', 'One member').find('input').check();
+  cy.get('#share-who').click();
+  cy.contains('#share-who-list [role=option]', who).click();
+};
 const MARKUP = 'Retry <b>once</b>, then stop.\n\n<script>window.hacked = true</script>';
 
 describe('offering a memory to one member', () => {
@@ -48,28 +55,30 @@ describe('offering a memory to one member', () => {
     cy.then(() => save('my_taste', 'Short answers.', { global: true, type: 'user' }));
   });
 
-  it('puts an Offer button on a personal memory of a project, and says a Global memory cannot be offered', () => {
+  it('puts a Share button on a personal memory of a project, and a Global memory has none and says why', () => {
     as(w, 'Alex');
     open(`#/me/memories/memory/${ID.retry_once}`);
-    cy.tid('memory-offer').should('have.text', 'Offer to a member…');
+    cy.tid('memory-share').should('have.text', 'Share…');
     open(`#/me/memories/memory/${ID.my_taste}`);
-    cy.tid('memory-offer-global').should('have.text', 'A Global memory cannot be offered, because it is about you.');
-    cy.tid('memory-offer').should('not.exist');
+    cy.tid('memory-offer-global').should('contain.text', 'A Global memory cannot be offered to a member, because it is about you.');
+    cy.tid('memory-share').should('not.exist');
   });
 
   it('lists the other members of the project, offers the version shown, and says what happens', () => {
     as(w, 'Alex');
     open(`#/me/memories/memory/${ID.retry_once}`);
-    cy.tid('memory-offer').click();
-    cy.contains('.modal', 'They get a copy of this version to read, then save or decline').should('exist');
-    cy.tid('offer-member').should('have.length', 2);
-    cy.tid('offer-members').should('contain.text', 'Sam').and('contain.text', 'Dana').and('not.contain.text', 'Alex');
-    cy.tid('offer-send').should('have.attr', 'aria-disabled', 'true');
-    cy.contains('label', 'Sam').find('input').check();
-    cy.tid('offer-send').should('have.text', 'Offer to Sam').click();
-    cy.openNotices().contains('.cnote', 'Offered to Sam. Sam has a copy of this version in their Inbox for 30 days.').find('a').should('have.text', 'See sent offers');
+    cy.tid('memory-share').click();
+    cy.get('[role=dialog] h2').should('have.text', 'Share retry_once');
+    cy.get('[role=dialog]').contains('label', 'One member').find('input').check();
+    cy.get('[role=dialog]').should('contain.text', 'They get a copy of each to save or decline.');
+    cy.get('#share-who').click();
+    cy.get('#share-who-list [role=option]').should('have.length', 2);
+    cy.get('#share-who-list').should('contain.text', 'Sam').and('contain.text', 'Dana').and('not.contain.text', 'Alex');
+    cy.contains('#share-who-list [role=option]', 'Sam').click();
+    cy.contains('[role=dialog] .sfoot button', 'Share 1 with Sam').click();
+    cy.openNotices().contains('.cnote', 'Offered to Sam').should('contain.text', 'Sam has a copy of this version in their Inbox for 30 days.').find('a').should('have.text', 'See sent offers');
     cy.closeNotices();
-    cy.tid('offer-send').should('not.exist');
+    cy.get('[role=dialog]').should('not.exist');
     send('GET', '/offers/sent').its('body').should((b) => {
       expect(b.total).to.eq(1);
       expect(b.rows[0]).to.include({ memoryId: ID.retry_once, state: 'waiting' });
@@ -292,10 +301,9 @@ describe('offering a memory to one member', () => {
     as(w, 'Alex');
     for (let i = 0; i < 18; i += 1) offer('cap_note', 'Dana');
     open(`#/me/memories/memory/${ID.tabs_always}`);
-    cy.tid('memory-offer').click();
-    cy.contains('label', 'Dana').find('input').check();
-    cy.tid('offer-send').click();
-    cy.tid('offer-err').should('contain.text', '20').and('contain.text', 'Withdraw one in Inbox > Sent, or wait until one is answered.');
+    shareWith('Dana');
+    cy.contains('[role=dialog] .sfoot button', 'Share 1 with Dana').click();
+    cy.get('[role=dialog] [role=alert]').should('contain.text', 'Nothing was shared.').and('contain.text', '20 offers waiting at a time');
   });
 
   it('refuses the admin secret and answers another person\'s offer as not found', () => {
@@ -325,8 +333,8 @@ describe('offering a memory to one member', () => {
       cy.checkA11y();
       cy.document().then((doc) => expect(doc.documentElement.scrollWidth, `no sideways scroll at ${px}`).to.be.at.most(px));
       open(`#/me/memories/memory/${ID.stale_note}`);
-      cy.tid('memory-offer').click();
-      cy.tid('offer-member').should('have.length', 2);
+      shareWith('Dana');
+      cy.contains('[role=dialog] .sfoot button', 'Share 1 with Dana').should('exist');
       cy.checkA11y();
       cy.document().then((doc) => expect(doc.documentElement.scrollWidth, `no sideways scroll at ${px}`).to.be.at.most(px));
     }

@@ -16,6 +16,8 @@ export interface ListPreset {
   quick?: QuickKey;
   flagged?: boolean;
   sort?: "used";
+  /** A tag chip on a memory's page opens the list with this tag in the search (#1675). */
+  tag?: string;
 }
 
 export type MemoriesView =
@@ -53,6 +55,7 @@ function presetOf(query: string): ListPreset | undefined {
     ...(quick !== null && QUICK_KEYS.includes(quick) ? { quick: quick as QuickKey } : {}),
     ...(q.get("state") === "flagged" ? { flagged: true } : {}),
     ...(q.get("sort") === "used" ? { sort: "used" as const } : {}),
+    ...(/^[a-z0-9-]{1,40}$/.test(q.get("tag") ?? "") ? { tag: q.get("tag")! } : {}),
   };
   return Object.keys(out).length > 0 ? out : undefined;
 }
@@ -62,6 +65,7 @@ const queryOf = (p: ListPreset | undefined): string => {
   if (p.quick) q.set("quick", p.quick);
   if (p.flagged) q.set("state", "flagged");
   if (p.sort) q.set("sort", p.sort);
+  if (p.tag) q.set("tag", p.tag);
   const s = q.toString();
   return s ? `?${s}` : "";
 };
@@ -271,6 +275,45 @@ export function raiseDeleted(m: { id: string; name: string }, endsAt: number | n
   );
 }
 
+/**
+ * What a change on a memory's page says (#1675, project-requests board 2b: "the confirmation is the notice card"): an Info card in the lower-right stack, with an action where the board draws one (Unpin, Undo).
+ * One card per `id`, so a second press replaces the first.
+ */
+export function raiseSaid(s: { id: string; title: string; text: string; act?: { label: string; run: () => void }; href?: { label: string; href: string } }): void {
+  raiseNotice(
+    {
+      id: s.id,
+      severity: "info",
+      name: s.title,
+      reply: true,
+      autoHideMs: s.act ? undefined : 8000,
+      onClose: () => dropNotice(s.id),
+      body: (
+        <>
+          <b>{s.title}.</b> {s.text}
+        </>
+      ),
+      actions: s.act ? (
+        <button
+          type="button"
+          className="btn sm"
+          onClick={() => {
+            dropNotice(s.id);
+            s.act!.run();
+          }}
+        >
+          {s.act.label}
+        </button>
+      ) : s.href ? (
+        <a className="btn sm" href={s.href.href} onClick={() => dropNotice(s.id)}>
+          {s.href.label}
+        </a>
+      ) : undefined,
+    },
+    MEMORY_NOTICE_LIFE_MS,
+  );
+}
+
 export const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
 /** One flag as a page tells it (#1586): who, when and why. `reason` is absent from an older server's answer, null for a flag made with no words, and `unsafe` for a vote's flag. */
@@ -372,10 +415,6 @@ export function StateBadge({ state, flaggers, hidden, flaggedBy, conflict }: { s
       Active
     </span>
   );
-}
-
-export function ScopeBadge({ kind }: { kind: MemoryListRow["kind"] }): ReactNode {
-  return kind === "project" ? <span className="badge soon">Project memory</span> : <span className="badge off">Personal</span>;
 }
 
 /** The weight as a bar and its number. The bar is full at 10, the cap of what uses add; a vote can take the number past it. */

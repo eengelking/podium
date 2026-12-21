@@ -21,7 +21,8 @@ import { useOpenConflicts } from "./SyncPages";
 import { AlertLines, type AlertLine } from "./recordLines";
 import { toldPhrase } from "./requestParts";
 import { codeOf, hashOf, plural, refusalOf, useLive, Weight, type ListPreset } from "./memoriesView";
-import { FlagDialog } from "./RequestForms";
+import { holdMarks } from "./searchMarks";
+import { ClearFlagDialog, FlagDialog } from "./RequestForms";
 import { syncApi, type AccessNoticesApi, type MemoriesApi, type MemoryListRow, type OffersApi, type RequestsApi, type ReviewApi, type SyncApi } from "./respondApi";
 
 export interface ProjectInfo {
@@ -45,10 +46,10 @@ function Hl({ text, words }: { text: string; words: string[] }): ReactNode {
 
 export type ListTarget = { global: true } | { global: false; project: ProjectInfo };
 
-type Dialog = { kind: "rename" | "bulk-tag" | "bulk-untag" | "bulk-share" | "bulk-del" } | { kind: "share" | "delete" | "down" | "flag"; id: string };
+type Dialog = { kind: "rename" | "bulk-tag" | "bulk-untag" | "bulk-share" | "bulk-del" } | { kind: "share" | "delete" | "down" | "flag" | "unflag"; id: string };
 
 export function MemoryListPage({ api, access, requests, review, offers, sync = syncApi, target, admin, rev, accessRev, now, indexing = false, onRenamed, preset, lastVisit = null }: { api: MemoriesApi; access: Pick<AccessNoticesApi, "record">; requests?: RequestsApi; review?: ReviewApi; offers?: OffersApi; sync?: SyncApi; target: ListTarget; admin: boolean; rev: number; accessRev: number; now: number; indexing?: boolean; onRenamed?: () => void; preset?: ListPreset; lastVisit?: number | null }) {
-  const [q, setQ] = useState("");
+  const [q, setQ] = useState(preset?.tag ? `#${preset.tag}` : "");
   const [said, setSaid] = useState("");
   const [type, setType] = useState("");
   const [state, setState] = useState<"" | StateWord>(preset?.flagged ? "Flagged" : "");
@@ -229,7 +230,7 @@ export function MemoryListPage({ api, access, requests, review, offers, sync = s
       } else if (act === "copy") {
         await api.copy(m.id);
         tell({ title: "Copied to your memories", text: `Your own personal copy of ${m.name} is in ${name}. ${m.writtenByName}'s later changes do not reach it.` });
-      } else setDialog({ kind: act as "share" | "delete" | "down" | "flag", id: m.id });
+      } else setDialog({ kind: act as "share" | "delete" | "down" | "flag" | "unflag", id: m.id });
     } catch (e) {
       setActErr(refusalOf(e));
     }
@@ -537,7 +538,7 @@ export function MemoryListPage({ api, access, requests, review, offers, sync = s
                                   <span className="vh">Pinned: </span>
                                 </span>
                               )}
-                              <a className="mm-open" href={hashOf({ view: "memory", id: m.id })}>
+                              <a className="mm-open" href={hashOf({ view: "memory", id: m.id })} onClick={() => holdMarks(m.id, words)}>
                                 <Hl text={m.name} words={words} />
                               </a>
                               {m.mine !== true && m.kind === "project" && <span className="hint mm-by">by {m.writtenByName}</span>}
@@ -593,7 +594,7 @@ export function MemoryListPage({ api, access, requests, review, offers, sync = s
                           {agoWord(m.lastUsed, now)}
                         </td>
                         <td className="n mm-c">
-                          <RowActions name={m.name} groups={rowMenuGroups({ own, pinned: m.pinned, global: target.global, project: m.kind === "project" })} onChoose={(act) => void choose(row, act)} />
+                          <RowActions name={m.name} groups={rowMenuGroups({ own, pinned: m.pinned, global: target.global, project: m.kind === "project", ...(m.myFlag ? { myFlag: true } : {}) })} onChoose={(act) => void choose(row, act)} />
                         </td>
                       </tr>
                     );
@@ -643,6 +644,7 @@ export function MemoryListPage({ api, access, requests, review, offers, sync = s
           onDone={(words) => done({ title: "Flagged", text: words })}
         />
       )}
+      {dialog?.kind === "unflag" && byId(dialog.id) && <ClearFlagDialog memories={api} memory={{ id: dialog.id, name: byId(dialog.id)!.name }} all={false} onClose={closeDialog} onDone={done} />}
     </>
   );
 }

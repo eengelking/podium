@@ -2,8 +2,8 @@
 // Nothing here touches a database. `brainStore.ts` applies it inside the transactions of the store.
 import { DAY_MS } from './brainRows.js';
 
-/** What a vote says. `up` adds the amount of an upvote, the other three the one amount of a downvote; `unsafe` also flags the memory. */
-export const VOTE_REASONS = ['up', 'wrong', 'outdated', 'unsafe'] as const;
+/** What a vote says. `up` adds the amount of an upvote, `not-relevant` the Admin's "not relevant" amount (a down vote that counts for less, #1675), `wrong`, `outdated` and `unsafe` the one amount of a downvote; `unsafe` also flags the memory. */
+export const VOTE_REASONS = ['up', 'wrong', 'outdated', 'unsafe', 'not-relevant'] as const;
 export type VoteReason = (typeof VOTE_REASONS)[number];
 /** What is counted once for one person and one memory in one UTC day: an agent opening the body (a use), or a person finding a memory they opened not relevant. */
 export const USE_KINDS = ['use', 'not-relevant'] as const;
@@ -77,7 +77,7 @@ export function weightStateOf(saved: unknown): WeightState {
 export const settingsOf = (s: WeightState): WeightSettings => ({ use: s.use, up: s.up, notRelevant: s.notRelevant, down: s.down, useCap: s.useCap, halfLifeDays: s.halfLifeDays });
 
 /** What a vote of this reason adds. */
-export const voteAmount = (s: WeightSettings, reason: VoteReason): number => (reason === 'up' ? s.up : s.down);
+export const voteAmount = (s: WeightSettings, reason: VoteReason): number => (reason === 'up' ? s.up : reason === 'not-relevant' ? s.notRelevant : s.down);
 
 /** What a use of this kind adds. */
 export const useAmount = (s: WeightSettings, kind: UseKind): number => (kind === 'use' ? s.use : s.notRelevant);
@@ -132,6 +132,8 @@ export interface VoteResult {
   weight: number;
   /** Whether this vote added its person's flag (an unsafe vote is its person's flag, even when the memory was flagged by someone else already), which `flagged` does not say: that is only true when the memory's state changed. */
   flagAdded: boolean;
+  /** Whether this vote, changed away from unsafe, took back the flag that its unsafe vote had made (#1675). */
+  flagWithdrawn: boolean;
   /** How many different people have flagged the memory now (an unsafe vote is its person's flag), whether that hides it, and whether this vote is the flag that did (#1404). */
   flaggers: number;
   hidden: boolean;

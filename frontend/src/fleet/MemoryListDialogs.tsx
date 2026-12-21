@@ -10,7 +10,7 @@ import { offersApi, type MemoriesApi, type MemoryListRow, type OffersApi, type R
 const DAY = 86_400_000;
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 /** The day the trash keeps a memory until, in UTC: "Jan 17". */
-const untilWord = (now: number): string => {
+export const untilWord = (now: number): string => {
   const d = new Date(now + 30 * DAY);
   return `${MON[d.getUTCMonth()]} ${d.getUTCDate()}`;
 };
@@ -237,7 +237,9 @@ export function ShareDialog({ requests, offers = offersApi, rows, project, globa
     onDone(
       to === "project"
         ? { title: done === 1 ? "Sent to the project" : `${done} sent to the project`, text: `Members of ${project.name} and their agents read ${done === 1 ? "it" : "them"} once ${done === 1 ? "it is" : "they are"} approved.${rest}` }
-        : { title: `Offered ${done} to ${chosen!.name}`, text: `They are in their Inbox for 30 days. You can withdraw them from Inbox > Sent.${rest}` },
+        : done === 1
+          ? { title: `Offered to ${chosen!.name}`, text: `${chosen!.name} has a copy of this version in their Inbox for 30 days. You can withdraw it from Inbox > Sent.${rest}` }
+          : { title: `Offered ${done} to ${chosen!.name}`, text: `They are in their Inbox for 30 days. You can withdraw them from Inbox > Sent.${rest}` },
     );
   };
   const label = to === "project" ? (list.length === 1 ? "Make it a project memory" : `Make ${list.length} project memories`) : `Share ${list.length} with ${chosen?.name ?? "a member"}`;
@@ -359,22 +361,28 @@ export function DeleteDialog({ api, rows, now, title, onClose, onDone }: { api: 
   );
 }
 
+/** The reasons of Vote down, in the board's words (#1675). Unsafe also flags the memory, and Not relevant counts for less and does not. */
 const DOWN_REASONS = [
-  ["wrong", "Wrong", "It is not true."],
-  ["outdated", "Outdated", "It was true once."],
-  ["unsafe", "Unsafe", "Following it is risky. This also flags the memory."],
+  ["wrong", "Wrong", "It says something that is not true."],
+  ["outdated", "Outdated", "It was true, and is not now."],
+  ["unsafe", "Unsafe", "It could lead an agent to do harm. This also flags it."],
+  ["not-relevant", "Not relevant", "Fine, but not useful here. It counts for less."],
 ] as const;
+export type DownReason = (typeof DOWN_REASONS)[number][0];
 
-/** Vote down: why, with the reasons the server counts. Unsafe also flags the memory. */
-export function VoteDownDialog({ api, row, onClose, onDone }: { api: MemoriesApi; row: MemoryListRow; onClose: () => void; onDone: (said: Said) => void }) {
-  const [reason, setReason] = useState<(typeof DOWN_REASONS)[number][0]>("wrong");
+/** What a vote down says in the lower-right notice. */
+const downSaid = (reason: DownReason): Said => ({ title: "Voted down", text: reason === "not-relevant" ? "Counted lightly, and left out of your later searches in that session." : reason === "unsafe" ? "It moves down in searches, and it is flagged." : "It moves down in searches." });
+
+/** Vote down: why, with the four reasons the server counts. The board's order and words; Not relevant is the one a person picks most, so it is the one chosen first. */
+export function VoteDownDialog({ api, row, onClose, onDone }: { api: MemoriesApi; row: { id: string; name: string }; onClose: () => void; onDone: (said: Said, reason: DownReason) => void }) {
+  const [reason, setReason] = useState<DownReason>("not-relevant");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const send = async () => {
     setBusy(true);
     try {
       await api.vote(row.id, reason);
-      onDone({ title: "Voted down", text: reason === "unsafe" ? "It moves down in searches, and it is flagged." : "It moves down in searches." });
+      onDone(downSaid(reason), reason);
     } catch (e) {
       setErr(refusalOf(e));
     } finally {
@@ -382,16 +390,16 @@ export function VoteDownDialog({ api, row, onClose, onDone }: { api: MemoriesApi
     }
   };
   return (
-    <Modal titleId="vd-title" title="Vote down" sub={row.name} className="sm mm-form" wrapClass="adminv" onClose={onClose}>
+    <Modal titleId="vd-title" title={`Vote down ${row.name}`} className="sm mm-form" wrapClass="adminv" onClose={onClose}>
       <div className="sbody">
-        <fieldset className="mm-opts">
+        <fieldset className="mm-fs">
           <legend>Why?</legend>
           {DOWN_REASONS.map(([k, label, help]) => (
-            <label key={k}>
-              <input type="radio" name="vd" checked={reason === k} onChange={() => setReason(k)} />
-              <span>
+            <label key={k} className={`mm-choice${reason === k ? " mm-on" : ""}`}>
+              <input type="radio" name="reason" value={k} checked={reason === k} onChange={() => setReason(k)} />
+              <span className="mm-titled">
                 {label}
-                <span className="hint"> {help}</span>
+                <span className="hint">{help}</span>
               </span>
             </label>
           ))}

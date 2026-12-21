@@ -435,6 +435,8 @@ export type ProjectAct =
 
 /** The most characters of the reason a person gives when they flag a memory (#1586, SPEC 13.11). It is kept with the flag, for the memory's owner and its maintainers, and never in a log. */
 export const FLAG_REASON_MAX = 500;
+/** The fewest characters of the reason a person gives when they clear a flag (#1675, SPEC 13.3); the most is `FLAG_REASON_MAX`. The reason is never stored. */
+export const CLEAR_REASON_MIN = 10;
 /** The most characters of a flag's reason a list carries for the tip on the count: the memory's own page has the whole reason. */
 const FLAG_TIP_MAX = 160;
 /** A flag's reason as a list carries it: cut at `FLAG_TIP_MAX` characters with an ellipsis, or null for a flag made with no words. */
@@ -454,7 +456,7 @@ export interface FlagResult {
 }
 
 /** What a touch of a memory is, in the memory log (#1427, SPEC 13.13): `open` is a full open (the text was returned), `search` the one entry per memory search with the ids it returned and never its query, `session-load` the one entry per session for what was loaded at its start. */
-export const MEMORY_ACTS = ['create', 'change', 'request', 'approval', 'rejection', 'link', 'vote', 'flag', 'delete', 'purge', 'open', 'search', 'session-load', 'pin', 'unpin', 'pin-assign', 'pin-release', 'offer', 'offer-withdraw', 'offer-accept', 'offer-decline', 'offer-expire', 'offer-block'] as const;
+export const MEMORY_ACTS = ['create', 'change', 'request', 'approval', 'rejection', 'link', 'vote', 'flag', 'unflag', 'delete', 'purge', 'open', 'search', 'session-load', 'pin', 'unpin', 'pin-assign', 'pin-release', 'offer', 'offer-withdraw', 'offer-accept', 'offer-decline', 'offer-expire', 'offer-block'] as const;
 export type MemoryAct = (typeof MEMORY_ACTS)[number];
 /** The most memory ids one `session-load` entry names: what a session start loads is bounded far below this (about 25 KB of summaries). */
 export const LOG_LOADED_MAX = 500;

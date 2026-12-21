@@ -347,7 +347,7 @@ describe("a memory's page", () => {
     expect(res.body.memory).toMatchObject({ id: w.a.id, kind: 'personal', name: 'a tabs', body: 'the body of a tabs', tags: ['style'], pinned: false, version: w.a.versionId, project: { id: w.shop.id, name: 'shop' } });
     expect(res.body.links).toEqual([expect.objectContaining({ kind: 'related', direction: 'to', memoryId: w.g.id, name: 'g habit' })]);
     expect(res.body.versions).toEqual([expect.objectContaining({ id: w.a.versionId, current: true })]);
-    expect(res.body).toMatchObject({ votes: { mine: null, events: 0, uses: 0 }, adminReading: [] });
+    expect(res.body).toMatchObject({ votes: { mine: null, up: 0, down: 0, count: 0, uses: 0 }, adminReading: [] });
     await w.fleet.memoryLog.flush();
     expect((await w.storage.brain.memoryLog(w.a.id)).rows.map((e) => [e.act, e.personId])).toContainEqual(['open', w.ed.person.id]);
     expect((await w.as.dana.get(`${BRAIN}/memories/${w.a.id}`)).status).toBe(404);
@@ -365,6 +365,108 @@ describe("a memory's page", () => {
     await w.fleet.projectReads.note({ name: 'Root', actor: 'Root', admin: true, personId: w.root.person.id }, w.shop.id, { kind: 'memories' });
     const res = await w.as.ed.get(`${BRAIN}/memories/${w.shared.id}`);
     expect(res.body.adminReading).toEqual([expect.objectContaining({ admin: 'Root' })]);
+  });
+
+  it("gives a version's type and resources too, so the page can compare them (#1675)", async () => {
+    const w = await setup();
+    const m = await make(w, 'with a file');
+    const saved = await w.storage.brain.saveMemory(m.id, { version: m.versionId!, content: text('with a file', 'reference', { resources: [{ name: 'notes', description: 'd', content: 'c' }] }), author: AGENT }, NOW + 20);
+    const v = (await w.as.ed.get(`${BRAIN}/memories/${m.id}/versions/${saved.memory.versionId}`)).body.version;
+    expect(v).toMatchObject({ type: 'reference', resources: [{ name: 'notes', description: 'd', content: 'c' }] });
+  });
+
+  it("labels each version by what it changed from its parent: tags, title, description, type, resources, text, a restore and who wrote it (#1675)", async () => {
+    const w = await setup();
+    const m = await w.storage.brain.createMemory({ kind: 'personal', ownerId: w.ed.person.id, projectId: null, content: text('start', 'feedback', { tags: ['a'] }), author: AGENT }, NOW);
+    const first = m.versionId!;
+    const save = async (v: string, over: Partial<BrainContentIn>, t: number, author: typeof AGENT | { kind: 'person'; id: string; name: string } = AGENT) =>
+      (await w.storage.brain.saveMemory(m.id, { version: v, content: text('start', 'feedback', over), author }, t)).memory.versionId!;
+    const v2 = await save(first, { tags: ['a', 'errors'] }, NOW + 1);
+    const v3 = await save(v2, { tags: ['b', 'errors'] }, NOW + 2);
+    const v4 = await save(v3, { tags: ['b', 'errors'], description: 'new words' }, NOW + 3);
+    const v5 = await save(v4, { tags: ['b', 'errors'], description: 'new words', body: 'new text' }, NOW + 4, { kind: 'person', id: String(w.ed.person.id), name: 'Ed' });
+    const v6 = await save(v5, { tags: ['b', 'errors'], description: 'new words', body: 'new text', resources: [{ name: 'notes', description: 'd', content: 'c' }] }, NOW + 5);
+    const v7 = await save(v6, { tags: ['b', 'errors', 'x'], description: 'new words', body: 'new text', resources: [] }, NOW + 6, { kind: 'person', id: String(w.ed.person.id), name: 'Ed' });
+    const labels = Object.fromEntries((await w.as.ed.get(`${BRAIN}/memories/${m.id}`)).body.versions.map((v: { id: string; label: string }) => [v.id, v.label]));
+    expect(labels).toMatchObject({
+      [first]: 'First version', [v2]: 'Tags added errors', [v3]: 'Tags added b, removed a', [v4]: 'Description changed', [v5]: 'Edited in the console',
+      [v6]: 'Resource notes added', [v7]: 'Tags added x, resource notes deleted',
+    });
+    // The same content as an earlier version, in a later one that is not its parent, is a restore.
+    const back = await save(v7, { tags: ['a', 'errors'] }, NOW + 7, { kind: 'person', id: String(w.ed.person.id), name: 'Ed' });
+    const after = (await w.as.ed.get(`${BRAIN}/memories/${m.id}`)).body.versions.find((v: { id: string }) => v.id === back);
+    expect(after.label).toBe('Restored the version from Jan 15');
+  });
+
+  it("links and unlinks the person's own memories from the console, as a project's maintainer links project memories, and refuses a member (#1675)", async () => {
+    const w = await setup();
+    const links = async (id: string, who = w.as.ed) => (await who.get(`${BRAIN}/memories/${id}`)).body.links as { id: string; kind: string; direction: string; memoryId: string }[];
+    const made = await w.as.ed.post(`${BRAIN}/memories/${w.a.id}/links`).set(H).send({ to: w.g.id, kind: 'related' });
+    expect(made.status).toBe(200);
+    expect(made.body).toMatchObject({ ok: true, link: { kind: 'related', direction: 'to', memoryId: w.g.id } });
+    expect(await links(w.a.id)).toEqual([expect.objectContaining({ kind: 'related', direction: 'to', memoryId: w.g.id })]);
+    // The same link again changes nothing, and a replacement is a second kind.
+    expect((await w.as.ed.post(`${BRAIN}/memories/${w.a.id}/links`).set(H).send({ to: w.g.id, kind: 'related' })).body.link.id).toBe(made.body.link.id);
+    expect((await w.as.ed.post(`${BRAIN}/memories/${w.a.id}/links`).set(H).send({ to: w.g.id, kind: 'supersedes' })).status).toBe(200);
+    expect(await links(w.g.id)).toHaveLength(2);
+    // Bad bodies, itself, another person's memory and a project memory from a personal one.
+    expect((await w.as.ed.post(`${BRAIN}/memories/${w.a.id}/links`).set(H).send({ to: w.g.id, kind: 'nope' })).body).toMatchObject({ code: 'invalid' });
+    expect((await w.as.ed.post(`${BRAIN}/memories/${w.a.id}/links`).set(H).send({ to: w.a.id, kind: 'related' })).body).toMatchObject({ code: 'invalid' });
+    expect((await w.as.ed.post(`${BRAIN}/memories/${w.a.id}/links`).set(H).send({ to: w.danas.id, kind: 'related' })).status).toBe(404);
+    expect((await w.as.ed.post(`${BRAIN}/memories/${w.a.id}/links`).set(H).send({ to: w.shared.id, kind: 'related' })).body).toMatchObject({ code: 'not-a-maintainer' });
+    expect((await w.as.dana.post(`${BRAIN}/memories/${w.a.id}/links`).set(H).send({ to: w.danas.id, kind: 'related' })).status).toBe(404);
+    // Removing by the other memory's id takes every link between the two; by a link's id, that one.
+    expect((await w.as.ed.delete(`${BRAIN}/memories/${w.a.id}/links/${made.body.link.id}`).set(H)).body).toMatchObject({ ok: true, removed: 1 });
+    expect((await w.as.ed.delete(`${BRAIN}/memories/${w.g.id}/links/${w.a.id}`).set(H)).body).toMatchObject({ ok: true, removed: 1 });
+    expect(await links(w.a.id)).toEqual([]);
+    expect((await w.as.ed.delete(`${BRAIN}/memories/${w.a.id}/links/${w.g.id}`).set(H)).status).toBe(404);
+    // A project memory is linked by its maintainer, and never by a member, who sends a request.
+    const other = await w.storage.brain.createMemory({ kind: 'project', projectId: w.shop.id, content: text('other deploy', 'project'), author: AGENT }, NOW + 9);
+    expect((await w.as.dana.post(`${BRAIN}/memories/${w.shared.id}/links`).set(H).send({ to: other.id, kind: 'related' })).body).toMatchObject({ code: 'not-a-maintainer' });
+    const shop = await w.as.ed.post(`${BRAIN}/memories/${w.shared.id}/links`).set(H).send({ to: other.id, kind: 'supersedes' });
+    expect(shop.body).toMatchObject({ ok: true, link: { kind: 'supersedes', direction: 'to', memoryId: other.id } });
+    expect((await w.as.dana.delete(`${BRAIN}/memories/${w.shared.id}/links/${other.id}`).set(H)).body).toMatchObject({ code: 'not-a-maintainer' });
+    expect((await w.as.ed.delete(`${BRAIN}/memories/${w.shared.id}/links/${other.id}`).set(H)).body).toMatchObject({ ok: true, removed: 1 });
+    // Every link is a line in the memory's log.
+    await w.fleet.flush();
+    expect((await w.storage.brain.projectLog(w.shop.id, { page: 1, pageSize: 50 })).rows.filter((e) => e.act === 'link').length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("does not take a memory's own id for a link's other end when removing links, and tells nothing of a memory a person does not own (#1675)", async () => {
+    const w = await setup();
+    await w.as.ed.post(`${BRAIN}/memories/${w.a.id}/links`).set(H).send({ to: w.g.id, kind: 'related' });
+    await w.as.ed.post(`${BRAIN}/memories/${w.a.id}/links`).set(H).send({ to: w.g.id, kind: 'supersedes' });
+    expect((await w.as.ed.delete(`${BRAIN}/memories/${w.a.id}/links/${w.a.id}`).set(H)).status).toBe(404);
+    expect((await w.as.ed.get(`${BRAIN}/memories/${w.a.id}`)).body.links).toHaveLength(2);
+    // A person who does not own the memory is answered alike whether the other end exists or not.
+    const real = await w.as.dana.post(`${BRAIN}/memories/${w.a.id}/links`).set(H).send({ to: w.danas.id, kind: 'related' });
+    const none = await w.as.dana.post(`${BRAIN}/memories/${w.a.id}/links`).set(H).send({ to: 'abcdef12-0000', kind: 'related' });
+    expect([real.status, real.body]).toEqual([none.status, none.body]);
+  });
+
+  it('shows Clear flags to exactly the people the clear route lets through: a personal memory\'s owner, a project\'s maintainer, and an Admin who is only a member is as the route says (#1675)', async () => {
+    const w = await setup();
+    await w.storage.brain.flag(w.shared.id, w.dana.person.id, NOW + 10);
+    await w.storage.brain.flag(w.a.id, w.ed.person.id, NOW + 11);
+    const sees = async (who: typeof w.as.ed, id: string) => (await who.get(`${BRAIN}/memories/${id}`)).body.canClearFlags as boolean | undefined;
+    const clears = async (who: typeof w.as.ed, id: string) => (await who.delete(`${BRAIN}/memories/${id}/flag`).set(H).send({ reason: 'Reviewed, it is fine.' })).status === 200;
+    for (const [name, who] of [['rita', w.as.rita], ['dana', w.as.dana], ['ed', w.as.ed]] as const) {
+      const shown = await sees(who, w.shared.id);
+      expect(shown, name).toBe(await clears(who, w.shared.id));
+      await w.storage.brain.flag(w.shared.id, w.dana.person.id, NOW + 12);
+    }
+    expect(await sees(w.as.ed, w.a.id)).toBe(true);
+    expect(await sees(w.as.dana, w.shared.id)).toBe(false);
+    expect(await clears(w.as.ed, w.a.id)).toBe(true);
+  });
+
+  it("tells a list row whether the viewer has a flag on the memory, for Clear my flag (#1675)", async () => {
+    const w = await setup();
+    await w.storage.brain.flag(w.shared.id, w.dana.person.id, NOW + 10);
+    await w.storage.brain.flag(w.danas.id, w.dana.person.id, NOW + 11);
+    const rows = async (who: typeof w.as.ed) => Object.fromEntries((await who.get(`${BRAIN}/memories?view=list&project=${w.shop.id}`)).body.rows.map((r: { name: string; myFlag: boolean }) => [r.name, r.myFlag]));
+    expect(await rows(w.as.dana)).toMatchObject({ 'shared deploy': true, 'danas own': true });
+    expect(await rows(w.as.ed)).toMatchObject({ 'shared deploy': false, 'a tabs': false });
   });
 
   it('gives one version\'s text, and only of this memory', async () => {

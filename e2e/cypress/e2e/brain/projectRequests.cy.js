@@ -41,8 +41,12 @@ describe('project requests', () => {
     cy.contains('button', 'Suggest a change…').should('be.visible');
     cy.contains('button', 'Flag…').should('be.visible');
     cy.contains('button', 'Edit').should('not.exist');
-    cy.contains('dt', 'Maintainers').next().should('have.text', 'Alex');
-    cy.contains('dt', 'Owner').next().should('contain.text', 'None. It belongs to shop.');
+    // The Details section (#1675) says who reads it and who added it; the old Owner and Maintainers rows are gone, and a member's page has no Log.
+    cy.contains('dt', 'Who reads it').next().should('have.text', 'Every member of shop and their agents');
+    cy.contains('dt', 'Members see').next().should('have.text', 'The current version');
+    cy.contains('dt', 'Owner').should('not.exist');
+    cy.contains('dt', 'Maintainers').should('not.exist');
+    cy.get('[data-testid=memory-log]').should('not.exist');
   });
 
   it('sends an update from the memory page: the form says who decides, and the memory is unchanged', () => {
@@ -217,7 +221,9 @@ describe('project requests', () => {
     cy.contains('button', 'Send request').click();
     cy.contains('Request sent. Alex decides it. deploy_notes is unchanged.').should('exist');
     open(memoryPage(ID.checklist));
-    cy.contains('dt', 'Maintainers').next().should('have.text', 'Alex');
+    cy.contains('dt', 'Who reads it').next().should('have.text', 'Every member of shop and their agents');
+    // The link form does not name who decides, so wait for the project's state to be read (Ask to maintain comes with it): sending before would say "The maintainers decide it".
+    cy.contains('button', 'Ask to maintain').should('be.visible');
     suggest('Link it to another memory…');
     cy.get('#sg-title').should('have.text', 'Link this memory to another');
     cy.contains('button', 'Send request').should('have.attr', 'aria-disabled', 'true');

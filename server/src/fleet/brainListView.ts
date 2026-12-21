@@ -8,6 +8,8 @@ const LIST_ALL_MAX = 1000;
 const PAGE = 100;
 /** How many memories' vote histories are read at once. */
 const AT_ONCE = 25;
+/** How many memories' flags are read at once. */
+const FLAGS_AT_ONCE = 200;
 /** The characters of the text shown before and after a word found only there. */
 const SNIP_BEFORE = 50;
 const SNIP_AFTER = 70;
@@ -19,6 +21,8 @@ export interface ListedExtra {
   votedDown: boolean;
   /** A project memory with an open request to change or remove it, which its maintainers have not decided. */
   changeWaiting: boolean;
+  /** The reader has a flag on it (#1675), for "Clear my flag" in the row's menu. */
+  myFlag: boolean;
 }
 
 /** Every memory the query reads, a hundred at a time, up to `LIST_ALL_MAX`. */
@@ -39,6 +43,15 @@ export const hasDownVote = (events: { voteId: string; event: string; reason: str
   const last = new Map<string, { event: string; reason: string }>();
   for (const e of events) last.set(e.voteId, e);
   return [...last.values()].some((e) => e.event !== 'withdrawn' && e.reason !== 'up');
+};
+
+/** The votes that stand, from a memory's vote events (#1675): each vote's last event decides, so a vote that was changed counts once and a withdrawn one not at all. `up` is the up votes and `down` every other reason. */
+export const standingVotes = (events: { voteId: string; event: string; reason: string }[]): { up: number; down: number; count: number } => {
+  const last = new Map<string, { event: string; reason: string }>();
+  for (const e of events) last.set(e.voteId, e);
+  const standing = [...last.values()].filter((e) => e.event !== 'withdrawn');
+  const up = standing.filter((e) => e.reason === 'up').length;
+  return { up, down: standing.length - up, count: standing.length };
 };
 
 /** The extras of each listed memory, for one reader. `personId` is who reads. */
@@ -63,9 +76,13 @@ export async function extrasOf(brain: AuditedBrain, personId: number, rows: read
   for (let i = 0; i < rows.length; i += AT_ONCE) {
     await Promise.all(rows.slice(i, i + AT_ONCE).map(async (m) => down.set(m.id, hasDownVote((await brain.weightHistory(m.id)).events))));
   }
+  // The memories the reader flagged, from one batched read of the flags of the flagged rows, so a list of a thousand asks nothing per row.
+  const flagged = new Set<string>();
+  const withFlags = rows.filter((m) => m.flaggers > 0).map((m) => m.id);
+  for (let i = 0; i < withFlags.length; i += FLAGS_AT_ONCE) for (const f of await brain.flaggersOf(withFlags.slice(i, i + FLAGS_AT_ONCE))) if (f.personId === personId) flagged.add(f.memoryId);
   for (const m of rows) {
     const mine = m.kind === 'personal' ? m.ownerId === personId : m.writtenBy === `person:${personId}` || (m.writtenBy.startsWith('request:') && mineRequests.has(m.writtenBy.slice('request:'.length)));
-    out.set(m.id, { mine, votedDown: down.get(m.id) ?? false, changeWaiting: m.kind === 'project' && waiting.has(m.id) });
+    out.set(m.id, { mine, votedDown: down.get(m.id) ?? false, changeWaiting: m.kind === 'project' && waiting.has(m.id), myFlag: flagged.has(m.id) });
   }
   return out;
 }

@@ -352,6 +352,8 @@ export interface BrainDb extends BrainSyncDb {
   insertFlagRow(memoryId: string, personId: number, t: number, reason: string | null): Promise<boolean>;
   /** Removes every flag of a memory. Resolves with how many. */
   deleteFlagRows(memoryId: string): Promise<number>;
+  /** Removes one person's flag of a memory. Resolves with how many rows went (0 or 1). */
+  deleteFlagRow(memoryId: string, personId: number): Promise<number>;
   flagCount(memoryId: string): Promise<number>;
   insertNoticeRow(n: DbProjectNotice): Promise<void>;
   noticeExists(key: string, personId: number): Promise<boolean>;
@@ -925,6 +927,39 @@ export function brainStoreOver(db: BrainDb): BrainStore {
       await change(row, 'flag', now);
     }
     return { added, flaggers: Number(await db.flagCount(row.id)) };
+  }
+
+  /**
+   * Takes back a person's flag inside the transaction the caller holds (#1675): the memory is active again when no one else flags it. With `onlyVoteMade`, only a flag that an unsafe vote made (its reason is none or the vote's word) goes,
+   * and a flag the person made with words of their own stays. Resolves with whether a flag went.
+   */
+  async function dropFlagIn(row: DbMemory, personId: number, now: number, onlyVoteMade: boolean): Promise<boolean> {
+    if (onlyVoteMade) {
+      const own = (await db.flaggerRows(row.id)).find((f) => Number(f.person_id) === personId);
+      if (!own || (own.reason !== null && own.reason !== 'unsafe')) return false;
+    }
+    if ((await db.deleteFlagRow(row.id, personId)) === 0) return false;
+    if (row.state === 'flagged' && Number(await db.flagCount(row.id)) === 0) {
+      row.state = 'active';
+      await change(row, 'unflag', now);
+    }
+    return true;
+  }
+
+  /** Withdraws a person's vote inside the transaction the caller holds, taking back only what is left of it. Resolves with whether they had one, and with what an unsafe vote's flag did. */
+  async function withdrawVoteIn(row: DbMemory, personId: number, now: number): Promise<{ withdrawn: boolean; flagWithdrawn: boolean; weight: number }> {
+    const state = await weightStateRow();
+    const w = await weightOfRow(row.id);
+    const prev = await db.voteRow(row.id, personId);
+    if (!prev) return { withdrawn: false, flagWithdrawn: false, weight: weightAt(w, now, state) };
+    // What is left of the vote is taken back, and no more.
+    const next = addToWeight(w, 'vote', 0, fadeTo(Number(prev.amount), Number(prev.t), now, state), now, state);
+    await db.setWeightRow(row.id, next.use, next.vote, next.at);
+    await db.deleteVoteRow(row.id, personId);
+    await db.insertVoteEventRow({ vote_id: prev.vote_id, memory_id: row.id, event: 'withdrawn', reason: prev.reason, amount: Number(prev.amount), t: now });
+    // The flag an unsafe vote made goes with it (#1675).
+    const flagWithdrawn = prev.reason === 'unsafe' && (await dropFlagIn(row, personId, now, true));
+    return { withdrawn: true, flagWithdrawn, weight: weightAt(next, now, state) };
   }
 
   /** Ids of the memories whose flaggers are at least `min`, all of them, a page at a time. */
@@ -1984,14 +2019,33 @@ export function brainStoreOver(db: BrainDb): BrainStore {
       checkTime(now);
       const out = await db.tx(async () => {
         const row = await readableRow(memoryId);
+        // What an unsafe vote took is given back with its flag (#1675); the votes of other reasons stay.
+        let gave = false;
+        for (const f of await db.flaggerRows(row.id)) if ((await db.voteRow(row.id, Number(f.person_id)))?.reason === 'unsafe') gave = (await withdrawVoteIn(row, Number(f.person_id), now)).withdrawn || gave;
         await db.deleteFlagRows(row.id);
         if (row.state === 'flagged') {
           row.state = 'active';
           await change(row, 'unflag', now);
         }
-        return memoryRow(row);
+        return { row: memoryRow(row), gave };
       });
+      if (out.gave) await weightChanged({ ids: [memoryId] });
       await changed([memoryId]);
+      return out.row;
+    },
+
+    async unflag(memoryId, personId, now) {
+      checkTime(now);
+      checkId(personId, 'A person');
+      const out = await db.tx(async () => {
+        const row = await readableRow(memoryId);
+        const removed = await dropFlagIn(row, personId, now, false);
+        // A flag that an unsafe vote made takes its vote back with it: the vote and its flag are one act.
+        const voteWithdrawn = removed && (await db.voteRow(row.id, personId))?.reason === 'unsafe' && (await withdrawVoteIn(row, personId, now)).withdrawn;
+        return { memory: memoryRow(row), removed, flaggers: Number(await db.flagCount(row.id)), voteWithdrawn };
+      });
+      if (out.voteWithdrawn) await weightChanged({ ids: [memoryId] });
+      if (out.removed) await changed([memoryId]);
       return out;
     },
 
@@ -2270,7 +2324,7 @@ export function brainStoreOver(db: BrainDb): BrainStore {
     async castVote(a, now) {
       checkTime(now);
       checkId(a.personId, 'A person');
-      if (!(VOTE_REASONS as readonly string[]).includes(a.reason)) throw new BrainError('invalid', 'A vote is up, wrong, outdated or unsafe');
+      if (!(VOTE_REASONS as readonly string[]).includes(a.reason)) throw new BrainError('invalid', 'A vote is up, wrong, outdated, not relevant or unsafe');
       const limits = await limitsFor();
       const out = await db.tx(async (): Promise<VoteResult> => {
         const row = await readableRow(a.memoryId);
@@ -2280,7 +2334,7 @@ export function brainStoreOver(db: BrainDb): BrainStore {
         // One vote for one person and memory: the same vote again, from this agent or another, changes nothing.
         if (prev && prev.reason === a.reason) {
           const flaggers = Number(await db.flagCount(row.id));
-          return { event: 'unchanged', flagged: false, weight: weightAt(w, now, state), flagAdded: false, flaggers, hidden: row.kind === 'project' && flaggers >= limits.flagsToHide, becameHidden: false };
+          return { event: 'unchanged', flagged: false, weight: weightAt(w, now, state), flagAdded: false, flagWithdrawn: false, flaggers, hidden: row.kind === 'project' && flaggers >= limits.flagsToHide, becameHidden: false };
         }
         const amount = voteAmount(settingsOf(state), a.reason);
         // A vote that is changed takes back what is left of it, not what it was, so voting, waiting and changing cannot drive a memory down.
@@ -2291,21 +2345,23 @@ export function brainStoreOver(db: BrainDb): BrainStore {
         const event: VoteEvent = prev ? 'changed' : 'cast';
         await db.upsertVoteRow({ memory_id: row.id, person_id: a.personId, vote_id: voteId, agent_id: a.agent?.id ?? '', reason: a.reason, amount, t: now });
         await db.insertVoteEventRow({ vote_id: voteId, memory_id: row.id, event, reason: a.reason, amount, t: now });
+        // A vote changed away from unsafe takes the flag it made with it (#1675).
+        const flagWithdrawn = prev?.reason === 'unsafe' && a.reason !== 'unsafe' && (await dropFlagIn(row, a.personId, now, true));
         let flagged = false;
         // An unsafe vote also flags the memory, through the same state a flag sets, in the same transaction, and is its person's flag: one for each person whatever flags and votes they made.
         if (a.reason === 'unsafe') {
           flagged = row.state === 'active';
           const { added, flaggers } = await flagIn(row, a.personId, now, a.reason);
           const hidden = row.kind === 'project' && flaggers >= limits.flagsToHide;
-          return { event, flagged, weight: weightAt(next, now, state), flagAdded: added, flaggers, hidden, becameHidden: hidden && added && flaggers - 1 < limits.flagsToHide };
+          return { event, flagged, weight: weightAt(next, now, state), flagAdded: added, flagWithdrawn: false, flaggers, hidden, becameHidden: hidden && added && flaggers - 1 < limits.flagsToHide };
         }
         const flaggers = Number(await db.flagCount(row.id));
-        return { event, flagged, weight: weightAt(next, now, state), flagAdded: false, flaggers, hidden: row.kind === 'project' && flaggers >= limits.flagsToHide, becameHidden: false };
+        return { event, flagged, weight: weightAt(next, now, state), flagAdded: false, flagWithdrawn, flaggers, hidden: row.kind === 'project' && flaggers >= limits.flagsToHide, becameHidden: false };
       });
       if (out.event !== 'unchanged') await weightChanged({ ids: [a.memoryId] });
       // A flag that is new, even when the memory was flagged already, can hide it, so the index is told.
-      if (out.flagged || out.flagAdded) await changed([a.memoryId]);
-      return { event: out.event, flagged: out.flagged, weight: out.weight, flagAdded: out.flagAdded, flaggers: out.flaggers, hidden: out.hidden, becameHidden: out.becameHidden };
+      if (out.flagged || out.flagAdded || out.flagWithdrawn) await changed([a.memoryId]);
+      return { event: out.event, flagged: out.flagged, weight: out.weight, flagAdded: out.flagAdded, flagWithdrawn: out.flagWithdrawn, flaggers: out.flaggers, hidden: out.hidden, becameHidden: out.becameHidden };
     },
 
     async withdrawVote(memoryId, personId, now) {
@@ -2313,18 +2369,11 @@ export function brainStoreOver(db: BrainDb): BrainStore {
       checkId(personId, 'A person');
       const out = await db.tx(async () => {
         const row = await livingRow(memoryId);
-        const state = await weightStateRow();
-        const w = await weightOfRow(row.id);
-        const prev = await db.voteRow(row.id, personId);
-        if (!prev) return { withdrawn: false, weight: weightAt(w, now, state) };
-        // What is left of the vote is taken back, and no more.
-        const next = addToWeight(w, 'vote', 0, fadeTo(Number(prev.amount), Number(prev.t), now, state), now, state);
-        await db.setWeightRow(row.id, next.use, next.vote, next.at);
-        await db.deleteVoteRow(row.id, personId);
-        await db.insertVoteEventRow({ vote_id: prev.vote_id, memory_id: row.id, event: 'withdrawn', reason: prev.reason, amount: Number(prev.amount), t: now });
-        return { withdrawn: true, weight: weightAt(next, now, state) };
+        const r = await withdrawVoteIn(row, personId, now);
+        return { ...r, flaggers: Number(await db.flagCount(row.id)) };
       });
       if (out.withdrawn) await weightChanged({ ids: [memoryId] });
+      if (out.flagWithdrawn) await changed([memoryId]);
       return out;
     },
 

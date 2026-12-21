@@ -16,7 +16,8 @@ import type { BrowserHelpers, PeerDeps } from './peerRoutes.js';
 import type { ChatViewer } from './chatTypes.js';
 import type { AuditedBrain } from '../brain/memoryLog.js';
 import { jsonBody } from '../jsonBody.js';
-import { allListed, extrasOf, snippetOf } from './brainListView.js';
+import { versionLabels } from './versionLabels.js';
+import { allListed, extrasOf, snippetOf, standingVotes } from './brainListView.js';
 import { overviewDashboard, overviewNeeds } from './brainOverview.js';
 import {
   BrainError, LIST_SORTS, mayRead, trashEndsAt,
@@ -377,6 +378,7 @@ export function mountBrainConsoleRoutes(browser: Router, d: PeerDeps, h: Browser
     const otherOf = (e: { fromId: string; toId: string }): string => (e.fromId === header.id ? e.toId : e.fromId);
     const linked = new Map((await fleet.brainSearch.summaries(who.reader, [...new Set(edges.map(otherOf))].slice(0, 100))).map((s) => [s.id, s]));
     const versions = await brain.memoryVersions(header.id);
+    const labels = versionLabels(versions);
     const history = await brain.weightHistory(header.id);
     const vote = await brain.voteOf(header.id, who.id);
     // The Admins reading this project's memories now, for the red notice a maintainer is owed (#1433): an Admin who is not a member reads through Admin > Memories, and the notice follows that read.
@@ -402,11 +404,17 @@ export function mountBrainConsoleRoutes(browser: Router, d: PeerDeps, h: Browser
         const s = linked.get(otherOf(e));
         return s ? [{ id: e.id, kind: e.kind, direction: e.fromId === header.id ? 'to' : 'from', memoryId: s.id, name: s.name, description: s.description }] : [];
       }),
-      versions: versions.map((v) => ({ id: v.id, t: v.t, authorKind: v.authorKind, authorName: v.authorName, current: v.id === view.versionId })),
-      votes: { mine: vote ? { reason: vote.reason, t: vote.t } : null, events: history.events.length, uses: history.days.reduce((n, day) => n + day.n, 0) },
+      // `label` is what the version changed over its parent, in the board's words (#1675).
+      versions: versions.map((v) => ({ id: v.id, t: v.t, authorKind: v.authorKind, authorName: v.authorName, current: v.id === view.versionId, label: labels.get(v.id) ?? '' })),
+      // The votes that stand (a changed vote counts once, a withdrawn one not at all, #1675), never the number of events; `uses` is the days' count of uses.
+      votes: { mine: vote ? { reason: vote.reason, t: vote.t } : null, ...standingVotes(history.events), uses: history.days.reduce((n, day) => n + day.n, 0) },
       adminReading: reading,
       // How many different people flagged it (a count, for every reader), who, when and why for the owner of a personal memory and the maintainers of a project one (#1586), and how many flags hide a project memory (the Admin's limit).
       flags: flaggers.length,
+      // What this viewer may do about the flags (#1675): clear their own, or, as the owner of a personal memory or a maintainer of the project, clear them all. The page shows the matching button.
+      canClearMyFlag: flaggers.some((x) => x.personId === who.id),
+      // The very rule the clear route applies (`BrainWeights.clearFlag` with `requests.maintains`), so the button is shown to exactly who it works for.
+      canClearFlags: flaggers.length > 0 && (header.kind === 'personal' ? header.ownerId === who.id : header.projectId !== null && (await requests.maintains(consoleActorOf(who), header.projectId))),
       flagsToHide: (await brain.brainLimits()).flagsToHide,
       ...(seesReasons ? { flaggedBy: flaggers.map((x) => ({ personId: x.personId, person: x.personName, at: x.t, reason: x.reason })) } : {}),
     });
@@ -454,6 +462,57 @@ export function mountBrainConsoleRoutes(browser: Router, d: PeerDeps, h: Browser
       return { version, content, author: who.author };
     }, fleet.now());
     res.json({ ok: true, id: header.id, version: out.memory.versionId, changed: out.changed });
+    });
+  }));
+
+  /**
+   * Links this memory to another (#1675, SPEC 13.2 "Edges"): `{ to, kind }` with `kind` `related` or `supersedes` ("This memory replaces it"), from this memory to `to`. A personal memory is linked by its owner to another of their own
+   * personal memories (Global included); a project memory by a maintainer of its project to another of the project's, as a request of a member would be. Answers the link as the page lists it. The same link again changes nothing.
+   */
+  browser.post('/brain/memories/:id/links', jsonBody({ limit: '4kb' }), asyncHandler(async (req, res) => {
+    const who = await viewer(req, res);
+    if (!who) return;
+    await attempt(res, async () => {
+    const body = isObject(req.body) ? req.body : {};
+    if (typeof body.to !== 'string' || !MEMORY_ID.test(body.to)) throw invalid('to is the id of the memory to link');
+    if (body.kind !== 'related' && body.kind !== 'supersedes') throw invalid('kind is related or supersedes');
+    const header = await reachable(who, id(req), true);
+    if (header.id === body.to) throw invalid('A memory is not linked to itself');
+    const brain = fleet.brainFor({ personId: who.id });
+    if (header.kind === 'project') {
+      const out = await requests.apply(consoleActorOf(who), header.projectId!, { action: 'link', memoryId: header.id, version: header.versionId, targetMemory: body.to, linkKind: body.kind });
+      return void res.json({ ok: true, link: { id: out.edgeId, kind: body.kind, direction: 'to', memoryId: body.to }, changed: out.changed });
+    }
+    // The owner is checked before the other end is read, so a person who does not own this memory learns nothing of whether the other one exists.
+    if (header.ownerId !== who.id) throw new Refused(403, 'not-yours', 'Only the owner links this memory.');
+    // Only the person's own personal memories are linked from one of theirs; another's, and a project's, are not found or refused with the words that say so.
+    const other = await reachable(who, body.to);
+    if (other.kind !== 'personal' || other.ownerId !== who.id) throw new Refused(403, 'not-a-maintainer', 'A personal memory is linked to your own personal memories. A project memory is linked by its maintainers.');
+    const edge = await brain.addEdge({ kind: body.kind, fromId: header.id, toId: other.id, by: who.author }, fleet.now());
+    res.json({ ok: true, link: { id: edge.id, kind: edge.kind, direction: 'to', memoryId: other.id }, changed: true });
+    });
+  }));
+
+  /**
+   * Removes the link or links of this memory named by `:link`: a link's own id, or the id of the memory at its other end, which takes every link between the two (#1675). Answers `{ removed }`, how many went; none is `not-found`. A personal
+   * memory's owner removes its links, and a maintainer a project memory's.
+   */
+  browser.delete('/brain/memories/:id/links/:link', asyncHandler(async (req, res) => {
+    const who = await viewer(req, res);
+    if (!who) return;
+    await attempt(res, async () => {
+    const header = await reachable(who, id(req), true);
+    const actor = consoleActorOf(who);
+    if (header.kind === 'project') await requests.mustMaintain(actor, header.projectId!);
+    else await own(who, header.id);
+    const brain = fleet.brainFor({ personId: who.id });
+    const named = String(req.params.link);
+    const found = (await brain.edgesOf(header.id)).filter((e) => e.id === named || (named !== header.id && (e.fromId === named || e.toId === named)));
+    if (found.length === 0) throw new BrainError('not-found', 'No such link');
+    let removed = 0;
+    for (const e of found) if (await brain.removeEdge(e.id)) removed += 1;
+    if (header.kind === 'project' && removed > 0) await requests.loggedAct(actor, header.projectId!, 'removed a link of a project memory');
+    res.json({ ok: true, removed });
     });
   }));
 

@@ -194,8 +194,8 @@ describe('Sync in the console', () => {
       });
       cy.request(`${SYNC}/merges`).its('body.merges').should('have.length', 1);
       cy.openConsole(`#/me/memories/memory/${id}`);
-      cy.tid('merge-notice').should('contain.text', 'Merged automatically.').and('contain.text', 'they can still disagree in meaning');
-      cy.tid('merge-notice').contains('button', 'I have looked at it').click();
+      cy.tid('merge-notice').should('contain.text', 'Merged automatically.').and('contain.text', 'it can still disagree with itself');
+      cy.tid('merge-notice').contains('button', 'Looks right').click();
       cy.tid('merge-notice').should('not.exist');
       cy.request(`${SYNC}/merges`).its('body.merges').should('have.length', 0);
     });

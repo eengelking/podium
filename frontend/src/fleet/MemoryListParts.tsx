@@ -410,7 +410,7 @@ export function TagField({ ctx, tags, label, canEdit, counts, hit, onFilter, onS
 }
 
 /** The row's Actions: the board's menu for a memory of yours and for another person's, grouped, with the destructive item in the critical tone. */
-export function rowMenuGroups(m: { own: boolean; pinned: boolean; global: boolean; project: boolean }): MenuGroup[] {
+export function rowMenuGroups(m: { own: boolean; pinned: boolean; global: boolean; project: boolean; myFlag?: boolean }): MenuGroup[] {
   const vote: MenuGroup = { heading: "Your vote", items: [{ label: "Vote up", act: "up" }, { label: "Vote down…", act: "down" }] };
   if (m.own) {
     const mine = [{ label: "Open", act: "open" }, { label: "Edit", act: "edit" }];
@@ -421,7 +421,7 @@ export function rowMenuGroups(m: { own: boolean; pinned: boolean; global: boolea
     }
     return [{ heading: "This memory", items: mine }, vote, { heading: "Remove", items: [{ label: "Delete…", act: "delete", danger: true }] }];
   }
-  return [{ heading: "This memory", items: [{ label: "Open", act: "open" }, { label: "Copy to my memories", act: "copy" }] }, vote, { heading: "Report", items: [{ label: "Flag…", act: "flag", danger: true }] }];
+  return [{ heading: "This memory", items: [{ label: "Open", act: "open" }, { label: "Copy to my memories", act: "copy" }] }, vote, { heading: "Report", items: [m.myFlag ? { label: "Clear my flag…", act: "unflag" } : { label: "Flag…", act: "flag", danger: true }] }];
 }
 
 export function RowActions({ name, groups, onChoose }: { name: string; groups: MenuGroup[]; onChoose: (act: string) => void }) {

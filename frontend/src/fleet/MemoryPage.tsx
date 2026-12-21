@@ -1,68 +1,89 @@
-// One memory in My memories (#1402, mockup/podium-my-memories.html "a memory's page"): its text, resources, tags, links, history, votes, when it was last checked and its log. A person edits, votes on, checks, pins, moves and
-// deletes their own memory; a project memory is read here, and a change to it is a request to its maintainers. Every edit and delete sends the version the person saw, so a memory an agent changed meanwhile is refused and
-// shown again, never overwritten. The text of a memory is data: it is drawn as text nodes and never as markup. While an Admin reads a memory the red notice says who, and the page asks again when the stream's counter moves.
-import { useCallback, useRef, useState, type ReactNode } from "react";
+// One memory in My memories (#1402, #1675, mockup/podium-align-my-memories.html sections 12 to 17, 33 and 34, and podium-align-project-requests.html sheets 1, 2 and 6): its header, notices, action row with the votes at the
+// right, its text as Markdown, resources, history, log, tags, details and linked memories. A person edits, votes on, checks, pins, moves and deletes their own memory; a project memory is read here, and a change to it is
+// a request to its maintainers. Every edit and delete sends the version the person saw, so a memory an agent changed meanwhile is refused and shown again, never overwritten. The text of a memory is data: it is drawn as
+// text nodes and never as markup. While an Admin reads a memory the red notice says who, and the page asks again when the stream's counter moves. What a change did is told in the lower-right notices, never in loose text.
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "./admin/admin.css";
 import "./chat.css";
 import "./myMemories.css";
-import { Pager } from "./admin/Pager";
-import { Panel } from "./admin/Page";
+import { Panel, Section } from "./admin/Page";
 import { ChEye } from "./components/ChatIcons";
-import { IconBack, IconCheck, IconCritical, IconPin, IconWarn } from "./components/Icons";
+import { IconBack, IconCritical, IconDown, IconInfo, IconPin, IconUp, IconWarn } from "./components/Icons";
 import { Modal } from "./components/Modal";
-import { agoOf, ChatRemovedBadge, codeOf, dayOf, daysLeft, deletedBy, deletedWhy, FlagReasons, hashOf, plural, raiseDeleted, raiseRestored, refusalOf, restoreTip, ScopeBadge, StateBadge, useLive, Weight } from "./memoriesView";
-import { diffLines, TextDiff, type DiffLine } from "./requestParts";
 import { Tip } from "./components/Tip";
-import { sayStatus } from "./components/noticeStore";
-import { OFFER_ACT_WORDS, PIN_ACT_WORDS, whenOf } from "./recordLines";
+import { agoOf, ChatRemovedBadge, codeOf, dayOf, daysLeft, deletedBy, deletedWhy, FlagReasons, hashOf, plural, raiseDeleted, raiseRestored, raiseSaid, refusalOf, restoreTip, StateBadge, useLive, Weight } from "./memoriesView";
 import { chatThreadHash } from "../route";
-import { OfferDialog, tellOf } from "./OfferPages";
+import { ShareDialog, VoteDownDialog } from "./MemoryListDialogs";
+import { ListScopeBadge, TagField } from "./MemoryListParts";
+import { DeleteMemoryDialog, MoveDialog, RestoreVersionDialog } from "./MemoryPageDialogs";
+import { Count, checkEdit, EditForm, HistorySection, LIMIT, LinkedSection, LogSection, ResourcesSection, Row, votesWords, type EditState } from "./MemorySections";
+import { Md, targetsOf, toIds, toNames, Marked } from "./MemoryText";
+import { VersionDialog } from "./MemoryVersions";
+import { OFFER_ACT_WORDS, PIN_ACT_WORDS, whenOf } from "./recordLines";
+import { diffLines, TextDiff, decidePhrase, toldPhrase, type DiffLine } from "./requestParts";
+import { offersApi, syncApi, type MemoriesApi, type MemoryDetail, type MemoryListRow, type MemoryLogEntry, type MemoryLogPage, type OffersApi, type RequestsApi, type SyncApi } from "./respondApi";
 import { useOpenConflicts } from "./SyncPages";
-import { offersApi, syncApi, type MemoriesApi, type MemoryDetail, type MemoryLogEntry, type MemoryLogPage, type OffersApi, type RequestsApi, type SyncApi } from "./respondApi";
 import type { ProjectInfo } from "./MemoryList";
 import { AskToMaintain, decidersOf, NoMaintainerBar, useProjectState } from "./ProjectState";
-import { decidePhrase, toldPhrase } from "./requestParts";
-import { ClearFlagsDialog, FlagDialog, SubmitToProject, SuggestChange } from "./RequestForms";
+import { ClearFlagDialog, FlagDialog, SubmitToProject, SuggestChange } from "./RequestForms";
+import { clearMarks, marksOf } from "./searchMarks";
 
-const REASONS = [
-  ["up", "Up", "It was right and useful."],
-  ["wrong", "Wrong", "It is not true."],
-  ["outdated", "Outdated", "It was true once."],
-  ["unsafe", "Unsafe", "Following it is risky. This also flags the memory."],
-] as const;
 const TYPES = ["user", "feedback", "project", "reference"] as const;
 const ACT_WORDS: Record<string, string> = {
-  create: "Created", change: "Changed", open: "Opened", vote: "Voted on", flag: "Flagged", delete: "Moved to Recently deleted", purge: "Purged", link: "Linked", request: "Asked for a change to", approval: "Approved a change to", rejection: "Rejected a change to",
-  search: "Searched", "session-load": "Loaded a session with",
+  create: "Created",
+  change: "Changed",
+  open: "Opened",
+  vote: "Voted on",
+  flag: "Flagged",
+  unflag: "Cleared the flag on",
+  "flag-clear": "Cleared the flag on",
+  "flags-clear": "Cleared the flags on",
+  delete: "Moved to Recently deleted",
+  purge: "Purged",
+  link: "Linked",
+  request: "Asked for a change to",
+  approval: "Approved a change to",
+  rejection: "Rejected a change to",
+  search: "Searched",
+  "session-load": "Loaded a session with",
   // What a pin did (#1515), in the one list the project's record uses too.
   ...PIN_ACT_WORDS,
   ...OFFER_ACT_WORDS,
 };
 
-const tagsOf = (text: string): string[] => [...new Set(text.split(",").map((t) => t.trim().toLowerCase()).filter(Boolean))];
+/** A sentence the forms say when they are done ("Flagged. Maria is told."): its first sentence is the notice's title and the rest its text. */
+const sayWords = (words: string): { title: string; text: string } => {
+  const i = words.indexOf(". ");
+  return i < 0 ? { title: words.replace(/\.$/, ""), text: "" } : { title: words.slice(0, i), text: words.slice(i + 2) };
+};
+
+/** The one place a person's votes on a memory are said, by id, so a second press replaces the first card. */
+const VOTE_CARD = "memory-vote";
+
+/** The acts whose words are a whole line already (a pin, an offer); every other act has the memory's name after it. */
+const WHOLE: ReadonlySet<string> = new Set([...Object.keys(PIN_ACT_WORDS), ...Object.keys(OFFER_ACT_WORDS)]);
 
 export function MemoryPage({ api, requests, offers = offersApi, sync = syncApi, id, me, projects, rev, now, onGone }: { api: MemoriesApi; requests?: RequestsApi; offers?: OffersApi; sync?: SyncApi; id: string; me: number | null; projects: ProjectInfo[]; rev: number; now: number; onGone: () => void }) {
   const [data, setData] = useState<MemoryDetail | null>(null);
-  const [dialog, setDialog] = useState<"flag" | "clear" | "submit" | "offer" | null>(null);
+  const [dialog, setDialog] = useState<"flag" | "clear" | "clear-mine" | "share" | "submit" | "down" | "move" | "delete" | null>(null);
   const [err, setErr] = useState("");
   const [fail, setFail] = useState("");
   const [busy, setBusy] = useState(false);
-  const [editing, setEditing] = useState(false);
-  const [form, setForm] = useState({ name: "", description: "", type: "feedback", body: "", tags: "" });
-  const [asking, setAsking] = useState(false);
-  const [moving, setMoving] = useState(false);
-  const [shown, setShown] = useState<{ id: string; body: string; name: string; authorName: string; t: number } | null>(null);
+  const [form, setForm] = useState<EditState | null>(null);
   /** Compare the two (#1679): the deleted memory against the living one that replaces it. */
   const [compare, setCompare] = useState<{ name: string; lines: DiffLine[] } | null>(null);
-  const [logOn, setLogOn] = useState(false);
   const [log, setLog] = useState<MemoryLogPage | null>(null);
   const [logErr, setLogErr] = useState("");
   const [logPage, setLogPage] = useState(1);
   const [logSize, setLogSize] = useState(25);
-  const [said, setSaid] = useState("");
+  const [rows, setRows] = useState<MemoryListRow[]>([]);
+  const [shownVersion, setShownVersion] = useState<{ id: string; mode: "text" | "diff" } | null>(null);
+  const [restoring, setRestoring] = useState<{ id: string; t: number } | null>(null);
+  const [marks, setMarks] = useState<string[]>(() => marksOf(id));
   /** The version a sync merged by itself, until the person looks at it (#1411, SPEC 13.5): the notice is about that version, so a memory that moved on carries none. */
   const [merged, setMerged] = useState<string | null>(null);
   const dialogOpener = useRef<HTMLElement | null>(null);
+  const firstField = useRef<HTMLInputElement | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -90,19 +111,20 @@ export function MemoryPage({ api, requests, offers = offersApi, sync = syncApi, 
   // A sync found the file and this memory both changed (#1677): the page says so and goes to the conflict.
   const conflict = useOpenConflicts(sync, rev).get(id) ?? null;
 
-  const loadLog = useCallback(async () => {
-    if (!logOn) return;
-    try {
-      setLog(await api.log(id, logPage, logSize));
-      setLogErr("");
-    } catch (e) {
-      setLog(null);
-      setLogErr(codeOf(e) === "not-a-maintainer" ? "The log of a project memory is for the project's maintainers." : refusalOf(e));
-    }
-  }, [api, id, logOn, logPage, logSize]);
-  useLive(rev, loadLog, `${id}|${logOn}|${logPage}|${logSize}`);
-
   const m = data?.memory;
+  // The memories of its project, for the tag editor's counts, the link picker and the links in the text.
+  const projectKey = m ? (m.project ? m.project.id : "global") : null;
+  const loadRows = useCallback(async () => {
+    if (projectKey === null) return;
+    try {
+      setRows((await api.listAll({ project: projectKey })).rows);
+    } catch {
+      // The suggestions and the picker are help; the page does not wait for them.
+      setRows([]);
+    }
+  }, [api, projectKey]);
+  useLive(rev, loadRows, String(projectKey));
+
   // A memory pinned and shared in a conversation is read by its members and changed by its owner alone (#1515); an older server sends no `mine`.
   const own = m?.kind === "personal" && m.mine !== false;
   // A pinned memory cannot be deleted until the message is unpinned (#1515).
@@ -114,18 +136,42 @@ export function MemoryPage({ api, requests, offers = offersApi, sync = syncApi, 
   const ps = projectState.state;
   const shared = m?.kind === "project" && !trashed;
   const maintains = shared && (ps ? ps.you.actsAsMaintainer : projects.some((p) => p.id === m?.project?.id && p.maintainer));
+  const canEdit = (own || maintains) && !trashed;
+  const global = m?.kind === "personal" && m.project === null;
 
-  const act = async (what: () => Promise<unknown>, done?: string) => {
+  const loadLog = useCallback(async () => {
+    if (!data || !(own || maintains)) return;
+    try {
+      setLog(await api.log(id, logPage, logSize));
+      setLogErr("");
+    } catch (e) {
+      setLog(null);
+      setLogErr(codeOf(e) === "not-a-maintainer" ? "The log of a project memory is for the project's maintainers." : refusalOf(e));
+    }
+  }, [api, id, logPage, logSize, data, own, maintains]);
+  useLive(rev, loadLog, `${id}|${logPage}|${logSize}|${own || maintains}`);
+
+  const targets = useMemo(() => targetsOf([...rows.map((r) => ({ id: r.id, name: r.name })), ...(data?.links ?? []).map((l) => ({ id: l.memoryId, name: l.name })), ...(m ? [{ id: m.id, name: m.name }] : [])]), [rows, data, m]);
+  const counts = useMemo(() => {
+    const c = new Map<string, number>();
+    for (const r of rows) for (const t of r.tags) c.set(t, (c.get(t) ?? 0) + 1);
+    return c;
+  }, [rows]);
+  // Leaving the page for another memory shows that memory's marks, if the list set any for it.
+  useEffect(() => setMarks(marksOf(id)), [id]);
+
+  const act = async (what: () => Promise<unknown>, said?: Parameters<typeof raiseSaid>[0]) => {
     setBusy(true);
     setFail("");
-    setSaid("");
     try {
       await what();
-      if (done) setSaid(done);
+      if (said) raiseSaid(said);
       await reload();
+      return true;
     } catch (e) {
       setFail(codeOf(e) === "version-mismatch" ? "An agent or another tab changed this memory after you opened it. It is shown again below; make your change to this version." : refusalOf(e));
       await reload();
+      return false;
     } finally {
       setBusy(false);
     }
@@ -133,25 +179,26 @@ export function MemoryPage({ api, requests, offers = offersApi, sync = syncApi, 
 
   const startEdit = () => {
     if (!m) return;
-    setForm({ name: m.name, description: m.description, type: m.type, body: m.body, tags: m.tags.join(", ") });
-    setEditing(true);
-    setSaid("");
+    setForm({ name: m.name, description: m.description, type: m.type, body: toNames(m.body, targets), tags: [...m.tags], err: {} });
+    setTimeout(() => firstField.current?.focus(), 0);
   };
-  const save = () => {
+  const save = async () => {
+    if (!m || !form) return;
+    const bad = checkEdit(form);
+    if (bad.name || bad.description || bad.body) return setForm({ ...form, err: bad });
+    await act(async () => {
+      const r = await api.edit(m.id, { version: m.version, name: form.name, description: form.description, type: form.type, body: toIds(form.body, targets), tags: form.tags });
+      setForm(null);
+      raiseSaid(r.changed ? { id: "memory-saved", title: "Saved", text: m.kind === "project" ? "Saved as a new version. Members see it now." : "Saved as a new version. The old one is in History." } : { id: "memory-saved", title: "No change", text: "Nothing was different, so no version was made." });
+    });
+  };
+  /** Resources and tags change as a whole list, each a new version of the memory. */
+  const saveParts = async (parts: { resources?: { id?: string; name: string; description: string; content: string }[]; tags?: string[] }, said: { title: string; text: string }) => {
     if (!m) return;
-    void act(async () => {
-      await api.edit(m.id, { version: m.version, name: form.name, description: form.description, type: form.type, body: form.body, tags: tagsOf(form.tags) });
-      setEditing(false);
-    }, "Saved. Agents get the new version.");
-  };
-
-  const showVersion = async (versionId: string) => {
-    try {
-      const v = (await api.version(id, versionId)).version;
-      setShown({ id: v.id, body: v.body, name: v.name, authorName: v.authorName, t: v.t });
-    } catch (e) {
-      setFail(refusalOf(e));
-    }
+    const ok = await act(async () => {
+      await api.edit(m.id, { version: m.version, ...(parts.resources ? { resources: parts.resources.map(({ id: rid, ...r }) => (rid ? { id: rid, ...r } : r)) } : {}), ...(parts.tags ? { tags: parts.tags } : {}) });
+    }, { id: "memory-part", ...said });
+    if (!ok) throw new Error("not saved");
   };
 
   if (err && !data)
@@ -197,20 +244,75 @@ export function MemoryPage({ api, requests, offers = offersApi, sync = syncApi, 
   const decides = decidePhrase(decidersOf(ps), ps?.noMaintainer);
   const told = toldPhrase(decidersOf(ps), ps?.noMaintainer);
   const memoryForRequest = { id: m.id, name: m.name, description: m.description, type: m.type, body: m.body, tags: m.tags, version: m.version };
-  const done = (words: string) => {
+  const done = (said: { title: string; text: string }) => {
     setDialog(null);
-    setSaid(words);
+    raiseSaid({ id: "memory-said", ...said });
     void reload();
   };
   const mine = data.votes.mine;
-  const movable = projects.filter((p) => p.id !== m.project?.id);
+  const where = m.project?.name ?? "Global";
   const who = (e: MemoryLogEntry): string => (e.agentName ? `${e.agentName}, an agent` : e.personId !== null && e.personId === me ? "You, in the console" : "A person");
+  const closeDialog = () => (setDialog(null), dialogOpener.current?.focus());
+  const opener = (d: NonNullable<typeof dialog>) => (e: { currentTarget: HTMLElement }) => ((dialogOpener.current = e.currentTarget), setDialog(d));
+  const editing = form !== null;
+  const myFlag = data.canClearMyFlag === true;
+  const mayClear = data.canClearFlags === true;
+  const asRow: MemoryListRow = { id: m.id, kind: m.kind, projectId: m.project?.id ?? null, type: m.type, state: m.state, name: m.name, description: m.description, tags: m.tags, pinned: m.pinned, updatedAt: m.updatedAt, lastUsed: m.lastUsed, checkedAt: m.checkedAt, weight: m.weight, writtenByName: m.writtenByName, mine: true, version: m.version };
+
+  const voteUp = () =>
+    void act(
+      async () => {
+        if (mine?.reason === "up") await api.withdrawVote(m.id);
+        else await api.vote(m.id, "up");
+      },
+      mine?.reason === "up" ? { id: VOTE_CARD, title: "Vote taken back", text: "What is left of your vote is taken back." } : { id: VOTE_CARD, title: "Promoted", text: `${m.name} moves up in searches.` },
+    );
+  const voteDown = (e: { currentTarget: HTMLElement }) => {
+    if (mine && mine.reason !== "up") return void act(() => api.withdrawVote(m.id), { id: VOTE_CARD, title: "Vote taken back", text: "What is left of your vote is taken back." });
+    opener("down")(e);
+  };
+  const pin = () =>
+    void act(
+      async () => {
+        await api.pin(m.id, !m.pinned);
+      },
+      {
+        id: "memory-pin",
+        title: m.pinned ? "Unpinned" : "Pinned",
+        text: m.pinned ? `${m.name} no longer leads your lists, and is no longer written to folders that sync pinned only.` : `${m.name} leads your lists, and is written to folders that sync pinned only.`,
+        act: { label: m.pinned ? "Pin again" : "Unpin", run: () => void act(async () => void (await api.pin(m.id, m.pinned))) },
+      },
+    );
+  const startDelete = (e: { currentTarget: HTMLElement }) => {
+    if (held) return void setFail(heldWords);
+    opener("delete")(e);
+  };
+  const deleteNow = () =>
+    void act(async () => {
+      const gone = await api.remove(m.id, m.version);
+      setDialog(null);
+      raiseDeleted(m, gone.endsAt ?? null, () => void api.restore(m.id).then(() => raiseRestored(m, where), (e: unknown) => raiseSaid({ id: "memory-undo", title: "Not restored", text: refusalOf(e) })));
+      if (m.kind === "project") window.location.hash = back;
+      else onGone();
+    });
+  const restoreVersion = () =>
+    void act(async () => {
+      if (!restoring) return;
+      const v = (await api.version(m.id, restoring.id)).version;
+      await api.edit(m.id, { version: m.version, name: v.name, description: v.description, body: v.body, tags: v.tags, ...(v.type ? { type: v.type } : {}), ...(v.resources ? { resources: v.resources } : {}) });
+      setRestoring(null);
+      raiseSaid({ id: "memory-restore-version", title: "Version restored", text: "It is the current version now." });
+    });
+  const memberPage = !own && !maintains && !trashed;
+  const global24 = global && own && !trashed;
 
   return (
     <>
-      <a className="back mm-backrow" href={back}>
-        <IconBack /> {trashed ? "All recently deleted" : (m.project?.name ?? "Global")}
-      </a>
+      <div className="mm-backrow">
+        <a className="back" href={back}>
+          <IconBack /> {trashed ? "All recently deleted" : `All memories in ${where}`}
+        </a>
+      </div>
       {data.adminReading.length > 0 && (
         <div className="read-notes above">
           <div className="ch-nav ro crit" role="status" data-testid="memory-reading-notice">
@@ -221,6 +323,34 @@ export function MemoryPage({ api, requests, offers = offersApi, sync = syncApi, 
           </div>
         </div>
       )}
+      <div className="page-h">
+        <div>
+          <h1 className="mono">
+            <Marked text={m.name} words={marks} />
+          </h1>
+          <p className="lead">
+            <Marked text={m.description} words={marks} />
+          </p>
+        </div>
+      </div>
+      <div className="row2 mm-badges">
+        {trashed && (
+          <span className="badge bad">
+            <IconCritical />
+            Deleted
+          </span>
+        )}
+        <ListScopeBadge kind={m.kind} global={global === true} />
+        {!trashed && m.state === "flagged" && !hidden && <span className="badge off">Active</span>}
+        {!trashed && <StateBadge state={m.state} flaggers={flaggers > 0 ? flaggers : undefined} hidden={hidden} flaggedBy={data.flaggedBy} conflict={conflict !== null} />}
+        <span className="chip">{m.type}</span>
+        {m.kind === "project" && <span className="chip">Version {versionNumber}</span>}
+        {m.pinned && (
+          <span className="badge">
+            <IconPin /> Pinned
+          </span>
+        )}
+      </div>
       {trashed && m.endsAt !== undefined && (
         <div className="mm-delbar" role="region" aria-labelledby="del-h">
           <div className="mm-delh">
@@ -229,7 +359,7 @@ export function MemoryPage({ api, requests, offers = offersApi, sync = syncApi, 
               Deleted. Gone for good on {dayOf(m.endsAt)}, in {daysLeft(m.endsAt, now)}.
             </h2>
             <div className="row2">
-              <Tip bare text={restoreTip(m.project?.name ?? "Global", m.trashedByKind, true)}>
+              <Tip bare text={restoreTip(where, m.trashedByKind, true)}>
                 {(tip) => (
                   <button type="button" className="btn pri" disabled={busy} aria-describedby={tip} onClick={restoreNow}>
                     Restore
@@ -260,57 +390,180 @@ export function MemoryPage({ api, requests, offers = offersApi, sync = syncApi, 
           <p className="mm-delline hint">Until then agents do not get it and search does not find it. After that its text and every version are purged.</p>
         </div>
       )}
-      <div className="page-h">
-        <div>
-          <h1 className="mono">{m.name}</h1>
-          <p className="lead">{m.description}</p>
-          <p className="mm-badges">
-            <ScopeBadge kind={m.kind} /> <StateBadge state={m.state} flaggers={flaggers > 0 ? flaggers : undefined} hidden={hidden} flaggedBy={data.flaggedBy} conflict={conflict !== null} /> <span className="badge off">{m.type}</span>
-            {m.kind === "project" && <span className="chip">Version {versionNumber}</span>}
-            {m.pinned && (
-              <span className="badge off">
-                <IconPin /> Pinned
-              </span>
-            )}
-          </p>
-        </div>
-      </div>
-      {m.kind === "personal" && merged !== null && merged === m.version && !trashed && (
-        <div className="warnbar" role="status" data-testid="merge-notice">
-          <span className="tx">
-            <b>Merged automatically.</b> A sync combined an edit made in a memory file with a change made here. The two edits touched different lines, but they can still disagree in meaning, so read the text below. The version before it is in the history.
-          </span>
-          <button type="button" className="btn sm" disabled={busy} onClick={() => void act(async () => { await sync.mergeSeen(m.id); setMerged(null); }, "Noted. The notice is gone.")}>
-            I have looked at it
-          </button>
-        </div>
-      )}
-      {conflict && !trashed && (
-        <div className="warnbar" role="status" data-testid="conflict-bar">
-          <span className="tx">
-            <b>A sync found a conflict.</b> The file on {conflict.machine} and this memory both changed. Agents get the version here until you choose.
-          </span>
-          <a className="btn sm" href={hashOf({ view: "conflicts", id: conflict.id })}>
-            Resolve the conflict
-          </a>
-        </div>
-      )}
       {shared && ps && <NoMaintainerBar state={ps} />}
-      {maintains && hidden && (
-        <div className="warnbar" role="status" data-testid="hidden-bar">
-          <span className="tx">
-            <b>Hidden from members and agents.</b> {plural(flaggers, "different person", "different people")} flagged it. Maintainers were told each time. It stays hidden until you clear the flags. Clearing them does not change the memory.
-          </span>
-        </div>
-      )}
-      {said && (
-        <p className="hint" role="status">
-          {said}
-        </p>
+      {!trashed && (merged === m.version || conflict || (m.state === "flagged" && (own || maintains)) || (maintains && hidden) || (marks.length > 0 && !editing)) && (
+        <Panel>
+          {m.kind === "personal" && merged !== null && merged === m.version && (
+            <div className="warnbar" role="status" data-testid="merge-notice">
+              <span className="tx">
+                <b>Merged automatically.</b> Two machines changed different lines, and both changes were kept. Read the text, because it can still disagree with itself.
+              </span>
+              {data.versions[1] && (
+                <button type="button" className="btn sm" onClick={() => setShownVersion({ id: data.versions[1]!.id, mode: "diff" })}>
+                  Compare both sides
+                </button>
+              )}
+              <button type="button" className="btn sm" disabled={busy} onClick={() => void act(async () => { await sync.mergeSeen(m.id); setMerged(null); }, { id: "memory-merge", title: "Merge notice cleared", text: "The merged version stays in History." })}>
+                Looks right
+              </button>
+            </div>
+          )}
+          {conflict && (
+            <div className="warnbar" role="status" data-testid="conflict-bar">
+              <span className="tx">
+                <b>A sync found a conflict.</b> The file on {conflict.machine} and this memory both changed. Agents get the version here until you choose.
+              </span>
+              <a className="btn sm" href={hashOf({ view: "conflicts", id: conflict.id })}>
+                Resolve the conflict
+              </a>
+            </div>
+          )}
+          {m.state === "flagged" && (own || maintains) && !hidden && (
+            <div className="warnbar" role="status" data-testid="flagged-bar">
+              <span className="tx">
+                <b>Flagged.</b> Someone reported it as unsafe or wrong. Agents still get it, marked as flagged, until an Admin confirms the flag or {data.flagsToHide} people flag it.
+              </span>
+            </div>
+          )}
+          {maintains && hidden && (
+            <div className="warnbar" role="status" data-testid="hidden-bar">
+              <span className="tx">
+                <b>Hidden from members and agents.</b> {plural(flaggers, "different person", "different people")} flagged it. Maintainers were told each time. It stays hidden until you clear the flags. Clearing them does not change the memory.
+              </span>
+            </div>
+          )}
+          {marks.length > 0 && !editing && (
+            <div className="warnbar mm-hlbar">
+              <span className="tx">
+                Showing your search, {marks.map((w, i) => <span key={w}>{i > 0 && " and "}“<mark className="mm-hit">{w}</mark>”</span>)}, marked in the text.
+              </span>
+              <button type="button" className="btn sm" onClick={() => (clearMarks(), setMarks([]))}>
+                Clear the marks
+              </button>
+            </div>
+          )}
+        </Panel>
       )}
       {fail && (
         <div className="errbox" role="alert">
           {fail}
+        </div>
+      )}
+      {!trashed && (
+        <div className="row2 mm-actrow" role="group" aria-label="Actions on this memory">
+          {own && (
+            <>
+              {mayClear && (
+                <button type="button" className={hidden ? "btn pri" : "btn"} disabled={busy} aria-haspopup="dialog" onClick={opener("clear")}>
+                  Clear flags
+                </button>
+              )}
+              <button type="button" className={editing ? "btn" : "btn pri"} onClick={startEdit} disabled={busy || editing}>
+                Edit
+              </button>
+              {!global && (
+                <button type="button" className="btn" disabled={busy} aria-haspopup="dialog" data-testid="memory-share" onClick={opener("share")}>
+                  Share…
+                </button>
+              )}
+              {global && requests && projects.length > 0 && (
+                <button type="button" className="btn" disabled={busy} aria-haspopup="dialog" data-testid="memory-submit" onClick={opener("submit")}>
+                  Submit to a project…
+                </button>
+              )}
+              <button type="button" className="btn" disabled={busy} aria-describedby="d-checked" onClick={() => void act(async () => void (await api.checked(m.id)), { id: "memory-checked", title: "Marked as checked", text: `${m.name} is confirmed as still true today.` })}>
+                Mark as checked
+              </button>
+              <button type="button" className="btn" disabled={busy} aria-pressed={m.pinned} aria-describedby="d-pinned" onClick={pin}>
+                {m.pinned ? "Unpin" : "Pin"}
+              </button>
+              <button type="button" className="btn" disabled={busy} aria-haspopup="dialog" onClick={opener("move")}>
+                Change project…
+              </button>
+              {/* Off while pinned (#1515): aria-disabled, so it stays in the tab order and its reason, in words beside it, is read with it; `disabled` only while a change is on its way. */}
+              <button type="button" className="btn bad" disabled={busy && !held} aria-haspopup="dialog" aria-disabled={held ? true : undefined} aria-describedby={held ? "mm-del-why" : undefined} data-testid="memory-delete" onClick={startDelete}>
+                Delete…
+              </button>
+              {held && (
+                <span className="hint" id="mm-del-why" data-testid="memory-delete-why">
+                  {heldWords}
+                </span>
+              )}
+              {global24 && (
+                <span className="tip mm-tipw" data-testid="memory-offer-global">
+                  <Tip bare text="A Global memory cannot be offered to a member, because it is about you.">
+                    {(tip) => (
+                      <button type="button" className="mm-info" aria-label="About a Global memory" aria-describedby={tip}>
+                        <IconInfo />
+                      </button>
+                    )}
+                  </Tip>
+                </span>
+              )}
+            </>
+          )}
+          {maintains && (
+            <>
+              {mayClear && (
+                <button type="button" className={hidden ? "btn pri" : "btn"} disabled={busy} aria-haspopup="dialog" onClick={opener("clear")}>
+                  Clear flags
+                </button>
+              )}
+              <button type="button" className="btn" onClick={startEdit} disabled={busy || editing}>
+                Edit
+              </button>
+              <button type="button" className="btn bad" disabled={busy} aria-haspopup="dialog" aria-disabled={held ? true : undefined} title={held ? heldWords : undefined} data-testid="memory-delete" onClick={startDelete}>
+                Remove…
+              </button>
+            </>
+          )}
+          {memberPage && (
+            <>
+              <button type="button" className="btn pri" disabled={busy} data-testid="memory-copy" onClick={() => void act(async () => { const c = await api.copy(m.id); raiseSaid({ id: "memory-copy", title: "Copied to your memories", text: `Your own personal copy of ${m.name} is in ${where}. ${m.writtenByName}'s later changes do not reach it.`, href: { label: "Open it", href: hashOf({ view: "memory", id: c.id }) } }); })}>
+                Copy to my memories
+              </button>
+              {shared && !requests && <span className="hint">A project memory. A change to it is a request to its maintainers.</span>}
+              {shared && requests && m.project && (
+                <SuggestChange
+                  requests={requests}
+                  memories={api}
+                  projectId={m.project.id}
+                  projectName={m.project.name}
+                  memory={memoryForRequest}
+                  versionNumber={versionNumber}
+                  latest={currentVersion ? { by: currentVersion.authorName, ago: agoOf(currentVersion.t, now) } : undefined}
+                  decides={decides}
+                  onSent={(said) => done(sayWords(said))}
+                />
+              )}
+              {myFlag ? (
+                <button type="button" className="btn" disabled={busy} aria-haspopup="dialog" onClick={opener("clear-mine")}>
+                  Clear my flag…
+                </button>
+              ) : (
+                requests && (
+                  <button type="button" className="btn bad" disabled={busy} aria-haspopup="dialog" onClick={opener("flag")}>
+                    <IconWarn /> Flag…
+                  </button>
+                )
+              )}
+              {shared && requests && ps && <AskToMaintain api={requests} state={ps} onChanged={projectState.set} onSaid={(t) => raiseSaid({ id: "memory-ask", ...sayWords(t) })} />}
+            </>
+          )}
+          {(own || maintains) && myFlag && (
+            <button type="button" className="btn" disabled={busy} aria-haspopup="dialog" onClick={opener("clear-mine")}>
+              Clear my flag…
+            </button>
+          )}
+          <span className="mm-spacer" />
+          <button type="button" className="btn mm-vote" aria-pressed={mine?.reason === "up"} disabled={busy} onClick={voteUp}>
+            <IconUp />
+            Vote up
+          </button>
+          <button type="button" className="btn mm-vote" aria-pressed={mine !== null && mine.reason !== "up"} aria-haspopup="dialog" disabled={busy} onClick={voteDown}>
+            <IconDown />
+            Vote down…
+          </button>
         </div>
       )}
       {data.flaggedBy && data.flaggedBy.length > 0 && (
@@ -321,422 +574,185 @@ export function MemoryPage({ api, requests, offers = offersApi, sync = syncApi, 
       )}
       <div className="mm-split">
         <div className="mm-stack">
-          <Panel>
-            {editing ? (
-              <form className="mm-pad" onSubmit={(e) => (e.preventDefault(), save())} aria-label="Edit this memory">
-                <div className="f">
-                  <label htmlFor="e-name">Title</label>
-                  <input id="e-name" className="field" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-                </div>
-                <div className="f mm-gap">
-                  <label htmlFor="e-desc">Description</label>
-                  <input id="e-desc" className="field" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
-                </div>
-                <div className="f mm-gap">
-                  <label htmlFor="e-type">Type</label>
-                  <select id="e-type" className="field mm-short" value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value })}>
-                    {TYPES.map((t) => (
-                      <option key={t} value={t}>
-                        {t}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="f mm-gap">
-                  <label htmlFor="e-body">Text</label>
-                  <textarea id="e-body" className="field mm-tall" value={form.body} onChange={(e) => setForm({ ...form, body: e.target.value })} />
-                </div>
-                <div className="f mm-gap">
-                  <label htmlFor="e-tags">Tags</label>
-                  <input id="e-tags" className="field" value={form.tags} onChange={(e) => setForm({ ...form, tags: e.target.value })} aria-describedby="e-tags-h" />
-                  <span className="hint" id="e-tags-h">
-                    Separated by commas. A tag is lowercase letters, digits and hyphens.
-                  </span>
-                </div>
-                <div className="row2 mm-gap">
-                  <button type="submit" className="btn pri" disabled={busy}>
-                    Save
-                  </button>
-                  <button type="button" className="btn" onClick={() => setEditing(false)}>
-                    Cancel
-                  </button>
-                  <span className="hint">The version you opened is sent with the save. If an agent changed the memory meanwhile, nothing is overwritten.</span>
-                </div>
-              </form>
-            ) : (
-              <div className="mm-body mm-pad" data-testid="memory-body">
-                {m.body.split(/\n{2,}/).map((p, i) => (
-                  <p key={i} className="mm-text0">
-                    {p}
-                  </p>
-                ))}
-              </div>
-            )}
-            {!editing && (
-              <div className="mm-acts mm-actrow" role="group" aria-label="Actions">
-                {own && !trashed && (
-                  <>
-                    <button type="button" className="btn" onClick={startEdit} disabled={busy}>
-                      Edit
+          <Section id="sec-text" title="Text" help={trashed ? "What your agents were told, before it was deleted." : "What your agents are told when they open this memory."}>
+            <Panel>
+              {form ? (
+                <>
+                  <EditForm
+                    f={form}
+                    set={setForm}
+                    types={global ? ["user", "feedback"] : TYPES}
+                    counts={counts}
+                    fields={{ focus: firstField }}
+                    onSubmit={() => void save()}
+                    hint={m.kind === "project" ? "Members see your change as soon as you save." : "Saving makes a new version. The old one stays in History."}
+                  />
+                  <div className="mm-acts">
+                    <button type="button" className="btn pri" disabled={busy} onClick={() => void save()}>
+                      Save changes
                     </button>
-                    <button type="button" className="btn" disabled={busy} onClick={() => void act(async () => { await api.checked(m.id); }, "Marked as checked.")}>
-                      <IconCheck /> Mark as checked
+                    <button type="button" className="btn" onClick={() => setForm(null)}>
+                      Cancel
                     </button>
-                    <button type="button" className="btn" disabled={busy} aria-pressed={m.pinned} onClick={() => void act(async () => { await api.pin(m.id, !m.pinned); }, m.pinned ? "Unpinned." : "Pinned. It leads your lists.")}>
-                      <IconPin /> {m.pinned ? "Unpin" : "Pin"}
-                    </button>
-                    <button type="button" className="btn" disabled={busy} aria-haspopup="dialog" onClick={(e) => ((dialogOpener.current = e.currentTarget), setMoving(true))}>
-                      Change project
-                    </button>
-                    {requests && (projects.length > 0 || m.project !== null) && (
-                      <button type="button" className="btn" disabled={busy} aria-haspopup="dialog" onClick={(e) => ((dialogOpener.current = e.currentTarget), setDialog("submit"))}>
-                        Submit to a project…
-                      </button>
-                    )}
-                    {m.project !== null ? (
-                      <button type="button" className="btn" disabled={busy} aria-haspopup="dialog" data-testid="memory-offer" onClick={(e) => ((dialogOpener.current = e.currentTarget), setDialog("offer"))}>
-                        Offer to a member…
-                      </button>
-                    ) : (
-                      <span className="hint" data-testid="memory-offer-global">
-                        A Global memory cannot be offered, because it is about you.
-                      </span>
-                    )}
-                    {/* Off while pinned (#1515): aria-disabled, so it stays in the tab order and its reason, in words beside it, is read with it; `disabled` only while a change is on its way. */}
-                    <button
-                      type="button"
-                      className="btn bad"
-                      disabled={busy && !held}
-                      aria-haspopup="dialog"
-                      aria-disabled={held ? true : undefined}
-                      aria-describedby={held ? "mm-del-why" : undefined}
-                      data-testid="memory-delete"
-                      onClick={(e) => {
-                        if (held) return void setSaid(heldWords);
-                        dialogOpener.current = e.currentTarget;
-                        setAsking(true);
-                      }}
-                    >
-                      Delete…
-                    </button>
-                    {held && (
-                      <span className="hint" id="mm-del-why" data-testid="memory-delete-why">
-                        {heldWords}
-                      </span>
-                    )}
-                  </>
-                )}
-                {maintains && (
-                  <>
-                    {(flaggers > 0 || m.state === "flagged") && (
-                      <button type="button" className={hidden ? "btn pri" : "btn"} disabled={busy} aria-haspopup="dialog" onClick={(e) => ((dialogOpener.current = e.currentTarget), setDialog("clear"))}>
-                        Clear flags
-                      </button>
-                    )}
-                    <button type="button" className="btn" onClick={startEdit} disabled={busy}>
-                      Edit
-                    </button>
-                    <button
-                      type="button"
-                      className="btn bad"
-                      disabled={busy}
-                      aria-haspopup="dialog"
-                      aria-disabled={held ? true : undefined}
-                      title={held ? heldWords : undefined}
-                      data-testid="memory-delete"
-                      onClick={(e) => {
-                        if (held) return void setSaid(heldWords);
-                        dialogOpener.current = e.currentTarget;
-                        setAsking(true);
-                      }}
-                    >
-                      Remove…
-                    </button>
-                    {flaggers > 0 && <span className="hint mm-nomargin">The people who flagged it are in the flag count's tip and the Project log.</span>}
-                  </>
-                )}
-                {shared && !maintains && !requests && <span className="hint">A project memory. A change to it is a request to its maintainers.</span>}
-                {shared && !maintains && requests && m.project && (
-                  <>
-                    <SuggestChange
-                      requests={requests}
-                      memories={api}
-                      projectId={m.project.id}
-                      projectName={m.project.name}
-                      memory={memoryForRequest}
-                      versionNumber={versionNumber}
-                      latest={currentVersion ? { by: currentVersion.authorName, ago: agoOf(currentVersion.t, now) === "today" ? "today" : agoOf(currentVersion.t, now) } : undefined}
-                      decides={decides}
-                      onSent={done}
-                    />
-                    <button type="button" className="btn bad" disabled={busy} aria-haspopup="dialog" onClick={(e) => ((dialogOpener.current = e.currentTarget), setDialog("flag"))}>
-                      <IconWarn /> Flag…
-                    </button>
-                    {ps && <AskToMaintain api={requests} state={ps} onChanged={projectState.set} onSaid={setSaid} />}
-                  </>
-                )}
-              </div>
-            )}
-          </Panel>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="mm-pad mm-body" id="mm-text" data-testid="memory-body">
+                    <Md text={m.body} targets={targets} words={marks} />
+                  </div>
+                  <div className="mm-acts mm-meta">
+                    <Count len={m.body.length} max={LIMIT.body} />
+                    <span className="hint">Changed {dayOf(m.updatedAt)}</span>
+                  </div>
+                </>
+              )}
+            </Panel>
+          </Section>
 
           {m.source && <SourcePanel m={m} me={me} />}
 
-          {m.resources.length > 0 && (
-            <Panel>
-              <div className="mm-pad">
-                <h2 className="mm-h3">{plural(m.resources.length, "resource", "resources")}</h2>
-                <ul className="mm-rows">
-                  {m.resources.map((r) => (
-                    <li key={r.id}>
-                      <details className="mm-rbody">
-                        <summary>
-                          <span className="mm-rname">{r.name}</span> <span className="hint">{r.description}</span>
-                        </summary>
-                        <pre className="mm-text">{r.content}</pre>
-                      </details>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            </Panel>
-          )}
+          <ResourcesSection resources={m.resources} canEdit={canEdit && !editing} targets={targets} save={(next, said) => saveParts({ resources: next }, said)} />
 
-          {!trashed && (
-            <Panel>
-              <div className="mm-pad">
-                <h2 className="mm-h3">Votes</h2>
-                <p className="hint">
-                  {mine ? `You voted ${mine.reason}.` : "You have not voted."} {plural(data.votes.events, "vote", "votes")} so far and {plural(data.votes.uses, "use", "uses")} counted.
-                </p>
-                <div className="row2 mm-actrow" role="group" aria-label="Vote">
-                  {REASONS.map(([k, label, help]) => (
-                    <button key={k} type="button" className="btn mm-vote" aria-pressed={mine?.reason === k} title={help} disabled={busy} onClick={() => void act(async () => { await api.vote(m.id, k); }, `You voted ${k}. The weight follows it.`)}>
-                      {label}
-                    </button>
-                  ))}
-                  {mine && (
-                    <button type="button" className="btn" disabled={busy} onClick={() => void act(async () => { await api.withdrawVote(m.id); }, "Your vote is withdrawn.")}>
-                      Withdraw my vote
-                    </button>
-                  )}
-                </div>
-              </div>
-            </Panel>
-          )}
+          <HistorySection versions={data.versions} onOpen={(v, mode) => setShownVersion({ id: v.id, mode })} />
 
-          {data.links.length > 0 && (
-            <Panel>
-              <div className="mm-pad">
-                <h2 className="mm-h3">Links</h2>
-                <ul className="mm-rows">
-                  {data.links.map((l) => (
-                    <li key={l.id}>
-                      <div className="mm-rmain">
-                        <a className="mm-open" href={hashOf({ view: "memory", id: l.memoryId })}>
-                          {l.name}
-                        </a>
-                        <span className="sub">
-                          {l.kind === "supersedes" ? (l.direction === "to" ? "This replaces it" : "It replaces this") : "Related"}. {l.description}
-                        </span>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            </Panel>
-          )}
-
-          <Panel>
-            <div className="mm-pad">
-              <h2 className="mm-h3">History</h2>
-              <ul className="mm-rows">
-                {data.versions.map((v) => (
-                  <li key={v.id}>
-                    <div className="mm-rmain">
-                      <span>
-                        {dayOf(v.t)} by {v.authorName} {v.authorKind === "agent" ? "(an agent)" : ""} {v.current && <span className="badge ok">Current</span>}
-                      </span>
-                    </div>
-                    <button type="button" className="btn sm" onClick={() => void showVersion(v.id)}>
-                      Read this version
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          </Panel>
-
-          <Panel>
-            <div className="mm-pad">
-              <h2 className="mm-h3">Log</h2>
-              <p className="hint">Who has touched this memory, and when. Never any text.</p>
-              {!logOn ? (
-                <button type="button" className="btn" aria-expanded="false" onClick={() => setLogOn(true)}>
-                  Show the log
-                </button>
-              ) : logErr ? (
-                <p className="hint" role="status">
-                  {logErr}
-                </p>
-              ) : !log ? (
-                <p className="hint">Loading…</p>
-              ) : (
-                <>
-                  <div className="tw2">
-                    <table className="ptab mm-list" aria-label="Log of this memory" data-testid="memory-log">
-                      <thead>
-                        <tr>
-                          <th scope="col">When</th>
-                          <th scope="col">Who</th>
-                          <th scope="col">What happened</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {log.entries.map((e) => (
-                          <tr key={e.seq}>
-                            <td className="mm-c" data-l="When">
-                              {dayOf(e.t)}
-                            </td>
-                            <td className="mm-c" data-l="Who">
-                              {who(e)}
-                            </td>
-                            <td className="name" data-l="What happened">
-                              {ACT_WORDS[e.act] ?? e.act}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                  <Pager id="mm-log-pager" page={log.page} pageSize={log.pageSize} total={log.total} onPage={setLogPage} onSize={(s) => (setLogSize(s), setLogPage(1))} />
-                </>
-              )}
-            </div>
-          </Panel>
+          {(own || maintains) && <LogSection log={log} err={logErr} words={ACT_WORDS} whole={WHOLE} name={m.name} who={who} now={now} onPage={setLogPage} onSize={(s) => (setLogSize(s), setLogPage(1))} />}
         </div>
 
-        <aside className="mm-aside" aria-label="Details">
-          <Panel>
-            <dl className="kv mm-pad">
-              <Row k="Project">{m.project?.name ?? "Global"}</Row>
-              {m.kind === "project" && <Row k="Owner">None. It belongs to {m.project?.name ?? "the project"}.</Row>}
-              {m.kind === "project" && ps && <Row k="Maintainers">{ps.maintainers.count === 0 ? "None" : ps.maintainers.names.join(", ")}</Row>}
-              {m.kind === "project" && <Row k="Version">{versionNumber}</Row>}
-              <Row k="Written by">{m.writtenByName}</Row>
-              <Row k="Created">{dayOf(m.createdAt)}</Row>
-              <Row k="Changed">{agoOf(m.updatedAt, now)}</Row>
-              <Row k="Last used">{agoOf(m.lastUsed, now)}</Row>
-              <Row k="Checked">{m.checkedAt === null ? "Never" : `${agoOf(m.checkedAt, now)}, by ${m.checkedByName ?? "someone"}`}</Row>
-              <Row k="Weight">
-                <Weight w={m.weight} />
-              </Row>
-              <Row k="Tags">
-                {m.tags.length === 0 ? (
-                  "None"
-                ) : (
-                  <span className="mm-tags">
-                    {m.tags.map((t) => (
-                      <span key={t} className="chip mm-tag">
-                        {t}
-                      </span>
-                    ))}
-                  </span>
-                )}
-              </Row>
-              {m.references.length > 0 && (
-                <Row k="References">
-                  <span className="mm-tags">
-                    {m.references.map((r, i) => (
-                      <span key={i} className="chip mm-tag" title={r.kind}>
-                        {r.value}
-                      </span>
-                    ))}
-                  </span>
+        <div className="mm-stack mm-aside">
+          <Section id="sec-tags" title="Tags" help={editing ? "Change them in the form while you edit." : trashed ? undefined : own ? "How search finds this memory. Click a tag to list the memories that have it." : undefined}>
+            <Panel>
+              <div className="mm-pad">
+                <TagField
+                  ctx={`mem:${m.id}`}
+                  tags={m.tags}
+                  label="this memory"
+                  canEdit={canEdit && !editing}
+                  counts={counts}
+                  hit={(t) => marks.includes(t)}
+                  onFilter={(t) => {
+                    window.location.hash = hashOf(m.project ? { view: "project", id: m.project.id, preset: { tag: t } } : { view: "global", preset: { tag: t } });
+                  }}
+                  onSave={(tags) => saveParts({ tags }, { title: "Tags changed", text: `${tags.length ? tags.join(", ") : "No tags"} on ${m.name}. That is a new version of the memory.` })}
+                />
+              </div>
+            </Panel>
+          </Section>
+
+          <Section id="sec-details" title="Details">
+            <Panel>
+              <dl className="kv mm-pad">
+                <Row k="Project">{where}</Row>
+                <Row k="Type">{m.type}</Row>
+                <Row k="Who reads it">{global ? "You and your agents, in every project" : m.kind === "project" ? `Every member of ${where} and their agents` : m.mine === false ? "The members of the conversation it came from" : "You and your agents"}</Row>
+                <Row k="Written by">{own ? `Your agent ${m.writtenByName}` : m.writtenByName}</Row>
+                {m.kind === "project" && <Row k="Added by">{m.writtenByName}, {dayOf(m.createdAt)}</Row>}
+                {m.kind === "project" && <Row k="Members see">The current version</Row>}
+                <Row k="Changed">
+                  <time dateTime={new Date(m.updatedAt).toISOString()}>{dayOf(m.updatedAt)}</time>
                 </Row>
-              )}
-              <Row k="Id">
-                <span className="mm-id">{m.id}</span>
-              </Row>
-            </dl>
-          </Panel>
-        </aside>
+                <Row k="Weight">
+                  <Weight w={m.weight} />
+                  <span className="hint mm-dd">Higher comes first in searches. Votes and use raise it.</span>
+                </Row>
+                <Row k="Votes">{votesWords(data.votes)}</Row>
+                <Row k="Last checked">
+                  {m.checkedAt === null ? "Never" : `${agoOf(m.checkedAt, now)}, by ${m.checkedByName ?? "someone"}`}
+                  {own && (
+                    <span className="hint mm-dd" id="d-checked">
+                      Mark as checked when you confirm it is still true.
+                    </span>
+                  )}
+                </Row>
+                <Row k="Last used">{agoOf(m.lastUsed, now)}</Row>
+                <Row k="Pinned">
+                  {m.pinned ? "Yes" : "No"}
+                  {own && (
+                    <span className="hint mm-dd" id="d-pinned">
+                      A pinned memory leads your lists, and is also written to folders that sync pinned only.
+                    </span>
+                  )}
+                </Row>
+                {m.references.length > 0 && (
+                  <Row k="References">
+                    <span className="mm-tags">
+                      {m.references.map((r, i) => (
+                        <span key={i} className="chip mm-tag" title={r.kind}>
+                          {r.value}
+                        </span>
+                      ))}
+                    </span>
+                  </Row>
+                )}
+                <Row k="ID">
+                  <span className="mm-id">{m.id}</span>
+                </Row>
+              </dl>
+            </Panel>
+          </Section>
+
+          <LinkedSection
+            links={data.links}
+            canEdit={canEdit && !editing}
+            candidates={rows.filter((r) => r.id !== m.id && r.state !== "trashed").map((r) => ({ id: r.id, name: r.name, sub: r.type }))}
+            add={async (to, kind) => {
+              const ok = await act(async () => void (await api.addLink(m.id, to, kind)), { id: "memory-link", title: "Link added", text: `${m.name} ${kind === "supersedes" ? "replaces" : "is related to"} ${targets.byId.get(to) ?? "that memory"}.` });
+              if (!ok) throw new Error("not linked");
+            }}
+            remove={async (l) => {
+              const ok = await act(async () => void (await api.removeLink(m.id, l.memoryId)), { id: "memory-link", title: "Link removed", text: `The link to ${l.name} is gone.` });
+              if (!ok) throw new Error("not removed");
+            }}
+          />
+        </div>
       </div>
 
-      {asking && (
-        <Modal titleId="del-title" title={m.kind === "project" ? "Remove this memory?" : "Delete this memory?"} role="alertdialog" describedBy="del-desc" className="sm" wrapClass="adminv" onClose={() => (setAsking(false), dialogOpener.current?.focus())}>
-          <div className="sbody">
-            <p id="del-desc" className="mm-q">
-              “{m.name}” moves to Recently deleted.{" "}
-              {m.kind === "project" ? "Members and agents do not find it, and the project's log keeps who removed it." : "You can restore it for 30 days, and after that it is gone for good. Agents do not find it meanwhile."}
-            </p>
-          </div>
-          <div className="sfoot row2">
-            <button
-              type="button"
-              className="btn bad"
-              disabled={busy}
-              onClick={() =>
-                void act(async () => {
-                  const gone = await api.remove(m.id, m.version);
-                  setAsking(false);
-                  raiseDeleted(m, gone.endsAt ?? null, () => void api.restore(m.id).then(() => raiseRestored(m, m.project?.name ?? "Global"), (e) => sayStatus(refusalOf(e))));
-                  if (m.kind === "project") window.location.hash = back;
-                  else onGone();
-                })
-              }
-            >
-              {m.kind === "project" ? "Remove" : "Delete"}
-            </button>
-            <button type="button" className="btn" onClick={() => (setAsking(false), dialogOpener.current?.focus())}>
-              Keep it
-            </button>
-          </div>
-        </Modal>
-      )}
-      {moving && (
-        <Modal titleId="mv-title" title="Change project" className="sm" wrapClass="adminv" onClose={() => (setMoving(false), dialogOpener.current?.focus())}>
-          <div className="sbody">
-            <p className="hint">Only the project it belongs to changes. It stays one of your own memories. A Global memory is a user or feedback memory.</p>
-            <ul className="mm-rows">
-              {movable.map((p) => (
-                <li key={p.id}>
-                  <button type="button" className="btn" disabled={busy} onClick={() => void act(async () => { await api.move(m.id, p.id); setMoving(false); }, `Moved to ${p.name}.`)}>
-                    {p.name}
-                  </button>
-                </li>
-              ))}
-              {m.project !== null && (
-                <li>
-                  <button type="button" className="btn" disabled={busy} onClick={() => void act(async () => { await api.move(m.id, null); setMoving(false); }, "Moved to Global.")}>
-                    Global
-                  </button>
-                </li>
-              )}
-            </ul>
-          </div>
-        </Modal>
-      )}
-      {dialog === "flag" && requests && (
-        <FlagDialog memories={api} memory={{ id: m.id, name: m.name }} told={told} limit={ps?.limits.flagsToHide} onClose={() => (setDialog(null), dialogOpener.current?.focus())} onDone={done} />
-      )}
-      {dialog === "offer" && m.project && (
-        <OfferDialog
-          api={offers}
-          memory={{ id: m.id, name: m.name, version: m.version, projectId: m.project.id, projectName: m.project.name }}
-          onClose={() => (setDialog(null), dialogOpener.current?.focus())}
-          onDone={(to) => (setDialog(null), tellOf(`offered-${m.id}`, `Offered to ${to}`, `${to} has a copy of this version in their Inbox for 30 days.`, { label: "See sent offers", href: hashOf({ view: "inbox", sent: true }) }))}
+      {dialog === "delete" && <DeleteMemoryDialog name={m.name} project={m.kind === "project"} now={now} busy={busy} onDelete={deleteNow} onClose={closeDialog} />}
+      {dialog === "move" && (
+        <MoveDialog
+          name={m.name}
+          project={where}
+          type={m.type}
+          projects={projects}
+          busy={busy}
+          onMove={(to) => void act(async () => { await api.move(m.id, to); setDialog(null); }, { id: "memory-move", title: "Moved", text: `${m.name} is in ${to === null ? "Global" : (projects.find((p) => p.id === to)?.name ?? "that project")} now.` })}
+          onClose={closeDialog}
         />
       )}
-      {dialog === "clear" && <ClearFlagsDialog memories={api} memory={{ id: m.id, name: m.name }} onClose={() => (setDialog(null), dialogOpener.current?.focus())} onDone={done} />}
-      {dialog === "submit" && requests && (
-        <SubmitToProject
+      {dialog === "share" && (
+        <ShareDialog
           requests={requests}
-          memory={{ id: m.id, name: m.name, body: m.body, version: m.version, project: m.project }}
-          projects={projects.map((p) => ({ id: p.id, name: p.name }))}
-          onClose={() => (setDialog(null), dialogOpener.current?.focus())}
-          onSent={done}
+          offers={offers}
+          rows={[asRow]}
+          project={m.project}
+          global={false}
+          title={`Share ${m.name}`}
+          onClose={closeDialog}
+          onDone={(said) => {
+            setDialog(null);
+            raiseSaid({ id: "memory-said", ...said, ...(said.title.startsWith("Offered") ? { href: { label: "See sent offers", href: hashOf({ view: "inbox", sent: true }) } } : {}) });
+            void reload();
+          }}
         />
       )}
+      {dialog === "submit" && requests && (
+        <SubmitToProject requests={requests} memory={{ id: m.id, name: m.name, body: m.body, version: m.version, project: m.project }} projects={projects.map((p) => ({ id: p.id, name: p.name }))} onClose={closeDialog} onSent={(said) => done(sayWords(said))} />
+      )}
+      {dialog === "down" && (
+        <VoteDownDialog
+          api={api}
+          row={m}
+          onClose={closeDialog}
+          onDone={(said) => {
+            setDialog(null);
+            raiseSaid({ id: VOTE_CARD, ...said });
+            void reload();
+          }}
+        />
+      )}
+      {dialog === "flag" && requests && <FlagDialog memories={api} memory={{ id: m.id, name: m.name }} told={told} limit={ps?.limits.flagsToHide} onClose={closeDialog} onDone={(words) => done(sayWords(words))} />}
+      {dialog === "clear" && <ClearFlagDialog memories={api} memory={{ id: m.id, name: m.name }} all onClose={closeDialog} onDone={done} />}
+      {dialog === "clear-mine" && <ClearFlagDialog memories={api} memory={{ id: m.id, name: m.name }} all={false} onClose={closeDialog} onDone={done} />}
       {compare && m.duplicateOf && (
         <Modal titleId="cmp-title" title="Compare the two memories" sub={`${m.name} (deleted) and ${compare.name}`} className="sm mm-wide" wrapClass="adminv" onClose={() => setCompare(null)}>
           <div className="sbody">
@@ -747,15 +763,21 @@ export function MemoryPage({ api, requests, offers = offersApi, sync = syncApi, 
           </div>
         </Modal>
       )}
-      {shown && (
-        <Modal titleId="ver-title" title={shown.name} sub={`The version of ${dayOf(shown.t)} by ${shown.authorName}`} className="sm mm-wide" wrapClass="adminv" onClose={() => setShown(null)}>
-          <div className="sbody">
-            <pre className="mm-text" data-testid="version-text">
-              {shown.body}
-            </pre>
-          </div>
-        </Modal>
+      {shownVersion && (
+        <VersionDialog
+          api={api}
+          memory={m}
+          versions={data.versions}
+          versionId={shownVersion.id}
+          mode={shownVersion.mode}
+          canRestore={canEdit}
+          targets={targets}
+          words={marks}
+          onRestore={(v) => (setShownVersion(null), setRestoring(v))}
+          onClose={() => setShownVersion(null)}
+        />
       )}
+      {restoring && <RestoreVersionDialog when={whenOf(restoring.t)} shared={m.kind === "project"} busy={busy} onYes={restoreVersion} onClose={() => setRestoring(null)} />}
     </>
   );
 }
@@ -803,14 +825,5 @@ function SourcePanel({ m, me }: { m: MemoryDetail["memory"]; me: number | null }
         </dl>
       </Panel>
     </section>
-  );
-}
-
-function Row({ k, children }: { k: string; children: ReactNode }) {
-  return (
-    <div className="kvrow">
-      <dt>{k}</dt>
-      <dd>{children}</dd>
-    </div>
   );
 }
