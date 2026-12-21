@@ -3,7 +3,7 @@
 // The expected values are written out, so each runs on every adapter on its own (`onEachAdapter`).
 import { expect } from 'vitest';
 import { onEachAdapter, type Openers } from './contractSame.js';
-import { DAY_MS, LOG_LOADED_MAX, LOG_QUERY_MAX, MEMORY_ACTS, type BrainActor, type MemoryView, type NewLogEntry, type NewShown } from './brainRows.js';
+import { DAY_MS, LOG_LOADED_MAX, LOG_QUERY_MAX, MEMORY_ACTS, type BrainActor, type LogRequest, type MemoryView, type NewLogEntry, type NewShown } from './brainRows.js';
 import type { Storage } from './types.js';
 
 const T0 = 1_800_000_000_000;
@@ -202,4 +202,78 @@ export function brainLogCases(o: Openers): void {
     // A tombstone still has a header, and no text.
     expect(await s.brain.memoryHeader(a.id)).toMatchObject({ state: 'deleted', ownerId: ed.person.id });
   });
+  onEachAdapter(o, "an entry keeps the memory's name and a request's words as they were written, and a purge for an exposed secret takes them from every entry of the memory, those written after it too (#1680)", async (s) => {
+    const m = await memory(s, 5);
+    const request: LogRequest = { action: 'add', outcome: 'rejected', sender: 'sam', fromVersion: null, toVersion: null, reason: 'Keep it out, please.' };
+    await s.brain.appendLog([
+      entry({ t: T0, act: 'change', memoryId: m.id, ownerId: 5, projectId: 9, memoryName: 'x'.repeat(130), version: 2 }),
+      entry({ t: T0 + 1, act: 'request', memoryId: null, projectId: 9, memoryName: 'proposed', requestId: 'r-1', request: { ...request, outcome: 'sent' } }),
+      entry({ t: T0 + 2, act: 'approval', memoryId: m.id, projectId: 9, memoryName: 'proposed', requestId: 'r-1', request: { ...request, outcome: 'approved', toVersion: 1, reason: null } }),
+      entry({ t: T0 + 3, act: 'open', memoryId: 'other', projectId: 9, memoryName: 'stays' }),
+    ]);
+    const before = (await s.brain.projectLog(9)).rows;
+    expect(before.map((r) => [r.memoryName, r.requestId, r.version])).toEqual([['stays', undefined, undefined], ['proposed', 'r-1', undefined], ['proposed', 'r-1', undefined], ['x'.repeat(120), undefined, 2]]);
+    expect(before[1]!.request).toEqual({ ...request, outcome: 'approved', toVersion: 1, reason: null });
+    expect((await s.brain.requestLog('r-1')).map((r) => r.request!.outcome)).toEqual(['sent', 'approved']);
+    await s.brain.purgeExposedSecret(m.id, ADMIN, T0 + 4);
+    await s.brain.appendLog([entry({ t: T0 + 5, act: 'purge', memoryId: m.id, ownerId: 5, projectId: 9, memoryName: 'late' })]);
+    expect((await s.brain.projectLog(9)).rows.map((r) => [r.act, r.memoryName, r.request])).toEqual([['purge', undefined, undefined], ['open', 'stays', undefined], ['approval', undefined, undefined], ['request', undefined, undefined], ['change', undefined, undefined]]);
+  });
+
+  onEachAdapter(o, "a memory removed when its trash window ends keeps its name in the log, one removed with its person does not, and an entry that names no memory loses its name once it is as old as a tombstone is kept (#1680)", async (s) => {
+    const expired = await memory(s, 5);
+    const theirs = await memory(s, 6);
+    await s.brain.appendLog([
+      entry({ t: T0, act: 'delete', memoryId: expired.id, ownerId: 5, memoryName: 'expired' }),
+      entry({ t: T0 + 1, act: 'open', memoryId: theirs.id, ownerId: 6, memoryName: 'theirs' }),
+      entry({ t: T0 + 2, act: 'request', memoryId: null, projectId: 9, memoryName: 'proposed', requestId: 'r-2', request: { action: 'add', outcome: 'sent', sender: 'sam', fromVersion: null, toVersion: null, reason: null } }),
+    ]);
+    await s.brain.trashMemory(expired.id, ADMIN, T0 + 3);
+    await s.brain.purgePerson(6, T0 + 4);
+    await s.brain.sweepBrain(T0 + 31 * DAY_MS);
+    expect((await s.brain.personLog(5)).rows.map((r) => r.memoryName)).toEqual(['expired']);
+    expect((await s.brain.personLog(6)).rows.map((r) => r.memoryName)).toEqual([undefined]);
+    expect((await s.brain.projectLog(9)).rows[0]).toMatchObject({ memoryName: 'proposed' });
+    // A purge for an exposed secret of a memory already removed takes the name it had kept.
+    await s.brain.purgeExposedSecret(expired.id, ADMIN, T0 + 31 * DAY_MS + 1);
+    expect((await s.brain.personLog(5)).rows.map((r) => r.memoryName)).toEqual([undefined]);
+    await s.brain.sweepBrain(T0 + 2 + 180 * DAY_MS + 1);
+    const left = (await s.brain.projectLog(9)).rows[0]!;
+    expect([left.memoryName, left.request, left.requestId]).toEqual([undefined, undefined, 'r-2']);
+  });
+
+  onEachAdapter(o, "an entry of a request is written once for an act when it is asked to be, and only for an entry that names a request (#1680)", async (s) => {
+    const noticed = entry({ t: T0, act: 'out-of-date', memoryId: 'm1', projectId: 9, requestId: 'r-3' });
+    expect(await s.brain.appendLogOnce(noticed)).toBe(true);
+    expect(await s.brain.appendLogOnce({ ...noticed, t: T0 + 1 })).toBe(false);
+    expect(await s.brain.appendLogOnce({ ...noticed, requestId: 'r-4' })).toBe(true);
+    expect((await s.brain.requestLog('r-3')).map((r) => r.t)).toEqual([T0]);
+    await expect(s.brain.appendLogOnce(entry())).rejects.toThrow('Only an entry of a request');
+    expect(await s.brain.requestLog('none')).toEqual([]);
+  });
+
+  onEachAdapter(o, "the clearing of a flag keeps the reason given, cut by whole characters, on no other act, and a purge for an exposed secret takes it (DECISIONS 95)", async (s) => {
+    const m = await memory(s, 5);
+    const long = '\u{1F600}'.repeat(501);
+    await s.brain.appendLog([
+      entry({ t: T0, act: 'unflag', memoryId: m.id, ownerId: 5, clearReason: 'The build was fixed.' }),
+      entry({ t: T0 + 1, act: 'unflag', memoryId: m.id, ownerId: 5, clearReason: long }),
+    ]);
+    expect((await s.brain.personLog(5)).rows.map((r) => r.clearReason)).toEqual(['\u{1F600}'.repeat(500), 'The build was fixed.']);
+    await expect(s.brain.appendLog([entry({ clearReason: 'no act of clearing' })])).rejects.toThrow('Only the clearing of a flag');
+    await s.brain.purgeExposedSecret(m.id, ADMIN, T0 + 2);
+    await s.brain.appendLog([entry({ t: T0 + 3, act: 'unflag', memoryId: m.id, ownerId: 5, clearReason: 'written late' })]);
+    expect((await s.brain.personLog(5)).rows.map((r) => r.clearReason)).toEqual([undefined, undefined, undefined]);
+  });
+
+  onEachAdapter(o, "a version's number is counted from the oldest, and without one the versions of the memory are counted, with no text read (#1680)", async (s) => {
+    const m = await memory(s, 5);
+    const saved = await s.brain.saveMemory(m.id, { version: m.versionId!, content: { type: 'feedback', name: 'n2', description: 'd', body: 'b2', tags: [], resources: [] }, author: AGENT }, T0 + 1);
+    expect(await s.brain.versionNumber(m.id)).toBe(2);
+    expect(await s.brain.versionNumber(m.id, m.versionId!)).toBe(1);
+    expect(await s.brain.versionNumber(m.id, saved.memory.versionId!)).toBe(2);
+    expect(await s.brain.versionNumber(m.id, 'no-such-version')).toBeUndefined();
+    expect(await s.brain.versionNumber('no-such-memory')).toBeUndefined();
+  });
+
 }

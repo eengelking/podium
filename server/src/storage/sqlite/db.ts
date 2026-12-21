@@ -1839,6 +1839,17 @@ CREATE TABLE brain_visits (
 ALTER TABLE brain_sync_upload_items ADD COLUMN origin_json TEXT;
 ALTER TABLE brain_sync_folders ADD COLUMN first_sync_json TEXT;`,
   },
+  {
+    version: 97,
+    // The memory log names the memory (#1680, SPEC 13.13): `memory_name` as it was at the touch, `request_id` for a request's entry and `detail_json` for its version and request words. Every row there is takes the memory's current name; a tombstone has no text, so its rows stay without one, and no row gets request words, which were never written. The same step is PostgreSQL step 72 and MariaDB step 72.
+    sql: `
+ALTER TABLE brain_log ADD COLUMN memory_name TEXT;
+ALTER TABLE brain_log ADD COLUMN request_id TEXT;
+ALTER TABLE brain_log ADD COLUMN detail_json TEXT;
+CREATE INDEX brain_log_request ON brain_log(request_id, t, seq);
+UPDATE brain_log SET memory_name = (SELECT v.name FROM brain_memories m JOIN brain_versions v ON v.id = m.version_id WHERE m.id = brain_log.memory_id) WHERE memory_id IS NOT NULL;
+`,
+  },
 ];
 const storedCost: CostOf = (r) => r.cost_usd;
 

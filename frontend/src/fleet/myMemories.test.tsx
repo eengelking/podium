@@ -56,7 +56,7 @@ function fakeApi(over: Partial<Record<keyof MemoriesApi, unknown>> = {}): Memori
     clearMyFlag: ok({ ok: true, state: "active" }),
     addLink: ok({ ok: true }),
     removeLink: ok({ ok: true }),
-    log: vi.fn(async () => ({ ok: true, total: 2, page: 1, pageSize: 25, entries: [{ seq: 2, t: NOW, act: "change", memoryId: "11111111-1111-1111-1111-111111111111", personId: 4, agentName: null }, { seq: 1, t: NOW - DAY, act: "create", memoryId: null, personId: null, agentName: "worker" }] })),
+    log: vi.fn(async () => ({ ok: true, total: 2, page: 1, pageSize: 25, entries: [{ id: 2, t: NOW, act: "change", memoryId: "11111111-1111-1111-1111-111111111111", personId: 4, agentName: null }, { id: 1, t: NOW - DAY, act: "create", memoryId: null, personId: null, agentName: "worker" }] })),
     projects: ok({ projects: [] }),
     ...over,
   } as unknown as MemoriesApi;
@@ -212,6 +212,16 @@ describe("the overview", () => {
     expect(within(nav).getByRole("link", { name: "Memories" })).toHaveAttribute("href", "#/me/memories/settings/memories");
     expect(within(nav).getByRole("link", { name: "Tags" })).toHaveAttribute("href", "#/me/memories/settings/tags");
   });
+  it("opens Requests across projects for a maintainer, and a member's own project for one who maintains none", async () => {
+    show("#/me/memories", fakeApi(), ME, { overview: DASH });
+    const nav = await screen.findByRole("navigation", { name: "My memories" });
+    expect(within(nav).getByRole("link", { name: /Requests/ })).toHaveAttribute("href", "#/me/memories/requests");
+    cleanup();
+    const member = { ...DASH, projects: DASH.projects.map((p) => ({ ...p, maintainer: false })) };
+    show("#/me/memories", fakeApi(), ME, { overview: member });
+    const theirs = await screen.findByRole("navigation", { name: "My memories" });
+    await waitFor(() => expect(within(theirs).getByRole("link", { name: /Requests/ })).toHaveAttribute("href", "#/me/memories/project/3/requests"));
+  });
   it("shows what waits in the need colour with a hidden word, and never a 0", async () => {
     show("#/me/memories", fakeApi(), ME, { overview: DASH });
     const nav = await screen.findByRole("navigation", { name: "My memories" });
@@ -227,7 +237,7 @@ describe("the overview", () => {
     show("#/me/memories", fakeApi(), ME, { overview: DASH });
     const tiles = within(await screen.findByTestId("overview-needs"));
     expect(tiles.getAllByRole("link")).toHaveLength(6);
-    expect(tiles.getByTestId("need-requests")).toHaveAttribute("href", "#/me/memories/project/3/requests");
+    expect(tiles.getByTestId("need-requests")).toHaveAttribute("href", "#/me/memories/requests");
     expect(tiles.getByTestId("need-requests")).toHaveTextContent("Changes to approve2Members and agents ask to change project memories.");
     expect(tiles.getByTestId("need-requests")).toHaveClass("mm-need");
     expect(tiles.getByTestId("need-offers")).toHaveAttribute("href", "#/me/memories/inbox");
@@ -236,10 +246,10 @@ describe("the overview", () => {
     for (const [k, to] of [["conflicts", "conflicts"], ["imports", "import"], ["paused", "paused"], ["review", "review"]] as const) expect(tiles.getByTestId(`need-${k}`)).toHaveAttribute("href", `#/me/memories/${to}`);
     expect(screen.getByText("Each waits for your decision. Nothing changes until you make it.")).toBeInTheDocument();
   });
-  it("says nothing waits, and has no project to send Requests to for a person in none", async () => {
+  it("says nothing waits, and sends a person in no project to the empty Requests page", async () => {
     show("#/me/memories", fakeApi(), ME, { overview: { ...DASH, projects: [], needs: { ...DASH.needs!, requests: 0, total: 0 } } });
     expect(await screen.findByText("Nothing waits on you right now.")).toBeInTheDocument();
-    expect(screen.getByTestId("need-requests")).toHaveAttribute("href", "#/me/memories");
+    expect(screen.getByTestId("need-requests")).toHaveAttribute("href", "#/me/memories/requests");
   });
   it("leads with the last visit and shows what changed since", async () => {
     show("#/me/memories", fakeApi(), ME, { overview: DASH });
@@ -1401,7 +1411,7 @@ describe("a memory's page", () => {
     expect(dlg).toHaveTextContent("31 of 500 characters");
     fireEvent.click(go);
     await waitFor(() => expect(api.clearMyFlag).toHaveBeenCalledWith(id, "The key was fixed in build.yml."));
-    expect(await screen.findByTestId("notices")).toHaveTextContent("Flag cleared. Prefer tabs is Active again. A line in its log says who cleared it.");
+    expect(await screen.findByTestId("notices")).toHaveTextContent("Flag cleared. Prefer tabs is Active again. The reason is in its log.");
   });
 
   it("clears every flag of one's own personal memory, and says what was refused", async () => {
@@ -1602,9 +1612,9 @@ describe("a memory's page", () => {
 
   it("opens the memory's log as When, What, Who with the memory named, folds the Opened lines of one day and never shows any text", async () => {
     const entries = [
-      ...[5, 4, 3].map((n) => ({ seq: n, t: NOW + n * 1000, act: "open", memoryId: id, personId: 4, agentName: null })),
-      { seq: 2, t: NOW - DAY, act: "unflag", memoryId: id, personId: 4, agentName: null },
-      { seq: 1, t: NOW - 2 * DAY, act: "create", memoryId: null, personId: null, agentName: "worker" },
+      ...[5, 4, 3].map((n) => ({ id: n, t: NOW + n * 1000, act: "open", memoryId: id, personId: 4, agentName: null })),
+      { id: 2, t: NOW - DAY, act: "unflag", memoryId: id, personId: 4, agentName: null },
+      { id: 1, t: NOW - 2 * DAY, act: "create", memoryId: null, personId: null, agentName: "worker" },
     ];
     const api = fakeApi({ log: vi.fn(async () => ({ ok: true, total: 5, page: 1, pageSize: 25, entries })) });
     show(`#/me/memories/memory/${id}`, api);
@@ -1620,9 +1630,9 @@ describe("a memory's page", () => {
 
   it("says an Opened run on another day, a single Opened line as it is, and pages a long log", async () => {
     const entries = [
-      { seq: 3, t: NOW - 3 * DAY, act: "open", memoryId: id, personId: 4, agentName: null },
-      { seq: 2, t: NOW - 3 * DAY + 1000, act: "open", memoryId: id, personId: 4, agentName: null },
-      { seq: 1, t: NOW - 5 * DAY, act: "open", memoryId: id, personId: 4, agentName: null },
+      { id: 3, t: NOW - 3 * DAY, act: "open", memoryId: id, personId: 4, agentName: null },
+      { id: 2, t: NOW - 3 * DAY + 1000, act: "open", memoryId: id, personId: 4, agentName: null },
+      { id: 1, t: NOW - 5 * DAY, act: "open", memoryId: id, personId: 4, agentName: null },
     ];
     const api = fakeApi({ log: vi.fn(async () => ({ ok: true, total: 60, page: 1, pageSize: 25, entries })) });
     show(`#/me/memories/memory/${id}`, api);
@@ -1634,10 +1644,10 @@ describe("a memory's page", () => {
   });
 
   it("says what a pin did in the memory's log, in the words the project's record uses (#1515)", async () => {
-    const entries = ["pin", "unpin", "pin-release", "pin-assign"].map((act, i) => ({ seq: i + 1, t: NOW - i, act, memoryId: id, personId: 4, agentName: null }));
+    const entries = ["pin", "unpin", "pin-release", "pin-assign"].map((act, i) => ({ id: i + 1, t: NOW - i, act, memoryId: id, personId: 4, agentName: null }));
     show(`#/me/memories/memory/${id}`, fakeApi({ log: vi.fn(async () => ({ ok: true, total: 4, page: 1, pageSize: 25, entries })) }));
     const log = await screen.findByTestId("memory-log");
-    for (const w of ["Pinned in chat", "Pin removed", "Pin released because the chat was removed", "Pin assigned to another person"]) expect(within(log).getByText(w)).toBeInTheDocument();
+    for (const w of ["Pinned in chat", "Pin removed", "Pin released because the chat was removed", "Pin assigned to another person"]) expect(within(log).getByText(`${w}: Prefer tabs`)).toBeInTheDocument();
   });
 
   it("says the log of a project memory is for its maintainers, in the server's words for any other refusal", async () => {

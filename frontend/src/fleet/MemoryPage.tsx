@@ -19,9 +19,9 @@ import { DeleteMemoryDialog, MoveDialog, RestoreVersionDialog } from "./MemoryPa
 import { Count, checkEdit, EditForm, HistorySection, LIMIT, LinkedSection, LogSection, ResourcesSection, Row, votesWords, type EditState } from "./MemorySections";
 import { Md, targetsOf, toIds, toNames, Marked } from "./MemoryText";
 import { VersionDialog } from "./MemoryVersions";
-import { OFFER_ACT_WORDS, PIN_ACT_WORDS, whenOf } from "./recordLines";
+import { whenOf } from "./recordLines";
 import { diffLines, TextDiff, decidePhrase, toldPhrase, type DiffLine } from "./requestParts";
-import { offersApi, syncApi, type MemoriesApi, type MemoryDetail, type MemoryListRow, type MemoryLogEntry, type MemoryLogPage, type OffersApi, type RequestsApi, type SyncApi } from "./respondApi";
+import { offersApi, syncApi, type MemoriesApi, type MemoryDetail, type MemoryListRow, type MemoryLogPage, type OffersApi, type RequestsApi, type SyncApi } from "./respondApi";
 import { useOpenConflicts } from "./SyncPages";
 import type { ProjectInfo } from "./MemoryList";
 import { AskToMaintain, decidersOf, NoMaintainerBar, useProjectState } from "./ProjectState";
@@ -29,28 +29,6 @@ import { ClearFlagDialog, FlagDialog, SubmitToProject, SuggestChange } from "./R
 import { clearMarks, marksOf } from "./searchMarks";
 
 const TYPES = ["user", "feedback", "project", "reference"] as const;
-const ACT_WORDS: Record<string, string> = {
-  create: "Created",
-  change: "Changed",
-  open: "Opened",
-  vote: "Voted on",
-  flag: "Flagged",
-  unflag: "Cleared the flag on",
-  "flag-clear": "Cleared the flag on",
-  "flags-clear": "Cleared the flags on",
-  delete: "Moved to Recently deleted",
-  purge: "Purged",
-  link: "Linked",
-  request: "Asked for a change to",
-  approval: "Approved a change to",
-  rejection: "Rejected a change to",
-  search: "Searched",
-  "session-load": "Loaded a session with",
-  // What a pin did (#1515), in the one list the project's record uses too.
-  ...PIN_ACT_WORDS,
-  ...OFFER_ACT_WORDS,
-};
-
 /** A sentence the forms say when they are done ("Flagged. Maria is told."): its first sentence is the notice's title and the rest its text. */
 const sayWords = (words: string): { title: string; text: string } => {
   const i = words.indexOf(". ");
@@ -59,9 +37,6 @@ const sayWords = (words: string): { title: string; text: string } => {
 
 /** The one place a person's votes on a memory are said, by id, so a second press replaces the first card. */
 const VOTE_CARD = "memory-vote";
-
-/** The acts whose words are a whole line already (a pin, an offer); every other act has the memory's name after it. */
-const WHOLE: ReadonlySet<string> = new Set([...Object.keys(PIN_ACT_WORDS), ...Object.keys(OFFER_ACT_WORDS)]);
 
 export function MemoryPage({ api, requests, offers = offersApi, sync = syncApi, id, me, projects, rev, now, onGone }: { api: MemoriesApi; requests?: RequestsApi; offers?: OffersApi; sync?: SyncApi; id: string; me: number | null; projects: ProjectInfo[]; rev: number; now: number; onGone: () => void }) {
   const [data, setData] = useState<MemoryDetail | null>(null);
@@ -251,7 +226,6 @@ export function MemoryPage({ api, requests, offers = offersApi, sync = syncApi, 
   };
   const mine = data.votes.mine;
   const where = m.project?.name ?? "Global";
-  const who = (e: MemoryLogEntry): string => (e.agentName ? `${e.agentName}, an agent` : e.personId !== null && e.personId === me ? "You, in the console" : "A person");
   const closeDialog = () => (setDialog(null), dialogOpener.current?.focus());
   const opener = (d: NonNullable<typeof dialog>) => (e: { currentTarget: HTMLElement }) => ((dialogOpener.current = e.currentTarget), setDialog(d));
   const editing = form !== null;
@@ -616,7 +590,7 @@ export function MemoryPage({ api, requests, offers = offersApi, sync = syncApi, 
 
           <HistorySection versions={data.versions} onOpen={(v, mode) => setShownVersion({ id: v.id, mode })} />
 
-          {(own || maintains) && <LogSection log={log} err={logErr} words={ACT_WORDS} whole={WHOLE} name={m.name} who={who} now={now} onPage={setLogPage} onSize={(s) => (setLogSize(s), setLogPage(1))} />}
+          {(own || maintains) && <LogSection log={log} err={logErr} name={m.name} me={me} now={now}onPage={setLogPage} onSize={(s) => (setLogSize(s), setLogPage(1))} />}
         </div>
 
         <div className="mm-stack mm-aside">

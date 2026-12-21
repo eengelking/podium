@@ -27,7 +27,7 @@ An agent can send a request too, with the `podium_brain_request` tool, when its 
 
 ## The Requests page
 
-Open **Requests** from the project's memories. It has a search, sortable headings and a pager.
+A maintainer opens **Requests** under **Needs you** in My memories. It lists the requests of every project you maintain, with the project's name under the memory's, and has a search and, above 25 rows, a pager. A project's memories also have a Requests page of their own, with sortable headings; a member who maintains no project is taken there.
 
 - **A maintainer** sees **Pending** and **Decided**. Opening a request shows its diff and the warning again before an approval. **Approve** applies it. **Reject** needs a reason of 10 to 200 characters, which the sender is told. A request that is Out of date has Approve off, with the reason beside it.
 - **A member** sees **Your requests**, with the outcome of each one: approved, rejected with its reason, or out of date. A rejected request stays in the memory's log.
@@ -43,7 +43,7 @@ An Admin who is not a member of the project reads its requests after a confirmat
 
 A member flags a project memory with a reason. Its maintainers see who flagged it and when, never the reason, on hover and focus. A memory shows how many different people flagged it, and the same person twice counts once.
 
-When three different people have flagged a memory, it is hidden from members and their agents and held for its maintainers. A maintainer chooses **Clear flags** and gives a reason of 10 to 500 characters to bring it back, and the clearing stays in the memory's log (who cleared it, never the reason). A person who flagged a memory can take back their own flag the same way with **Clear my flag…**, and withdrawing an Unsafe down vote takes back the flag it made. The number three is the Admin limit **Flags that hide a project memory** in Admin > Memories > Memory settings, from 1 to 20.
+When three different people have flagged a memory, it is hidden from members and their agents and held for its maintainers. A maintainer chooses **Clear flags** and gives a reason of 10 to 500 characters to bring it back, and the clearing stays in the memory's Log, with who cleared it and the reason. The reason is in no other log and in no notice. A person who flagged a memory can take back their own flag the same way with **Clear my flag…**, and withdrawing an Unsafe down vote takes back the flag it made. The number three is the Admin limit **Flags that hide a project memory** in Admin > Memories > Memory settings, from 1 to 20.
 
 ## Review memories with your own agent
 

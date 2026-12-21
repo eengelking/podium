@@ -92,8 +92,10 @@ export class BrainOfferService {
   }
 
   /** A line in the memory log, with no text. Personal: it shows in the log of `ownerId` only. */
-  private note(act: NewLogEntry['act'], a: Actor, memoryId: string | null, ownerId: number, projectId: number): void {
-    this.fleet.memoryLog.note({ t: this.now(), act, memoryId, ownerId, projectId: null, personId: a.personId, agentId: null, agentName: null, sessionId: null, loaded: null });
+  private async note(act: NewLogEntry['act'], a: Actor, memoryId: string | null, ownerId: number, projectId: number): Promise<void> {
+    // The offer is made by the time the name is read, so a failed read leaves the line without it.
+    const memoryName = memoryId === null ? '' : await this.fleet.memoryLog.detail(async () => (await this.fleet.brainFor(a.toucher).memoryLabel(memoryId, '')).name, '');
+    this.fleet.memoryLog.note({ t: this.now(), act, memoryId, ownerId, projectId: null, personId: a.personId, agentId: null, agentName: null, sessionId: null, loaded: null, ...(memoryName === '' ? {} : { memoryName }) });
   }
 
   /** Offers to this person in a project they have left are voided first, so they are never read or accepted after that. */
@@ -157,7 +159,7 @@ export class BrainOfferService {
     const made = await this.store.createOffer({
       memoryId, versionId: view.versionId!, projectId: header.projectId, senderId: a.personId, senderName: a.name, recipientId: to.id, recipientName: to.name, content, ...(blocked ? { blocked: true } : {}),
     }, this.now());
-    this.note('offer', a, memoryId, a.personId, header.projectId);
+    await this.note('offer', a, memoryId, a.personId, header.projectId);
     // The offer is stored by now and counts toward the limit, so a notice that cannot be sent is logged and never fails it: the sender is not told, and the recipient finds it in the Inbox.
     if (!blocked) {
       try {
@@ -214,7 +216,7 @@ export class BrainOfferService {
     if (out === 'none') throw noOffer();
     if (out === 'closed') throw new OfferError('already-decided', 'This offer is closed, so it cannot be withdrawn');
     await this.fleet.projectNotices.withdraw(`offer:${id}`);
-    this.note('offer-withdraw', a, o.memoryId, a.personId, o.projectId);
+    await this.note('offer-withdraw', a, o.memoryId, a.personId, o.projectId);
     this.changed();
   }
 
@@ -272,7 +274,7 @@ export class BrainOfferService {
       }, now);
     });
     await this.fleet.projectNotices.withdraw(`offer:${id}`);
-    this.note('offer-accept', a, made.id, a.personId, o.projectId);
+    await this.note('offer-accept', a, made.id, a.personId, o.projectId);
     this.changed();
     return { memory: { id: made.id, projectId: into, versionId: made.versionId! } };
   }
@@ -296,7 +298,7 @@ export class BrainOfferService {
     const o = await this.waiting(a, id);
     await this.store.decide(id, 'declined', this.now());
     await this.fleet.projectNotices.withdraw(`offer:${id}`);
-    this.note('offer-decline', a, null, a.personId, o.projectId);
+    await this.note('offer-decline', a, null, a.personId, o.projectId);
     this.changed();
   }
 
@@ -311,7 +313,7 @@ export class BrainOfferService {
     }
     await this.store.block(a.personId, o.senderId, o.senderName, this.now());
     for (const w of waiting) await this.fleet.projectNotices.withdraw(`offer:${w}`);
-    this.note('offer-block', a, null, a.personId, o.projectId);
+    await this.note('offer-block', a, null, a.personId, o.projectId);
     this.changed();
     return { blocked: { personId: o.senderId, name: o.senderName } };
   }

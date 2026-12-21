@@ -198,6 +198,22 @@
 .adminv table.mm-fixed col.mm-p10 { width: 10%; }
 .adminv table.mm-fixed col.mm-p27 { width: 27%; }
 .adminv table.mm-fixed col.mm-p38 { width: 38%; }
+/* The logs and the Requests page across projects (#1680, the board's sections 18 and 34). A kind's one word never breaks. */
+.adminv table.mm-fixed col.mm-p9 { width: 9%; }
+.adminv table.mm-fixed col.mm-p12 { width: 12%; }
+.adminv table.mm-fixed col.mm-p16 { width: 16%; }
+.adminv table.mm-fixed col.mm-p17 { width: 17%; }
+.adminv table.mm-fixed col.mm-p20 { width: 20%; }
+.adminv table.mm-fixed col.mm-p32 { width: 32%; }
+.adminv table.mm-fixed col.mm-p34 { width: 34%; }
+.adminv table.mm-fixed col.mm-p48 { width: 48%; }
+.adminv .mm-list td.mm-kind { white-space: nowrap; }
+/* "Your agent main, on dev-laptop" wraps in its fixed column instead of pushing the table sideways. */
+.adminv table.mm-fixed td.mm-c[data-l="Who"] { white-space: normal; }
+/* A line with no outcome or no agent says no column name for it where the table stacks. */
+.adminv .mm-list td.mm-c[data-l="Outcome"]:empty::before,
+.adminv .mm-list td[data-l="Agent"]:empty::before,
+.adminv table.mm-cards td.mm-c[data-l="Agent"]:empty::before { content: none; }
 @media (max-width: 720px) { .adminv .mm-imp td.mm-tagcell { min-width: 0; } }
 .adminv .mm-differs { margin-left: 8px; }
 

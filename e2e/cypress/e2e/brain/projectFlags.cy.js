@@ -196,7 +196,7 @@ describe('project maintainers, asks and flags', () => {
     open(memoryPage(ID.deploy));
     cy.contains('button', 'Clear flags').should('have.class', 'pri').click();
     cy.get('[role=dialog] h2').should('have.text', 'Clear the flags on deploy_notes?');
-    cy.get('[role=dialog]').should('contain.text', 'Every flag on it is cleared, and the weight the flags took is given back.').and('contain.text', 'A line in the memory\'s Log keeps who cleared it.');
+    cy.get('[role=dialog]').should('contain.text', 'Every flag on it is cleared, and the weight the flags took is given back.').and('contain.text', 'A line in the memory\'s Log keeps who cleared it, and why.');
     cy.contains('[role=dialog] button', 'Cancel').click();
     cy.get('[role=dialog]').should('not.exist');
     cy.tid('hidden-bar').should('exist');
@@ -210,7 +210,7 @@ describe('project maintainers, asks and flags', () => {
     cy.get('#clr-why').clear().type('Checked with the deploy team.');
     cy.contains('[role=dialog] button', 'Clear the flags').should('have.attr', 'aria-disabled', 'false').click();
     cy.get('[role=dialog]').should('not.exist');
-    notice('Flags cleared.').should('contain.text', 'deploy_notes is Active again. A line in its log says who cleared it.');
+    notice('Flags cleared.').should('contain.text', 'deploy_notes is Active again. The reason is in its log.');
     cy.closeNotices();
     cy.tid('hidden-bar').should('not.exist');
     cy.tid('flag-badge').should('not.exist');
@@ -248,14 +248,14 @@ describe('project maintainers, asks and flags', () => {
     cy.contains('button', 'Flag…').should('not.exist');
     cy.contains('button', 'Clear my flag…').click();
     cy.get('[role=dialog] h2').should('have.text', 'Clear your flag on rollout_plan?');
-    cy.get('[role=dialog]').should('contain.text', 'Your flag is cleared, and the weight it took is given back.');
+    cy.get('[role=dialog]').should('contain.text', 'Your flag is cleared, and the weight it took is given back.').and('contain.text', 'A line in the memory\'s Log keeps who cleared it, and why.');
     cy.get('#clr-why').type('Short');
     cy.get('#clr-err').should('have.text', 'Say why in at least 10 characters.');
     cy.contains('[role=dialog] button', 'Clear my flag').should('have.attr', 'aria-disabled', 'true');
     cy.get('#clr-why').clear().type('The plan was updated since.');
     cy.contains('[role=dialog] button', 'Clear my flag').should('have.attr', 'aria-disabled', 'false').click();
     cy.get('[role=dialog]').should('not.exist');
-    notice('Flag cleared.').should('contain.text', 'rollout_plan is Active again. A line in its log says who cleared it.');
+    notice('Flag cleared.').should('contain.text', 'rollout_plan is Active again. The reason is in its log.');
     cy.closeNotices();
     cy.tid('flag-badge').should('not.exist');
     cy.contains('button', 'Flag…').should('be.visible');
@@ -264,7 +264,6 @@ describe('project maintainers, asks and flags', () => {
     as(w, 'Alex');
     cy.then(() => open(memoryPage(ID.rollout)));
     cy.contains('button', 'Show the log').should('not.exist');
-    // The dialog says the Log keeps why, and SPEC 13.13 says a cleared flag is logged "never with the reason": the page's own words and the spec disagree (reported, not asserted), so only the line is.
-    cy.tid('memory-log').should('contain.text', 'Cleared the flag on rollout_plan');
+    cy.tid('memory-log').should('contain.text', 'Cleared the flag on rollout_plan. Reason: The plan was updated since.');
   });
 });

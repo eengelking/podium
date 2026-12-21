@@ -440,7 +440,7 @@ export interface GroupChannelReadsRead {
 /** One line of a project's record for its maintainers (#1433): names, counts and times, never a memory's text. */
 export type ProjectRecordLine =
   | { source: "membership"; seq: number; t: number; action: string; groupId: number | null; groupName: string | null; personId: number | null; personName: string | null; byId: number | null; byName: string }
-  | { source: "memory"; seq: number; t: number; act: string; memoryId: string | null; personId: number | null; personName: string | null; agentName: string | null }
+  | { source: "memory"; seq: number; t: number; act: string; memoryId: string | null; personId: number | null; personName: string | null; agentName: string | null; memoryName?: string | null; memoryOpenable?: boolean; version?: number | null; request?: LogRequest | null }
   | { source: "access"; seq: number; t: number; kind: string; groupId: number | null; groupName: string | null; personId: number | null; personName: string | null; byId: number | null; byName: string }
   | { source: "alert"; seq: number; t: number; via: string; groupId: number | null; groupName: string | null; personId: number; personName: string; byId: number | null; byName: string; gainedAt: number; reads: number; memories: number; head: string; rest: string; text: string; active: boolean };
 
@@ -755,15 +755,33 @@ export interface MemoryDetail {
   canClearFlags?: boolean;
 }
 
-/** One entry of the memory log: who, when and what, never any text. */
+/** What the log says of a request (#1680): its kind, how it ends and who sent it, the versions it moved between and a rejection's reason. */
+export interface LogRequest {
+  action: "add" | "update" | "remove" | "link";
+  outcome: "sent" | "approved" | "rejected" | "stale" | "withdrawn";
+  sender: string;
+  fromVersion: number | null;
+  toVersion: number | null;
+  reason: string | null;
+}
+
+/** One entry of the memory log: who, when and what, never any text. The names are absent for an Admin who is not a member of the memory's project. */
 export interface MemoryLogEntry {
-  seq: number;
+  id: number;
   t: number;
   act: string;
   memoryId: string | null;
   personId: number | null;
+  agentId?: string | null;
   agentName: string | null;
   loadedCount?: number | null;
+  memoryName?: string | null;
+  memoryOpenable?: boolean;
+  personName?: string | null;
+  machine?: string | null;
+  request?: LogRequest | null;
+  /** The reason a flag was cleared, in My log and a memory's Log only. */
+  clearReason?: string | null;
 }
 
 export interface MemoryLogPage {
@@ -918,11 +936,37 @@ export interface RequestDetail {
   proposed: RequestContent | null;
   base: RequestContent | null;
   current: { version: string; content: RequestContent } | null;
+  /** Who made the version the memory is at, and when. */
+  currentBy?: { name: string; t: number } | null;
   warnings: RequestWarning[];
   canDecide: boolean;
   readOnly: boolean;
   reasons: { approve: string | null };
   deciders: Decider[];
+  /** "Log of this request", oldest first; empty for an Admin who is not a member. */
+  log?: RequestLogRow[];
+}
+
+export interface RequestLogRow {
+  t: number;
+  outcome: LogRequest["outcome"];
+  action: LogRequest["action"];
+  person: string | null;
+  agentName: string | null;
+  fromVersion: number | null;
+  toVersion: number | null;
+  reason: string | null;
+}
+
+/** The requests of every project the person maintains (#1680): the cross-project Requests page. */
+export interface MaintainedRequests {
+  ok: true;
+  projects: { id: number; name: string }[];
+  total: number;
+  page: number;
+  pageSize: number;
+  counts: { pending: number; decided: number };
+  rows: (RequestRow & { projectName: string })[];
 }
 
 export interface RequestQuery {
@@ -992,6 +1036,7 @@ const rq = (id: number) => `/brain/projects/${id}`;
 export const requestsApi = {
   project: (id: number) => callRespond<ProjectState>("GET", rq(id)),
   list: (id: number, q: RequestQuery = {}) => callRespond<RequestList>("GET", `${rq(id)}/requests${query({ ...q, confirm: q.confirm ? 1 : undefined, mine: q.mine ? 1 : undefined })}`),
+  maintained: (q: RequestQuery = {}) => callRespond<MaintainedRequests>("GET", `/brain/requests${query({ state: q.state, q: q.q, sort: q.sort, dir: q.dir, page: q.page, pageSize: q.pageSize })}`),
   get: (requestId: string, confirm = false) => callRespond<RequestDetail>("GET", `/brain/requests/${encodeURIComponent(requestId)}${query({ confirm: confirm ? 1 : undefined })}`),
   send: (id: number, body: SubmitBody) => callRespond<{ ok: true; request: RequestRow; warnings: RequestWarning[] }>("POST", `${rq(id)}/requests`, body),
   warnings: (id: number, body: SubmitBody) => callRespond<{ ok: true; warnings: RequestWarning[]; stale: boolean }>("POST", `${rq(id)}/requests/warnings`, body),

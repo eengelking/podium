@@ -1459,6 +1459,17 @@ ALTER TABLE brain_sync_upload_items ADD COLUMN origin_json TXT;
 ALTER TABLE brain_sync_folders ADD COLUMN first_sync_json TXT;
 `),
   },
+  {
+    version: 72,
+    // The memory log names the memory (#1680). See SQLite migration 97.
+    sql: typed(`
+ALTER TABLE brain_log ADD COLUMN memory_name TXT;
+ALTER TABLE brain_log ADD COLUMN request_id TXT;
+ALTER TABLE brain_log ADD COLUMN detail_json TXT;
+CREATE INDEX brain_log_request ON brain_log(request_id, t, seq);
+UPDATE brain_log SET memory_name = (SELECT v.name FROM brain_memories m JOIN brain_versions v ON v.id = m.version_id WHERE m.id = brain_log.memory_id) WHERE memory_id IS NOT NULL;
+`),
+  },
 ];
 
 export const ACTIVITY_STEPS: Step[] = [

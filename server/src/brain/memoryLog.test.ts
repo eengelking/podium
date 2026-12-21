@@ -354,6 +354,22 @@ async function fixture(): Promise<Fixture> {
 }
 
 describe('the audited store', () => {
+  it('a name or a version that cannot be read leaves the entry without it, and never fails the change that was made (#1680)', async () => {
+    const f = await fixture();
+    const out = logger();
+    const log = new MemoryLog(f.storage.brain, out.out, () => T0 + 5, { delayMs: 10_000 });
+    const down = async (): Promise<never> => {
+      throw new Error('gone away');
+    };
+    const a = auditedBrain({ ...f.storage.brain, versionNumber: down }, log, { ...WHO, personId: f.ed });
+    const m = await a.createMemory({ kind: 'personal', ownerId: f.ed, projectId: null, content: text('mine', { type: 'feedback' }), author: AGENT }, T0);
+    await a.changeMemory(m.id, (current) => ({ version: current.id, content: { ...current.content, body: 'new' }, author: AGENT }), T0 + 1);
+    await log.flush();
+    const rows = (await f.storage.brain.personLog(f.ed)).rows;
+    expect(rows.map((r) => [r.act, r.memoryName, r.version])).toEqual([['change', 'mine', undefined], ['create', 'mine', 1]]);
+    expect(out.lines.map((l) => l.event)).toEqual(['brain.log_detail_failed']);
+  });
+
   it('a change built from the current version writes one change and no open; a build that throws, or a memory that is not there, writes nothing (#1398)', async () => {
     const f = await fixture();
     const m = await f.a.createMemory({ kind: 'personal', ownerId: f.ed, projectId: null, content: text('mine', { type: 'feedback' }), author: AGENT }, T0);
@@ -373,7 +389,7 @@ describe('the audited store', () => {
     const m = await f.a.createMemory({ kind: 'personal', ownerId: f.ed, projectId: null, content: text('mine', { type: 'feedback', body: 'a secret body' }), author: AGENT }, T0);
     const entries = await f.entries();
     expect(entries).toHaveLength(1);
-    expect(entries[0]).toEqual({ id: expect.any(Number), t: T0, act: 'create', memoryId: m.id, ownerId: f.ed, projectId: null, personId: f.ed, agentId: '7', agentName: 'worker', sessionId: 'sess-1', loaded: null });
+    expect(entries[0]).toEqual({ id: expect.any(Number), t: T0, act: 'create', memoryId: m.id, ownerId: f.ed, projectId: null, personId: f.ed, agentId: '7', agentName: 'worker', sessionId: 'sess-1', loaded: null, memoryName: 'mine', version: 1 });
     expect(JSON.stringify(entries)).not.toContain('a secret body');
   });
 
@@ -469,7 +485,7 @@ describe('the audited store', () => {
   it('is given only the methods that return no text or leave an entry', async () => {
     const f = await fixture();
     const given = Object.keys(f.a).sort();
-    const expected = [...Object.entries(BRAIN_METHODS).filter(([, c]) => c === 'logged' || c === 'metadata').map(([k]) => k), 'sessionLoaded', 'searched', 'changeMemory', 'requestsWithText'].sort();
+    const expected = [...Object.entries(BRAIN_METHODS).filter(([, c]) => c === 'logged' || c === 'metadata').map(([k]) => k), 'sessionLoaded', 'searched', 'changeMemory', 'requestsWithText', 'outOfDate'].sort();
     expect(given).toEqual(expected);
     for (const [name, c] of Object.entries(BRAIN_METHODS)) if (c === 'internal' || c === 'system') expect(given, `${name} is for the server's own services`).not.toContain(name);
   });

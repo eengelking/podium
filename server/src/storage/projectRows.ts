@@ -1,6 +1,7 @@
 // Projects of the brain (#1396, SPEC 13.3, DECISIONS 82): what the three adapters and the app share about them. A project is found by the name of its
 // repository, compared by a key folded here in code and stored in `project_names`; an Admin gives it groups (its members) and maintainers. Nothing in
 // this file touches a database: `projectStore.ts` holds the logic over a small set of queries each adapter writes, and the app reads the types from here.
+import type { LogRequest } from './brainRows.js';
 import { MAX_PAGE_SIZE, DEFAULT_PAGE_SIZE, type ListIn, type Paged, type PageIn } from './rows.js';
 
 /** A name an Admin or a person types, such as a directory's project (SPEC 13.3): letters, digits and hyphens, at most 60. */
@@ -138,7 +139,7 @@ export type MembershipAction = 'person-added' | 'person-removed' | 'person-creat
  */
 export type ProjectRecordRow =
   | { source: 'membership'; seq: number; t: number; action: MembershipAction; groupId: number | null; groupName: string | null; personId: number | null; personName: string | null; byId: number | null; byName: string }
-  | { source: 'memory'; seq: number; t: number; act: string; memoryId: string | null; personId: number | null; personName: string | null; agentName: string | null }
+  | { source: 'memory'; seq: number; t: number; act: string; memoryId: string | null; personId: number | null; personName: string | null; agentName: string | null; memoryName: string | null; requestId: string | null; version: number | null; request: LogRequest | null }
   | { source: 'access'; seq: number; t: number; kind: ProjectChangeKind; groupId: number | null; groupName: string | null; personId: number | null; personName: string | null; byId: number | null; byName: string }
   | { source: 'alert'; seq: number; t: number; via: string; groupId: number | null; groupName: string | null; personId: number; personName: string; byId: number | null; byName: string; gainedAt: number; reads: number; memories: number };
 

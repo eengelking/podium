@@ -4,9 +4,10 @@
 import { useEffect, useMemo, useState } from "react";
 import "./admin/admin.css";
 import { Pager } from "./admin/Pager";
-import { IconBack, IconCheck, IconClock, IconX } from "./components/Icons";
+import { IconBack, IconCheck, IconClock, IconWarn, IconX } from "./components/Icons";
 import { PageHeader, Panel } from "./admin/Page";
-import { AlertLines, wordsOf, whenOf, type AlertLine } from "./recordLines";
+import { Named } from "./logWords";
+import { AlertLines, wordsOf, whenOf, type AlertLine, type LineOutcome } from "./recordLines";
 import { RespondError, type AccessNoticesApi, type AskLine, type ProjectRecordRead } from "./respondApi";
 
 /** The "Project log" button of a project's page, for a maintainer who is not an Admin. An Admin reads the same lines in Admin > Memories > Memory record. */
@@ -15,6 +16,24 @@ export function ProjectLogButton({ onOpen }: { onOpen: () => void }) {
     <button type="button" className="btn" data-testid="project-log-button" onClick={onOpen}>
       Project log
     </button>
+  );
+}
+
+/** How a request ended, or that the memory changed, in the Outcome column (#1680, board 5b): a shape, a word and a colour. */
+export function LogOutcome({ outcome }: { outcome: LineOutcome }) {
+  if (outcome === "changed") return <span className="chip">Changed</span>;
+  if (outcome === "stale")
+    return (
+      <span className="badge serious">
+        <IconWarn />
+        Out of date
+      </span>
+    );
+  return (
+    <span className="badge off">
+      {outcome === "approved" ? <IconCheck /> : <IconX />}
+      {outcome === "approved" ? "Approved" : outcome === "rejected" ? "Rejected" : "Withdrawn"}
+    </span>
   );
 }
 
@@ -115,12 +134,19 @@ export function ProjectLogPage({ api, projectId, rev, back, embedded }: { api: P
             ) : (
               <div className="mm-tbox">
                 <div className="tw2">
-                  <table className="ptab mm-list mm-namefirst" aria-label={`Log of ${name}`} data-testid="project-log">
+                  <table className="ptab mm-list mm-fixed" aria-label={`Log of ${name}`} data-testid="project-log">
+                    <colgroup>
+                      <col className="mm-w130" />
+                      <col className="mm-w130" />
+                      <col />
+                      <col className="mm-w130" />
+                    </colgroup>
                     <thead>
                       <tr>
                         <th scope="col">When</th>
+                        <th scope="col">Outcome</th>
+                        <th scope="col">What</th>
                         <th scope="col">Who</th>
-                        <th scope="col">What happened</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -131,11 +157,14 @@ export function ProjectLogPage({ api, projectId, rev, back, embedded }: { api: P
                             <td className="mm-c" data-l="When">
                               {whenOf(r.t)}
                             </td>
-                            <td className="mm-c" data-l="Who">
-                              {w.who}
+                            <td className="mm-c" data-l="Outcome">
+                              {w.outcome && <LogOutcome outcome={w.outcome} />}
                             </td>
-                            <td className="name" data-l="What happened">
-                              {w.what}
+                            <td className="mm-c name" data-l="What">
+                              {w.log && r.source === "memory" ? <Named words={w.log} id={r.memoryId} open={r.memoryOpenable === true} /> : w.what}
+                            </td>
+                            <td className="mm-c name" data-l="Who">
+                              {w.who}
                             </td>
                           </tr>
                         );
