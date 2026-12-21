@@ -12,7 +12,6 @@ import type { SyncApi, SyncConflictDetail, SyncConflictRow, SyncRecord } from ".
 
 const TYPES: SyncRecord["type"][] = ["user", "feedback", "project", "reference"];
 
-
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
 /** The words after "touched only" for the changes the merge settled by itself. */

@@ -47,7 +47,7 @@ export interface BrainState {
 
 const NEXT_SESSION = "It takes effect at its next session.";
 
-const failWords =(e: unknown): string => (e instanceof Error && e.message ? e.message : "the server did not answer");
+const failWords = (e: unknown): string => (e instanceof Error && e.message ? e.message : "the server did not answer");
 
 /** One read of the brain's switches, asked again when the stream's `brain` counter (`rev`) moves or the Admin turns the flag on or off, and the changes the page makes. Nothing asks on a timer (#1395). */
 export function useBrainAccess(api: BrainSwitchesApi | undefined, on: boolean, brainOn: boolean, rev: number): BrainState {

@@ -3,13 +3,13 @@
 // The page reads the whole list once (the server sends every memory the filters read, with what each needs), so the filters, the sort and the pages never ask again; a search goes through the POST route, so no word of it is in an
 // address. The text of a memory is drawn as text.
 // A maintainer who is not an Admin gets the Project log button and the join, read and leave alert lines above the list (#1433, mockup/podium-memory-notices.html view 9).
-import { useCallback, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import "./admin/admin.css";
 import "./myMemories.css";
 import { Pager } from "./admin/Pager";
 import { PageHeader, Panel } from "./admin/Page";
 import { IconPin, IconX } from "./components/Icons";
-import { dropNotice, raiseNotice } from "./components/noticeStore";
+import { dropNotice, raiseNotice, sayStatus } from "./components/noticeStore";
 import { Tip } from "./components/Tip";
 import { BulkTagDialog, BulkUntagDialog, DeleteDialog, RenameDialog, ShareDialog, VoteDownDialog, type Said } from "./MemoryListDialogs";
 import { ListScopeBadge, ListStateBadge, NeedsStrip, PickBox, rowMenuGroups, RowActions, TagField, useNeeds } from "./MemoryListParts";
@@ -172,6 +172,15 @@ export function MemoryListPage({ api, access, requests, review, offers, sync = s
   };
   const toggleQuick = (k: QuickKey) => reset(setQuick)(quick.includes(k) ? quick.filter((x) => x !== k) : [...quick, k]);
 
+  // The notice stays in the list after this page has gone, and so does its Undo.
+  const onPage = useRef(true);
+  useEffect(() => {
+    onPage.current = true;
+    return () => {
+      onPage.current = false;
+    };
+  }, []);
+
   // What a change from the list says, in the app's lower-right notice, and the list asks again.
   const tell = (s: Said) => {
     const id = `mm-list-${Date.now()}`;
@@ -191,7 +200,7 @@ export function MemoryListPage({ api, access, requests, review, offers, sync = s
           type="button"
           className="btn sm"
           onClick={() => {
-            void s.undo!.run().then(() => (dropNotice(id), loadAll()), (e: unknown) => setActErr(refusalOf(e)));
+            void s.undo!.run().then(() => (dropNotice(id), loadAll()), (e: unknown) => (onPage.current ? setActErr : sayStatus)(refusalOf(e)));
           }}
         >
           {s.undo.label}

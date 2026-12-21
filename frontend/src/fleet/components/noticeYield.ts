@@ -7,7 +7,7 @@ import { LIST_ID } from "./NoticeDock";
 export interface Yield {
   /** Only a Critical card is shown. */
   yields: boolean;
-  /** How far above the window's bottom the Critical card sits, to clear the message box; null for the resting corner. */
+  /** How far above the window's bottom the Critical card sits, to clear the message box; null for the resting corner, which is also used when there is no room above the box. */
   bottom: number | null;
   /** A menu is open, so the card is drawn under it. */
   under: boolean;
@@ -37,7 +37,10 @@ function read(): Yield {
   // A modal dialog is drawn over the stack, so a Critical card stays where it rests, behind it.
   const box = document.querySelector(".scrim") ? null : (focused ?? document.querySelector(COMPOSERS));
   const r = box?.getBoundingClientRect();
-  const bottom = r && r.height > 0 && r.top > 0 && r.top < window.innerHeight ? Math.round(window.innerHeight - r.top) + ABOVE_BOX : null;
+  const above = r && r.height > 0 && r.top > 0 && r.top < window.innerHeight ? Math.round(window.innerHeight - r.top) + ABOVE_BOX : null;
+  // A box near the top of the window (an edited message scrolled up) would push the card out of it: a Critical card is never hidden.
+  const card = document.querySelector<HTMLElement>(".podium .corner")?.offsetHeight ?? 0;
+  const bottom = above !== null && above + card <= window.innerHeight ? above : null;
   return { yields: true, bottom, under };
 }
 

@@ -802,7 +802,8 @@ body.notices-open { overflow: hidden; }
   /* My reporters (#446) sits where the main column does, between the rail and the Activity panel. */
   .podium .mid > .adminv, .podium .mid > .callout.notice { order: 2; }
   .podium .legend { order: 4; padding: 20px 24px 28px; gap: 10px 20px; }
-  .podium .cdock { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; }
+  /* Under a Critical card drawn under an open menu (.corner.under, #1683), and so under the menus too. */
+  .podium .cdock { position: fixed; left: 0; right: 0; bottom: 0; z-index: 18; }
   /* Room under the page's last line for the pinned area and, while it shows, the popup (NoticeCorner measures it). */
   .podium .app:has(.cdock) { padding-bottom: max(56px, calc(22px + var(--notice-pop-h, 0px))); }
   .podium .rz { display: none; }

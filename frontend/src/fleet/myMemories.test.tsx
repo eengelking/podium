@@ -784,6 +784,21 @@ describe("the row's Actions", () => {
     fireEvent.click(undo);
     await waitFor(() => expect(api.restore).toHaveBeenCalledWith(ID1));
   });
+  it("says why an Undo pressed from the notice list after leaving the page did not restore", async () => {
+    const api = withList(listRows(), { restore: vi.fn(async () => Promise.reject(new RespondError(404, { error: "No such memory", code: "not-found" }))) });
+    show("#/me/memories/project/3", api);
+    render(<Notices />);
+    fireEvent.click((await menuOf("Prefer tabs")).getByRole("menuitem", { name: "Delete…" }));
+    fireEvent.click(within(await screen.findByRole("alertdialog", { name: "Delete Prefer tabs?" })).getByRole("button", { name: "Delete" }));
+    const undo = await screen.findByRole("button", { name: "Undo: restore them" });
+    act(() => {
+      window.location.hash = "#/me/memories/trash";
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+    });
+    await waitFor(() => expect(screen.queryByTestId("memory-list")).toBeNull());
+    fireEvent.click(undo);
+    await waitFor(() => expect(screen.getByTestId("notices")).toHaveTextContent("No such memory"));
+  });
   it("shares a memory with the project, or offers it to one member, and refuses to say Done when nothing went", async () => {
     const requests = { send: vi.fn(async () => ({ ok: true })), project: vi.fn(async () => Promise.reject(new Error("x"))) };
     const offers = { members: vi.fn(async () => ({ ok: true, project: { id: 3, name: "podium" }, members: [{ id: 7, name: "Priya" }, { id: 8, name: "Sam" }] })), offer: vi.fn(async () => ({ ok: true })), inbox: vi.fn(async () => ({ ok: true, total: 0, page: 1, pageSize: 100, rows: [] })) };

@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { Console } from "../Console";
 import { AdminView } from "./AdminView";
 import { fakeServer, type FakePeerRef, type FakePeers } from "./fakeAdmin";
+import { sayDone } from "./ToldRead";
 
 class QuietSource {
   onerror = null;
@@ -327,6 +328,18 @@ describe("the Admin's list of requests (#1389)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Lock Admin" }));
     expect(await screen.findByText("Admin is locked.")).toBeInTheDocument();
     expect(screen.queryByText("Stopped reading")).toBeNull();
+  });
+
+  it("takes an Admin's confirmations, which name a memory, away when Admin locks (#1683)", async () => {
+    server();
+    await openReporter();
+    act(() => sayDone("memory-removed", "Deleted", "prefer-tabs is in Recently deleted."));
+    act(() => sayDone("memory-read-stopped", "You stopped reading", "The record line stays."));
+    expect(screen.getByTestId("notice-bell")).toHaveTextContent("2 notices");
+    fireEvent.click(screen.getByRole("button", { name: "Lock Admin" }));
+    expect(await screen.findByText("Admin is locked.")).toBeInTheDocument();
+    expect(screen.queryByText("prefer-tabs is in Recently deleted.")).toBeNull();
+    expect(screen.queryByText("The record line stays.")).toBeNull();
   });
 
   // The Admin's unlock is its own: the console may see no sign-in change, and Admin's page may be gone when the idle lock falls.

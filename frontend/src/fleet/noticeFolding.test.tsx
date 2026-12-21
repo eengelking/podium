@@ -57,6 +57,11 @@ describe("where the stack sits (#1683)", () => {
   it("is drawn under an open menu when a Critical card is raised", () => {
     expect(css).toContain(".podium .corner.under { z-index: 19; }");
   });
+  it("still covers the pinned notifications area when it is drawn under a menu", () => {
+    const dock = Number(/\.podium \.cdock \{ position: fixed;[^}]*z-index: (\d+);/.exec(css)![1]);
+    const under = Number(/\.podium \.corner\.under \{ z-index: (\d+); \}/.exec(css)![1]);
+    expect(dock).toBeLessThan(under);
+  });
 });
 
 const COMPOSER = (
@@ -91,6 +96,15 @@ describe("the stack yields (#1683, Q24)", () => {
     act(() => (document.activeElement as HTMLElement).blur());
     await settle();
     expect(popup()!.querySelector(".cpager")).not.toBeNull();
+    expect(popup()!.style.bottom).toBe("");
+  });
+
+  it("rests a Critical card in the corner when there is no room for it above the box", () => {
+    composerAt(40);
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(120);
+    render(tree(items, COMPOSER));
+    act(() => screen.getByRole("textbox").focus());
+    expect(cards()).toEqual(["Critical: Note crit"]);
     expect(popup()!.style.bottom).toBe("");
   });
 

@@ -166,8 +166,17 @@ export function ReadWaiting({ told, onBack, what }: { told: Told<unknown>; onBac
 /** A confirmation of what an Admin did never stays longer than Admin takes to lock by itself (`ADMIN_IDLE_MS` on the server), seen or not. */
 const DONE_LIFE_MS = 10 * 60_000;
 
+const DONE_IDS = new Set<string>();
+
+/** Takes away every confirmation `sayDone` raised: it can name a memory or a person, so Admin locking ends it. */
+export function dropDone(): void {
+  for (const id of DONE_IDS) dropNotice(id);
+  DONE_IDS.clear();
+}
+
 /** The corner's confirmation of a stopped read or a delete (#1506): it goes by itself once seen (#1683), though the page that raised it goes. */
 export function sayDone(id: string, title: string, text: string): void {
+  DONE_IDS.add(id);
   raiseNotice({ id, severity: "info", name: title, reply: true, onClose: () => dropNotice(id), body: <><b>{title}</b> {text}</> }, DONE_LIFE_MS);
 }
 
