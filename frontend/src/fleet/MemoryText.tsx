@@ -113,8 +113,8 @@ export function blocksOf(text: string): Block[] {
       continue;
     }
     list = null;
-    const h = /^#+(.*)$/.exec(line);
-    if (h) out.push({ kind: "h", text: (h[1] ?? "").trimStart() });
+    const hashes = /^#+/.exec(line);
+    if (hashes) out.push({ kind: "h", text: line.slice(hashes[0].length).trimStart() });
     else if (line.trim()) out.push({ kind: "p", text: line });
   }
   return out;
