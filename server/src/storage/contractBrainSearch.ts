@@ -266,12 +266,14 @@ export function brainSearchStoreCases(o: Openers): void {
       { tag: 'theirs', yours: 0, others: 1, projects: [alpha.id], projectMemories: [alpha.id] },
     ]);
     const owned = await s.brain.ownTagged(reader, 'lint');
-    expect(owned.map((m) => m.id)).toEqual([mine.id, global.id, wrote.id, asked].sort());
+    // The store orders by id in binary order, which a locale's order would not be.
+    const byId = (a: string, b: string): number => (a < b ? -1 : Number(a > b));
+    expect(owned.map((m) => m.id)).toEqual([mine.id, global.id, wrote.id, asked].sort(byId));
     expect(owned.find((m) => m.id === mine.id)).toEqual({ id: mine.id, kind: 'personal', projectId: alpha.id, versionId: mine.versionId, tags: ['both', 'lint'] });
     expect(owned.find((m) => m.id === global.id)!.projectId).toBeNull();
     // A project memory is theirs only where they maintain: with none, their personal ones are all they change.
     const member: BrainReader = { ...reader, maintainerOf: [] };
-    expect((await s.brain.ownTagged(member, 'lint')).map((m) => m.id)).toEqual([mine.id, global.id].sort());
+    expect((await s.brain.ownTagged(member, 'lint')).map((m) => m.id)).toEqual([mine.id, global.id].sort(byId));
     expect((await s.brain.tagTable(member))[0]).toMatchObject({ tag: 'lint', yours: 2, others: 6 });
     expect((await s.brain.ownTagged({ ...reader, maintainerOf: [beta.id] }, 'lint')).map((m) => m.id)).toContain(unkept.id);
     expect(await s.brain.ownTagged(reader, 'theirs')).toEqual([]);
