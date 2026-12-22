@@ -561,7 +561,6 @@ describe("Create user with groups", () => {
     expect(rowNames(table)).toEqual(["Frontend", "Backend", "Administratorsbuilt in"]);
     click("People", dialog());
     expect(dialog().getByRole("columnheader", { name: "People" })).toHaveAttribute("aria-sort", "ascending");
-    fireEvent.change(dialog().getByLabelText("Rows per page"), { target: { value: "25" } });
     fireEvent.change(dialog().getByLabelText("Search picked groups"), { target: { value: "zzz" } });
     expect(dialog().getByText("None of the picked groups matches “zzz”. Clear the search to see them all.")).toBeInTheDocument();
     fireEvent.change(dialog().getByLabelText("Search picked groups"), { target: { value: "" } });

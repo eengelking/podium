@@ -33,15 +33,15 @@ describe('file diff dialog', () => {
       });
     });
 
-    it('steps through every file with Next and Previous and names the file each opens', () => {
+    it('steps through every file with Next and Back and names the file each opens', () => {
       rowFor('src/invoice/export.ts').click();
       cy.get('[role=dialog]').within(() => {
-        cy.get('button[aria-label^="Previous file"]').should('be.disabled');
+        cy.get('button[aria-label="Back to the previous file"]').should('be.disabled');
         cy.get('button[aria-label="Next file: src/invoice/export.test.ts"]').click();
         cy.get('h2').should('have.text', 'src/invoice/export.test.ts');
         cy.contains('Showing file 2 of 8');
         cy.contains('test("header"', { timeout: 15000 });
-        cy.get('button[aria-label="Previous file: src/invoice/export.ts"]').click();
+        cy.get('button[aria-label="Back to the previous file: src/invoice/export.ts"]').click();
         cy.get('h2').should('have.text', 'src/invoice/export.ts');
       });
     });
@@ -114,12 +114,12 @@ describe('file diff dialog', () => {
       cy.get('@late.all').should('have.length', 1);
     });
 
-    it('steps to the last file, where Next is disabled and Previous names the file before it', () => {
+    it('steps to the last file, where Next is disabled and Back names the file before it', () => {
       rowFor('config/secrets.env').click();
       cy.get('[role=dialog]').within(() => {
         cy.contains('Showing file 8 of 8');
         cy.get('button[aria-label="Next file"]').should('be.disabled');
-        cy.get('button[aria-label^="Previous file: "]').should('be.enabled');
+        cy.get('button[aria-label^="Back to the previous file: "]').should('be.enabled');
       });
     });
 

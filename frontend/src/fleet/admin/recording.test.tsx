@@ -195,7 +195,7 @@ describe("the Recordings table", () => {
     expect(rowOf("docs-sweep").querySelector(".badge.off")!.textContent).toBe("○ Limit reached");
     expect(rowOf("docs-sweep").textContent).toContain("–");
     expect(rowOf("big").querySelector(".badge.off")!.textContent).toBe("○ Budget reached");
-    expect(screen.getByText("Showing 1 to 4 of 4")).toBeInTheDocument();
+    expect(screen.queryByText(/^Showing \d+ to /)).toBeNull();
   });
 
   it("gives a running recording Stop and a kept one Open replay, each with Delete", async () => {

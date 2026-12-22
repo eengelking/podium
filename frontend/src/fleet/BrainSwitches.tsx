@@ -12,6 +12,7 @@ import { Modal } from "./components/Modal";
 import { harnessesOnMachine, harnessesToShow, OPENCODE_RESTART, OPENCODE_SETTINGS_FILE, OPTION_CMD } from "./pluginOptions";
 import { FolderList, foldersNeedingYou, useEscape } from "./BrainFolders";
 import { syncApi, type BrainAccess, type BrainAccessLevel, type BrainReporter, type BrainSwitchesApi, type SyncApi, type SyncDirection, type SyncFolder } from "./respondApi";
+import { ShowingAll } from "./admin/Pager";
 
 const WORD: Record<BrainMode, string> = { off: "Off", sync: "Sync", memory: "Memory" };
 type Chosen = Exclude<BrainMode, "off">;
@@ -356,11 +357,7 @@ export function BrainReporters({
                 </tbody>
               </table>
             </div>
-            <div className="apager">
-              <span className="hint" role="status">
-                Showing 1 to {data.reporters.length} of {data.reporters.length}
-              </span>
-            </div>
+            <ShowingAll count={data.reporters.length} />
           </div>
         )}
       </Panel>

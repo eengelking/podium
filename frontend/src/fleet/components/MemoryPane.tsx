@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import "../admin/admin.css";
-import { PAGE_SIZES, Pager } from "../admin/Pager";
+import { Pager } from "../admin/Pager";
 import { hashOf } from "../memoriesView";
 import { memoryQueriesApi, RespondError, type MemoryQueriesRead, type MemoryQueryRow } from "../respondApi";
 import { ownsSession } from "../respond";
@@ -155,21 +155,19 @@ export function MemoryPane(props: { s: Pick<SessionView, "id" | "owner" | "owner
         count={data === null ? "Reading" : `${total} ${total === 1 ? "search" : "searches"} kept`}
         when={failed ? "Could not reach the server, retrying" : ago === null ? "Starting" : `Updated ${ago}s ago`}
       />
-      {total > PAGE_SIZES[0]! && (
-        <div className="adminv mq-pagerwrap">
-          <Pager
-            id="mq"
-            page={page}
-            pageSize={size}
-            total={total}
-            onPage={setPage}
-            onSize={(n) => {
-              setSize(n);
-              setPage(1);
-            }}
-          />
-        </div>
-      )}
+      <div className="adminv mq-pagerwrap">
+        <Pager
+          id="mq"
+          page={page}
+          pageSize={size}
+          total={total}
+          onPage={setPage}
+          onSize={(n) => {
+            setSize(n);
+            setPage(1);
+          }}
+        />
+      </div>
       <div className="feedfoot">
         <span>Only you can read these. Kept 30 days, then removed. No server log holds the text.</span>
       </div>

@@ -20,9 +20,6 @@ interface Props {
 }
 
 const PAGE_SIZE = 50;
-/** The pager is drawn only for a list longer than this (board 18). */
-const PAGER_ABOVE = 25;
-
 export function RequestsAllPage({ api, meId, rev, open }: Props) {
   const [tab, setTab] = useState<"pending" | "decided">("pending");
   const [q, setQ] = useState("");
@@ -166,7 +163,7 @@ export function RequestsAllPage({ api, meId, rev, open }: Props) {
                   </tbody>
                 </table>
               </div>
-              {data.total > PAGER_ABOVE && <Pager id="rqa-pager" back="Back" page={data.page} pageSize={data.pageSize} total={data.total} onPage={setPage} onSize={(s) => (setPageSize(s), setPage(1))} />}
+              <Pager id="rqa-pager" page={data.page} pageSize={data.pageSize} total={data.total} onPage={setPage} onSize={(s) => (setPageSize(s), setPage(1))} />
             </div>
           )}
         </Panel>

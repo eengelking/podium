@@ -6,16 +6,17 @@ describe('admin: reporting', () => {
 
   const period = () => cy.contains('label', 'Period').parent().find('select');
 
-  for (const name of ['Usage', 'Sessions', 'Failures', 'Admin activity']) {
-    it(`${name}: shows Period and filters, the report table and the pager`, () => {
+  for (const [name, report] of [['Usage', 'usage'], ['Sessions', 'sessions'], ['Failures', 'failures'], ['Admin activity', 'activity']]) {
+    it(`${name}: shows Period and filters and the report table, with no pager for a short one`, () => {
       cy.openAdmin(name);
       cy.get('h1').should('have.text', name);
       cy.contains('h2', 'Period and filters');
       period().find('option').should(($o) => expect([...$o].map((o) => o.textContent)).to.deep.eq(['Last 7 days', 'Last 30 days', 'Last 90 days', 'This month', 'Last month', 'Custom']));
       period().should('have.value', '30d');
       if (name !== 'Admin activity') cy.contains('Podium has no history before').should('exist');
-      cy.get('table.ptab').should('exist');
-      cy.contains('Showing 1 to').should('exist');
+      // The seed's report is far under 26 rows, so it has no pager (#1684). Other sections of a page (30 days by period) may be long enough for their own.
+      cy.get('table.ptab').first().find('tbody tr').should('have.length.within', 1, 25);
+      cy.get(`#rep-${report}-size`).should('not.exist');
     });
   }
 
@@ -47,8 +48,8 @@ describe('admin: reporting', () => {
       const nums = column(i)($t).map((v) => Number(v.replace(/[^0-9.-]/g, ''))).filter((n) => !Number.isNaN(n));
       expect(nums, 'largest first').to.deep.eq([...nums].sort((a, b) => b - a));
     });
-    // A new sort starts on the first page.
-    cy.contains('Showing 1 to').should('exist');
+    // A short table stays without a pager through a sort (#1684).
+    cy.get('#rep-sessions-size').should('not.exist');
   });
 
   // #1144: a sort click moves no column. Each heading's left edge (from the table's own, since a wide table scrolls under the click) and width is read before and after every click, over each heading and again to reverse it.

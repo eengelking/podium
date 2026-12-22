@@ -67,7 +67,7 @@ export function ListDialog(props: {
   onEscape?: () => boolean;
   /** What stays above the part that scrolls. */
   top?: ReactNode;
-  /** The pager under the list; left off when the list has no rows. */
+  /** The pager under the list, which draws itself only past one page. */
   pager?: { total: number; page: number; pageSize: number; onPage: (n: number) => void; onSize: (n: number) => void } | null;
   note?: string;
   /** Nothing to list, so the dialog is as tall as its words. */
@@ -82,7 +82,7 @@ export function ListDialog(props: {
       <div className="sbody sg-list scroll" tabIndex={0} role="region" aria-label="The list" /* NOSONAR S6845: a focusable scroll region, by design */>
         {props.children}
       </div>
-      {props.pager && props.pager.total > 0 && <Pager id="admin-dlg" {...props.pager} />}
+      {props.pager && <Pager id="admin-dlg" {...props.pager} />}
       <div className="sfoot">
         <span className="grow" role="status">
           {props.note}

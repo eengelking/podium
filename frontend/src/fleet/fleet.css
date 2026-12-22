@@ -607,6 +607,7 @@ body.modal-open #root { filter: blur(5px); }
 .podium .mq .mq-mem:focus-visible, .podium .mq .mq-all:focus-visible { outline: 2px solid var(--sonnet); outline-offset: 2px; }
 .podium .mq .mq-all { font-size: 11.5px; color: var(--ink2); text-decoration: underline; text-underline-offset: 3px; padding: 0; min-height: 24px; background: none; border: 0; cursor: pointer; }
 .podium .adminv.mq-pagerwrap { display: block; flex: none; overflow: visible; min-height: 0; margin: 0 -18px; }
+.podium .adminv.mq-pagerwrap:empty { display: none; }
 .podium .modal .mb .mnote { font-size: 12px; margin-top: 16px; padding-top: 10px; border-top: 1px solid var(--grid); }
 .podium .det .note { font-size: 12px; color: var(--muted); margin-top: 12px; }
 .podium .back { display: inline-flex; gap: 6px; align-items: center; color: var(--ink2); font-size: 12px; padding: 12px 14px 4px; }
@@ -868,7 +869,8 @@ body.notices-open { overflow: hidden; }
 .podium .htable .clr { white-space: normal; overflow-wrap: anywhere; margin-top: 2px; }
 /* The pager under the table (#195): the same markup as Admin's pager, dressed with the History page's own controls. */
 .podium .history .apager { display: flex; justify-content: space-between; align-items: center; gap: 8px 16px; flex-wrap: wrap; padding: 8px 12px; border-top: 1px solid var(--border); color: var(--ink2); font-size: 12px; }
-.podium .history .apager .row2 { display: inline-flex; align-items: center; gap: 8px; }
+.podium .history .apager .row2 { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.apager-nav { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
 .podium .history .apager .hint { color: var(--muted); }
 .podium .history .apager .field.sm { background: var(--raised); border: 1px solid var(--border); color: var(--ink); border-radius: 6px; min-height: 26px; padding: 0 6px; font: inherit; font-size: 12px; }
 .podium .history .apager .btn.sm { min-height: 26px; padding: 0 8px; justify-content: center; white-space: nowrap; }
@@ -1076,7 +1078,7 @@ body.notices-open { overflow: hidden; }
 .podium .modal .mf { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 8px 14px; border-top: 1px solid var(--grid); flex: none; }
 .podium .modal .mf .foot-note { flex: 1 1 24ch; min-width: 0; padding: 0; border: 0; }
 .podium .modal .mf .sw { margin-left: auto; }
-/* Previous and Next (#630, mockup/podium-file-diff-step.html): the Files tab's pager at the left of the row, with its own border and
+/* Back and Next (#630, mockup/podium-file-diff-step.html): the Files tab's pager at the left of the row, with its own border and
    padding off because the row has them. At a narrow width the switch comes up beside it and the note takes a line of its own below. */
 .podium .modal .mf .pager { padding: 0; border: 0; flex: none; justify-content: flex-start; gap: 8px 12px; }
 @media (max-width: 480px) { .podium .modal .mf .sw { order: 1; } .podium .modal .mf .foot-note { order: 2; flex-basis: 100%; } }

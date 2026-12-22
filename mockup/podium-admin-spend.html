@@ -142,7 +142,7 @@ body{background:var(--bg);color:var(--ink);font:14px/1.5 var(--font-ui);margin:0
     <h2>What this assumes</h2>
     <ul>
       <li><b>Menu:</b> a "Spend" button in the Activity group, above Admin log, with the number of people (or groups) on it, like People and Groups have. Narrow screens turn the menu into the top tab strip, as every Admin page does.</li>
-      <li><b>Page:</b> the standard Admin pattern: header and lead, then one section with a toolbar (Group by, Show as), a panel, and the existing Admin pager (Showing 1 to 25 of 64, Rows per page, Previous, Page 1 of 3, Next).</li>
+      <li><b>Page:</b> the standard Admin pattern: header and lead, then one section with a toolbar (Group by, Show as), a panel, and the existing Admin pager (Showing 1 to 25 of 64, Rows per page, Back, Page 1 of 3, Next). The pager shows only for a list longer than 25 rows.</li>
       <li><b>Caveat:</b> "Estimated from tokens, not a bill." is now in the page's lead, so nothing hides in a tooltip. The "Each bar is one person…" line is gone.</li>
       <li><b>Total:</b> the amount spent and the live sessions sit in the upper right of the panel, on the toolbar row, so the bars start right under it. They drop under the controls on narrow screens. They count everyone and do not change with the page or the page size, and the table's Total row matches it.</li>
       <li><b>Paging:</b> 25, 50 or 100 rows per page, Admin's own sizes. Rows are largest first on every page, so page 2 continues where page 1 stops.</li>
@@ -194,7 +194,7 @@ body{background:var(--bg);color:var(--ink);font:14px/1.5 var(--font-ui);margin:0
         '</tbody><tfoot><tr><th scope="row">Total</th><td></td><td class="n mono">' + live + '</td><td class="n mono">' + usd(total) + '</td><td class="n mono">100%</td></tr></tfoot></table></div>';
     }
     var sizes = [25, 50, 100].map(function (n) { return '<option value="' + n + '"' + (n === S.size ? " selected" : "") + ">" + n + "</option>"; }).join("");
-    var pager = '<div class="apager"><span class="hint" role="status">Showing ' + (rs.length ? from + 1 : 0) + " to " + Math.min(rs.length, from + S.size) + " of " + rs.length + '</span><span class="row2"><label class="hint" for="sz">Rows per page</label><select class="field sm" id="sz">' + sizes + '</select><button type="button" class="btn sm" id="prev"' + (S.page <= 1 ? " disabled" : "") + '>Previous</button><span class="hint">Page ' + S.page + " of " + pages + '</span><button type="button" class="btn sm" id="next"' + (S.page >= pages ? " disabled" : "") + ">Next</button></span></div>";
+    var pager = rs.length <= 25 ? "" : '<div class="apager"><span class="hint" role="status">Showing ' + (rs.length ? from + 1 : 0) + " to " + Math.min(rs.length, from + S.size) + " of " + rs.length + '</span><span class="row2"><label class="hint" for="sz">Rows per page</label><select class="field sm" id="sz">' + sizes + '</select><button type="button" class="btn sm" id="prev"' + (S.page <= 1 ? " disabled" : "") + '>Back</button><span class="hint">Page ' + S.page + " of " + pages + '</span><button type="button" class="btn sm" id="next"' + (S.page >= pages ? " disabled" : "") + ">Next</button></span></div>";
 
     var nav = function (id, name, n, on) { return '<button type="button" class="navbtn' + (id === "spend" ? " new" : "") + '"' + (on ? ' aria-current="page"' : "") + ">" + name + (n !== null ? '<span class="n">' + n + "</span>" : "") + "</button>"; };
     document.getElementById("app").setAttribute("data-t", S.t);

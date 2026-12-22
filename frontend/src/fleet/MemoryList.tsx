@@ -32,8 +32,6 @@ export interface ProjectInfo {
 }
 
 const TYPES = ["user", "feedback", "project", "reference"] as const;
-/** A list of this many rows or fewer has no pager. */
-const PAGER_FROM = 25;
 /** Sorting a column the first time: the numbers and dates start with the biggest, the words with the first. */
 const firstDir = (k: SortKey): 1 | -1 => (k === "weight" || k === "changed" || k === "used" ? -1 : 1);
 
@@ -614,7 +612,7 @@ export function MemoryListPage({ api, access, requests, review, offers, sync = s
                 </button>
               </div>
             )}
-            {found.length > PAGER_FROM && <Pager id="mm-pager" page={at} pageSize={pageSize} total={found.length} onPage={setPage} onSize={(s) => (setPageSize(s), setPage(1))} />}
+            <Pager id="mm-pager" page={at} pageSize={pageSize} total={found.length} onPage={setPage} onSize={(s) => (setPageSize(s), setPage(1))} />
           </div>
         )}
         </div>

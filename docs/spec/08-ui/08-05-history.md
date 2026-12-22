@@ -68,8 +68,8 @@ for an opened session. The frame it shares with the other pages (top bar, info r
 
 ## Paging
 
-- A pager under the table (#195) reads "Showing A to B of N" (announced as a status), then "Rows per page" with 25,
-  50 or 100 (default 50), Previous, "Page P of Q" and Next. Previous is disabled on page 1 and Next on the last page.
+- A pager under the table (#195), shown only for more than 25 sessions (#1684), reads "Showing A to B of N" (announced as a status), then "Rows per page" with 25,
+  50 or 100 (default 50), Back, "Page P of Q" and Next. Back is disabled on page 1 and Next on the last page.
   The page size is the same set the server accepts ([7.1](../07-server/07-01-endpoints.md)).
 - Changing the rows per page goes back to page 1, as does changing the day.
 - The count comes from the server's `total`, and the server builds only the page asked for (#273). While the next

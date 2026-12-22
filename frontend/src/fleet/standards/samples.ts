@@ -722,7 +722,7 @@ export const SAMPLES: Sample[] = [
     use: ["Any Admin list longer than one page. Showing N of M, rows per page 25, 50 or 100, default 50."],
     avoid: ["A pager that slices a list the server did not count."],
     a11y: "\"Showing N to M of T\" is a status message. The rows-per-page select has a label. Previous and Next are disabled at the ends.",
-    cases: [{ label: "Page 1 of a list", screen: "admin-people", selector: ".apager" }],
+    cases: [{ label: "Page 1 of a list", screen: "admin-people-paged", selector: ".apager" }],
   },
   {
     id: "admin-people",

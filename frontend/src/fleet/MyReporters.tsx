@@ -26,6 +26,7 @@ import { harnessesOnMachine, harnessesToShow, turnOnTexts } from "./pluginOption
 import { UpdateHow } from "./UpdateHow";
 import { Tip } from "./components/Tip";
 import { AdminReadingTag, RequestReadNotes, useRequestReads } from "./requestReads";
+import { ShowingAll } from "./admin/Pager";
 
 /** The part of a session this page reads: its harness and the machine it runs on. */
 type SessionHarness = { harness?: string | null; machine?: { id: string } | null };
@@ -348,11 +349,7 @@ function Owner({ data, peers, api, brain, bs, brainOn, onMemories, onGo, now, se
               ))}
             </div>
           )}
-          <div className="apager">
-            <span className="hint" role="status">
-              Showing 1 to {data.reporters.length + (refused?.refused.length ?? 0)} of {data.reporters.length + (refused?.refused.length ?? 0)}
-            </span>
-          </div>
+          <ShowingAll count={data.reporters.length + (refused?.refused.length ?? 0)} />
         </Panel>
       </Section>
       {brain && <DirectoryRules api={brain} reporters={data.reporters.map((r) => ({ key: r.key, machine: r.machine }))} />}
@@ -591,11 +588,7 @@ function RefusedOnly({ read }: { read: RefusedRead }) {
           <p className="hint">{revokedNote(read)}</p>
         </div>
         <RefusedHelp read={read} />
-        <div className="apager">
-          <span className="hint" role="status">
-            Showing 1 to {read.refused.length} of {read.refused.length}
-          </span>
-        </div>
+        <ShowingAll count={read.refused.length} />
       </Panel>
     </Section>
   );

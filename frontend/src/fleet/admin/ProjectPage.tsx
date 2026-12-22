@@ -271,7 +271,7 @@ export function ProjectPage(props: { api: AdminApi; id: number; onBack: () => vo
               </>
             )
           )}
-          {groups.data && groups.data.total > 0 && <Pager id="project-groups" page={groups.data.page} pageSize={groups.data.pageSize} total={groups.data.total} onPage={(n) => setGp({ ...gp, page: n })} onSize={(n) => setGp({ ...gp, page: 1, pageSize: n })} />}
+          {groups.data && <Pager id="project-groups" page={groups.data.page} pageSize={groups.data.pageSize} total={groups.data.total} onPage={(n) => setGp({ ...gp, page: n })} onSize={(n) => setGp({ ...gp, page: 1, pageSize: n })} />}
         </Panel>
       </Section>
 
@@ -330,7 +330,7 @@ export function ProjectPage(props: { api: AdminApi; id: number; onBack: () => vo
               </>
             )
           )}
-          {maint.data && maint.data.total > 0 && <Pager id="project-maint" page={maint.data.page} pageSize={maint.data.pageSize} total={maint.data.total} onPage={(n) => setMp({ ...mp, page: n })} onSize={(n) => setMp({ ...mp, page: 1, pageSize: n })} />}
+          {maint.data && <Pager id="project-maint" page={maint.data.page} pageSize={maint.data.pageSize} total={maint.data.total} onPage={(n) => setMp({ ...mp, page: n })} onSize={(n) => setMp({ ...mp, page: 1, pageSize: n })} />}
         </Panel>
       </Section>
 

@@ -351,14 +351,14 @@ describe('chat: People and agents is paged (#1272)', () => {
   // Ten agents are launched on top of the seeded ones, so the list is longer than one page. The spec reads the total from the footer and does not depend on their order.
   before(() => cy.resetServer({ seedArgs: '--talk' }));
 
-  it('shows ten rows with the standard footer, pages with Previous and Next, and opens New direct message from its +', () => {
+  it('shows ten rows with the standard footer, pages with Back and Next, and opens New direct message from its +', () => {
     for (let i = 0; i < 10; i += 1) cy.task('fleet:launch', { id: `page-e2e-${String(i).padStart(2, '0')}`, name: `paged-${String(i).padStart(2, '0')}` }, { log: false });
     cy.signIn('Ed');
     cy.openConsole('#/chat');
     cy.get('#list-pe > li').should('have.length', 10);
     cy.contains('#sec-pe', 'People and agents').closest('section').as('pe');
     cy.get('@pe').contains(/^Showing 1–10 of \d+$/);
-    cy.get('@pe').find('nav[aria-label="People and agents pages"] button[aria-label="Previous page"]').should('be.disabled');
+    cy.get('@pe').find('nav[aria-label="People and agents pages"] button[aria-label="Back to the previous page"]').should('be.disabled');
     cy.get('@pe').contains(/^Showing 1–10 of \d+$/).invoke('text').then((t) => {
       const total = Number(t.match(/of (\d+)$/)[1]);
       const pages = Math.ceil(total / 10);
@@ -368,7 +368,7 @@ describe('chat: People and agents is paged (#1272)', () => {
       cy.get('@pe').contains(`Showing ${(pages - 1) * 10 + 1}–${total} of ${total}`);
       cy.get('#list-pe > li').should('have.length', total - (pages - 1) * 10);
       cy.get('@pe').find('button[aria-label="Next page"]').should('be.disabled');
-      for (let i = 1; i < pages; i += 1) cy.get('@pe').find('button[aria-label="Previous page"]').click();
+      for (let i = 1; i < pages; i += 1) cy.get('@pe').find('button[aria-label="Back to the previous page"]').click();
       cy.get('#list-pe > li').should('have.length', 10);
     });
     cy.get('@pe').find('h2 button[aria-label="New direct message"]').click();

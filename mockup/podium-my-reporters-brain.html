@@ -348,7 +348,7 @@ function pager(key, total, label) {
   const from = p * size, to = Math.min(total, from + size);
   const html = `<div class="apager" aria-label="${esc(label || "Pages")}"><span class="hint" role="status">Showing ${total ? from + 1 : 0} to ${to} of ${total}</span><span class="row2">
     <label class="hint" for="size-${key}">Rows per page</label><select class="field sm" id="size-${key}" data-size="${key}">${SIZES.map((s) => `<option value="${s}" ${s === size ? "selected" : ""}>${s}</option>`).join("")}</select>
-    ${btn("Previous", "pg", "sm", { "data-pg": key, "data-dir": -1, disabled: p === 0 })}<span class="hint">Page ${p + 1} of ${pages}</span>${btn("Next", "pg", "sm", { "data-pg": key, "data-dir": 1, disabled: p >= pages - 1 })}</span></div>`;
+    ${btn("Back", "pg", "sm", { "data-pg": key, "data-dir": -1, disabled: p === 0 })}<span class="hint">Page ${p + 1} of ${pages}</span>${btn("Next", "pg", "sm", { "data-pg": key, "data-dir": 1, disabled: p >= pages - 1 })}</span></div>`;
   // The standard uses the pager for a list longer than one page; it stays while the list is longer than the smallest page size.
   return { from, to, html: total > SIZES[0] ? html : "" };
 }

@@ -84,9 +84,10 @@ describe('project maintainers, asks and flags', () => {
     open(`${page()}/log`);
     asks().should('be.visible');
     asks().find('tbody tr').should('have.length', 2);
-    cy.get('#project-asks-pager-size').should('have.value', '50').closest('.apager').should('contain.text', 'Showing 1 to 2 of 2');
     asks().contains('tr', 'Withdrawn').should('contain.text', 'Sam').and('contain.text', 'Withdrawn by the person who made it.');
     asks().contains('tr', 'Another person appointed').should('contain.text', 'Sam').and('contain.text', 'Another person was appointed a maintainer.');
+    // Two asks fit one page, so there is no pager (#1684).
+    cy.get('#project-asks-pager-size').should('not.exist');
   });
 
   it('tells the maintainers when a member asks, and the log says the ask waits for them', () => {

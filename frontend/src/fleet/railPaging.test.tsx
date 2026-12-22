@@ -50,7 +50,7 @@ describe("rail paging (#242)", () => {
     expect(names()).toEqual(Array.from({ length: 8 }, (_, i) => `proj-${i + 1}`));
     expect(screen.getByText("Showing 1–8 of 24")).toBeInTheDocument();
     expect(within(pager()!).getByText("1 of 3")).toBeInTheDocument();
-    expect(within(pager()!).getByRole("button", { name: "Previous page" })).toBeDisabled();
+    expect(within(pager()!).getByRole("button", { name: "Back to the previous page" })).toBeDisabled();
     fireEvent.click(within(pager()!).getByRole("button", { name: "Next page" }));
     expect(names()[0]).toBe("proj-9");
     expect(screen.getByText("Showing 9–16 of 24")).toBeInTheDocument();

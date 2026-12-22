@@ -61,7 +61,7 @@ async function openSpend(server = fakeServer({ unlocked: true }), spend: OwnerSp
   render(<AdminView fleetOptions={{ open: () => new QuietSource() as unknown as FleetSource, fetchState: async () => body }} />);
   fireEvent.click(await screen.findByRole("button", { name: /^Spend/ }));
   const today = await screen.findByRole("region", { name: "Spend today, by person" });
-  await waitFor(() => expect(within(today).getByRole("status")).toHaveTextContent(/Showing [1-9]/));
+  await waitFor(() => expect(within(today).getByText(/spent today, all/)).toBeInTheDocument());
   return { server, today };
 }
 

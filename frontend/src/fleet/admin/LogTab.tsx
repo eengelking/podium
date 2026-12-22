@@ -63,7 +63,7 @@ export function LogTab(props: {
             </div>
           )
         )}
-        {list.data && list.data.total > 0 && (
+        {list.data && (
           <Pager id="admin-log" page={list.data.page} pageSize={list.data.pageSize} total={list.data.total} onPage={(n) => props.onPaging({ page: n })} onSize={(n) => props.onPaging({ pageSize: n, page: 1 })} />
         )}
       </Panel>

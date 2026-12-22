@@ -75,7 +75,7 @@ describe("the Admin's list of requests (#1389)", () => {
     expect(rows()[3]).toHaveTextContent("It holds no words, so there is nothing to read.");
     expect(within(section()).getAllByRole("button", { name: /^Read / })).toHaveLength(2);
     expect(readButton("message")).toHaveAccessibleName(/^Read message… from api-refactor, sent /);
-    expect(section()).toHaveTextContent("Showing 1 to 4 of 4");
+    expect(section()).not.toHaveTextContent("Showing");
     expect(document.body).not.toHaveTextContent(WORDS);
     expect(document.body).not.toHaveTextContent(REASON);
     expect(section()).toHaveTextContent("Dana is told every time you do.");

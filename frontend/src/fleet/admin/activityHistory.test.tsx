@@ -377,7 +377,7 @@ describe("Stored activity", () => {
     expect(screen.getByText("on disk").previousElementSibling).toHaveTextContent("3.2 MB");
     expect(screen.getByText("sessions").previousElementSibling).toHaveTextContent("3");
     expect(screen.getByText("match the filter").previousElementSibling).toHaveTextContent("3");
-    expect(screen.getByText("Showing 1 to 3 of 3")).toBeInTheDocument();
+    expect(screen.queryByText(/^Showing \d+ to /)).toBeNull();
     expect(await screen.findByText(/Policy: purge after 30 days\./)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Change it" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Data" })).toBeInTheDocument();

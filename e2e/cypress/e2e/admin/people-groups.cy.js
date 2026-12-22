@@ -60,7 +60,9 @@ describe('admin: people and groups', () => {
       row('Alex').contains('button', /^1 machine$/);
       row('Alex').find('select').should('not.exist');
       cy.get('table[aria-label="People"]').should('not.contain.text', 'platform');
-      cy.contains('.apager', 'Showing 1 to 2 of 2');
+      // Two people fit one page, so there is no pager (#1684).
+      cy.get('table[aria-label="People"] tbody tr').should('have.length', 2);
+      cy.get('.apager').should('not.exist');
     });
 
     it('sorts the list from its headings and keeps the columns where they are', () => {
@@ -110,7 +112,8 @@ describe('admin: people and groups', () => {
       heading(table, 'Machine').click();
       firstCells(table, ['ed-mbp (e2e0)', 'ci-runner-01 (e2e0)', 'build-pi (e2e0)']);
       heading(table, 'Last seen').click().closest('th').should('have.attr', 'aria-sort', 'ascending');
-      cy.contains('[role=dialog] .apager', 'Showing 1 to 3 of 3');
+      cy.get(`${table} tbody tr`).should('have.length', 3);
+      cy.get('[role=dialog] .apager').should('not.exist');
       cy.get('#dlg-find').type('runner');
       firstCells(table, ['ci-runner-01 (e2e0)']);
       cy.get('#dlg-find').clear().type('zzz');
@@ -736,15 +739,19 @@ describe('admin: long lists of groups', () => {
     dialog().should('contain.text', 'No group matches “no such group”.');
   });
 
-  it('pages a person’s groups, and goes back a page when its last row is removed', () => {
+  // The 25/26 boundary of the pager (#1684): 26 rows are paged, 25 are not.
+  it('pages a person’s groups, and drops the pager when a removal leaves 25 rows', () => {
     groupsButton('Ed').should('have.text', '26 groups').click();
     cy.get('#admin-dlg-size').select('25');
     cy.contains('[role=dialog] .apager', 'Showing 1 to 25 of 26');
-    cy.get('#admin-dlg-next').click();
+    cy.get('#admin-dlg-prev').should('have.text', 'Back').and('be.disabled');
+    cy.get('#admin-dlg-next').should('have.text', 'Next').click();
     cy.contains('[role=dialog] .apager', 'Showing 26 to 26 of 26');
     firstCells('[role=dialog] table[aria-label="Groups of Ed"]', ['team-25']);
     dialog().find('button[aria-label="Remove Ed from team-25"]').click();
-    cy.contains('[role=dialog] .apager', 'Showing 1 to 25 of 25');
+    // Page 2 is gone with its row, so the list is back on its first page with all 25 and no pager.
+    cy.get('[role=dialog] table[aria-label="Groups of Ed"] tbody tr').should('have.length', 25);
+    cy.get('[role=dialog] .apager').should('not.exist');
     done();
     groupsButton('Ed').should('have.text', '25 groups');
   });

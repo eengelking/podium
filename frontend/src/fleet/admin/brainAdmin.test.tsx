@@ -65,10 +65,10 @@ function server(o: Opts = {}) {
     bodies[`${method} ${url}`] = body;
     if (o.refuse && (method === "DELETE" || url.startsWith("/brain/purge"))) throw new AdminError(o.refuse[0], o.refuse[1], undefined, o.refuse[2]);
     if (url === "/brain/people")
-      return { ok: true, total: o.people?.length ?? 2, page: 1, pageSize: 25, sort: "name", dir: "asc", ...(o.counted ? { counted: o.counted } : {}), rows: o.people ?? [{ id: 7, name: "Sam", revoked: false, memories: 3, trashed: 1 }, { id: 8, name: "Kim", revoked: true, memories: 0, trashed: 0 }] };
+      return { ok: true, total: o.people?.length ?? 60, page: 1, pageSize: 25, sort: "name", dir: "asc", ...(o.counted ? { counted: o.counted } : {}), rows: o.people ?? [{ id: 7, name: "Sam", revoked: false, memories: 3, trashed: 1 }, { id: 8, name: "Kim", revoked: true, memories: 0, trashed: 0 }] };
     if (/^\/brain\/people\/\d+\/memories$/.test(url)) {
       need(path);
-      return { ok: true, person: { id: 7, name: "Sam" }, total: memories.length, page: 1, pageSize: 25, sort: "changed", dir: "desc", counts: { memories: 1, trashed: 1 }, rows: memories, told: o.told ?? { names: ["Sam"], more: 0 }, sessions: 1 };
+      return { ok: true, person: { id: 7, name: "Sam" }, total: 60, page: 1, pageSize: 25, sort: "changed", dir: "desc", counts: { memories: 1, trashed: 1 }, rows: memories, told: o.told ?? { names: ["Sam"], more: 0 }, sessions: 1 };
     }
     if (/^\/brain\/(people|projects)\/\d+\/reading$/.test(url)) return { ok: true };
     if (method === "DELETE") return { ok: true, id: url.slice(-2), trashedAt: NOW, endsAt: NOW + 3e9, told: 1, sessions: 1, asMaintainer: !!o.member };
@@ -89,7 +89,7 @@ function server(o: Opts = {}) {
     if (url === "/brain/memories/gone4") return { ok: true, memory: { id: "gone4", kind: "personal", state: "deleted", deletedAt: NOW, deletedByName: null, reason: null, code: null } };
     if (url === "/brain/memories/p1/log") {
       need(path, o.member);
-      return { ok: true, total: 2, page: 1, pageSize: 25, entries: [{ id: 1, t: NOW, act: "open", memoryId: "p1", personId: 7, agentName: "claude", loadedCount: null }, { id: 2, t: NOW - 1e6, act: "weird", memoryId: "p1", personId: null, agentName: null, loadedCount: null }] };
+      return { ok: true, total: 60, page: 1, pageSize: 25, entries: [{ id: 1, t: NOW, act: "open", memoryId: "p1", personId: 7, agentName: "claude", loadedCount: null }, { id: 2, t: NOW - 1e6, act: "weird", memoryId: "p1", personId: null, agentName: null, loadedCount: null }] };
     }
     if (url === "/brain/projects/3/memories" && path.includes("q=boom")) {
       need(path, o.member);
@@ -101,11 +101,11 @@ function server(o: Opts = {}) {
     }
     if (url === "/brain/projects/3/memories") {
       need(path, o.member);
-      return { ok: true, project: { id: 3, name: "podium" }, total: 1, page: 1, pageSize: 25, sort: "changed", member: o.member ?? false, rows: [{ ...row("p1"), project: undefined, writtenByName: "Sam", ...o.listRow, ...(o.member ? { weight: 4.25, lastUsed: NOW } : {}) }], told: o.told ?? (o.member ? { names: [], more: 0 } : { names: ["Ed", "Kim"], more: 0 }) };
+      return { ok: true, project: { id: 3, name: "podium" }, total: 60, page: 1, pageSize: 25, sort: "changed", member: o.member ?? false, rows: [{ ...row("p1"), project: undefined, writtenByName: "Sam", ...o.listRow, ...(o.member ? { weight: 4.25, lastUsed: NOW } : {}) }], told: o.told ?? (o.member ? { names: [], more: 0 } : { names: ["Ed", "Kim"], more: 0 }) };
     }
     if (url === "/brain/projects/3/log") {
       need(path, o.member);
-      return { ok: true, total: 3, page: 1, pageSize: 25, entries: [{ id: 1, t: NOW, act: "open", memoryId: "p1", personId: 7, agentName: "claude", loadedCount: null }, { id: 2, t: NOW, act: "session-load", memoryId: null, personId: 7, agentName: null, loadedCount: 4 }, { id: 3, t: NOW, act: "search", memoryId: null, personId: null, agentName: null, loadedCount: null }, { id: 4, t: NOW, act: "search", memoryId: null, personId: 7, agentName: null, loadedCount: 2, ...(o.member ? { query: "deploy keys" } : {}) }] };
+      return { ok: true, total: 60, page: 1, pageSize: 25, entries: [{ id: 1, t: NOW, act: "open", memoryId: "p1", personId: 7, agentName: "claude", loadedCount: null }, { id: 2, t: NOW, act: "session-load", memoryId: null, personId: 7, agentName: null, loadedCount: 4 }, { id: 3, t: NOW, act: "search", memoryId: null, personId: null, agentName: null, loadedCount: null }, { id: 4, t: NOW, act: "search", memoryId: null, personId: 7, agentName: null, loadedCount: 2, ...(o.member ? { query: "deploy keys" } : {}) }] };
     }
     throw new Error(`unhandled ${method} ${path}`);
   }) as unknown as AdminApi;

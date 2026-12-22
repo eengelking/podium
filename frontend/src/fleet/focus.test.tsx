@@ -468,7 +468,7 @@ describe("Plan and Files tabs", () => {
     fireEvent.click(screen.getAllByRole("tab")[1]!);
     expect(container.querySelectorAll(".files li")).toHaveLength(20);
     expect(container.textContent).toContain("1\u201320 of 47");
-    expect(screen.getByRole("button", { name: "Previous page" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Back to the previous page" })).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "Next page" }));
     expect(container.textContent).toContain("21\u201340 of 47");
     expect(container.querySelector(".files li")!.textContent).toContain("f020.ts");
@@ -539,7 +539,7 @@ describe("Plan and Files panel matches the mockup (#200)", () => {
       fireEvent.click(screen.getByRole("button", { name: "Next page" }));
       fireEvent.click(screen.getByRole("button", { name: "Next page" }));
       expect(texts(container)).toEqual(["Task 1", "Task 23", "Task 22"]);
-      fireEvent.click(screen.getByRole("button", { name: "Previous page" }));
+      fireEvent.click(screen.getByRole("button", { name: "Back to the previous page" }));
       expect(texts(container)[9]).toBe("Task 2");
     });
 
@@ -720,7 +720,7 @@ describe("Plan pager", () => {
     const { container } = render(<PlanPanel s={makeSession({ plan: planOf(23) })} />);
     expect(container.querySelectorAll(".step")).toHaveLength(10);
     expect(container.querySelector(".steps + .pager")!.textContent).toContain("Showing 1–10 of 23");
-    expect(screen.getByRole("button", { name: "Previous page" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Back to the previous page" })).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "Next page" }));
     expect(container.querySelector(".step")!.textContent).toContain("Step 11");
     expect(container.textContent).toContain("Showing 11–20 of 23");

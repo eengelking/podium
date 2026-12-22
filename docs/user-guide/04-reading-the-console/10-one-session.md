@@ -51,7 +51,7 @@ and removed (a binary file shows the word "binary"), 20 to a page. The column ge
 - The list comes from `git diff` against the commit the session began on, so two sessions in the same checkout see the
   same changes. Use a worktree to keep them apart.
 - It needs podium-reporter 0.6.0 or later, and says so when the reporter is older. The list shows at most 200 files ("Listing the first N of M files").
-- Click a file to open its diff in a window, with Next and Previous buttons. It needs the Admin's **File diff** flag, the machine's `fileDiff` option and you signed in as the session's owner (Admin > Settings > Feature flags).
+- Click a file to open its diff in a window, with Back and Next buttons. It needs the Admin's **File diff** flag, the machine's `fileDiff` option and you signed in as the session's owner (Admin > Settings > Feature flags).
 - An archived session on the History page shows no diffs. The machine that could read them is gone, and Podium does not keep them yet.
 
 ## The agent tree

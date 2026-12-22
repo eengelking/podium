@@ -731,7 +731,7 @@ describe("the Table and Show", () => {
     expect(rows[1]).toHaveTextContent("claude-dashboard to arm64-check");
     expect(rows[1]).toHaveTextContent("n/a, one way");
     expect(rows[3]).toHaveTextContent("Paused");
-    expect(screen.getByText("Showing 1 to 4 of 4")).toBeInTheDocument();
+    expect(screen.queryByText(/^Showing \d+ to /)).toBeNull();
     fireEvent.click(within(rows[2]!).getByRole("button", { name: "infra-notes and Tester" }));
     await flush();
     expect(within(panel()).getByRole("heading", { level: 2 })).toHaveTextContent("infra-notes ⇄ and Tester");

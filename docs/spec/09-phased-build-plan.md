@@ -247,7 +247,7 @@ Phases run in order. Each ends with committed, passing, runnable work. Inside a 
 - **Scope:** `GET /api/fleet/history`, a `#/history` view.
 - **Acceptance:**
   1. Lists past sessions by day with summary columns and opens a read-only orchestrator page from stored rows.
-  2. The list is paged (#195): 25, 50 or 100 rows per page (default 50) with Previous, Next and a "Showing N to
+  2. The list is paged (#195): 25, 50 or 100 rows per page (default 50) with Back, Next and a "Showing N to
      M of T" line, the same pager as Admin > Reporters, and the day selector stays a single day.
   3. "N sessions ended" is the day's total, not the rows on the page.
   4. Changing the day or the rows per page returns to page 1.

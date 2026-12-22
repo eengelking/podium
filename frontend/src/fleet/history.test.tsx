@@ -140,7 +140,7 @@ describe("history page", () => {
       await waitFor(() => expect(calls).toContain("/api/fleet/history?day=2026-10-10&page=2&pageSize=50"));
       expect(window.location.hash).toBe("#/history?day=2026-10-10&page=2&size=50");
       expect(await screen.findByText("Page 2 of 3")).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "Previous" })).toBeEnabled();
+      expect(screen.getByRole("button", { name: "Back" })).toBeEnabled();
     });
 
     it("goes back to page 1 when the rows per page or the day changes", async () => {

@@ -1262,7 +1262,7 @@ function pager(key, total, label) {
   const from = p * size, to = Math.min(total, from + size);
   const html = `<div class="apager" aria-label="${esc(label || "Pages")}"><span class="hint" role="status">Showing ${total ? from + 1 : 0} to ${to} of ${total}</span><span class="row2">
     <label class="hint" for="size-${key}">Rows per page</label><select class="field sm" id="size-${key}" data-size="${key}">${SIZES.map((s) => `<option value="${s}" ${s === size ? "selected" : ""}>${s}</option>`).join("")}</select>
-    ${btn("Previous", "pg", "sm", { "data-pg": key, "data-dir": -1, disabled: p === 0 })}<span class="hint">Page ${p + 1} of ${pages}</span>${btn("Next", "pg", "sm", { "data-pg": key, "data-dir": 1, disabled: p >= pages - 1 })}</span></div>`;
+    ${btn("Back", "pg", "sm", { "data-pg": key, "data-dir": -1, disabled: p === 0 })}<span class="hint">Page ${p + 1} of ${pages}</span>${btn("Next", "pg", "sm", { "data-pg": key, "data-dir": 1, disabled: p >= pages - 1 })}</span></div>`;
   // The standard uses the pager for a list longer than one page; it stays while the list is longer than the smallest page size.
   return { from, to, html: total > SIZES[0] ? html : "" };
 }
@@ -2060,7 +2060,7 @@ function importReview(k) {
   return modal(`<span class="mono">${esc(r.file)}</span>`, `File ${k + 1} of ${impShown().length} from dev-laptop${r.edited ? ". Edited by you" : ""}`,
     `${r.secret ? "" : `<div class="row2 mm-gap0"><span class="seg" role="group" aria-label="View"><button type="button" data-act="imp-mode" data-v="read" aria-pressed="${!ed}">Read</button><button type="button" data-act="imp-mode" data-v="edit" aria-pressed="${ed}">Edit</button></span>
       <label class="mm-check"><input type="checkbox" data-imp="${k}" ${r.include ? "checked" : ""}> Upload this file</label></div>`}${body}`,
-    `${btn("Previous file", "imp-go", "", { "data-file": prev ?? "", disabled: prev === null })}${btn("Next file", "imp-go", "", { "data-file": next ?? "", disabled: next === null })}<span class="grow"></span>${btn("Done", "dlg-close", "pri")}`, true);
+    `${btn("Back", "imp-go", "", { "data-file": prev ?? "", disabled: prev === null, "aria-label": "Back to the previous file" })}${btn("Next", "imp-go", "", { "data-file": next ?? "", "aria-label": "Next file",disabled: next === null })}<span class="grow"></span>${btn("Done", "dlg-close", "pri")}`, true);
 }
 
 // ---------- paused syncs ----------

@@ -208,7 +208,7 @@ export function ArchivedChannelsTab(props: ArchivedPaging & { api: AdminApi; onP
               <p className="hint">Delete permanently removes the channel’s messages, membership lines, acknowledgements and memberships, and keeps its id and spend history. It needs every Admin to approve and cannot be undone.</p>
             </div>
           )}
-          {list.data && list.data.total > 0 && (
+          {list.data && (
             <Pager id="admin-archived" page={list.data.page} pageSize={list.data.pageSize} total={list.data.total} onPage={(n) => onPaging({ page: n })} onSize={(n) => onPaging({ pageSize: n, page: 1 })} />
           )}
           <span className="vh" role="status">
