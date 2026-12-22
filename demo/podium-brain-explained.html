@@ -155,6 +155,14 @@ footer { margin-top: 16px; color: var(--ink2); font-size: 12.5px; display: flex;
 .pane-h .phase + .sub { margin-left: 10px; }
 .offmsg { position: absolute; inset: 0; z-index: 3; display: none; place-items: center; text-align: center; padding: 20px; background: color-mix(in srgb, var(--bg) 93%, transparent); font-family: var(--display); font-size: 20px; font-weight: 600; color: var(--ink); }
 .pane.off .offmsg { display: grid; }
+/* the two runs of a scene: each opens with a banner, run 1 plain and dashed, run 2 solid, with space around them */
+.ln.run { display: flex; align-items: center; gap: 10px; margin-top: 16px; padding: 9px 12px; border-radius: 10px; border: 2px solid var(--line); font-size: 13.5px; font-weight: 600; }
+.ln.run .rn { padding: 2px 10px; border-radius: 999px; font-size: 12.5px; white-space: nowrap; }
+.ln.run.r1 { background: var(--sunk); color: var(--ink2); border-style: dashed; border-color: var(--mute); }
+.ln.run.r1 .rn { border: 1px solid var(--mute); }
+.ln.run.r2 { margin-top: 30px; background: color-mix(in srgb, var(--ink) 12%, var(--surface)); color: var(--ink); border-color: var(--ink); }
+.ln.run.r2 .rn { background: var(--ink); color: var(--bg); }
+.term > .ln.run:first-child { margin-top: 0; }
 /* what the agent has from Podium right now */
 .ctxbox { flex: none; height: 120px; overflow: hidden; padding: 10px 16px 11px; border-top: 1px solid var(--line); background: var(--surface); }
 .cxe { font-size: 12.5px; color: var(--mute); }
@@ -413,8 +421,11 @@ footer { margin-top: 16px; color: var(--ink2); font-size: 12.5px; display: flex;
   var KIND = { cmd: "you", prompt: "you", agent: "agent", hook: "pod", out: "pod", ok: "pod", alert: "pod alert", gain: "pod gain", tool: "tool", screen: "screen", why: "why", sep: "sep" };
   var WHO = { cmd: "User starts the agent", prompt: "User", agent: "Agent", tool: "Agent asks Podium", gain: "What Podium changed", screen: "What the user sees" };
   function ln(cls, text, plain) {
-    var p = document.createElement("div"); p.className = "ln " + KIND[cls];
-    if (cls === "sep") p.textContent = text;
+    /* a divider that opens run 1 or run 2 is drawn as a banner, so the two runs read as two separate things */
+    var isRun = cls === "sep" && /^Run [12]:/.test(text);
+    var p = document.createElement("div"); p.className = "ln " + (isRun ? "run r" + text.charAt(4) : KIND[cls]);
+    if (isRun) p.innerHTML = '<span class="rn">' + esc(text.slice(0, 5)) + "</span><span>" + esc(text.slice(7)) + "</span>";
+    else if (cls === "sep") p.textContent = text;
     else if (cls === "why") p.innerHTML = '<span></span><div class="bx">The agent used:' + text.split("|").map(function (n) { return '<span class="nt">' + TICK + esc(n) + "</span>"; }).join("") + "</div>";
     else {
       var av = (cls === "cmd" || cls === "prompt") ? "U" : (cls === "agent" || cls === "tool") ? "A" : cls === "screen" ? PC : LOGO;
