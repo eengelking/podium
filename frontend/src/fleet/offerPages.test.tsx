@@ -537,6 +537,8 @@ describe("Received", () => {
         .map((b) => b.textContent)
         .filter((t) => t === "Decline" || t === "Cancel"),
     ).toEqual(["Decline", "Cancel"]);
+    expect(dlg.querySelector(".callout.mm-ask svg.wicon")).toBeTruthy();
+    expect(dlg).toHaveAccessibleDescription("It leaves your Inbox, and nothing is saved.");
     fireEvent.click(within(dlg).getByTestId("offer-ask-yes"));
     await waitFor(() => expect(offers.decline).toHaveBeenCalledWith(O1));
     expect((await screen.findByTestId("told")).textContent).toBe("Declined. Priya's offer is gone.");
@@ -722,6 +724,8 @@ describe("Sent", () => {
     fireEvent.click(await screen.findByTestId("sent-withdraw"));
     let dlg = await screen.findByRole("alertdialog");
     expect(within(dlg).getByText(/Dana no longer sees .+ in their Inbox/)).toBeTruthy();
+    expect(dlg.querySelector(".callout.mm-ask svg.wicon")).toBeTruthy();
+    expect(dlg).toHaveAccessibleDescription(/Dana no longer sees .+ in their Inbox/);
     fireEvent.click(within(dlg).getByTestId("offer-ask-yes"));
     expect((await screen.findByTestId("offer-ask-err")).textContent).toBe("It was answered.");
     fireEvent.click(screen.getByTestId("offer-ask-yes"));

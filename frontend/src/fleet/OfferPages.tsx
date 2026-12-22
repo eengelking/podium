@@ -85,6 +85,7 @@ function Ask({
   text,
   yes,
   bad,
+  warn,
   onYes,
   onClose,
 }: {
@@ -94,6 +95,8 @@ function Ask({
   text: ReactNode;
   yes: string;
   bad?: boolean;
+  /** Draws the question as the warning callout of the board's section 20. */
+  warn?: boolean;
   onYes: () => Promise<void>;
   onClose: () => void;
 }) {
@@ -113,9 +116,16 @@ function Ask({
   return (
     <Modal titleId={`${id}-h`} title={title} sub={sub} onClose={onClose} className="sm mm-form" wrapClass="adminv" role="alertdialog" describedBy={`${id}-d`} initialFocus={no}>
       <div className="sbody">
-        <p id={`${id}-d`} className="mm-nomargin">
-          {text}
-        </p>
+        {warn ? (
+          <div className="callout mm-ask" id={`${id}-d`}>
+            <IconWarn className="wicon" />
+            <p>{text}</p>
+          </div>
+        ) : (
+          <p id={`${id}-d`} className="mm-nomargin">
+            {text}
+          </p>
+        )}
         {err && (
           <div className="mm-ferr" role="alert" data-testid="offer-ask-err">
             <IconX />
@@ -504,6 +514,7 @@ function ReceivedOffer({
           title={`Decline ${row.name}?`}
           text="It leaves your Inbox, and nothing is saved."
           yes="Decline"
+          warn
           onClose={close}
           onYes={async () => {
             await api.decline(row.id);
@@ -759,6 +770,7 @@ function SentOffers({
             title={`Withdraw the offer to ${asking.to.name}?`}
             text={`${asking.to.name} no longer sees ${asking.memoryName === "" ? "it" : asking.memoryName} in their Inbox. Your memory does not change, and you can offer it again.`}
             yes="Withdraw"
+            warn
             onClose={() => (setAsking(null), opener.current?.focus())}
             onYes={async () => {
               await api.withdraw(asking.id);

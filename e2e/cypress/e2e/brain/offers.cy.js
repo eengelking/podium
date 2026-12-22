@@ -135,7 +135,7 @@ describe('offering a memory to one member', () => {
     open(INBOX);
     cy.tid('inbox-row').should('have.length', 1).and('contain.text', 'tabs_always');
     cy.tid('inbox-decline').click();
-    cy.get('[role=alertdialog]').contains('It leaves your Inbox, and nothing is saved.');
+    cy.get('[role=alertdialog] .callout.mm-ask').contains('It leaves your Inbox, and nothing is saved.');
     cy.get('[role=alertdialog] .sfoot button').first().should('have.text', 'Decline').next().should('have.text', 'Cancel');
     cy.tid('offer-ask-yes').click();
     told('Alex\'s offer is gone.');
@@ -150,7 +150,7 @@ describe('offering a memory to one member', () => {
     cy.tid('sent-row').should('have.length', 3).first().should('contain.text', 'Waiting');
     cy.tid('sent-limit').should('have.text', 'You can have 20 offers waiting at once.');
     cy.tid('sent-withdraw').first().click();
-    cy.get('[role=alertdialog]').should('contain.text', 'Dana no longer sees dana_note in their Inbox. Your memory does not change, and you can offer it again.');
+    cy.get('[role=alertdialog] .callout.mm-ask').should('contain.text', 'Dana no longer sees dana_note in their Inbox. Your memory does not change, and you can offer it again.');
     cy.get('[role=alertdialog] .sfoot button').first().should('have.text', 'Withdraw').next().should('have.text', 'Cancel');
     cy.tid('offer-ask-yes').click();
     told('Withdrawn. Dana no longer sees it.');
