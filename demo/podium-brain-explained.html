@@ -132,7 +132,12 @@ footer { margin-top: 16px; color: var(--ink2); font-size: 12.5px; display: flex;
 /* podium: the logo, on a sunk card; what Podium does for the agent */
 .ln.pod .av { color: var(--ink); }
 .ln.pod .tx { padding: 7px 12px; border-radius: 12px; background: var(--surface); border: 1px dashed var(--mute); color: var(--ink2); font-size: 13.5px; }
-.ln.pod.ok .tx { border-style: solid; border-color: var(--ok); color: var(--ink); }
+.ln.pod.gain .tx { border-style: solid; border-color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, var(--surface)); color: var(--ink); font-size: 14.5px; font-weight: 500; }
+.ln.pod.gain .who { color: var(--ok); }
+/* what the person sees on their own screen */
+.ln.screen .av { color: var(--ink2); }
+.ln.screen .tx { padding: 7px 12px; border-radius: 8px; background: var(--sunk); border: 1px solid var(--line); font-size: 13px; color: var(--ink2); }
+.ln.screen code { margin-top: 5px; padding: 3px 8px; border-radius: 6px; background: var(--bg); border: 1px solid var(--line); color: var(--ink); font-size: 12.5px; }
 .ln.pod.alert .tx { border-style: solid; border-color: var(--warn); color: var(--ink); background: color-mix(in srgb, var(--warn) 12%, var(--surface)); }
 /* the agent calls a Podium tool: a plain sentence first, the call itself under it */
 .ln.tool .av { border-radius: 8px; border: 1px solid var(--accent); color: var(--accent); background: var(--surface); }
@@ -381,25 +386,20 @@ footer { margin-top: 16px; color: var(--ink2); font-size: 12.5px; display: flex;
   }
   /* one line of the harness pane. cls says who acts: cmd and prompt are you, agent is the agent, tool is the agent calling Podium (text is the call, plain says it in words),
      hook, out, ok and alert are Podium, why lists the notes an answer came from ("a|b"), sep is a divider */
-  var readNeed = 0;
-  /* the length of a wait: what the scene asks for, or the reading time of the lines shown since the last wait, whichever is longer */
-  function pace(ms) { var m = Math.max(ms, readNeed); readNeed = 0; return m; }
   var LOGO = '<svg width="22" height="22" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="10" cy="4" r="2"/><circle cx="4" cy="15" r="2"/><circle cx="10" cy="15" r="2"/><circle cx="16" cy="15" r="2"/><path d="M10 6v3M10 9H4v4M10 9h6v4M10 9v4"/></svg>';
-  var KIND = { cmd: "you", prompt: "you", agent: "agent", hook: "pod", out: "pod", ok: "pod ok", alert: "pod alert", tool: "tool", why: "why", sep: "sep" };
-  var WHO = { cmd: "User starts the agent", prompt: "User", agent: "Agent", tool: "Agent asks Podium" };
+  /* gain is the one green line: what Podium made better. screen is what the person sees on their own screen (text is what is shown, plain says where) */
+  var KIND = { cmd: "you", prompt: "you", agent: "agent", hook: "pod", out: "pod", ok: "pod", alert: "pod alert", gain: "pod gain", tool: "tool", screen: "screen", why: "why", sep: "sep" };
+  var WHO = { cmd: "User starts the agent", prompt: "User", agent: "Agent", tool: "Agent asks Podium", gain: "What Podium changed", screen: "What the user sees" };
   function ln(cls, text, plain) {
     var p = document.createElement("div"); p.className = "ln " + KIND[cls];
     if (cls === "sep") p.textContent = text;
     else if (cls === "why") p.innerHTML = '<span></span><div class="bx">The agent used:' + text.split("|").map(function (n) { return '<span class="nt">' + TICK + esc(n) + "</span>"; }).join("") + "</div>";
     else {
-      var av = (cls === "cmd" || cls === "prompt") ? "U" : (cls === "agent" || cls === "tool") ? "A" : LOGO;
+      var av = (cls === "cmd" || cls === "prompt") ? "U" : (cls === "agent" || cls === "tool") ? "A" : cls === "screen" ? PC : LOGO;
       p.innerHTML = '<span class="av" aria-hidden="true">' + av + '</span><div class="bx"><span class="who">' + (WHO[cls] || "Podium") + '</span><div class="tx' + (cls === "cmd" ? " mono" : "") + '">' +
-        (cls === "tool" ? esc(plain) + "<code>" + esc(text) + "</code>" : esc(text)) + "</div></div>";
+        (cls === "tool" || cls === "screen" ? esc(plain) + "<code>" + esc(text) + "</code>" : esc(text)) + "</div></div>";
     }
     if (cls !== "sep" && cls !== "why") { kb.flash = {}; kb.fres = ""; render(); }
-    /* time to read it: the next wait is never shorter than this, so a long line is never gone before it can be read */
-    var chars = cls === "why" ? 12 : cls === "tool" ? plain.length + text.length * 0.25 : text.length;
-    readNeed = Math.max(readNeed, 700 + (cls === "sep" ? 50 : 70) * chars);
     term.appendChild(p); term.scrollTop = term.scrollHeight; return p;
   }
   /* what the agent has from Podium right now: a chip for each note, lit when the agent uses it */
@@ -491,7 +491,7 @@ footer { margin-top: 16px; color: var(--ink2); font-size: 12.5px; display: flex;
   }
   function reset(scopes) {
     $("#list").innerHTML = ""; rows = {};
-    kb.ids = []; kb.q = ""; kb.tag = ""; kb.scope = "All"; kb.marks = {}; kb.flash = {}; kb.open = null; kb.extra = {}; kb.old = {}; kb.res = {}; kb.fres = ""; kb.delta = {}; guards = {}; setCtx(null); ctx = []; ctxRender(); phase(true); readNeed = 0; $("#legend").hidden = true; $("#kbtop").hidden = false; $("#kbsub").textContent = "orders-api";
+    kb.ids = []; kb.q = ""; kb.tag = ""; kb.scope = "All"; kb.marks = {}; kb.flash = {}; kb.open = null; kb.extra = {}; kb.old = {}; kb.res = {}; kb.fres = ""; kb.delta = {}; guards = {}; setCtx(null); ctx = []; ctxRender(); phase(true); $("#legend").hidden = true; $("#kbtop").hidden = false; $("#kbsub").textContent = "orders-api";
     kb.scopes = scopes || ["All", "feedback", "project", "reference"]; $("#q").value = "";
     stats = { week: "", mem: 0, uses: 0 }; renderScopes();
   }
@@ -558,13 +558,14 @@ footer { margin-top: 16px; color: var(--ink2); font-size: 12.5px; display: flex;
         var ids = ["mig", "commit", "rate", "retry", "ledger", "mig2"];
         for (var i = 0; i < ids.length; i++) { mark(ids[i], "loaded"); ctxAdd(ids[i]); await W(420); }
         setCtx("6 notes, 2.1 KB"); ln("out", "Each note is just a title and one line, pinned notes first. The agent opens the full note only if it needs it."); await W(2400);
-        ln("ok", "The status line now says live brain, so you can see it is working."); await W(1800);
+        ln("screen", "podium v1.8.0 ● 1 live · live brain", "In the terminal, the status line at the bottom now ends with live brain:"); await W(1800);
         clearMarks();
         ln("prompt", "add retries to the orders client"); await W(1200);
         ln("out", "Podium also searches the user's question for matching notes. Both matches are already in the agent's instructions, so it adds nothing."); mark("rate", "matches the question"); mark("retry", "matches the question", true); await W(2600);
         ctxUse("rate"); ctxUse("retry");
         ln("agent", "I will retry up to 5 times with jittered backoff, and stay under 120 requests a minute per key."); await W(1000);
-        ln("why", "Rate limit is 120 a minute per key|Retry client backs off with jitter"); await W(2600);
+        ln("why", "Rate limit is 120 a minute per key|Retry client backs off with jitter"); await W(1600);
+        ln("gain", "The agent knew the rate limit and the retry rules without anyone pasting them in. In run 1 it had to guess.");
       },
       outcome: ["Nobody pasted anything in.", "The agent started the task already knowing the limit and the retry rules."]
     },
@@ -589,7 +590,8 @@ footer { margin-top: 16px; color: var(--ink2); font-size: 12.5px; display: flex;
         ln("out", "Podium sends the full note, and counts this as one use."); await W(2000);
         ctxUse("mig");
         ln("agent", "The note says to dry-run first. I will run the migration with --dry-run on staging, then the real one."); await W(1000);
-        ln("why", "Dry-run staging migrations first"); await W(2200);
+        ln("why", "Dry-run staging migrations first"); await W(1600);
+        ln("gain", "The agent found the dry-run rule by itself and avoided the 20 minute lock a real run once caused on staging. In run 1 it ran the migration straight away.");
       },
       outcome: ["Found in one search, opened in one call.", "Summaries come first, so an agent's context holds only what it needs, however many notes there are."]
     },
@@ -614,7 +616,8 @@ footer { margin-top: 16px; color: var(--ink2); font-size: 12.5px; display: flex;
         ln("agent", "If the health check fails, I will run ./rollback.sh orders-api. Deploying now."); await W(1000);
         ln("why", "Deploy the orders API to staging|rollback.md"); await W(2200);
         ln("agent", "Deploy is healthy. Running the smoke test now."); await W(1500);
-        ln("tool", 'podium_brain_resource  id: "m_41d7"  resource: "r_7c13"  (smoke-test.sh)', "The agent asks for a second file: smoke-test.sh."); kb.res.deploy.loaded["smoke-test.sh"] = true; kb.res.deploy.last = "smoke-test.sh"; kb.fres = "smoke-test.sh"; render(); reveal("deploy"); ctxAdd("r2", "smoke-test.sh"); ctxUse("r2"); setCtx("8.4 KB"); await W(3000);
+        ln("tool", 'podium_brain_resource  id: "m_41d7"  resource: "r_7c13"  (smoke-test.sh)', "The agent asks for a second file: smoke-test.sh."); kb.res.deploy.loaded["smoke-test.sh"] = true; kb.res.deploy.last = "smoke-test.sh"; kb.fres = "smoke-test.sh"; render(); reveal("deploy"); ctxAdd("r2", "smoke-test.sh"); ctxUse("r2"); setCtx("8.4 KB"); await W(2600);
+        ln("gain", "The agent loaded 8.4 KB of the 12.5 KB runbook: only the parts it needed, when it needed them. In run 1 all of it rode along every session.");
       },
       outcome: ["Only what the task needs.", "The agent paid for the summary, the body and two resources. The rest cost nothing until it was asked for."]
     },
@@ -635,12 +638,13 @@ footer { margin-top: 16px; color: var(--ink2); font-size: 12.5px; display: flex;
         ln("agent", "I will start from scratch: queue settings, runner logs, network. This could take a while."); await W(2800);
         phase(true); ln("sep", "Run 2: the same machine and question, with the brain on"); await W(900);
         ln("hook", "The session starts. Podium puts a short version of each note into this agent's instructions, including the one the laptop just saved."); mark("disk", "loaded"); ctxSet(["mig", "rate", "retry", "ledger", "mig2", "commit", "disk"]); setCtx("7 notes"); await W(3000);
-        ln("ok", "The status line says live brain."); await W(1400);
+        ln("screen", "podium v1.8.0 ● 1 live · live brain", "In OpenCode, the same words show in the prompt footer:"); await W(1400);
         ln("prompt", "build-linux is stuck in the queue"); await W(1400);
         ln("out", "Podium searches the user's question. The matching note is already in the agent's instructions, so it adds nothing."); await pulse("disk", W, 1800);
         ctxUse("disk");
         ln("agent", "runner-04's disk is the usual cause. I will check it before anything else."); await W(1000);
-        ln("why", "runner-04 fills its disk about monthly"); await W(2400);
+        ln("why", "runner-04 fills its disk about monthly"); await W(1600);
+        ln("gain", "The build server's agent went straight to the fix that an agent on the laptop found. In run 1 it started from scratch.");
       },
       outcome: ["Saved on one machine, used on another.", "The memory belongs to the person and the project, not to a machine, a session or a harness."]
     },
@@ -676,7 +680,8 @@ footer { margin-top: 16px; color: var(--ink2); font-size: 12.5px; display: flex;
         kb.extra.retry = { w: 1.5, uses: 9 }; dl("retry", "fade", "▼ faded"); kb.extra.ledger = { w: -0.3, uses: 5 }; render();
         ln("out", "Nothing is deleted. A low weight only ranks the note lower in searches."); await W(3200);
         ln("tool", 'podium_brain_get  id: "m_70d2"', "An agent opens the retry note again."); await W(1000);
-        ln("out", "Opened again: +1. A note that matters comes back up."); kb.extra.retry = { w: 2.5, uses: 10 }; dl("retry", "up", "▲ +1"); mark("retry", "back in use"); await W(3200);
+        ln("out", "Opened again: +1. A note that matters comes back up."); kb.extra.retry = { w: 2.5, uses: 10 }; dl("retry", "up", "▲ +1"); mark("retry", "back in use"); await W(2400);
+        ln("gain", "Notes that help rise, notes that mislead sink, and nobody tidies by hand. In run 1 the out-of-date note was followed.");
       },
       outcome: ["Useful rises, neglected fades.", "Use and votes push a weight up or down. Time pulls an untouched one toward zero, and nothing is lost."]
     },
@@ -694,7 +699,7 @@ footer { margin-top: 16px; color: var(--ink2); font-size: 12.5px; display: flex;
         ln("tool", 'podium_brain_save  type: "project"  name: "Staging deploy"  description: "How the staging deploy is run."  body: "… AWS_ACCESS_KEY_ID=AKIA················ …"', "The agent tries to save a note. The text includes a key."); await W(1700);
         ln("alert", "Podium refuses it and tells the agent why: the text looks like it holds a secret (AWS access key ID). Nothing was saved."); guard("save"); await W(3600);
         ln("agent", "I removed the key. Saving again."); await W(1300);
-        ln("ok", "Saved."); await W(1500);
+        ln("out", "Saved without the key."); await W(1500);
         ln("sep", "The same check runs wherever text could carry a secret. On a machine in memory mode:");
         ln("prompt", "deploy with the key AKIA················"); await W(1500);
         ln("out", "The user's question matches a secret pattern, so Podium does not search with it. Nothing is sent."); guard("prompt"); await W(3600);
@@ -702,7 +707,8 @@ footer { margin-top: 16px; color: var(--ink2); font-size: 12.5px; display: flex;
         ln("out", "Held back here and not uploaded, because it looks like a secret (the check ran on this machine, and no text of it is sent): aws.md (AWS access key ID)."); guard("sync"); await W(3600);
         ln("sep", "If one gets through anyway");
         ln("out", "An Admin purges the note for an exposed secret: every copy in Podium is removed at once, its owner (or the project's maintainers) is told, and the console says to rotate the secret."); guard("purge"); await W(3800);
-        ln("out", "The check is best effort. It can also refuse harmless text, so rephrase and save again."); guard("limits"); await W(3200);
+        ln("out", "The check is best effort. It can also refuse harmless text, so rephrase and save again."); guard("limits"); await W(2600);
+        ln("gain", "The key never reached a note, a search or a synced file. In run 1 it was saved as written, for anyone who could read the note.");
       },
       outcome: ["Secrets stay out of the brain.", "Refused at save, skipped in prompts and sync, and purged from Podium if one slips through. Rotate anything that leaks."]
     },
@@ -723,7 +729,7 @@ footer { margin-top: 16px; color: var(--ink2); font-size: 12.5px; display: flex;
         ln("out", "Wrote CLAUDE.md"); mark("std", "written to this project"); ctxAdd("std"); await W(900);
         ln("out", "Wrote docs/release-checklist.md"); mark("std2", "written to this project"); ctxAdd("std2"); await W(900);
         ln("out", "Wrote .claude/skills/release/SKILL.md"); mark("std3", "written to this project"); ctxAdd("std3"); await W(1200);
-        ln("ok", "3 files in this project now match the brain."); await W(1800);
+        ln("out", "3 files in this project now match the brain."); await W(1800);
         ln("sep", "Raj improves the team standard in the brain"); await W(800);
         E.std.body = "# Team standards\n- One branch per issue, squash merge\n- Tests pass before a PR opens\n- No secrets in a commit, ever\n- New: every PR names its issue"; kb.extra.std = { uses: 42 }; render(); await pulse("std", W, 1600);
         ln("sep", "The next session starts"); await W(700);
@@ -731,7 +737,8 @@ footer { margin-top: 16px; color: var(--ink2); font-size: 12.5px; display: flex;
         ln("prompt", "open a PR for this change"); await W(1200);
         ctxUse("std");
         ln("agent", "I will open the PR on one branch, tests passing, and name its issue in the description."); await W(1000);
-        ln("why", "Team CLAUDE.md"); await W(2200);
+        ln("why", "Team CLAUDE.md"); await W(1600);
+        ln("gain", "The project follows the current team standard, and nobody copied a file by hand. In run 1 the agent worked from an old copy.");
       },
       outcome: ["Keep it once, get it everywhere.", "Edit a memory and the files that come from it follow, in every project that syncs it."]
     }
@@ -741,15 +748,14 @@ footer { margin-top: 16px; color: var(--ink2); font-size: 12.5px; display: flex;
   var cur = 0, auto = !REDUCED, tabsEl = $("#tabs");
   /* a scene's length is the sum of its waits, found by running it once with no delay, so the tab's bar is exact */
   async function measure(sc) {
-    var total = 0, W = function (ms) { total += REDUCED ? 0 : pace(ms); return Promise.resolve(); };
+    var total = 0, W = function (ms) { total += REDUCED ? 0 : ms; return Promise.resolve(); };
     await sc.run(W); return Math.max(1, total);
   }
   async function play(idx) {
     prog = null; token++; var tok = token; cur = idx; var sc = SC[idx];
     document.querySelectorAll(".tab").forEach(function (t, i) { t.setAttribute("aria-selected", i === idx ? "true" : "false"); t.querySelector(".bar").style.width = "0"; });
     $("#caption").innerHTML = sc.caption;
-    readNeed = 0;
-    var W = function (ms) { return wait(pace(ms), tok); }; W.tok = tok;
+    var W = function (ms) { return wait(ms, tok); }; W.tok = tok;
     $("#outcomebox").innerHTML = "";
     var bar = document.querySelector('.tab[aria-selected="true"] .bar');
     try {
