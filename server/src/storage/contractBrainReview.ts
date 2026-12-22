@@ -242,7 +242,7 @@ export function brainReviewCases(o: Openers): void {
     await refused(s.brainReview.decideProposal(asked.id, 'rejected', ed.id, T0 + 7, { reason: 'no' }), 'already-decided');
     const direct = await make();
     expect((await s.brainReview.decideProposal(direct.id, 'again', ed.id, T0 + 7)).state).toBe('again');
-    expect((await s.brainReview.listProposals({ projectId: alpha.id, states: ['again'] })).rows.map((r) => r.id).sort()).toEqual([asked.id, direct.id].sort());
+    expect((await s.brainReview.listProposals({ projectId: alpha.id, states: ['again'] })).rows.map((r) => r.id).sort((a, b) => a.localeCompare(b))).toEqual([asked.id, direct.id].sort((a, b) => a.localeCompare(b)));
     expect((await s.brainReview.decideProposal(asked.id, 'dismissed', ed.id, T0 + 8)).state).toBe('dismissed');
     await refused(s.brainReview.decideProposal(asked.id, 'dismissed', ed.id, T0 + 9), 'already-decided');
     // Neither is in the lists the console asks for, and retention removes both as ended ones.
@@ -276,7 +276,7 @@ export function brainReviewCases(o: Openers): void {
     await refused(s.brain.readableBodyChars(reader, 0), 'invalid');
     const ids = [shared.id, own.id, theirs.id, elsewhere.id, trashed.id, doubted.id, 'no-such-memory'];
     const named = await s.brain.listReadable(reader, { sort: 'changed', project: alpha.id, ids });
-    expect({ total: named.total, ids: named.rows.map((r) => r.id).sort() }).toEqual({ total: 2, ids: [shared.id, own.id].sort() });
+    expect({ total: named.total, ids: named.rows.map((r) => r.id).sort((a, b) => a.localeCompare(b)) }).toEqual({ total: 2, ids: [shared.id, own.id].sort((a, b) => a.localeCompare(b)) });
     expect((await s.brain.listReadable(reader, { sort: 'changed', ids: [own.id] })).rows.map((r) => r.id)).toEqual([own.id]);
     expect(await s.brain.listReadable(reader, { sort: 'changed', ids: [] })).toMatchObject({ total: 0, rows: [] });
     await refused(s.brain.listReadable(reader, { sort: 'changed', ids: Array.from({ length: 201 }, (_, i) => `id-${i}`) }), 'invalid');
