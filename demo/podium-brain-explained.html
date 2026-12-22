@@ -105,7 +105,7 @@ footer { margin-top: 16px; color: var(--ink2); font-size: 12.5px; display: flex;
 .mach.on { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent); }
 .mach.on .ic { border-color: var(--accent); }
 .mach .dot { margin-left: auto; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); flex: none; }
-.main { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 16px; align-items: stretch; height: 600px; grid-template-rows: minmax(0, 1fr); }
+.main { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 16px; align-items: stretch; height: clamp(700px, calc(100vh - 230px), 900px); grid-template-rows: minmax(0, 1fr); }
 .pane { background: var(--sunk); border: 1px solid var(--line); border-radius: 18px; overflow: hidden; display: flex; flex-direction: column; min-height: 0; }
 .list, .term { scrollbar-width: none; }
 .list::-webkit-scrollbar, .term::-webkit-scrollbar { display: none; }
