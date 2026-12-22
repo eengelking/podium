@@ -680,7 +680,7 @@ describe("approving a proposal about the starter's own memory", () => {
     expect((await w.storage.brain.flaggers(c.id)).map((f) => [f.personName, f.reason])).toEqual([['Dana', 'because']]);
   });
 
-  it('refuses an approval of a proposal against a version that changed, as stale, and the proposal can only be rejected', async () => {
+  it('refuses an approval of a proposal against a version that changed, as stale, and the proposal is out of date', async () => {
     const w = await setup();
     const m = await w.mine(w.dana.person.id, 'my note');
     await w.running();
@@ -955,7 +955,7 @@ describe('the proposals a maintainer reads and decides', () => {
 });
 
 describe('a purge for an exposed secret', () => {
-  it('leaves no proposal holding the memory\'s text, and the proposal that waited can only be rejected', async () => {
+  it('leaves no proposal holding the memory\'s text, and the proposal that waited is out of date', async () => {
     const w = await setup();
     clock = () => w.tick(1);
     const m = await w.shared('deploys', { body: `the key is ${KEY}` });
