@@ -33,7 +33,10 @@ interface Question {
 /** The sync a machine really does: none with the brain off, and none in memory mode. The choice itself is kept. */
 const dirOf = (r: BrainReporter): SyncDirection => (!r.on || r.mode === "memory" ? "off" : r.syncDirection);
 
-const waitingNote = (n: number): string => (n === 1 ? "1 saved change still waits in its outbox. It is not sent." : `${n} saved changes still wait in its outbox. They are not sent.`);
+/** The page to show: a list that shrank under the one chosen is read at its last page. */
+const pageWithin = (page: number, pageSize: number, total: number): number => Math.min(page, Math.max(1, Math.ceil(total / pageSize)));
+
+const waitingNote =(n: number): string => (n === 1 ? "1 saved change still waits in its outbox. It is not sent." : `${n} saved changes still wait in its outbox. They are not sent.`);
 
 /** What a choice asks before it happens (the board's section 29), or null when it just happens: lowering access asks nothing. */
 export function questionFor(r: BrainReporter, c: Choice): Question | null {
@@ -218,7 +221,8 @@ function Machines({ state, reporters, adminOff, folders, sessions, now }: { stat
     asking?.from.focus();
     setAsking(null);
   };
-  const shown = reporters.slice((page - 1) * pageSize, page * pageSize);
+  const at = pageWithin(page, pageSize, reporters.length);
+  const shown = reporters.slice((at - 1) * pageSize, at * pageSize);
   return (
     <Section id="set-mach" title="Your machines">
       <Panel>
@@ -250,7 +254,7 @@ function Machines({ state, reporters, adminOff, folders, sessions, now }: { stat
                 ))}
               </tbody>
             </table>
-            <Pager id="set-mach-pager" page={page} pageSize={pageSize} total={reporters.length} onPage={setPage} onSize={(s) => (setPageSize(s), setPage(1))} />
+            <Pager id="set-mach-pager" page={at}pageSize={pageSize} total={reporters.length} onPage={setPage} onSize={(s) => (setPageSize(s), setPage(1))} />
           </div>
         )}
         <div className="pm-note">
@@ -399,7 +403,8 @@ function Folders({ folders, reporters, adminOff }: { folders: ReturnType<typeof 
   // No machine syncs, so there is no folder to show; a read that failed is still said.
   if (syncing.size === 0) return <>{failed}</>;
   const list = sortedFolders((rows ?? []).filter((f) => syncing.has(f.reporterKey)));
-  const shown = list.slice((page - 1) * pageSize, page * pageSize);
+  const at = pageWithin(page, pageSize, list.length);
+  const shown = list.slice((at - 1) * pageSize, at * pageSize);
   const relinking = moving && list.find((f) => idOf(f) === moving.id && f.state === "moved");
   const close = () => {
     moving?.from.focus();
@@ -451,7 +456,7 @@ function Folders({ folders, reporters, adminOff }: { folders: ReturnType<typeof 
                 ))}
               </tbody>
             </table>
-            <Pager id="set-folders-pager" page={page} pageSize={pageSize} total={list.length} onPage={setPage} onSize={(s) => (setPageSize(s), setPage(1))} />
+            <Pager id="set-folders-pager" page={at}pageSize={pageSize} total={list.length} onPage={setPage} onSize={(s) => (setPageSize(s), setPage(1))} />
           </div>
         )}
         <div className="pm-note">

@@ -68,6 +68,8 @@ export function useSyncFolders(api: SyncApi, rev: unknown, reporterKey?: string,
   const [rows, setRows] = useState<SyncFolder[] | null>(null);
   const [projects, setProjects] = useState<{ id: number; name: string }[]>([]);
   const [err, setErr] = useState("");
+  /** The read's own error, which a good read takes back; a change's stays until the next change. */
+  const [readErr, setReadErr] = useState("");
   const [said, setSaid] = useState("");
   const load = useCallback(async () => {
     try {
@@ -75,9 +77,10 @@ export function useSyncFolders(api: SyncApi, rev: unknown, reporterKey?: string,
       const mine = reporterKey === undefined ? out.folders : out.folders.filter((f) => f.reporterKey === reporterKey);
       setRows(mine);
       setProjects(out.projects);
+      setReadErr("");
       onRows?.(mine);
     } catch (e) {
-      setErr(refusalOf(e));
+      setReadErr(refusalOf(e));
     }
   }, [api, reporterKey, onRows]);
   useEffect(() => {
@@ -118,7 +121,7 @@ export function useSyncFolders(api: SyncApi, rev: unknown, reporterKey?: string,
     await load();
     return true;
   };
-  return { rows, projects, err, said, choose, relink };
+  return { rows, projects, err: err || readErr, said, choose, relink };
 }
 
 /** The folders of one machine. `escape` is where the window asks whether Esc closed a question here first. `onRows` is told each list read, so the window's tab count follows it. */

@@ -1264,7 +1264,7 @@ CREATE TABLE project_changes (
   },
   {
     version: 67,
-    // What a person decides about the brain for each of their reporters (#1395, SPEC 13.1 and 13.3). `brain_reporters` holds the mode the person chose (`sync` or `memory`), whether the brain is on for the reporter (`enabled`; a reporter with no row is off) and the person who set it, so turning it off keeps the mode.
+    // What a person decides about the brain for each of their reporters (#1395, SPEC 13.1 and 13.3). `brain_reporters` holds the mode the person chose (`sync` or `memory`), whether the brain is on for the reporter (`enabled`; a reporter with no row is off) and the person who set it. Since #1689, turning it off sets the mode back to `sync` and the folder sync to `off`.
     // `brain_agent_maintainers` holds the permission, off by default, for a reporter's agents to act as maintainer in one project. A reporter key is the key of the `reporters` table, with no foreign key to it: a reporter taken
     // off the list keeps what its person set, and comes back with it if it reports again. Both are new, so no row is rewritten. The same step is PostgreSQL step 42 and MariaDB step 42.
     sql: `

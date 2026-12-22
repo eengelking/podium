@@ -337,6 +337,17 @@ describe('turning the brain off resets the mode and the folder sync (#1689)', ()
     expect((await w.edA.put(url).set(H).send({ mode: 'off' })).body).toMatchObject({ on: false, mode: 'sync', syncDirection: 'off' });
     expect((await w.edA.put(url).set(H).send({ on: 'yes' })).status).toBe(400);
   });
+
+  it('starts a brain turned on from off in Sync with no folder sync, whatever a row turned off before that rule still holds', async () => {
+    const w = await setup();
+    await post(w, w.ed.token, report('s1', 'memory'));
+    const key = await keyOf(w);
+    const url = `/api/fleet/respond/brain/access/${encodeURIComponent(key)}`;
+    // What such a row reads as: off, with Memory chosen and a folder sync.
+    await w.storage.brainAccess.setSyncDirection(w.ed.person.id, key, 'both', NOW);
+    vi.spyOn(w.storage.brainAccess, 'modeOf').mockResolvedValueOnce({ personId: w.ed.person.id, mode: 'off', chosen: 'memory', on: false, access: 'read' });
+    expect((await w.edA.put(url).set(H).send({ on: true })).body).toMatchObject({ on: true, mode: 'sync', syncDirection: 'off' });
+  });
 });
 
 describe('the stream tells every console that the brain changed, with a counter and nothing else (#1395)', () => {

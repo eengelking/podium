@@ -199,7 +199,9 @@ export function mountBrainConsoleRoutes(browser: Router, d: PeerDeps, h: Browser
       rows.push({ id: p.id, name: p.name, maintainer: p.maintainer === true, personal: await count({ sort: 'changed', kind: 'personal', project: p.id }), shared: await count({ sort: 'changed', kind: 'project', project: p.id }) });
     }
     // `indexing` is true while the search index is being built: the page turns its search off and says so (#1674); every list still answers.
-    res.json({ ok: true, indexing: fleet.brainSearch.status().state !== 'ready', projects: rows, global: await count({ sort: 'changed', kind: 'personal', project: null }), trash: await count({ sort: 'trashed', states: ['trashed'] }), tags: (await fleet.brainFor({ personId: who.id }).tagTable(who.reader)).length, needs: await overviewNeeds(d, requests, who), ...(req.query.dashboard === '1' ? await overviewDashboard(d, who, mine, (ids) => logged(who, ids)) : { lastVisit: (await fleet.brainFor({ personId: who.id }).visitOf(who.id)).previous }) });
+    // The menu needs only how many tags there are, so it asks the plain count, uncapped, and not the table of Settings > Tags (#1689).
+    const tags = (await fleet.brainFor({ personId: who.id }).tagCounts(who.reader, Number.MAX_SAFE_INTEGER)).length;
+    res.json({ ok: true, indexing: fleet.brainSearch.status().state !== 'ready', projects: rows, global: await count({ sort: 'changed', kind: 'personal', project: null }), trash: await count({ sort: 'trashed', states: ['trashed'] }), tags, needs: await overviewNeeds(d, requests, who), ...(req.query.dashboard === '1' ? await overviewDashboard(d, who, mine, (ids) => logged(who, ids)) : { lastVisit: (await fleet.brainFor({ personId: who.id }).visitOf(who.id)).previous }) });
     });
   }));
 

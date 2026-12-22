@@ -688,7 +688,8 @@ export function mountBrainBrowserRoutes(browser: Router, d: PeerDeps, h: Browser
     if (body.on === undefined && body.mode === undefined && (access !== undefined || direction !== undefined)) mode = null;
     else if (body.on !== undefined) {
       if (typeof body.on !== 'boolean') return void res.status(400).json({ ok: false, error: 'on must be true or false', path: '$.on' });
-      mode = body.on ? was.chosen : 'off';
+      // Turned on from off it starts in Sync (#1689), whatever a row turned off before that rule still holds.
+      mode = body.on ? (was.on ? was.chosen : 'sync') : 'off';
     } else if (typeof body.mode === 'string' && (BRAIN_MODES as readonly string[]).includes(body.mode)) mode = brainModeOf(body.mode);
     else return void res.status(400).json({ ok: false, error: 'mode must be off, sync or memory', path: '$.mode' });
     // A machine whose brain is off keeps no folder sync (#1689): one chosen now would start the moment the brain is turned on. Checked before anything is written.
@@ -696,12 +697,14 @@ export function mountBrainBrowserRoutes(browser: Router, d: PeerDeps, h: Browser
     if (mode !== null) await store.setMode(me.id, key, mode, now());
     if (access !== undefined) await store.setAccess(me.id, key, access, now());
     const directionWas = (await store.syncDirectionOf(key)).direction;
-    if (direction !== undefined) await store.setSyncDirection(me.id, key, direction, now());
+    // A machine turned on starts with no folder sync (#1689), unless this request chooses one.
+    const toSet = direction ?? (!was.on && mode !== null && mode !== 'off' ? 'off' : undefined);
+    if (toSet !== undefined) await store.setSyncDirection(me.id, key, toSet, now());
     const after = await store.modeOf(key);
     fleet.brainAccessChanged();
     if (was.access !== after.access) logger.info('brain.access_set', `podium: ${me.actor} set what the agents of one of their reporters may do to ${after.access}`, { person_id: me.id, reporter: key, access: after.access, was: was.access });
     if (was.mode !== after.mode || was.chosen !== after.chosen) logger.info('brain.mode_set', `podium: ${me.actor} set the brain to ${after.mode} on one of their reporters`, { person_id: me.id, reporter: key, mode: after.mode, was: was.mode });
-    if (direction !== undefined && direction !== directionWas) logger.info('brain.sync_direction_set', `podium: ${me.actor} set the sync of memory files of one of their reporters to ${direction}`, { person_id: me.id, reporter: key, direction, was: directionWas });
+    if (toSet !== undefined && toSet !== directionWas) logger.info('brain.sync_direction_set', `podium: ${me.actor} set the sync of memory files of one of their reporters to ${toSet}`, { person_id: me.id, reporter: key, direction: toSet, was: directionWas });
     res.json({ ok: true, mode: after.chosen, on: after.on, access: after.access, syncDirection: (await store.syncDirectionOf(key)).direction });
   }));
 

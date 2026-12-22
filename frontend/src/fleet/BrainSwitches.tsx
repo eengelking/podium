@@ -1,6 +1,6 @@
 // The brain's switches on My reporters (#1395, SPEC 13.1 and 13.8, mockup/podium-my-reporters-brain.html): a Brain column in the table of the person's reporters, a Memories button on each row, and the window it opens.
 // The mockup is the specification and its words are used as they are wherever they are true today. A tab or a row with nothing behind it says why in one sentence and draws no rows of its own (the window's Status, Folders
-// and Harness memory tabs, and the sync of memory folders, wait for the issues that build them; Read and Read and write are #1401). The mode is `off` until the person turns it on, the choice is kept while it is off,
+// and Harness memory tabs, and the sync of memory folders, wait for the issues that build them; Read and Read and write are #1401). The mode is `off` until the person turns it on, turning it off puts the mode back to Sync and the folder sync to Off (#1689),
 // and the machine has the last word: a session does the lowest of the Admin's switch, the machine's own `brain` option and this mode. It is the person's own data; the Admin sees none of it.
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { lowerBrainMode, MEMORY_MODE_LIMITS, type BrainMode } from "../../../plugin/core/protocol";

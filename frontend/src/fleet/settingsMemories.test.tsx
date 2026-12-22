@@ -421,6 +421,31 @@ describe("long, empty and unread lists", () => {
     await waitFor(() => expect(f.api.access.mock.calls.length).toBeGreaterThan(1));
     expect(f.sync.folders.mock.calls.length).toBeGreaterThan(1);
   });
+
+  it("takes back the folders' read error once a later read answers", async () => {
+    const read = vi.fn(async () => ({ ok: true as const, folders: FOLDERS, projects: PROJECTS }));
+    read.mockRejectedValueOnce(new Error("folders down"));
+    const f = show(fakes({ sync: { folders: read } }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("folders down");
+    await act(async () => f.rerender(1));
+    expect(await screen.findByTestId("settings-folders")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("shows the last page of a list that shrank under the one shown", async () => {
+    const many = Array.from({ length: 60 }, (_, i) => rep(`m${String(i).padStart(2, "0")}`));
+    let count = 60;
+    const access = vi.fn(async () => ({ on: true, reporters: many.slice(0, count), projects: [], agents: [], others: [] }));
+    const f = show(fakes({ api: { access }, folders: many.map((m, i) => folder(`f${String(i).padStart(2, "0")}`, m.machine)) }));
+    const table = await machines();
+    await screen.findByTestId("settings-folders");
+    for (let page = 1; page < 3; page++) for (const next of screen.getAllByRole("button", { name: "Next" })) fireEvent.click(next);
+    expect(within(table).getAllByRole("row")).toHaveLength(11);
+    count = 40;
+    await act(async () => f.rerender(1));
+    await waitFor(() => expect(within(table).getAllByRole("row")).toHaveLength(16));
+    expect(within(screen.getByTestId("settings-folders")).getAllByRole("row")).toHaveLength(16);
+  });
 });
 
 describe("the page inside My memories", () => {

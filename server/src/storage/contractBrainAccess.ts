@@ -9,7 +9,7 @@ const T0 = 1_800_000_000_000;
 const person = async (s: Storage, name: string) => (await s.people.createPerson(name, [], T0)).person;
 
 export function brainAccessCases(o: Openers): void {
-  onEachAdapter(o, 'a reporter has the brain off until its person turns it on, and off keeps the mode they chose (#1395)', async (s) => {
+  onEachAdapter(o, 'a reporter has the brain off until its person turns it on, and off resets the mode they chose (#1395, #1689)', async (s) => {
     const ed = await person(s, 'ed');
     const dana = await person(s, 'dana');
     const none = { personId: null, mode: 'off', chosen: 'sync', on: false, access: 'read' };
