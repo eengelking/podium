@@ -149,7 +149,8 @@ footer { margin-top: 16px; color: var(--ink2); font-size: 12.5px; display: flex;
 .offmsg { position: absolute; inset: 0; z-index: 3; display: none; place-items: center; text-align: center; padding: 20px; background: color-mix(in srgb, var(--bg) 93%, transparent); font-family: var(--display); font-size: 20px; font-weight: 600; color: var(--ink); }
 .pane.off .offmsg { display: grid; }
 /* what the agent has from Podium right now */
-.ctxbox { padding: 10px 16px 11px; border-bottom: 1px solid var(--line); background: var(--surface); }
+.ctxbox { flex: none; height: 120px; overflow: hidden; padding: 10px 16px 11px; border-top: 1px solid var(--line); background: var(--surface); }
+.cxe { font-size: 12.5px; color: var(--mute); }
 .ctxh { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; font-size: 12.5px; font-weight: 600; color: var(--ink); }
 .ctxh span { font-family: var(--mono); font-weight: 500; color: var(--ink2); font-size: 11.5px; }
 .ctxl { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; }
@@ -266,8 +267,8 @@ footer { margin-top: 16px; color: var(--ink2); font-size: 12.5px; display: flex;
   <div class="main">
     <section class="pane" aria-label="Agent session">
       <div class="pane-h"><h2 id="termtitle">Session</h2><span class="phase" aria-live="polite"><span id="ph0">Without the brain</span><span id="ph1" class="on">With the brain</span></span><span class="sub" id="termsub"></span></div>
-      <div class="ctxbox" id="ctxbox" hidden><div class="ctxh"><b>What Podium has given the agent</b><span id="ctxsz"></span></div><div class="ctxl" id="ctxl"></div></div>
       <div class="term" id="term" role="log" aria-live="polite"></div>
+      <div class="ctxbox" id="ctxbox"><div class="ctxh"><b>What Podium has given the agent</b><span id="ctxsz"></span></div><div class="ctxl" id="ctxl"></div></div>
     </section>
     <section class="pane" id="brainpane" aria-label="The brain, a knowledge base">
       <div class="offmsg" aria-hidden="true">The brain is off</div>
@@ -396,13 +397,13 @@ footer { margin-top: 16px; color: var(--ink2); font-size: 12.5px; display: flex;
   /* what the agent has from Podium right now: a chip for each note, lit when the agent uses it */
   var ctx = [];
   function ctxRender() {
-    $("#ctxbox").hidden = !ctx.length;
-    $("#ctxl").innerHTML = ctx.map(function (c) { return '<span class="cx' + (c.used ? " used" : "") + '">' + (c.used ? TICK : "") + esc(c.label) + (c.used ? "<i>used</i>" : "") + "</span>"; }).join("");
+    var off = $("#brainpane").classList.contains("off");
+    $("#ctxl").innerHTML = !ctx.length ? '<span class="cxe">' + (off ? "Nothing. The brain is off." : "Nothing yet.") + "</span>" : ctx.map(function (c) { return '<span class="cx' + (c.used ? " used" : "") + '">' + (c.used ? TICK : "") + esc(c.label) + (c.used ? "<i>used</i>" : "") + "</span>"; }).join("");
   }
   function ctxSet(ids) { ctx = ids.map(function (id) { return { k: id, label: E[id].title, used: false }; }); ctxRender(); }
   function ctxAdd(k, label) { if (!ctx.some(function (c) { return c.k === k; })) ctx.push({ k: k, label: label || E[k].title, used: false }); ctxRender(); }
   /* with the brain (true) or without it (false): the switch in the pane's header follows, and the brain pane is covered while it is off */
-  function phase(on) { $("#ph0").classList.toggle("on", !on); $("#ph1").classList.toggle("on", on); $("#brainpane").classList.toggle("off", !on); }
+  function phase(on) { $("#ph0").classList.toggle("on", !on); $("#ph1").classList.toggle("on", on); $("#brainpane").classList.toggle("off", !on); ctxRender(); }
   function ctxUse(k) { ctx.forEach(function (c) { if (c.k === k) c.used = true; }); ctxRender(); }
 
   /* ---------- the knowledge base ---------- */
