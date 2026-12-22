@@ -485,12 +485,15 @@ describe('the reviewer\'s tools (#1407)', () => {
     expect(plain.calls.map((c) => c.path.replace(BASE, ''))).toEqual(['/review/queue', '/review/queue', '/review/queue', '/review/queue?limit=7']);
   });
 
-  test('an empty or done queue says to stop', async () => {
-    for (const body of [{ ok: true, items: [], done: true, left: { memories: 0, proposals: 5 } }, { ok: true, items: [queued], done: true }, { ok: true }]) {
+  test('an empty queue says to stop, and a done one that still holds memories lists them first (#1727)', async () => {
+    for (const body of [{ ok: true, items: [], done: true, left: { memories: 0, proposals: 5 } }, { ok: true }]) {
       const out = await run('podium_brain_review_queue', {}, io(json(200, body)).io);
       expect(out).toContain('the run is done. Stop reviewing now');
       expect(out).not.toContain('1. id');
     }
+    const out = await run('podium_brain_review_queue', {}, io(json(200, { ok: true, items: [queued], done: true, left: { memories: 0, proposals: 5 } })).io);
+    for (const w of ['1. id: m1', 'These are the last of this run', '5 proposals', 'Do not call this tool again']) expect(out).toContain(w);
+    expect(out).not.toContain('The queue is empty');
   });
 
   test('a proposal is posted with only the fields its kind takes', async () => {
