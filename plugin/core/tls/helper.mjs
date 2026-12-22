@@ -55,8 +55,9 @@ function inMemoryRequest(server, { method, path: target, body }) {
     };
     server.emit('connection', serverSide);
     // No `agent` option: with one, http ignores createConnection and opens a real connection. The reporter sends one header, Content-Type, so the
-    // helper sets it and takes none from the file.
-    const req = http.request({ method, path: target, headers: { 'content-type': 'application/json', host: 'podium' }, createConnection: () => clientSide }, (res) => {
+    // helper sets it and takes none from the file. A body's length is named: Node frames none for a DELETE without it (#1697).
+    const length = body ? { 'content-length': Buffer.byteLength(body) } : {};
+    const req = http.request({ method, path: target, headers: { 'content-type': 'application/json', host: 'podium', ...length }, createConnection: () => clientSide }, (res) => {
       const chunks = [];
       let size = 0;
       res.on('data', (c) => {

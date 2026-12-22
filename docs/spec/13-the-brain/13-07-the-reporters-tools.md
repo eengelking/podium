@@ -22,8 +22,8 @@ and a harness that cannot offer a tool says so in its live-test reference.
 | `podium_brain_get` | Returns one memory's body, its linked memories and its resource list, and counts as a use | Same |
 | `podium_brain_resource` | Returns one resource's content. Not a use | Same |
 | `podium_brain_save` | Makes or changes a personal memory of the person's, and links their personal memories. A change needs the `version` read | `readwrite` |
-| `podium_brain_delete` | Removes a personal memory of the person's: it goes to Recently deleted ([13.2](13-02-the-memory.md)), never purged. Needs the `version` read. Removing a project memory is a request | `readwrite` |
-| `podium_brain_request` | Submits a request to add, update, remove or link a project memory. For an agent with its maintainer's permission, the change applies at once as a maintainer's act, logged with agent and person | `readwrite` and membership |
+| `podium_brain_delete` | Removes a personal memory of the person's: it goes to Recently deleted ([13.2](13-02-the-memory.md)), never purged. Needs the `version` read and a `reason` of one line, at most 300 characters and no secret, which its description asks for (#1697). Removing a project memory is a request | `readwrite` |
+| `podium_brain_request` | Submits a request to add, update, remove or link a project memory. For an agent with its maintainer's permission, the change applies at once as a maintainer's act, logged with agent and person; a `remove` that does so needs a `reason`, as a delete does (#1697) | `readwrite` and membership |
 | `podium_brain_requests` | Lists a project's pending requests | `readwrite` and the maintainer's permission |
 | `podium_brain_approve` | Approves or rejects a request, never one from the agent's own person | `readwrite` and the maintainer's permission |
 | `podium_brain_checked` | Records that a memory of the person's is still true | `readwrite` |

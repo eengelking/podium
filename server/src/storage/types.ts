@@ -1685,8 +1685,8 @@ export interface BrainStore {
   memoryVersion(versionId: string): Promise<VersionRow | undefined>;
   /**
    * Moves an active or flagged memory to the trash, with its text, for the trash window. Trashing a trashed one changes nothing. With `version`, the one the caller saw, it rejects with `version-mismatch` when that is no longer
-   * the current one, checked in the same transaction. `reason` is what an Admin typed for the delete (#1584, 1 to 300 characters, `invalid` otherwise): it is kept on the memory as `trashReason` until it is restored.
-   * A person's own trash has none.
+   * the current one, checked in the same transaction. `reason` is why, as an Admin typed it (#1584), an agent gave it (#1697) or a review proposed it: 1 to 300 characters,
+   * `invalid` otherwise. It is kept on the memory as `trashReason` until it is restored; a purge or the end of the window keeps it on the tombstone only when a person typed it for their own delete (an Admin's), never an agent's, a review's or a requester's. A person's own trash has none.
    */
   trashMemory(id: string, by: BrainActor, now: number, version?: string, reason?: string): Promise<MemoryRow>;
   /**
@@ -1857,7 +1857,7 @@ export interface BrainStore {
   /**
    * Ends an open request and removes its proposed text, recording who decided. A rejection needs `o.reason`, 10 to 200 characters after trimming (`invalid` otherwise, and for a reason on any other outcome); it is kept trimmed on the request as `decisionReason`,
    * is read with it, lasts as long as the decided row, and is not blanked by a purge (it is what a maintainer typed, and the route refuses a secret in it, as for a trash reason). An approval applies the request in the same transaction (an add makes a project memory with no owner, an update a new version, a remove moves the memory to
-   * the trash, a link makes the edge), by the request and approved by `by`, and answers with what it made. A request that can no longer be applied (the memory changed, is in the trash or was purged, the other end of its link is gone, or its text was
+   * the trash, keeping the requester's reason as `trashReason`, a link makes the edge), by the request and approved by `by`, and answers with what it made. A request that can no longer be applied (the memory changed, is in the trash or was purged, the other end of its link is gone, or its text was
    * purged) ends `stale` and applies nothing; a refusal while applying (a limit) leaves it open. The index is told after the commit.
    */
   decideRequest(id: string, outcome: 'approved' | 'rejected' | 'withdrawn', by: BrainActor, now: number, o?: { limits?: Partial<BrainLimits>; reason?: string; agent?: { id: string; name: string } }): Promise<DecidedRequest>;

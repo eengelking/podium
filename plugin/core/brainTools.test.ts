@@ -163,12 +163,22 @@ describe('what a call does', () => {
     expect(await run('podium_brain_save', { type: 'user', name: 'n' }, x.io)).toContain('description is missing');
   });
 
-  test('delete names the version in the query and says where the memory went', async () => {
+  test('delete names the version in the query, sends why in the body and says where the memory went', async () => {
     const x = io(json(200, { ok: true, id: 'm1', trashedAt: 5 }));
-    const out = await run('podium_brain_delete', { id: 'm1', version: 'v 1' }, x.io);
-    expect(x.calls[0]).toEqual({ method: 'DELETE', path: `${BASE}/memories/m1?version=v%201` });
+    const out = await run('podium_brain_delete', { id: 'm1', version: 'v 1', reason: ' No longer true ' }, x.io);
+    expect(x.calls[0]).toEqual({ method: 'DELETE', path: `${BASE}/memories/m1?version=v%201`, body: { reason: 'No longer true' } });
     expect(out).toContain('Recently deleted');
     expect(await run('podium_brain_delete', { id: 'm1' }, x.io)).toContain('Not deleted.');
+  });
+
+  test('delete asks for its reason, and says so without a call when there is none (#1697)', async () => {
+    const d = BRAIN_TOOLS.podium_brain_delete;
+    expect(d.inputSchema).toMatchObject({ required: ['id', 'version', 'reason'], properties: { reason: { type: 'string' } } });
+    expect(d.description).toContain('"reason"');
+    expect(d.description).toContain('300 characters');
+    const x = io(json(200, { ok: true, id: 'm1', trashedAt: 5 }));
+    expect(await run('podium_brain_delete', { id: 'm1', version: 'v1', reason: '  ' }, x.io)).toBe('Not deleted. A delete needs a reason: send "reason", one line of at most 300 characters that says why, with no secrets.');
+    expect(x.calls).toEqual([]);
   });
 
   test('checked, vote and flag', async () => {
@@ -219,6 +229,10 @@ describe('the request tools (#1404)', () => {
   });
 
   test('a maintainer\'s agent with the permission is told the change was applied at once', async () => {
+    // Podium refuses a remove it applies at once without a reason, so the tool says so (#1697).
+    const d = BRAIN_TOOLS.podium_brain_request;
+    expect(d.description).toContain('a "remove" that applies at once is refused without one');
+    expect(JSON.stringify(d.inputSchema)).toContain('Required for a remove that applies at once');
     const x = io(json(201, { ok: true, applied: true, memoryId: 'm1', version: 'v2', edgeId: null, changed: true }));
     expect(await run('podium_brain_request', { action: 'remove', id: 'm1', version: 'v1' }, x.io)).toContain('Applied at once, as a maintainer\'s act');
     expect(x.calls[0]!.body).toEqual({ action: 'remove', memoryId: 'm1', version: 'v1' });

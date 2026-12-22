@@ -3,6 +3,7 @@
 // Nothing in this file touches a database. `brainStore.ts` holds the store over a small set of queries each adapter writes.
 import { createHash, randomUUID } from 'node:crypto';
 import type { StoredWeight } from './brainWeight.js';
+import { TRASH_REASON_MAX } from '../../../plugin/core/protocol.js';
 
 const BRAIN_KINDS = ['personal', 'project'] as const;
 export type BrainKind = (typeof BRAIN_KINDS)[number];
@@ -65,8 +66,8 @@ const TAG = /^[a-z0-9-]{1,40}$/;
 
 export const limitsOf = (o?: Partial<BrainLimits>): BrainLimits => ({ ...DEFAULT_BRAIN_LIMITS, ...o });
 
-/** The longest reason an Admin's delete or purge keeps on the memory (the same as the route's `REASON_MAX`). */
-export const TRASH_REASON_MAX = 300;
+/** The longest reason a delete or purge keeps on the memory, an Admin's (the same as the route's `REASON_MAX`) or an agent's. */
+export { TRASH_REASON_MAX };
 /** The length of the reason a maintainer gives for rejecting a request, after it is trimmed (#1404): long enough that no one types "N/A". */
 export const DECISION_REASON_MIN = 10;
 export const DECISION_REASON_MAX = 200;
@@ -104,7 +105,7 @@ export function cleanText(s: string): string {
 }
 
 /** A text for a field that is one line: controls removed, and every line end or tab a space, then trimmed. */
-function cleanLine(s: string): string {
+export function cleanLine(s: string): string {
   let out = '';
   for (const ch of s) out += ch === '\n' || ch === '\r' || ch === '\t' ? ' ' : isControl(ch.codePointAt(0)!) ? '' : ch;
   return out.trim();
@@ -186,8 +187,8 @@ export interface MemoryRow {
   deletedByName: string | null;
   deleteReason: BrainDeleteReason | null;
   /**
-   * The reason an Admin typed when they trashed or purged the memory (#1584): free text of at most `TRASH_REASON_MAX` characters, never a memory's text, and null when the person trashed it, the window ended it, or it
-   * was restored. It is not `deleteReason`, the store's own code. A tombstone keeps it.
+   * Why the memory was trashed or purged, in the words of whoever said so: an Admin's (#1584), an agent's or a requester's (#1697), or a review proposal's. Free text of at most `TRASH_REASON_MAX` characters, and null when the person trashed
+   * it, or once it is restored. It is not `deleteReason`, the store's own code. A tombstone keeps only an Admin's.
    */
   trashReason: string | null;
   /** The change counter: how many changes the memory has had. */
@@ -430,7 +431,7 @@ export type DecidedRequest = BrainRequest & { applied: MemoryView | null; edge: 
 export type ProjectAct =
   | { action: 'add'; projectId: number; content: BrainContentIn; source?: { memoryId: string; versionId: string } }
   | { action: 'update'; memoryId: string; version: string; content: BrainContentIn }
-  | { action: 'remove'; memoryId: string; version?: string }
+  | { action: 'remove'; memoryId: string; version?: string; reason?: string }
   | { action: 'link'; memoryId: string; targetMemory: string; linkKind: BrainEdge['kind'] };
 
 /** The most characters of the reason a person gives when they flag a memory (#1586, SPEC 13.11). It is kept with the flag, for the memory's owner and its maintainers, and never in a log. */

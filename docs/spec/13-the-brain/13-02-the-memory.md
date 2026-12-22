@@ -103,10 +103,15 @@ one agent. It purges the rest with their text ([13.9](13-09-storage-limits-and-r
   flagged it, until a maintainer clears it, or its flagger takes theirs back (#1675). A flag on a personal memory is seen by its owner only. A flag keeps the reason it was made with (at most 500 characters, none when it was made with none; an `unsafe` vote's flag keeps the word `unsafe`), for the owner of a personal memory and the maintainers of a project memory to read, never a member, and the first reason of a person stands ([13.3](13-03-who-can-read-and-write.md), #1586).
 - `trashed`: deleted by the owner or the owner's agent, a maintainer, an Admin, or an approved request or review change, and **kept for 30 days with its text so that the owner, or a maintainer for a project memory, can restore it**. A trashed memory is not
   searchable, is not returned by a tool, and counts as a delete for sync. The owner, or a maintainer for a project memory, sees it in
-  **Recently deleted** and can restore it. An Admin who is not a maintainer cannot restore one.
+  **Recently deleted** and can restore it. An Admin who is not a maintainer cannot restore one. An agent that deletes with `podium_brain_delete` says
+  why (#1697): one line of 1 to 300 characters with no secret, without which the delete is refused, and so does a maintainer's
+  agent whose `remove` applies at once. An approved `remove` request keeps its sender's reason, when they gave one. It is kept with the trashed
+  memory and shown beside it, and a restore clears it. A requester's reason is shown to members and maintainers only: no Admin view
+  carries it, an Admin who is a member included (an Admin reads those words by opening the request, which tells its sender).
 - `deleted`: after the 30 days, when a person is deleted (their personal and Global memories), or at once when an Admin purges an exposed secret, the content and
   every old version are purged and a **tombstone** stays: the id, the owner, the kind, the project, the time, who deleted it and
-  the kind of reason (never free text). It is kept for the tombstone retention ([13.9](13-09-storage-limits-and-retention.md)) so that a sync
+  the kind of reason (never free text, with one exception: the reason an Admin typed stays, #1584. An agent's, a review's and a
+  requester's reason go with the text, #1697). It is kept for the tombstone retention ([13.9](13-09-storage-limits-and-retention.md)) so that a sync
   on another machine deletes its file. A tombstone has no text and cannot be restored. The person can make a new memory.
   Restoring a database to a point before a delete brings the memory back on the server, which is why every mirror then
   reconciles in full and asks the person ([13.5](13-05-sync-with-local-memory-files.md)).

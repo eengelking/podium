@@ -93,7 +93,7 @@ async function setup(lines: string[] = [], readLiveMs?: number) {
     get: (path: string) => request(app).get(url(sid, path)).set('X-Podium-Token', token),
     post: (path: string, body: unknown = {}) => request(app).post(url(sid, path)).set('X-Podium-Token', token).send(body as object),
     put: (path: string, body: unknown = {}) => request(app).put(url(sid, path)).set('X-Podium-Token', token).send(body as object),
-    delete: (path: string) => request(app).delete(url(sid, path)).set('X-Podium-Token', token),
+    delete: (path: string, body?: object) => request(app).delete(url(sid, path)).set('X-Podium-Token', token).send(body),
   });
   const agents = { ed: agent(ed.token, 's1'), dana: agent(dana.token, 's2'), rita: agent(rita.token, 's3') };
   /** Gives the agents of a person's reporter the maintainer's permission for a project, as My reporters does. */
@@ -181,6 +181,8 @@ describe('sending a request', () => {
     const mark = { action: 'remove', memoryId: m.id, version: m.versionId };
     expect(await w.send('dana', w.shop.id, { ...mark, reason: `key ${KEY}` })).toMatchObject({ status: 422, body: { code: 'secret-found' } });
     expect((await w.send('dana', w.shop.id, { ...mark, reason: 'x'.repeat(301) })).body).toMatchObject({ code: 'invalid' });
+    // The reason is scanned as it will be stored: a control character inside a key does not get it past (#1697).
+    expect((await w.send('dana', w.shop.id, { ...mark, reason: `key ${KEY.slice(0, 8)}\u0001${KEY.slice(8)}` })).body).toMatchObject({ code: 'secret-found' });
     expect((await w.send('dana', w.shop.id, { action: 'update', memoryId: m.id, version: m.versionId, body: `see ${KEY}` })).body).toMatchObject({ code: 'secret-found' });
     expect((await w.send('dana', w.shop.id, { action: 'remove', memoryId: other.id, version: other.versionId })).status).toBe(404);
     expect((await w.send('dana', w.shop.id, { action: 'remove', memoryId: GONE, version: 'x' })).status).toBe(404);
@@ -600,8 +602,21 @@ describe("a maintainer's own acts on a project's memories", () => {
     expect((await w.agents.ed.put(`memories/${m.id}`, { version: m.versionId, body: 'late' })).body).toMatchObject({ code: 'stale-request' });
     const link = await w.agents.ed.post('requests', { action: 'link', memoryId: m.id, version: (await w.storage.brain.memoryHeader(m.id))!.versionId, targetMemory: added.body.memoryId, linkKind: 'related' });
     expect(link.body).toMatchObject({ applied: true, changed: true, edgeId: expect.any(String) });
-    const removed = await w.agents.ed.delete(`memories/${m.id}?version=${(await w.storage.brain.memoryHeader(m.id))!.versionId}`);
+    const current = (await w.storage.brain.memoryHeader(m.id))!.versionId;
+    // The delete tool needs a reason here as for a personal memory, and the project's record carries it (#1697).
+    expect(await w.agents.ed.delete(`memories/${m.id}?version=${current}`)).toMatchObject({ status: 400, body: { code: 'invalid' } });
+    const removed = await w.agents.ed.delete(`memories/${m.id}?version=${current}`, { reason: 'Replaced by the new rule' });
     expect(removed.status).toBe(200);
+    expect((await w.storage.brain.memoryHeader(m.id))!.trashReason).toBe('Replaced by the new rule');
+    // A remove the maintainer's agent asks for with the request tool applies at once, and keeps its reason too.
+    const viaRequest = await w.shared('by request');
+    const unsaid = { action: 'remove', memoryId: viaRequest.id, version: viaRequest.versionId };
+    expect(await w.agents.ed.post('requests', unsaid)).toMatchObject({ status: 400, body: { code: 'invalid' } });
+    expect(await w.agents.ed.post('requests', { ...unsaid, reason: ' \u0007 ' })).toMatchObject({ status: 400, body: { code: 'invalid' } });
+    expect(await w.agents.ed.post('requests', { ...unsaid, reason: `key ${KEY.slice(0, 8)}\u0001${KEY.slice(8)}` })).toMatchObject({ status: 422, body: { code: 'secret-found' } });
+    expect((await w.storage.brain.memoryHeader(viaRequest.id))!.state).toBe('active');
+    expect((await w.agents.ed.post('requests', { action: 'remove', memoryId: viaRequest.id, version: viaRequest.versionId, reason: 'Never applied here' })).body).toMatchObject({ applied: true });
+    expect((await w.storage.brain.memoryHeader(viaRequest.id))!.trashReason).toBe('Never applied here');
     await w.fleet.flush();
     const rows = (await w.storage.brain.projectLog(w.shop.id)).rows.filter((e) => ['create', 'change', 'delete', 'link'].includes(e.act));
     expect(rows.length).toBeGreaterThanOrEqual(4);

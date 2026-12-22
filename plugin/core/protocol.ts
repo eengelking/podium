@@ -689,9 +689,15 @@ export type BrainSaveAnswer =
   | { ok: true; created: boolean; id: string; version: string; changed?: boolean; unlinked?: string[] }
   | { ok: true; created: false; similar: BrainSimilar[] };
 
+/** The longest reason a trashed memory keeps: an agent's for its delete (#1697), or an Admin's (#1584). */
+export const TRASH_REASON_MAX = 300;
+/** What a delete with no reason is told, by the tool before it calls and by the server (#1697). */
+export const DELETE_REASON_NEEDED = `A delete needs a reason: send "reason", one line of at most ${TRASH_REASON_MAX} characters that says why, with no secrets.`;
+
 /**
- * `DELETE .../brain/memories/:memoryId?version=<id>`: the memory goes to the trash, from the version named. Restoring it is its person's, in the console (#1402). Deleting one already there changes nothing and answers the same,
- * with the time of the first delete.
+ * `DELETE .../brain/memories/:memoryId?version=<id>` with `{ reason }` in the body: the memory goes to the trash, from the version named. Restoring it is its person's, in the console (#1402). `reason` is why the agent deletes it
+ * (#1697): one line of 1 to `TRASH_REASON_MAX` characters with no secret, kept on the memory until it is restored. It is in the body and not the query because it is free text. Deleting one already there changes nothing and answers
+ * the same, with the time of the first delete.
  */
 export interface BrainDeleteAnswer {
   ok: true;

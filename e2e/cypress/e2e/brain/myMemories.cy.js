@@ -199,6 +199,23 @@ describe('My memories', () => {
     cy.get('[data-testid=memory-list] tbody tr').should('have.length', 2);
   });
 
+  it('shows why an agent deleted a memory, in Recently deleted and on the deleted memory\'s page', () => {
+    const why = 'The build moved to pnpm, so this is no longer true.';
+    alexReads();
+    save('project_old-build', 'Build with npm.').then(({ id, version }) => {
+      cy.asReporter('DELETE', `/api/fleet/sessions/${sid}/brain/memories/${id}?version=${encodeURIComponent(version)}`, { reason: why }, 'Alex').its('status').should('eq', 200);
+      cy.contains('a', 'Recently deleted').click();
+      cy.contains('[data-testid=trash-list] tbody tr', 'project_old-build').within(() => {
+        cy.get('[data-l="Deleted by"]').should('have.text', 'Your agent alex-session');
+        cy.get('[data-l="Why"]').should('have.text', why);
+      });
+      // The row stays in Recently deleted: the Global list keeps the two memories the other tests count.
+      cy.contains('[data-testid=trash-list] a.mm-open', 'project_old-build').click();
+      cy.location('hash').should('eq', `#/me/memories/memory/${id}`);
+      cy.contains('.mm-delline', 'Your agent alex-session deleted it on').should('contain.text', `Why: ${why}`);
+    });
+  });
+
   it('lists the person\'s own log with who and when and never any text', () => {
     alexReads();
     cy.contains('a', 'My log').click();

@@ -89,7 +89,7 @@ async function setup() {
     resource: (sid: string, id: string, rid: string) => request(app).get(url(sid, `memories/${id}/resources/${rid}`)).set('X-Podium-Token', token),
     create: (sid: string, body: unknown) => request(app).post(url(sid, 'memories')).set('X-Podium-Token', token).send(body as object),
     change: (sid: string, id: string, body: unknown) => request(app).put(url(sid, `memories/${id}`)).set('X-Podium-Token', token).send(body as object),
-    remove: (sid: string, id: string, version?: string | null) => request(app).delete(url(sid, `memories/${id}`)).query(version ? { version } : {}).set('X-Podium-Token', token),
+    remove: (sid: string, id: string, version?: string | null, body: unknown = { reason: 'No longer true' }) => request(app).delete(url(sid, `memories/${id}`)).query(version ? { version } : {}).set('X-Podium-Token', token).send(body as object),
     checked: (sid: string, id: string) => request(app).post(url(sid, `memories/${id}/checked`)).set('X-Podium-Token', token),
     vote: (sid: string, id: string, reason: string) => request(app).post(url(sid, `memories/${id}/vote`)).set('X-Podium-Token', token).send({ reason }),
     flag: (sid: string, id: string) => request(app).post(url(sid, `memories/${id}/flag`)).set('X-Podium-Token', token),
@@ -273,7 +273,7 @@ describe('podium_brain_delete', () => {
     expect(out.body).toEqual({ ok: true, id: m.id, trashedAt: NOW });
     const agentId = String(w.fleet.peers.messages.live('s1')!.agentId);
     // The trash, not a purge: the text is still there for a restore.
-    expect((await w.storage.brain.memoryView(m.id))!).toMatchObject({ state: 'trashed', trashedBy: `agent:${agentId}`, trashedByName: 's1', current: { content: { name: 'zebra rule' } } });
+    expect((await w.storage.brain.memoryView(m.id))!).toMatchObject({ state: 'trashed', trashedBy: `agent:${agentId}`, trashedByName: 's1', trashReason: 'No longer true', current: { content: { name: 'zebra rule' } } });
     expect((await w.ed_.get('s1', m.id)).body).toEqual(NO_MEMORY);
     const found = await request(w.app).post('/api/fleet/sessions/s1/brain/search').set('X-Podium-Token', w.ed.token).send({ query: 'zebra' });
     expect(found.body.items).toEqual([]);
@@ -305,6 +305,27 @@ describe('podium_brain_delete', () => {
     expect(await w.ed_.remove('s1', m.id, m.versionId)).toMatchObject({ status: 409, body: { code: 'version-mismatch' } });
     expect((await w.storage.brain.memoryHeader(m.id))!.state).toBe('active');
     expect((await w.ed_.remove('s1', m.id, changed.body.version)).status).toBe(200);
+  });
+
+  it('needs a reason of at most 300 characters with no secret, says what to do, and keeps it as one line (#1697)', async () => {
+    const w = await setup();
+    const m = await w.mine(w.ed.person.id, null, 'tabs');
+    // None, as an older reporter sends it, a blank one and one that is not text.
+    for (const body of [undefined, {}, { reason: '' }, { reason: ' \n\t ' }, { reason: 7 }]) {
+      const out = await w.ed_.remove('s1', m.id, m.versionId, body ?? '');
+      expect(out, JSON.stringify(body)).toMatchObject({ status: 400, body: { code: 'invalid', error: 'A delete needs a reason: send "reason", one line of at most 300 characters that says why, with no secrets. A reporter that sends none needs updating.' } });
+    }
+    expect(await w.ed_.remove('s1', m.id, m.versionId, { reason: 'r'.repeat(301) })).toMatchObject({ status: 400, body: { code: 'invalid', error: 'Nothing was deleted: the reason is at most 300 characters. Say it in fewer words and delete again.' } });
+    const secret = await w.ed_.remove('s1', m.id, m.versionId, { reason: `the key AKIA${'Q3EGWXLZ7P2NRTVB'} leaked` });
+    expect(secret).toMatchObject({ status: 422, body: { code: 'secret-found' } });
+    expect(secret.body.error).toContain('Remove it and delete again.');
+    expect(JSON.stringify([secret.body, w.lines])).not.toContain('Q3EGWXLZ7P2NRTVB');
+    expect((await w.storage.brain.memoryHeader(m.id))!.state).toBe('active');
+    // Line ends and tabs become spaces and other controls go, as in a memory's name. 300 characters are kept.
+    const long = 'r'.repeat(300 - 'gone for good '.length);
+    expect((await w.ed_.remove('s1', m.id, m.versionId, { reason: `  gone\nfor\tgo\u0007od ${long} ` })).status).toBe(200);
+    expect((await w.storage.brain.memoryHeader(m.id))!.trashReason).toBe(`gone for good ${long}`);
+    expect(JSON.stringify(w.lines)).not.toContain('gone for good');
   });
 
   it('deletes no project memory, a maintainer included, and answers one the reader may not read as one that is not there', async () => {

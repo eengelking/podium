@@ -126,6 +126,12 @@ async function rowsOf(segs: Segment[], size: number, lo: number, hi: number): Pr
   return out;
 }
 
+/**
+ * The trash reason as any Admin answer carries it (#1697): not a requester's, which `trashed_by` marks `:request`. Those words are the sender's own, and only the request, whose reading is told to them, shows them to an
+ * Admin. It holds for an Admin who is a member too, whose read tells nobody.
+ */
+const adminTrashReason = (m: Pick<MemoryRow, 'trashReason' | 'trashedBy'>): { trashReason?: string } => (m.trashReason === null || m.trashedBy?.endsWith(':request') ? {} : { trashReason: m.trashReason });
+
 export function mountMemoryAdminRoutes(d: MemoryAdminDeps): void {
   const { router, brain, store, people, projects, now, adminRef, logger } = d;
   const noStore: RequestHandler = (_req, res, next) => {
@@ -292,7 +298,7 @@ export function mountMemoryAdminRoutes(d: MemoryAdminDeps): void {
   const personRow = (m: ListedMemory, names: Map<number, string>, limits: BrainLimits) => ({
     id: m.id, project: m.projectId === null ? null : { id: m.projectId, name: names.get(m.projectId) ?? '' }, type: m.type, state: m.state, name: m.name, description: m.description, tags: m.tags,
     createdAt: m.createdAt, updatedAt: m.updatedAt, checkedAt: m.checkedAt,
-    ...(m.trashedAt === null ? {} : { trashedAt: m.trashedAt, trashedByName: m.trashedByName, endsAt: trashEndsAt(m.trashedAt, limits), ...(m.trashReason === null ? {} : { trashReason: m.trashReason }) }),
+    ...(m.trashedAt === null ? {} : { trashedAt: m.trashedAt, trashedByName: m.trashedByName, endsAt: trashEndsAt(m.trashedAt, limits), ...adminTrashReason(m) }),
   });
 
   router.get('/brain/people/:personId/memories', run(async (req, res) => {
@@ -380,7 +386,7 @@ export function mountMemoryAdminRoutes(d: MemoryAdminDeps): void {
         resources: c.resources.map((r) => ({ id: r.id, name: r.name, description: r.description, content: r.content })),
         references: view.current.references,
         ...(maintainer ? { weight: round2(brain.weightAt(view.id)), lastUsed: view.lastUsed } : {}),
-        ...(view.trashedAt === null ? {} : { trashedAt: view.trashedAt, trashedByName: view.trashedByName, endsAt: trashEndsAt(view.trashedAt, await limitsNow()), ...(view.trashReason === null ? {} : { trashReason: view.trashReason }) }),
+        ...(view.trashedAt === null ? {} : { trashedAt: view.trashedAt, trashedByName: view.trashedByName, endsAt: trashEndsAt(view.trashedAt, await limitsNow()), ...adminTrashReason(view) }),
       },
       versions: versions.map((v) => ({ id: v.id, t: v.t, authorKind: v.authorKind, authorName: v.authorName, current: v.id === view.versionId })),
       // Why each flagger flagged it, to an Admin who has confirmed the read (or reads as a maintainer): the full text, never logged (#1586, SPEC 13.11). Absent for a memory nobody flagged.

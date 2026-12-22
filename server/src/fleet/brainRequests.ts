@@ -12,7 +12,7 @@ import type { MaintainAsk } from '../storage/projectRows.js';
 import { warningCounts, warningsOf, type RequestWarning } from '../brain/requestWarnings.js';
 import type { AuditedBrain, Toucher } from '../brain/memoryLog.js';
 import { MEMORY_ID } from './brainCall.js';
-import { Refused, checkContent, fieldsOf, invalid, isObject, mergedContent, textField } from './brainMemoryRoutes.js';
+import { Refused, checkContent, cleanReason, fieldsOf, invalid, isObject, mergedContent, removalReason, textField } from './brainMemoryRoutes.js';
 import { noticeWords, type NoticeLink } from './projectNotices.js';
 import { secretPatternNames } from './secretPatterns.js';
 import type { ChatViewer } from './chatTypes.js';
@@ -473,9 +473,9 @@ export class BrainRequests {
     const action = body.action;
     if (typeof action !== 'string' || !ACTIONS.includes(action)) throw invalid('action is add, update, remove or link');
     const act = action as BrainRequestAction;
-    const reason = textField(body, 'reason')?.trim();
-    if (reason !== undefined && reason.length > REQUEST_REASON_MAX) throw invalid(`reason is at most ${REQUEST_REASON_MAX} characters`);
-    if (reason && secretPatternNames(reason).length > 0) throw new Refused(422, 'secret-found', `Nothing was sent: the reason looks like it holds a secret (${secretPatternNames(reason).join(', ')}). Remove it and send again.`);
+    // Stored as one cleaned line, on the request and on a memory an approved removal trashes, so it is that line which is measured and scanned (#1697).
+    const reason = cleanReason(textField(body, 'reason'), REQUEST_REASON_MAX, `reason is at most ${REQUEST_REASON_MAX} characters`,
+      (patterns) => `Nothing was sent: the reason looks like it holds a secret (${patterns}). Remove it and send again.`);
     if ((act === 'add' || act === 'update') && body.links !== undefined && !(Array.isArray(body.links) && body.links.length === 0)) throw linksByRequest();
     const out = { action: act, memoryId: null as string | null, content: undefined as BrainContentIn | undefined, ...(reason ? { reason } : {}), memory: '' };
     const brain = this.fleet.brainFor(a.toucher);
@@ -668,7 +668,8 @@ export class BrainRequests {
     }
     const act: ProjectAct = p.action === 'add' ? { action: 'add', projectId, content: content!, ...(source ? { source } : {}) }
       : p.action === 'update' ? { action: 'update', memoryId: p.memoryId!, version: p.version!, content: content! }
-      : p.action === 'remove' ? { action: 'remove', memoryId: p.memoryId!, version: p.version! }
+      // An agent has to say why, as for a delete of its person's own, and the words are kept on the memory it removes (#1697). A person's stay out, as before.
+      : p.action === 'remove' ? { action: 'remove', memoryId: p.memoryId!, version: p.version!, ...(a.agent ? { reason: removalReason(p.reason) } : {}) }
       : { action: 'link', memoryId: p.memoryId!, targetMemory: p.targetMemory!, linkKind: p.linkKind! };
     const out = await brain.actProject(act, by, this.fleet.now()).catch((err: unknown) => {
       throw err instanceof BrainError && err.code === 'version-mismatch' ? stale() : err;
