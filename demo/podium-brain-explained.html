@@ -155,6 +155,8 @@ footer { margin-top: 16px; color: var(--ink2); font-size: 12.5px; display: flex;
 .pane-h .phase + .sub { margin-left: 10px; }
 .offmsg { position: absolute; inset: 0; z-index: 3; display: none; place-items: center; text-align: center; padding: 20px; background: color-mix(in srgb, var(--bg) 93%, transparent); font-family: var(--display); font-size: 20px; font-weight: 600; color: var(--ink); }
 .pane.off .offmsg { display: grid; }
+.ln.brk { display: block; margin: 22px 0 6px; padding: 16px 12px; text-align: center; border: 2px dashed var(--mute); border-radius: 10px; font-family: var(--display); font-size: 17px; font-weight: 600; color: var(--ink); }
+.term { transition: opacity .45s ease; }
 /* the two runs of a scene: each opens with a banner, run 1 plain and dashed, run 2 solid, with space around them */
 .ln.run { display: flex; align-items: center; gap: 10px; margin-top: 16px; padding: 9px 12px; border-radius: 10px; border: 2px solid var(--line); font-size: 13.5px; font-weight: 600; }
 .ln.run .rn { padding: 2px 10px; border-radius: 999px; font-size: 12.5px; white-space: nowrap; }
@@ -423,7 +425,9 @@ footer { margin-top: 16px; color: var(--ink2); font-size: 12.5px; display: flex;
   function ln(cls, text, plain) {
     /* a divider that opens run 1 or run 2 is drawn as a banner, so the two runs read as two separate things */
     var isRun = cls === "sep" && /^Run [12]:/.test(text);
-    var p = document.createElement("div"); p.className = "ln " + (isRun ? "run r" + text.charAt(4) : KIND[cls]);
+    /* a divider that says the scene moves on ("Later, ...") is a centered break, held on screen before the page changes */
+    var isBrk = cls === "sep" && /^Later,/.test(text);
+    var p = document.createElement("div"); p.className = "ln " + (isRun ? "run r" + text.charAt(4) : isBrk ? "brk" : KIND[cls]);
     if (isRun) p.innerHTML = '<span class="rn">' + esc(text.slice(0, 5)) + "</span><span>" + esc(text.slice(7)) + "</span>";
     else if (cls === "sep") p.textContent = text;
     else if (cls === "why") p.innerHTML = '<span></span><div class="bx">The agent used:' + text.split("|").map(function (n) { return '<span class="nt">' + TICK + esc(n) + "</span>"; }).join("") + "</div>";
@@ -527,7 +531,7 @@ footer { margin-top: 16px; color: var(--ink2); font-size: 12.5px; display: flex;
     $("#searchbox").classList.toggle("live", !!kb.q);
   }
   function reset(scopes) {
-    $("#list").innerHTML = ""; rows = {};
+    term.style.opacity = ""; $("#list").innerHTML = ""; rows = {};
     kb.ids = []; kb.q = ""; kb.tag = ""; kb.scope = "All"; kb.marks = {}; kb.flash = {}; kb.open = null; kb.extra = {}; kb.old = {}; kb.res = {}; kb.fres = ""; kb.delta = {}; guards = {}; setCtx(null); ctx = []; ctxRender(); phase(true); $("#legend").hidden = true; $("#kbtop").hidden = false; $("#kbsub").textContent = "orders-api";
     kb.scopes = scopes || ["All", "feedback", "project", "reference"]; $("#q").value = "";
     stats = { week: "", mem: 0, uses: 0 }; renderScopes();
@@ -677,8 +681,9 @@ footer { margin-top: 16px; color: var(--ink2); font-size: 12.5px; display: flex;
         ln("ok", "Saved. The note belongs to the user and this project, not to this laptop."); addId("disk"); mark("disk", "new"); await pulse("disk", W, 3000);
         ln("gain", "The fix is saved for the user and this project, not for this laptop, so the next agent can find it.");
         await W(6500);
-        ln("sep", "Later, on a different machine, with a different agent"); await W(900);
-        setMachine("build"); kb.marks = {}; render(); phase(false); await W(700);
+        ln("sep", "Later, on a different machine, with a different agent"); await W(3800);
+        term.style.opacity = "0"; await W(600);
+        setMachine("build"); kb.marks = {}; render(); phase(false); term.style.opacity = "1"; await W(900);
         ln("sep", "Run 1: with no brain, this agent knows nothing of the laptop's fix"); await W(500);
         statusOff("In OpenCode, the prompt footer ends with Memories: Off:"); await W(1000);
         ln("prompt", "build-linux is stuck in the queue"); await W(1200);
