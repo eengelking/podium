@@ -1,7 +1,7 @@
 // SPEC 13.6, 13.7, 13.8 and 13.11, the reviewer a project member runs by hand (#1407, mockup/podium-my-memories.html "Review" and "Settings > Reviewer"): the person's Reviewer switch (off by default, a run refused while it is off),
 // starting a run on one of their live sessions in a project (the estimate, why a session cannot, an open run), the agent's queue and proposals over the reporter's own certificate (the run is bound to its one session, so every
 // other session gets `no-run`), and the proposals in the console: nothing changes until the person approves one, a project memory's edit and delete are requests from the moment they are proposed, a flag on a project memory is decided
-// by a maintainer, an out-of-date proposal can only be rejected, a rejection needs a reason, and everything an agent wrote is drawn as text. There is no Admin read of a proposal.
+// by a maintainer, an out-of-date proposal cannot be approved and is dismissed or asked again, a rejection needs a reason, and everything an agent wrote is drawn as text. There is no Admin read of a proposal.
 // Alex is a member of the project `shop` and not a maintainer; Sam is its maintainer. Alex's agent is a session launched in `shop` (a session starts in a project only when its first report names one).
 // Not asserted here: the Admin's Brain flag turning the Reviewer page's "brain is off" line on (that page is not drawn with the brain off; `frontend/src/fleet/reviewPages.test.tsx` covers the line), a start the server
 // refuses after the page showed it possible (`review-start-err`), and the reporter-side callouts.
@@ -152,7 +152,7 @@ describe('the reviewer', () => {
     open(REVIEW);
     cy.tid('review-project').select('shop');
     cy.tid('review-session').should('have.value', SID);
-    cy.tid('review-estimate').should('contain.text', 'The project memories of shop and your own memories there.').and('contain.text', '10 memories (3 in the project, 7 yours).')
+    cy.tid('review-estimate').should('contain.text', 'The project memories of shop and your own memories there.').and('contain.text', '10 memories, about 0 input tokens')
       .and('contain.text', 'After 200 proposals or 2 hours');
     cy.tid('review-start').should('not.have.attr', 'aria-disabled');
     cy.tid('review-start').click();
@@ -291,27 +291,26 @@ describe('the reviewer', () => {
     cy.tid('review-state').should('have.text', 'Rejected');
   });
 
-  it('shows a proposal for a memory that changed since as out of date: Approve is off and it can only be rejected', () => {
+  it('shows a proposal for a memory that changed since as out of date: it is dismissed, and cannot be approved', () => {
     as(w, 'Alex');
     open(REVIEW);
-    row('stale_note').click();
-    detail().within(() => {
-      cy.tid('review-state').should('have.text', 'Out of date');
-      cy.tid('review-stale').should('contain.text', 'The memory changed after the review proposed this, so it can no longer be approved.');
-      cy.tid('review-approve').should('not.exist');
-      cy.tid('review-approve-off').should('have.text', 'Approve is off: out of date.');
-      cy.tid('review-reject').click();
-    });
-    cy.tid('review-reject-reason').type('Changed since.');
-    cy.tid('review-reject-yes').click();
-    told('Dismissed. The memory stays as it is.');
-    waiting(4);
-    decided(5);
-    // The server says the same to an approval made by hand.
-    send('GET', '/review/proposals?state=decided').its('body.rows').then((rows) => rows.find((r) => r.name === 'stale_note').id).then((id) => {
+    send('GET', '/review/proposals?state=open').its('body.rows').then((rows) => rows.find((r) => r.name === 'stale_note').id).then((id) => {
+      row('stale_note').click();
+      detail().within(() => {
+        cy.tid('review-state').should('not.exist');
+        cy.tid('review-stale').should('contain.text', 'The memory changed after the review proposed this, so it can no longer be approved.').and('contain.text', 'It is out of date.');
+        cy.tid('review-approve').should('not.exist');
+        cy.tid('review-reject').should('not.exist');
+        cy.tid('review-again').should('exist');
+        cy.tid('review-dismiss').click();
+      });
+      told('Dismissed. The memory stays as it is.');
+      waiting(4);
+      decided(4);
+      // The server says the same to an approval made by hand.
       send('POST', `/review/proposals/${id}`, { outcome: 'approve' }).should((res) => {
         expect(res.status).to.eq(409);
-        expect(res.body.code).to.be.oneOf(['already-decided', 'stale-proposal']);
+        expect(res.body.code).to.eq('already-decided');
       });
     });
   });
@@ -326,8 +325,36 @@ describe('the reviewer', () => {
     cy.tid('review-approve-yes').click();
     cy.tid('review-approve-err').should('contain.text', 'out of date');
     cy.contains('[role=alertdialog] button', 'Cancel').click();
-    detail().within(() => cy.tid('review-state').should('have.text', 'Out of date'));
+    detail().within(() => cy.tid('review-stale').should('exist'));
     otherCall(w, 'Alex', 'GET', `/memories/${ID.dialog_note}`).its('body.memory.body').should('eq', 'Changed while the dialog was open.');
+  });
+
+  it('asks an out-of-date proposal again: it leaves both tabs, and the open run\'s queue gives the memory first, as asked again, once', () => {
+    as(w, 'Alex');
+    open(REVIEW);
+    waiting(4);
+    row('dialog_note').click();
+    detail().within(() => cy.tid('review-again').click());
+    told('The review looks at the current version and may propose again.');
+    waiting(3);
+    decided(4);
+    cy.tid('review-row').should('have.length', 3);
+    row('dialog_note').should('not.exist');
+    cy.tid('review-tab-decided').click();
+    cy.tid('review-row').should('have.length', 4);
+    row('dialog_note').should('not.exist');
+    // The run was shown this memory already, and is shown it once more.
+    queue().then((q) => {
+      expect(q.items.map((i) => i.name)).to.deep.eq(['dialog_note']);
+      expect(q.items[0].reasons[0]).to.eq('asked-again');
+      expect(q.items[0].memoryId).to.eq(ID.dialog_note);
+      expect(q.items[0].version).to.not.eq(VERSION.dialog_note);
+      expect(q.items[0]).to.not.have.property('body');
+    });
+    agent('GET', '/review/queue').its('body').should((b) => {
+      expect(b.done).to.eq(true);
+      expect(b.items).to.have.length(0);
+    });
   });
 
   it('shows a merge with the memory it goes into, and approving it replaces nothing that is deleted', () => {

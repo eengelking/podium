@@ -140,6 +140,8 @@ export interface DbList {
   project_id?: number | null;
   type?: string;
   tag?: string;
+  /** Only these memories; never empty. */
+  ids?: string[];
   sort: 'changed' | 'created' | 'used' | 'trashed';
 }
 interface DbSeq { seq: number }
@@ -212,6 +214,8 @@ export interface BrainDb extends BrainSyncDb {
   /** The memories of a console list, in its order: pinned first (the later pin first), then the sort's time newest first with a null last, then the later insertion first. */
   listRows(q: DbList, limit: number, offset: number): Promise<DbMemory[]>;
   countListRows(q: DbList): Promise<number>;
+  /** The sum of the characters of the bodies of the current versions of a console list's memories; 0 for an empty list. */
+  sumListBodyChars(q: DbList): Promise<number>;
   insertVersionRow(v: DbVersion): Promise<void>;
   insertTagRow(versionId: string, tag: string): Promise<void>;
   insertReferenceRow(r: DbReference): Promise<void>;
@@ -1176,6 +1180,8 @@ export function brainStoreOver(db: BrainDb): BrainStore {
       const { page: n, pageSize } = pageIn(page ?? {});
       const states = q.states && q.states.length > 0 ? q.states : ['active', 'flagged'];
       if (q.project !== undefined && q.project !== null) checkId(q.project, 'A project');
+      if (q.ids !== undefined && q.ids.length > SUMMARIES_MAX) throw new BrainError('invalid', `At most ${SUMMARIES_MAX} memories are asked for at once`);
+      if (q.ids?.length === 0) return { total: 0, page: n, pageSize, rows: [] };
       const hideAt = (await limitsFor()).flagsToHide;
       // Recently deleted (#1672): a trashed memory is listed to its own person and, for a project's, to the project's maintainers only. A list of the trash alone is read through those two, so a member who does not maintain
       // the project, and a memory shared into a conversation, are not in it.
@@ -1190,6 +1196,7 @@ export function brainStoreOver(db: BrainDb): BrainStore {
         ...(q.project === undefined ? {} : { project_id: q.project }),
         ...(q.type === undefined ? {} : { type: q.type }),
         ...(q.tag === undefined ? {} : { tag: q.tag }),
+        ...(q.ids === undefined ? {} : { ids: q.ids }),
       };
       const total = await db.countListRows(by);
       let rows: DbMemory[];
@@ -1217,6 +1224,14 @@ export function brainStoreOver(db: BrainDb): BrainStore {
           return { ...memoryRow(r), name: v?.name ?? '', description: v?.description ?? '', tags: (tagsOf.get(r.version_id ?? '') ?? []).sort(byCodeUnit), flaggers: count, hidden: r.kind === 'project' && count >= hideAt };
         }),
       };
+    },
+
+    async readableBodyChars(reader, projectId) {
+      checkId(projectId, 'A project');
+      const scope = scopeOf(reader, (await limitsFor()).flagsToHide);
+      // Another person's memory shared into a conversation is theirs, and is never counted.
+      scope.shared_threads = [];
+      return db.sumListBodyChars({ scope, states: ['active', 'flagged'], sort: 'changed', project_id: projectId });
     },
 
     pinMemory: async (id, pinned, now) => {

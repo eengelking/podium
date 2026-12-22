@@ -687,7 +687,7 @@ export const BRAIN_TOOLS = {
     },
   },
   podium_brain_review_queue: {
-    description: `Lists the next memories a review run may look at, oldest unreviewed first, each with why it is queued (new, downvoted, flagged, a possible duplicate, replaced by something heavier, or not checked for a long time), its version and its summary. Open a memory with podium_brain_get before you judge it. Look at one memory at a time. "limit" is how many to list (20 by default, at most 50). When the queue says the run is done, stop and tell your person what you proposed.${REVIEWER_NOTE}`,
+    description: `Lists the next memories a review run may look at, oldest unreviewed first, each with why it is queued (asked-again, which comes first: a person wants the current version looked at; new, downvoted, flagged, a possible duplicate, replaced by something heavier, or not checked for a long time), its version and its summary. Open a memory with podium_brain_get before you judge it. Look at one memory at a time. "limit" is how many to list (20 by default, at most 50). When the queue says the run is done, stop and tell your person what you proposed.${REVIEWER_NOTE}`,
     inputSchema: { type: 'object', properties: { limit: { type: 'number', description: 'The most memories to list (20 by default, at most 50)' } } },
     refused: NOT_QUEUED,
     run: async (input, io) => {

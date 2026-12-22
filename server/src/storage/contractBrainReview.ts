@@ -211,7 +211,78 @@ export function brainReviewCases(o: Openers): void {
     expect(await s.brainReview.decideProposal(edit.id, 'rejected', ed.id, T0 + 8, { reason: 'gone' })).toMatchObject({ state: 'rejected', decisionReason: 'gone', reason: null });
   });
 
-  onEachAdapter(o, 'the review log is kept 90 days: an open proposal lapses, a decided one is removed, and a run goes when none is left (#1407, SPEC 13.9)', async (s) => {
+  onEachAdapter(o, 'an out-of-date proposal is dismissed or asked again, once, and one asked again is dismissed once when its memory is shown (#1727)', async (s) => {
+    const ed = await person(s, 'ed');
+    const alpha = await s.projects.create('alpha', T0);
+    const m = await memory(s, alpha.id);
+    const run = await s.brainReview.startRun({ starterId: ed.id, starterName: 'ed', sessionId: 'sess-1', projectId: alpha.id }, T0 + 1);
+    const make = () => s.brainReview.propose(proposal(m, run.id, { change: 'edit', reason: 'clearer', content: text({ body: 'x' }) }), T0 + 2);
+    // From open: each of the two, with no reason.
+    const open = await make();
+    await refused(s.brainReview.decideProposal(open.id, 'dismissed', ed.id, T0 + 3, { reason: 'x' }), 'invalid');
+    await refused(s.brainReview.decideProposal(open.id, 'again', ed.id, T0 + 3, { reason: 'x' }), 'invalid');
+    expect(await s.brainReview.decideProposal(open.id, 'dismissed', ed.id, T0 + 3)).toMatchObject({ state: 'dismissed', decidedAt: T0 + 3, decidedBy: ed.id, decisionReason: null });
+    expect((await s.brainReview.getProposal(open.id, { withContent: true }))?.content).toBeNull();
+    for (const to of ['dismissed', 'again', 'approved', 'stale'] as const) await refused(s.brainReview.decideProposal(open.id, to, ed.id, T0 + 4), 'already-decided');
+    await refused(s.brainReview.decideProposal(open.id, 'rejected', ed.id, T0 + 4, { reason: 'no' }), 'already-decided');
+    // From stale: each of the two, and still not approved.
+    const staled = async () => {
+      const p = await make();
+      await s.brainReview.decideProposal(p.id, 'stale', ed.id, T0 + 4);
+      return p;
+    };
+    const gone = await staled();
+    await refused(s.brainReview.decideProposal(gone.id, 'stale', ed.id, T0 + 5), 'already-decided');
+    await refused(s.brainReview.decideProposal(gone.id, 'approved', ed.id, T0 + 5), 'already-decided');
+    expect((await s.brainReview.decideProposal(gone.id, 'dismissed', ed.id, T0 + 5)).state).toBe('dismissed');
+    const asked = await staled();
+    expect(await s.brainReview.decideProposal(asked.id, 'again', ed.id, T0 + 6)).toMatchObject({ state: 'again', decidedAt: T0 + 6, decidedBy: ed.id });
+    // Asked again takes only `dismissed`, once.
+    for (const to of ['again', 'approved', 'stale'] as const) await refused(s.brainReview.decideProposal(asked.id, to, ed.id, T0 + 7), 'already-decided');
+    await refused(s.brainReview.decideProposal(asked.id, 'rejected', ed.id, T0 + 7, { reason: 'no' }), 'already-decided');
+    const direct = await make();
+    expect((await s.brainReview.decideProposal(direct.id, 'again', ed.id, T0 + 7)).state).toBe('again');
+    expect((await s.brainReview.listProposals({ projectId: alpha.id, states: ['again'] })).rows.map((r) => r.id).sort()).toEqual([asked.id, direct.id].sort());
+    expect((await s.brainReview.decideProposal(asked.id, 'dismissed', ed.id, T0 + 8)).state).toBe('dismissed');
+    await refused(s.brainReview.decideProposal(asked.id, 'dismissed', ed.id, T0 + 9), 'already-decided');
+    // Neither is in the lists the console asks for, and retention removes both as ended ones.
+    expect((await s.brainReview.listProposals({ starterId: ed.id, states: ['open', 'stale', 'approved', 'requested', 'rejected', 'expired'] })).total).toBe(0);
+    expect((await s.brainReview.sweep(T0 + REVIEW_KEEP_DAYS * DAY_MS + 20)).proposals).toBe(4);
+  });
+
+  onEachAdapter(o, 'the characters of the bodies a person may read of a project are summed without the text, and a list can be cut to named memories (#1727, SPEC 13.3)', async (s) => {
+    const ed = await person(s, 'ed');
+    const dana = await person(s, 'dana');
+    const mara = await person(s, 'mara');
+    const alpha = await s.projects.create('alpha', T0);
+    const beta = await s.projects.create('beta', T0);
+    const reader = { personId: ed.id, projectId: null, memberOf: [alpha.id], console: true };
+    expect(await s.brain.readableBodyChars(reader, alpha.id)).toBe(0);
+    // Characters, not bytes: two-, three- and four-byte characters count one each.
+    const shared = await memory(s, alpha.id, { name: 'a', body: 'ñ€😀' });
+    const own = await s.brain.createMemory({ kind: 'personal', ownerId: ed.id, projectId: alpha.id, content: text({ type: 'feedback', name: 'b', body: '12345' }), author: AGENT }, T0);
+    const theirs = await s.brain.createMemory({ kind: 'personal', ownerId: dana.id, projectId: alpha.id, content: text({ type: 'feedback', name: 'c', body: 'x'.repeat(100) }), author: AGENT }, T0);
+    await s.brain.createMemory({ kind: 'personal', ownerId: ed.id, projectId: null, content: text({ type: 'feedback', name: 'global', body: 'x'.repeat(200) }), author: AGENT }, T0);
+    const elsewhere = await memory(s, beta.id, { name: 'd', body: 'x'.repeat(400) });
+    const trashed = await memory(s, alpha.id, { name: 'e', body: 'x'.repeat(800) });
+    await s.brain.trashMemory(trashed.id, ADMIN, T0 + 1);
+    const doubted = await memory(s, alpha.id, { name: 'f', body: 'x'.repeat(1000) });
+    for (const p of [ed, dana, mara]) await s.brain.flag(doubted.id, p.id, T0 + 2);
+    expect(await s.brain.readableBodyChars(reader, alpha.id)).toBe(8);
+    // A maintainer reads the hidden one too.
+    expect(await s.brain.readableBodyChars({ ...reader, maintainerOf: [alpha.id] }, alpha.id)).toBe(1008);
+    // A person who is not a member reads their own only.
+    expect(await s.brain.readableBodyChars({ ...reader, memberOf: [] }, alpha.id)).toBe(5);
+    await refused(s.brain.readableBodyChars(reader, 0), 'invalid');
+    const ids = [shared.id, own.id, theirs.id, elsewhere.id, trashed.id, doubted.id, 'no-such-memory'];
+    const named = await s.brain.listReadable(reader, { sort: 'changed', project: alpha.id, ids });
+    expect({ total: named.total, ids: named.rows.map((r) => r.id).sort() }).toEqual({ total: 2, ids: [shared.id, own.id].sort() });
+    expect((await s.brain.listReadable(reader, { sort: 'changed', ids: [own.id] })).rows.map((r) => r.id)).toEqual([own.id]);
+    expect(await s.brain.listReadable(reader, { sort: 'changed', ids: [] })).toMatchObject({ total: 0, rows: [] });
+    await refused(s.brain.listReadable(reader, { sort: 'changed', ids: Array.from({ length: 201 }, (_, i) => `id-${i}`) }), 'invalid');
+  });
+
+  onEachAdapter(o, 'the review log is kept 90 days:an open proposal lapses, a decided one is removed, and a run goes when none is left (#1407, SPEC 13.9)', async (s) => {
     const ed = await person(s, 'ed');
     const alpha = await s.projects.create('alpha', T0);
     const m = await memory(s, alpha.id);

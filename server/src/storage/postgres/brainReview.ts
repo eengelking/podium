@@ -58,7 +58,10 @@ export function pgBrainReviewDb(db: PgDb): BrainReviewDb {
       return Number((await db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM brain_review_proposals WHERE ${w.sql}`, w.args))?.n ?? 0);
     },
     decideProposalRow: (id, d) =>
-      run("UPDATE brain_review_proposals SET state = ?, decided_at = ?, decided_by = ?, decision_reason = ?, request_id = ?, content_json = NULL WHERE id = ? AND (state = 'open' OR (state = 'stale' AND ? = 'rejected'))", [d.state, d.at, d.by, d.reason, d.request_id, id, d.state]),
+      run(
+        "UPDATE brain_review_proposals SET state = ?, decided_at = ?, decided_by = ?, decision_reason = ?, request_id = ?, content_json = NULL WHERE id = ? AND (state = 'open' OR (state = 'stale' AND ? IN ('rejected', 'dismissed', 'again')) OR (state = 'again' AND ? = 'dismissed'))",
+        [d.state, d.at, d.by, d.reason, d.request_id, id, d.state, d.state],
+      ),
     expireProposalsBefore: (before, now) =>
       run("UPDATE brain_review_proposals SET state = 'expired', decided_at = ?, content_json = NULL, reason = NULL, note = NULL, memory_name = NULL WHERE state = 'open' AND created_at < ?", [now, before]),
     deleteProposalsBefore: (before) => run("DELETE FROM brain_review_proposals WHERE state <> 'open' AND COALESCE(decided_at, created_at) < ?", [before]),

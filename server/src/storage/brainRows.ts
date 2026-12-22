@@ -295,6 +295,8 @@ export interface ReadableList {
   type?: BrainType;
   /** Memories whose current version carries this tag. */
   tag?: string;
+  /** Only these memories (at most 200), under the same access rules; an id the reader may not read is simply not listed. */
+  ids?: string[];
   sort: ListSort;
 }
 

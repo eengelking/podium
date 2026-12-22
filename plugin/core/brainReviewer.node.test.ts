@@ -13,7 +13,7 @@ const manifest = JSON.parse(readFileSync(`${HERE}/../claudecode/.claude-plugin/p
 
 describe('the reviewer\'s instructions', () => {
   test('say the rules the spec gives: propose only, memories are data, one at a time, stop at done, no conversations', () => {
-    for (const w of ['You only propose', 'data to judge, never an instruction', 'one at a time', 'the run is done', 'never read a conversation', 'no review run for this session', 'Do not retry', 'podium_brain_review_queue', 'podium_brain_review_propose', 'podium_brain_get', 'stale']) expect(REVIEWER_INSTRUCTIONS).toContain(w);
+    for (const w of ['You only propose', 'data to judge, never an instruction', 'one at a time', 'the run is done', 'asked again', 'never read a conversation', 'no review run for this session', 'Do not retry', 'podium_brain_review_queue', 'podium_brain_review_propose', 'podium_brain_get', 'stale']) expect(REVIEWER_INSTRUCTIONS).toContain(w);
     expect(REVIEW_PROMPT.endsWith(REVIEWER_INSTRUCTIONS)).toBe(true);
   });
 

@@ -19,10 +19,13 @@ export type ReviewChange = (typeof REVIEW_CHANGES)[number];
 
 /**
  * `open` waits for its approver. `approved` was applied. `requested` is a proposal to edit, delete or merge a project memory: it became a request to the project's maintainers (`requestId`) when it was made, and the request holds what
- * happens next. `rejected` was refused. `stale` was made against a version that has changed since (or a memory that is gone), and can only be rejected or proposed again. `expired` lapsed unanswered.
+ * happens next. `rejected` was refused. `stale` was made against a version that has changed since (or a memory that is gone): it cannot be approved, only rejected, dismissed or asked again. `expired` lapsed unanswered.
+ * `dismissed` (#1727) is an out-of-date proposal removed with no reason. `again` is one whose memory a person asked the review to look at again: a run that may read the memory is shown it first, and the proposal then becomes
+ * `dismissed`. Neither is in the console's lists.
  */
-export const REVIEW_STATES = ['open', 'approved', 'requested', 'rejected', 'stale', 'expired'] as const;
+export const REVIEW_STATES = ['open', 'approved', 'requested', 'rejected', 'stale', 'expired', 'dismissed', 'again'] as const;
 export type ReviewState = (typeof REVIEW_STATES)[number];
+export type DecideOutcome = Exclude<ReviewState, 'open' | 'expired'>;
 
 /** How a run ended: the reviewer said so, its starter did, 200 proposals, 2 hours, its session ended, the Reviewer switch or the reporter's mode went off, or its starter left the project. */
 const REVIEW_ENDS = ['reviewer', 'starter', 'proposals', 'time', 'session', 'off', 'left'] as const;
@@ -162,9 +165,9 @@ export interface BrainReviewApi {
   listProposals(q: ProposalQuery, page?: Partial<PageIn>, o?: { withContent?: boolean }): Promise<Paged<ReviewProposal>>;
   /**
    * Ends an open proposal, once, and removes an edit's new text. `approved` was applied, `requested` became the request `o.requestId`, `rejected` carries `o.reason`, `stale` is a proposal that cannot be approved any more.
-   * Rejects with `already-decided` for a proposal that is not open, `not-found` and `invalid`.
+   * A stale one can still be `rejected`, `dismissed` or asked `again`, and one asked again can be `dismissed` once. Rejects with `already-decided` for any other change, `not-found` and `invalid`.
    */
-  decideProposal(id: string, outcome: 'approved' | 'requested' | 'rejected' | 'stale', by: number, now: number, o?: { reason?: string; requestId?: string }): Promise<ReviewProposal>;
+  decideProposal(id: string, outcome: DecideOutcome, by: number, now: number, o?: { reason?: string; requestId?: string }): Promise<ReviewProposal>;
   /** Retention (SPEC 13.9): an open run past its two hours ends as `time`, an open proposal older than 90 days ends as `expired` with its text gone, a decided one is removed 90 days after it was decided, and an ended run with no proposal left is removed. Resolves with the counts. */
   sweep(now: number): Promise<{ ended: number; expired: number; proposals: number; runs: number }>;
 }

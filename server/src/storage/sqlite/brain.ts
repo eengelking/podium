@@ -77,6 +77,7 @@ function listWhere(q: DbList): { sql: string; args: SQLInputValue[] } {
   else if (q.project_id !== undefined) (terms.push('m.project_id = ?'), args.push(q.project_id));
   if (q.type !== undefined) (terms.push('m.type = ?'), args.push(q.type));
   if (q.tag !== undefined) (terms.push('EXISTS (SELECT 1 FROM brain_version_tags t WHERE t.version_id = m.version_id AND t.tag = ?)'), args.push(q.tag));
+  if (q.ids !== undefined) (terms.push(`m.id IN (${marks(q.ids.length)})`), args.push(...q.ids));
   return { sql: terms.join(' AND '), args };
 }
 
@@ -143,6 +144,10 @@ export function sqliteBrainDb(db: DatabaseSync, lock: AsyncLock): BrainCoreDb {
     countListRows: async (q) => {
       const w = listWhere(q);
       return Number((await get<{ n: number }>(`SELECT COUNT(*) AS n FROM brain_memories m WHERE ${w.sql}`, ...w.args))?.n ?? 0);
+    },
+    sumListBodyChars: async (q) => {
+      const w = listWhere(q);
+      return Number((await get<{ n: number }>(`SELECT COALESCE(SUM(LENGTH(v.body)), 0) AS n FROM brain_memories m JOIN brain_versions v ON v.id = m.version_id WHERE ${w.sql}`, ...w.args))?.n ?? 0);
     },
     insertVersionRow: async (v) =>
       void (await run(

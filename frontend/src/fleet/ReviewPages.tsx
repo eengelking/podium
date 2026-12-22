@@ -1,5 +1,5 @@
 // The reviewer a project member runs by hand, in My memories (#1407, SPEC 13.6 and 13.8, mockup/podium-my-memories.html "Review" and "Settings > Reviewer"): the person's Reviewer switch, starting a run on one of their live
-// sessions, and the proposals the run makes, which change nothing until the person approves them. A proposal's words and the text it proposes are written by an agent: every one is drawn as a text node and never as markup,
+// sessions, and the proposals the run makes, which change nothing until the person approves them. An out-of-date one is dismissed or asked again (#1727). A proposal's words and the text it proposes are written by an agent: every one is drawn as a text node and never as markup,
 // and nothing here follows them. There is no Admin read: the routes refuse the admin secret and answer another person's proposal as not found, so there is nothing here to tell anyone about.
 // Every list reads again when the stream's content-free `brain` counter moves (at most once a second), like the rest of the page.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
@@ -11,6 +11,7 @@ import { untilWord } from "./MemoryListDialogs";
 import { IconCheck, IconClock, IconInfo, IconOff, IconWarn, IconX } from "./components/Icons";
 import { Modal } from "./components/Modal";
 import { hashOf, plural, raiseRestored, raiseSaid, refusalOf, useLive } from "./memoriesView";
+import { fmtCount } from "./format";
 import { whenOf } from "./recordLines";
 import { diffOf, TextDiff } from "./requestParts";
 import { memoriesApi, type ReviewApi, type ReviewChange, type ReviewPreview, type ReviewProposal, type ReviewProposalDetail, type ReviewProposalList, type ReviewRun, type ReviewState } from "./respondApi";
@@ -33,7 +34,25 @@ const STATE: Record<ReviewState, { label: string; tone: string; icon: ReactNode 
   rejected: { label: "Rejected", tone: "bad", icon: <IconX /> },
   stale: { label: "Out of date", tone: "serious", icon: <IconWarn /> },
   expired: { label: "Expired", tone: "off", icon: <IconOff /> },
+  // Neither tab lists these two (#1727): a dismissed or asked-again proposal is gone from the page.
+  dismissed: { label: "Dismissed", tone: "off", icon: <IconOff /> },
+  again: { label: "Asked again", tone: "off", icon: <IconOff /> },
 };
+
+/** After a proposal's buttons went with it (#1727): focus goes to the first of these that is there, unless the person has put it elsewhere since. */
+function refocus(...selectors: string[]): void {
+  requestAnimationFrame(() => {
+    if (document.activeElement && document.activeElement !== document.body) return;
+    for (const s of selectors) {
+      const el = document.querySelector<HTMLElement>(s);
+      if (!el) continue;
+      // A heading takes focus only with a tab index.
+      if (el.tagName === "H1") el.tabIndex = -1;
+      el.focus();
+      return;
+    }
+  });
+}
 
 /** The count the menu shows beside Review: what waits on the person (open and out of date). Not shown as zero while it cannot be read. */
 export function useReviewCount(api: ReviewApi, rev: number, on: boolean): number {
@@ -241,7 +260,7 @@ function StartReview({ api, projects, rev, onStarted }: { api: ReviewApi; projec
               <div className="kvrow">
                 <dt>Estimate</dt>
                 <dd>
-                  {plural(pre.estimate.total, "memory", "memories")} ({pre.estimate.project} in the project, {pre.estimate.own} yours). A run reads at most {pre.limits.memories}, so it reads about {pre.estimate.reads}.
+                  {plural(pre.estimate.reads, "memory", "memories")}, about {fmtCount(pre.estimate.tokens)} input tokens
                 </dd>
               </div>
               <div className="kvrow">
@@ -404,6 +423,7 @@ export function ReviewPage({ api, rev, now, projects, selected }: { api: ReviewA
                 maintainer={projects.find((p) => p.id === pick.projectId)?.maintainer === true}
                 projectName={projects.find((p) => p.id === pick.projectId)?.name ?? "the project"}
                 onDecided={() => void reload()}
+                onGone={() => void reload().then(() => refocus('[data-testid="review-row"][aria-current="true"]', '[data-testid="review-tab-open"]'))}
               />
             </div>
           )}
@@ -440,10 +460,11 @@ function sayApproved(row: ReviewProposal, projectName: string): void {
   raiseSaid({ id: "review-decided", title: "Done", text: `${name} ${text}`, ...(row.change === "delete" ? { act: { label: "Undo: restore it", run: undo } } : {}) });
 }
 
-function ProposalDetail({ api, row, maintainer, projectName, onDecided }: { api: ReviewApi; row: ReviewProposal; maintainer: boolean; projectName: string; onDecided: () => void }) {
+function ProposalDetail({ api, row, maintainer, projectName, onDecided, onGone }: { api: ReviewApi; row: ReviewProposal; maintainer: boolean; projectName: string; onDecided: () => void; onGone: () => void }) {
   const [d, setD] = useState<ReviewProposalDetail | null>(null);
   const [err, setErr] = useState("");
   const [asking, setAsking] = useState<null | "approve" | "reject">(null);
+  const [busy, setBusy] = useState(false);
   const opener = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
     let live = true;
@@ -458,15 +479,33 @@ function ProposalDetail({ api, row, maintainer, projectName, onDecided }: { api:
     // The detail is read again when the row changes under it: it went out of date, or it was decided.
   }, [api, row.id, row.state, row.stale]);
   const kind = KIND[row.change];
-  const state = row.stale && row.state === "open" ? STATE.stale : STATE[row.state];
-  const decidable = row.state === "open" || row.state === "stale";
+  const stale = row.state === "stale" || (row.state === "open" && row.stale);
+  const state = STATE[row.state];
   // A project memory's proposal is the maintainers' to decide, and only the flag among them is decided here (the others became requests when they were made).
   const mayApprove = row.state === "open" && !row.stale && (row.kind === "personal" || (maintainer && row.change === "flag"));
-  const mayReject = decidable && (row.kind === "personal" || maintainer);
+  // Reject, or for an out-of-date proposal Dismiss and Ask again.
+  const mayDecide = (row.state === "open" || row.state === "stale") && (row.kind === "personal" || maintainer);
   const memory = row.name ?? "A memory that is gone";
   const open = (which: "approve" | "reject", el: HTMLButtonElement) => {
     opener.current = el;
     setAsking(which);
+  };
+  // No reason and no question before either (#1727, the board's out-of-date state).
+  const clear = async (how: "dismiss" | "again") => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await api[how](row.id);
+      raiseSaid(
+        how === "dismiss"
+          ? { id: "review-decided", title: "Dismissed", text: "The memory stays as it is." }
+          : { id: "review-decided", title: "Asked again", text: "The review looks at the current version and may propose again." },
+      );
+      onGone();
+    } catch (e) {
+      setErr(refusalOf(e));
+      setBusy(false);
+    }
   };
   const diff = d && row.change === "edit" && d.proposed ? diffOf({ action: "update" }, d.proposed, d.current ? { ...d.current.content, resources: [] } : null, null) : null;
   return (
@@ -485,8 +524,8 @@ function ProposalDetail({ api, row, maintainer, projectName, onDecided }: { api:
             ) : (
               <span className="mono">{memory}</span>
             )}
-            {/* A proposal that waits says so by being under Waiting: the board's head has no badge for it. */}
-            {(row.state !== "open" || row.stale) && (
+            {/* A proposal that waits says so by being under Waiting, out of date too: the board's head has no badge for it. */}
+            {row.state !== "open" && !stale && (
               <>
                 {" "}
                 <span className={`badge ${state.tone}`} data-testid="review-state">
@@ -507,46 +546,49 @@ function ProposalDetail({ api, row, maintainer, projectName, onDecided }: { api:
           {err}
         </div>
       )}
-      {row.stale && row.state === "open" && (
+      {stale ? (
         <p className="mm-what mm-pad" data-testid="review-stale">
-          <b>Out of date.</b> The memory changed after the review proposed this, so it can no longer be approved. You can reject it, and the review can propose again from the new version.
+          <b>Out of date.</b> The memory changed after the review proposed this, so it can no longer be approved. {row.reason ?? "No reason given."}
         </p>
-      )}
-      <p className="mm-what mm-pad">
-        <b>Why:</b> {row.reason ?? "No reason given."}
-      </p>
-      {row.note && (
-        <p className="mm-what mm-pad0 mm-padx">
-          <b>Note:</b> {row.note}
-        </p>
-      )}
-      {row.change === "edit" && d && diff && (
+      ) : (
         <>
-          <p className="mm-what mm-pad0 mm-padx">
-            <b>The change:</b> <span className="mm-key mm-key-r">red</span> is removed, <span className="mm-key mm-key-a">green</span> is added.
+          <p className="mm-what mm-pad">
+            <b>Why:</b> {row.reason ?? "No reason given."}
           </p>
-          <div className="mm-padx">
-            <TextDiff lines={diff} label="The proposed edit" />
-          </div>
-        </>
-      )}
-      {row.change === "merge" && (
-        <p className="mm-what mm-pad" data-testid="review-merge">
-          <b>Merge into:</b>{" "}
-          {d?.target ? (
-            <a className="mm-open mono" href={hashOf({ view: "memory", id: d.target.id })}>
-              {d.target.name || "the other memory"}
-            </a>
-          ) : (
-            "a memory that is gone"
+          {row.note && (
+            <p className="mm-what mm-pad0 mm-padx">
+              <b>Note:</b> {row.note}
+            </p>
           )}
-          . This memory would be replaced by it; nothing is deleted.
-        </p>
-      )}
-      {row.change === "delete" && d?.current && (
-        <div className="mm-quote mm-clamp" tabIndex={0} role="region" aria-label="The memory's text" /* NOSONAR S6845: a focusable scroll region, by design */>
-          <pre className="mm-text">{d.current.content.body}</pre>
-        </div>
+          {row.change === "edit" && d && diff && (
+            <>
+              <p className="mm-what mm-pad0 mm-padx">
+                <b>The change:</b> <span className="mm-key mm-key-r">red</span> is removed, <span className="mm-key mm-key-a">green</span> is added.
+              </p>
+              <div className="mm-padx">
+                <TextDiff lines={diff} label="The proposed edit" />
+              </div>
+            </>
+          )}
+          {row.change === "merge" && (
+            <p className="mm-what mm-pad" data-testid="review-merge">
+              <b>Merge into:</b>{" "}
+              {d?.target ? (
+                <a className="mm-open mono" href={hashOf({ view: "memory", id: d.target.id })}>
+                  {d.target.name || "the other memory"}
+                </a>
+              ) : (
+                "a memory that is gone"
+              )}
+              . This memory would be replaced by it; nothing is deleted.
+            </p>
+          )}
+          {row.change === "delete" && d?.current && (
+            <div className="mm-quote mm-clamp" tabIndex={0} role="region" aria-label="The memory's text" /* NOSONAR S6845: a focusable scroll region, by design */>
+              <pre className="mm-text">{d.current.content.body}</pre>
+            </div>
+          )}
+        </>
       )}
       {row.state === "requested" && row.requestId && (
         <p className="mm-what mm-pad" data-testid="review-requested">
@@ -556,7 +598,7 @@ function ProposalDetail({ api, row, maintainer, projectName, onDecided }: { api:
           </a>
         </p>
       )}
-      {row.state === "open" && row.kind === "project" && !mayApprove && !row.stale && (
+      {row.state === "open" && row.kind === "project" && !mayApprove && !stale && (
         <p className="hint mm-pad" data-testid="review-maintainers">
           This is a project memory. A maintainer of {projectName} decides this proposal.
         </p>
@@ -567,7 +609,7 @@ function ProposalDetail({ api, row, maintainer, projectName, onDecided }: { api:
         </p>
       )}
       {row.state === "expired" && <p className="hint mm-pad">The run ended before this was decided, and the proposal expired.</p>}
-      {decidable && (mayApprove || mayReject) && (
+      {mayDecide && (
         <div className="mm-decide">
           <div className="row2">
             {mayApprove && (
@@ -579,12 +621,24 @@ function ProposalDetail({ api, row, maintainer, projectName, onDecided }: { api:
                 )}
               </Tip>
             )}
-            {!mayApprove && row.state === "open" && row.stale && (
-              <span className="hint" data-testid="review-approve-off">
-                Approve is off: out of date.
-              </span>
-            )}
-            {mayReject && (
+            {stale ? (
+              <>
+                <Tip bare className="mm-tipw" text="Removes the proposal. The memory stays as it is.">
+                  {(tip) => (
+                    <button type="button" className="btn" aria-describedby={tip} aria-disabled={busy ? "true" : undefined} data-testid="review-dismiss" onClick={() => void clear("dismiss")}>
+                      Dismiss
+                    </button>
+                  )}
+                </Tip>
+                <Tip bare className="mm-tipw" text="The review looks at the current version and may propose again.">
+                  {(tip) => (
+                    <button type="button" className="btn" aria-describedby={tip} aria-disabled={busy ? "true" : undefined} data-testid="review-again" onClick={() => void clear("again")}>
+                      Ask again
+                    </button>
+                  )}
+                </Tip>
+              </>
+            ) : (
               <Tip bare className="mm-tipw" text={row.change === "flag" ? "Nothing is marked." : "The memory stays as it is."}>
                 {(tip) => (
                   <button type="button" className="btn" aria-haspopup="dialog" aria-describedby={tip} data-testid="review-reject" onClick={(e) => open("reject", e.currentTarget)}>
@@ -615,7 +669,7 @@ function ProposalDetail({ api, row, maintainer, projectName, onDecided }: { api:
           onClose={() => (setAsking(null), opener.current?.focus())}
           onDone={() => {
             setAsking(null);
-            raiseSaid(row.stale ? { id: "review-decided", title: "Dismissed", text: "The memory stays as it is." } : { id: "review-decided", title: "Rejected", text: "Nothing changed." });
+            raiseSaid({ id: "review-decided", title: "Rejected", text: "Nothing changed." });
             onDecided();
           }}
         />
@@ -744,7 +798,7 @@ export function MaintainerProposals({ api, projectId, projectName, rev }: { api:
   const [rows, setRows] = useState<ReviewProposal[]>([]);
   const load = useCallback(async () => {
     try {
-      setRows((await api.proposals("open", 1, 25, projectId)).rows.filter((p) => p.change === "flag" && p.state === "open"));
+      setRows((await api.proposals("open", 1, 25, projectId)).rows.filter((p) => p.change === "flag" && (p.state === "open" || p.state === "stale")));
     } catch {
       // Not shown when it cannot be read: the project's own page says what it can.
       setRows([]);
@@ -757,7 +811,14 @@ export function MaintainerProposals({ api, projectId, projectName, rev }: { api:
       <div data-testid="maintainer-proposals">
         {rows.map((p) => (
           <Panel key={p.id} className="mm-card">
-            <ProposalDetail api={api} row={p} maintainer projectName={projectName} onDecided={() => void reload()} />
+            <ProposalDetail
+              api={api}
+              row={p}
+              maintainer
+              projectName={projectName}
+              onDecided={() => void reload()}
+              onGone={() => void reload().then(() => refocus('[data-testid="maintainer-proposals"] .mm-decide button', "h1"))}
+            />
           </Panel>
         ))}
       </div>
