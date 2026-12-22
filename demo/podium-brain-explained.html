@@ -255,6 +255,7 @@ footer { margin-top: 16px; color: var(--ink2); font-size: 12.5px; display: flex;
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) #brainpane { --lift: 4%; --lift2: 8%; --edge: var(--bg); } }
 :root[data-theme="dark"] #brainpane { --lift: 4%; --lift2: 8%; --edge: var(--bg); }
 :where(#brainpane) .entry, :where(#brainpane) .guard { border: 2px solid var(--edge, var(--line)); }
+:where(#brainpane) .vote { border-right: 2px solid var(--edge, var(--line)); }
 :where(#brainpane) .pane-h, :where(#brainpane) .kb-top, :where(#brainpane) .entry, :where(#brainpane) .guard { background: color-mix(in srgb, var(--ink) var(--lift2), var(--surface)); }
 :where(#brainpane) .search { background: color-mix(in srgb, var(--ink) var(--lift), var(--bg)); }
 </style>
