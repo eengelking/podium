@@ -140,6 +140,14 @@ footer { margin-top: 16px; color: var(--ink2); font-size: 12.5px; display: flex;
 .ln.why .bx { grid-column: 2; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 12.5px; color: var(--ink2); }
 .ln.why .nt { display: inline-flex; align-items: center; gap: 5px; padding: 2px 10px; border-radius: 999px; border: 1px solid var(--accent); background: var(--surface); color: var(--ink); font-weight: 600; }
 .ln.sep { display: block; padding: 8px 0 0; margin-top: 4px; border-top: 1px solid var(--line); color: var(--ink2); font-size: 13px; font-weight: 600; }
+/* with and without the brain: the same task is run twice, and the brain pane dims while it is off */
+.pane { position: relative; }
+.phase { display: inline-flex; gap: 0; margin-left: auto; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; font-size: 12px; font-weight: 600; }
+.phase span { padding: 3px 11px; color: var(--ink2); transition: background .4s ease, color .4s ease; }
+.phase span.on { background: var(--ink); color: var(--bg); }
+.pane-h .phase + .sub { margin-left: 10px; }
+.offmsg { position: absolute; inset: 0; z-index: 3; display: none; place-items: center; text-align: center; padding: 20px; background: color-mix(in srgb, var(--bg) 93%, transparent); font-family: var(--display); font-size: 20px; font-weight: 600; color: var(--ink); }
+.pane.off .offmsg { display: grid; }
 /* what the agent has from Podium right now */
 .ctxbox { padding: 10px 16px 11px; border-bottom: 1px solid var(--line); background: var(--surface); }
 .ctxh { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; font-size: 12.5px; font-weight: 600; color: var(--ink); }
@@ -257,11 +265,12 @@ footer { margin-top: 16px; color: var(--ink2); font-size: 12.5px; display: flex;
 
   <div class="main">
     <section class="pane" aria-label="Agent session">
-      <div class="pane-h"><h2 id="termtitle">Session</h2><span class="sub" id="termsub"></span></div>
+      <div class="pane-h"><h2 id="termtitle">Session</h2><span class="phase" aria-live="polite"><span id="ph0">Without the brain</span><span id="ph1" class="on">With the brain</span></span><span class="sub" id="termsub"></span></div>
       <div class="ctxbox" id="ctxbox" hidden><div class="ctxh"><b>What Podium has given the agent</b><span id="ctxsz"></span></div><div class="ctxl" id="ctxl"></div></div>
       <div class="term" id="term" role="log" aria-live="polite"></div>
     </section>
-    <section class="pane" aria-label="The brain, a knowledge base">
+    <section class="pane" id="brainpane" aria-label="The brain, a knowledge base">
+      <div class="offmsg" aria-hidden="true">The brain is off</div>
       <div class="pane-h"><h2>Podium brain</h2><span class="sub" id="kbsub">orders-api</span></div>
       <div class="kb-top" id="kbtop">
         <label class="search" id="searchbox">
@@ -392,6 +401,8 @@ footer { margin-top: 16px; color: var(--ink2); font-size: 12.5px; display: flex;
   }
   function ctxSet(ids) { ctx = ids.map(function (id) { return { k: id, label: E[id].title, used: false }; }); ctxRender(); }
   function ctxAdd(k, label) { if (!ctx.some(function (c) { return c.k === k; })) ctx.push({ k: k, label: label || E[k].title, used: false }); ctxRender(); }
+  /* with the brain (true) or without it (false): the switch in the pane's header follows, and the brain pane is covered while it is off */
+  function phase(on) { $("#ph0").classList.toggle("on", !on); $("#ph1").classList.toggle("on", on); $("#brainpane").classList.toggle("off", !on); }
   function ctxUse(k) { ctx.forEach(function (c) { if (c.k === k) c.used = true; }); ctxRender(); }
 
   /* ---------- the knowledge base ---------- */
@@ -471,7 +482,7 @@ footer { margin-top: 16px; color: var(--ink2); font-size: 12.5px; display: flex;
   }
   function reset(scopes) {
     $("#list").innerHTML = ""; rows = {};
-    kb.ids = []; kb.q = ""; kb.tag = ""; kb.scope = "All"; kb.marks = {}; kb.flash = {}; kb.open = null; kb.extra = {}; kb.old = {}; kb.res = {}; kb.fres = ""; kb.delta = {}; guards = {}; setCtx(null); ctx = []; ctxRender(); $("#legend").hidden = true; $("#kbtop").hidden = false; $("#kbsub").textContent = "orders-api";
+    kb.ids = []; kb.q = ""; kb.tag = ""; kb.scope = "All"; kb.marks = {}; kb.flash = {}; kb.open = null; kb.extra = {}; kb.old = {}; kb.res = {}; kb.fres = ""; kb.delta = {}; guards = {}; setCtx(null); ctx = []; ctxRender(); phase(true); $("#legend").hidden = true; $("#kbtop").hidden = false; $("#kbsub").textContent = "orders-api";
     kb.scopes = scopes || ["All", "feedback", "project", "reference"]; $("#q").value = "";
     stats = { week: "", mem: 0, uses: 0 }; renderScopes();
   }
@@ -530,10 +541,10 @@ footer { margin-top: 16px; color: var(--ink2); font-size: 12.5px; display: flex;
       run: async function (W) {
         reset(); setMachine("desktop"); setIds(["mig", "rate", "retry", "ledger", "mig2", "commit"]);
         $("#kbsub").textContent = "orders-api";
-        await W(700); ln("sep", "First, an agent with no brain"); await W(600);
+        await W(700); phase(false); ln("sep", "Run 1: the same task, with no brain"); await W(600);
         ln("prompt", "add retries to the orders client"); await W(1200);
-        ln("agent", "I do not know this API's rate limit or how the team likes retries done. I will have to guess, or ask you."); await W(2600);
-        ln("sep", "Now the same task, with the brain turned on"); await W(900);
+        ln("agent", "I do not know this API's rate limit or how the team likes retries done. I will have to guess, or ask you."); await W(2800);
+        phase(true); ln("sep", "Run 2: the same task, with the brain on"); await W(900);
         ln("cmd", "claude"); await W(900);
         ln("hook", "The session starts. Podium looks up this project's notes and puts a short version of each into the agent's instructions."); await W(1200);
         var ids = ["mig", "commit", "rate", "retry", "ledger", "mig2"];
@@ -555,11 +566,14 @@ footer { margin-top: 16px; color: var(--ink2); font-size: 12.5px; display: flex;
       needs: "",
       run: async function (W) {
         reset(); setMachine("laptop"); setIds(["mig", "rate", "retry", "ledger", "mig2", "commit", "disk"]);
-        await W(900);
+        await W(500); phase(false); ln("sep", "Run 1: the same task, with no brain"); await W(500);
+        ln("prompt", "run the staging migration"); await W(1200);
+        ln("agent", "Running the migration on staging now."); await W(1200);
+        ln("sep", "Nothing told the agent that a real run on staging once held the lock table for 20 minutes."); await W(2800);
+        phase(true); ln("sep", "Run 2: with the brain on. You can search it yourself:"); await W(600);
         await typeQuery("migrat", W); await W(1500);
         kb.tag = "staging"; renderScopes(); render(); await W(1600);
-        ln("sep", "You just searched the brain yourself. An agent can search it too."); await W(500);
-        ln("prompt", "run the staging migration"); await W(1200);
+        ln("sep", "An agent can search it too."); await W(500);
         ln("tool", 'podium_brain_search  query: "migrat"  tags: ["staging"]', "The agent asks Podium: is there a note about staging migrations?"); await W(1800);
         ln("out", "Podium answers with one match: its title, one line, and how useful it has been (8.4). Not the whole note."); await W(2200);
         ln("tool", 'podium_brain_get  id: "m_8f2c"', "The agent opens that note to read all of it."); await W(1200);
@@ -577,7 +591,10 @@ footer { margin-top: 16px; color: var(--ink2); font-size: 12.5px; display: flex;
       needs: "",
       run: async function (W) {
         reset(); setMachine("laptop"); setIds(["deploy", "mig", "rate", "commit"]);
-        await W(900);
+        await W(700); phase(false); ln("sep", "Run 1: with no brain, the whole runbook has to ride along"); await W(500);
+        ln("prompt", "deploy the orders API to staging"); await W(1100);
+        ln("agent", "I need the deploy steps. Please paste the runbook, or keep all 12.5 KB of it in my instructions for every session, even when you only ask something small."); await W(3400);
+        phase(true); ln("sep", "Run 2: with the brain on, the agent takes only what it needs"); await W(800);
         ln("prompt", "deploy the orders API to staging"); await W(1100);
         ln("out", "Podium searches your question and adds one matching note to the agent's instructions: a title and one line."); mark("deploy", "matches your question"); ctxAdd("deploy"); setCtx("0.3 KB"); await W(2800);
         ln("tool", 'podium_brain_get  id: "m_41d7"', "The agent opens the note to read it."); mark("deploy", "opened"); kb.res.deploy = { loaded: {}, sized: true }; render(); setCtx("0.9 KB"); await W(2200);
@@ -604,7 +621,11 @@ footer { margin-top: 16px; color: var(--ink2); font-size: 12.5px; display: flex;
         ln("tool", 'podium_brain_save  type: "project"  name: "runner-04 fills its disk about monthly"  description: "If build-linux sits queued, check runner-04\'s disk first and prune old images."  body: "…"  tags: ["ci", "runners"]', "The agent saves what it just learned as a new note."); await W(1800);
         ln("ok", "Saved. The note belongs to you and this project, not to this laptop."); addId("disk"); mark("disk", "new"); await pulse("disk", W, 2200);
         ln("sep", "Later, on a different machine, with a different agent"); await W(900);
-        setMachine("build"); kb.marks = {}; render(); await W(900);
+        setMachine("build"); kb.marks = {}; render(); phase(false); await W(700);
+        ln("sep", "Run 1: with no brain, this agent knows nothing of the laptop's fix"); await W(500);
+        ln("prompt", "build-linux is stuck in the queue"); await W(1200);
+        ln("agent", "I will start from scratch: queue settings, runner logs, network. This could take a while."); await W(2800);
+        phase(true); ln("sep", "Run 2: the same machine and question, with the brain on"); await W(900);
         ln("cmd", "opencode"); await W(800);
         ln("hook", "The session starts. Podium puts a short version of each note into this agent's instructions, including the one the laptop just saved."); mark("disk", "loaded"); ctxSet(["mig", "rate", "retry", "ledger", "mig2", "commit", "disk"]); setCtx("7 notes"); await W(3000);
         ln("ok", "The status line says live brain."); await W(1400);
@@ -624,7 +645,10 @@ footer { margin-top: 16px; color: var(--ink2); font-size: 12.5px; display: flex;
         reset(); setMachine("laptop"); $("#legend").hidden = false;
         kb.extra = { rate: { w: 2.0, uses: 1 }, retry: { w: 6.0, uses: 9 }, ledger: { w: 5.0, uses: 4 } };
         stats.week = "Day 0"; setIds(["rate", "retry", "ledger"]); renderStats();
-        await W(2600);
+        phase(false); await W(500); ln("sep", "Run 1: with no weights, an out-of-date note looks as good as a fresh one"); await W(600);
+        ln("prompt", "refund order 412"); await W(1200);
+        ln("agent", "The note says to change the order's total, so I will edit it directly."); await W(2800);
+        phase(true); ln("sep", "Run 2: with weights, what is used rises and what is wrong sinks"); await W(2000);
         ln("sep", "Day 1 to 30: agents keep opening one memory");
         ln("tool", 'podium_brain_get  id: "m_c3b8"', "An agent opens the rate limit note to read it."); await W(1300);
         ln("out", "Podium counts a use: +1 to the note's weight (once per person per day, and uses add up to 10 at most)."); kb.extra.rate = { w: 3.0, uses: 2 }; dl("rate", "up", "▲ +1"); mark("rate", "used"); await W(2800);
@@ -655,7 +679,10 @@ footer { margin-top: 16px; color: var(--ink2); font-size: 12.5px; display: flex;
       needs: "",
       run: async function (W) {
         reset(); setMachine("laptop"); setIds([]); $("#kbtop").hidden = true; $("#kbsub").textContent = "secrets";
-        await W(1000);
+        phase(false); await W(700); ln("sep", "Run 1: with no check, a secret goes straight into a note"); await W(500);
+        ln("agent", "I will save a note about the staging deploy, key included: AWS_ACCESS_KEY_ID=AKIA················"); await W(2000);
+        ln("sep", "Saved as written. Anyone who can read the note can now read the key."); await W(2600);
+        phase(true); ln("sep", "Run 2: with the brain's checks on"); await W(900);
         ln("agent", "I will save a note about the staging deploy."); await W(1500);
         ln("tool", 'podium_brain_save  type: "project"  name: "Staging deploy"  description: "How the staging deploy is run."  body: "… AWS_ACCESS_KEY_ID=AKIA················ …"', "The agent tries to save a note. The text includes a key."); await W(1700);
         ln("alert", "Podium refuses it and tells the agent why: the text looks like it holds a secret (AWS access key ID). Nothing was saved."); guard("save"); await W(3600);
@@ -681,7 +708,10 @@ footer { margin-top: 16px; color: var(--ink2); font-size: 12.5px; display: flex;
         setIds(["mig", "commit", "std", "std2", "std3"]); $("#kbsub").textContent = "team files";
         E.std.body = "# Team standards\n- One branch per issue, squash merge\n- Tests pass before a PR opens\n- No secrets in a commit, ever"; kb.extra.std = {};
         await W(1200); kb.open = "std"; kb.flash = { std: true }; render(); await W(2600);
-        ln("sep", "A new project, a fresh clone"); await W(700);
+        phase(false); ln("sep", "Run 1: with no sync, each project keeps its own old copy of CLAUDE.md"); await W(600);
+        ln("prompt", "open a PR for this change"); await W(1200);
+        ln("agent", "This project's CLAUDE.md is an old copy and does not say a PR must name its issue, so I will open the PR without one."); await W(3000);
+        phase(true); ln("sep", "Run 2: with the brain's files, the same project gets the current team standard"); await W(900);
         ln("cmd", "claude"); await W(800);
         ln("hook", "The session starts. Podium copies the team's files from the brain into this project."); await W(1500);
         ln("out", "Wrote CLAUDE.md"); mark("std", "written to this project"); ctxAdd("std"); await W(900);
