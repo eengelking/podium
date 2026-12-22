@@ -251,6 +251,15 @@ footer { margin-top: 16px; color: var(--ink2); font-size: 12.5px; display: flex;
 }
 @media (max-width: 440px) { .tabs { grid-template-columns: minmax(0, 1fr); } }
 /* the brain pane is lifted toward the text color in dark mode, so it stays readable on video; light mode is unchanged. Last, so it wins over the plain rules above, and a lit row (.flash) still wins over it */
+/* each machine has its own color, from the page's existing tokens (the third is a mix of two), on its card, its outline and the chat's title; the name is always written too */
+.mach[data-m="laptop"], #agentpane[data-m="laptop"] { --mc: var(--p-maya); }
+.mach[data-m="build"], #agentpane[data-m="build"] { --mc: var(--p-raj); }
+.mach[data-m="desktop"], #agentpane[data-m="desktop"] { --mc: color-mix(in srgb, var(--accent) 55%, var(--hot)); }
+.mach { border: 2px solid color-mix(in srgb, var(--mc) 55%, var(--line)); background: color-mix(in srgb, var(--mc) 7%, var(--surface)); }
+.mach .ic { border-color: var(--mc); color: var(--mc); background: color-mix(in srgb, var(--mc) 14%, var(--sunk)); }
+.mach.on { border-color: var(--mc); background: color-mix(in srgb, var(--mc) 16%, var(--surface)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--mc) 32%, transparent); }
+.mach.on .ic { border-color: var(--mc); }
+#agentpane .pane-h h2::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--mc); margin-right: 8px; }
 #brainpane, #agentpane { --lift: 0%; --lift2: 0%; background: color-mix(in srgb, var(--ink) var(--lift), var(--sunk)); }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) #brainpane, :root:not([data-theme="light"]) #agentpane { --lift: 4%; --lift2: 8%; --edge: var(--bg); } }
 :root[data-theme="dark"] #brainpane, :root[data-theme="dark"] #agentpane { --lift: 4%; --lift2: 8%; --edge: var(--bg); }
@@ -383,13 +392,14 @@ footer { margin-top: 16px; color: var(--ink2); font-size: 12.5px; display: flex;
   var machEls = {};
   Object.keys(MACH).forEach(function (id) {
     var m = MACH[id], el = document.createElement("div");
-    el.className = "mach";
+    el.className = "mach"; el.dataset.m = id;
     el.innerHTML = '<span class="ic">' + PC + '</span><div><b>' + m.name + '</b><span>' + m.harness + '</span></div><i class="dot" aria-hidden="true"></i>';
     $("#machines").appendChild(el); machEls[id] = el;
   });
   var term = $("#term");
   function setMachine(id) {
     Object.keys(machEls).forEach(function (k) { machEls[k].classList.toggle("on", k === id); });
+    $("#agentpane").dataset.m = id;
     $("#termtitle").textContent = MACH[id].name; $("#termsub").textContent = MACH[id].harness;
     term.innerHTML = "";
   }
