@@ -323,7 +323,7 @@ export function RecordingsTable({ api, onLocked, now }: { api: AdminApi; onLocke
             </table>
           </div>
         )}
-        {data && data.total > 0 && <Pager id="rec" page={data.page} pageSize={data.pageSize} total={data.total} onPage={(n) => setPaging((p) => ({ ...p, page: n }))} onSize={(n) => setPaging({ pageSize: n, page: 1 })} />}
+        {data && <Pager id="rec" page={data.page} pageSize={data.pageSize} total={data.total} onPage={(n) => setPaging((p) => ({ ...p, page: n }))} onSize={(n) => setPaging({ pageSize: n, page: 1 })} />}
       </Panel>
     </Section>
   );

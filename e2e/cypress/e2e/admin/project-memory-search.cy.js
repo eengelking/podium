@@ -66,7 +66,7 @@ describe('admin: a search of a project\'s memories', () => {
     cy.tid('project-memories-search-go').click();
     cy.tid('memory-table').should('contain.text', 'feedback_deploy-train').and('not.contain.text', 'reference_notes');
     cy.get('#sort-project option').should('have.length', 1).and('have.text', 'Best match first');
-    cy.get('#project-memories-pager').should('not.exist');
+    cy.get('#project-memories-pager-size').should('not.exist');
   });
 
   it('finds nothing for a word only a body holds, and says what a search finds', () => {

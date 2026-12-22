@@ -246,7 +246,6 @@ serverUrl: http://192.168.1.20:7777</pre>
                 <tr class="off"><td><span class="who"><span class="mg">PN</span>Priya Nair</span></td><td>Research</td><td class="mono">…5e22</td><td><span class="st gone"><i class="dot"></i>Revoked 12 Oct</span></td><td class="mono">3 days ago</td><td class="r"></td></tr>
               </tbody>
             </table></div>
-            <div class="pager"><span>1 to 4 of 12</span><span class="pg"><label for="ps1">Rows</label><select class="in" id="ps1" style="width:auto;min-height:26px"><option>50</option><option>100</option></select><button type="button" class="btn sm" disabled>Previous</button><button type="button" class="btn sm" disabled>Next</button></span></div>
           </div>
         </section>
       </div>
@@ -271,7 +270,6 @@ serverUrl: http://192.168.1.20:7777</pre>
                 <tr><td class="who">Contractors</td><td class="r mono">0</td><td class="r"><div class="acts"><button type="button" class="btn sm">Rename</button><button type="button" class="btn sm dng" data-revoke>Delete</button></div></td></tr>
               </tbody>
             </table></div>
-            <div class="pager"><span>1 to 3 of 3</span><span class="pg"><label for="gp1">Rows</label><select class="in" id="gp1" style="width:auto;min-height:26px"><option>50</option><option>100</option></select><button type="button" class="btn sm" disabled>Previous</button><button type="button" class="btn sm" disabled>Next</button></span></div>
           </div>
         </section>
       </div>
@@ -298,7 +296,7 @@ serverUrl: http://192.168.1.20:7777</pre>
                 <tr><td><span class="who">build-02<span class="sub">Jun Park</span></span></td><td><span class="st silent"><i class="dot"></i>Silent</span></td><td class="mono" style="color:var(--warn)">1.2.0 (outdated)</td><td class="mono muted">2 h ago</td></tr>
               </tbody>
             </table></div>
-            <div class="pager"><span>1 to 3 of 14. Select a row for its details.</span><span class="pg"><label for="rp1">Rows</label><select class="in" id="rp1" style="width:auto;min-height:26px"><option>50</option><option>100</option></select><button type="button" class="btn sm" disabled>Previous</button><button type="button" class="btn sm" disabled>Next</button></span></div>
+            <div class="pager"><span>Select a row for its details.</span></div>
           </div>
         </section>
       </div>
@@ -376,7 +374,7 @@ serverUrl: http://192.168.1.20:7777</pre>
                 <tr><td class="mono muted" style="white-space:nowrap">13 Oct 17:03</td><td>Turned off Terminal</td><td class="mono muted">127.0.0.1</td></tr>
               </tbody>
             </table></div>
-            <div class="pager"><span>1 to 3 of 86</span><span class="pg"><button type="button" class="btn sm" disabled>Previous</button><button type="button" class="btn sm">Next</button></span></div>
+            <div class="pager"><span>1 to 3 of 86</span><span class="pg"><button type="button" class="btn sm" disabled>Back</button><button type="button" class="btn sm">Next</button></span></div>
           </div>
         </section>
       </div>
@@ -402,7 +400,7 @@ serverUrl: http://192.168.1.20:7777</pre>
           <div class="panel"><h3>Buttons</h3><div class="row-demo"><button class="btn pri" type="button">Primary</button><button class="btn" type="button">Default</button><button class="btn dng" type="button">Danger</button><button class="btn sm" type="button">Row action</button></div><dl><dt>Default</dt><dd>30 px tall, everywhere outside a table row</dd><dt>Small</dt><dd>26 px, table rows only</dd><dt>Primary</dt><dd>One per panel, names the result: “Create user”</dd></dl></div>
           <div class="panel"><h3>Form row</h3><div class="f"><label for="x1">Label above, always visible</label><input class="in" id="x1" placeholder="32 px field"></div><dl><dt>Layout</dt><dd>Fields in a toolbar row at the top of the panel; wraps on narrow screens</dd><dt>Search</dt><dd>Label to the left, field to its right, alone in the table’s toolbar</dd><dt>Help</dt><dd>Below the field, 12 px muted</dd></dl></div>
           <div class="panel"><h3>Switch row</h3><div class="srow" style="padding:0;border:0"><div class="t"><b id="x2">Name</b><p class="hint ink2">What turns on or off, in plain words.</p></div><div class="sw"><button type="button" role="switch" aria-checked="true" aria-labelledby="x2"></button><span>On</span></div></div><dl><dt>Used for</dt><dd>Every on/off setting, in Settings and Reporting</dd></dl></div>
-          <div class="panel"><h3>Table</h3><dl><dt>Header</dt><dd>12 px muted sentence case, no uppercase</dd><dt>Cells</dt><dd>10 px by 16 px; numbers right-aligned in mono</dd><dt>Footer</dt><dd>Pager (range, rows per page, Previous, Next) at the bottom of every list: People, Groups, Reporters, Admin log</dd><dt>Actions</dt><dd>Right-most column, small buttons</dd></dl></div>
+          <div class="panel"><h3>Table</h3><dl><dt>Header</dt><dd>12 px muted sentence case, no uppercase</dd><dt>Cells</dt><dd>10 px by 16 px; numbers right-aligned in mono</dd><dt>Footer</dt><dd>Pager (range, rows per page, Back, Next) at the bottom of every list longer than 25 rows: People, Groups, Reporters, Admin log</dd><dt>Actions</dt><dd>Right-most column, small buttons</dd></dl></div>
           <div class="panel"><h3>Confirm, empty, error</h3><span class="confirm">Revoke Jun Park’s token?<button type="button" class="btn sm dng">Revoke</button><button type="button" class="btn sm">Cancel</button></span><div class="errbox" role="alert">Could not load the log (503). Try again.</div><div class="empty" style="padding:var(--s3)"><b>Nothing has happened yet.</b><span>Actions in Admin show up here.</span></div><dl><dt>Confirm</dt><dd>Inline in the row, never a dialog</dd><dt>Error</dt><dd>Says what failed and what to do</dd></dl></div>
           <div class="panel"><h3>Accessibility</h3><dl><dt>Controls</dt><dd>Every control has a visible label or aria-label</dd><dt>Focus</dt><dd>2 px blue ring on everything</dd><dt>Contrast</dt><dd>Checked in both themes; state never rests on color alone</dd><dt>Narrow</dt><dd>Menu becomes a top strip; tables scroll inside their panel</dd></dl></div>
         </div>

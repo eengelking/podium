@@ -514,9 +514,8 @@ describe("a maintainer's Requests page (sheet 3)", () => {
     const stale = within(table).getByText("feedback_old-deploy-checklist").closest("tr")!;
     expect(stale).toHaveTextContent("Version 2");
     expect(stale).toHaveTextContent("Out of date");
-    // The Admin pager is always drawn, from the first row, and starts at 50 a page (patterns.html, Paging).
-    expect(screen.getByText("Showing 1 to 3 of 3")).toBeInTheDocument();
-    expect(document.getElementById("rq-pager-size")).toHaveValue("50");
+    // Three rows are one page, so no pager (#1684).
+    expect(document.getElementById("rq-pager-size")).toBeNull();
   });
 
   it("asks the server for the Decided tab, the search words and a column's sort, and pages a list longer than 25", async () => {
@@ -767,9 +766,8 @@ describe("a member's own requests (sheet 1d)", () => {
     // A member has no tabs, so what they sent is asked for in every state: a decided one must not vanish from their list.
     await waitFor(() => expect(r.list).toHaveBeenLastCalledWith(3, expect.objectContaining({ state: "all" })));
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Your requests to garden-api");
-    // One pager under the list, and no hand-written count over it.
-    expect(screen.getAllByText("Showing 1 to 3 of 3")).toHaveLength(1);
-    expect(document.getElementById("rq-mine-pager-size")).toHaveValue("50");
+    // No pager for three rows, and no hand-written count over the list.
+    expect(screen.queryByText(/^Showing \d+ to /)).toBeNull();
     const [a, b, c] = within(list).getAllByRole("listitem");
     expect(a).toHaveTextContent("Waiting for a maintainer");
     expect(b).toHaveTextContent("Out of date");
@@ -1036,11 +1034,10 @@ describe("the project log's ask table (sheet 7d)", () => {
     await waitFor(() => expect(rec).toHaveBeenLastCalledWith(3, 1, 25, 2, 50));
   });
 
-  it("draws its pager from the first row, and fixes its columns like the other tables of the log", async () => {
+  it("has no pager for one row, and fixes its columns like the other tables of the log", async () => {
     open({ record: record([ask(1)]) });
     const table = await screen.findByTestId("project-asks");
-    expect(within(table.closest(".mm-tbox") as HTMLElement).getByText("Showing 1 to 1 of 1")).toBeInTheDocument();
-    expect(document.getElementById("project-asks-pager-size")).toHaveValue("50");
+    expect(document.getElementById("project-asks-pager-size")).toBeNull();
     expect(table).toHaveClass("mm-fixed");
     expect(table.querySelector("colgroup")).not.toBeNull();
   });

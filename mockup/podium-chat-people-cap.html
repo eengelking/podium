@@ -11,7 +11,7 @@
 <style>
 /* Mockup for #1272, round 2 (the maintainer's decision, 2026-11-20): the People and agents list is paged, not capped. Colors and fonts come
    from tokens.css through fleet.css; this file defines no tokens of its own. Example data only.
-     Page     10 people and agents a page, with the Files tab's footer: "Showing 1–10 of 14", then Previous, "1 of 2" and Next (PageNav, compact).
+     Page     10 people and agents a page, with the Files tab's footer: "Showing 1–10 of 14", then Back, "1 of 2" and Next (PageNav, compact).
               Under 11 there is one page and the footer reads "Showing 1–8 of 8" and "10 per page".
      Order    Rows that need you first (unread messages, a message held for approval, a running agent), then the rest by the last message
               with them, newest first, then by name. It comes from the conversations Podium already stores: nothing new is stored per person.
@@ -603,7 +603,7 @@ body { margin: 0; display: flex; flex-direction: column; height: 100dvh; backgro
     $('#pe-empty').hidden = all.length > 0;
     var pg = $('#pe-pager'); pg.hidden = all.length === 0;
     pg.innerHTML = '<span>Showing ' + (from + 1) + '–' + (from + shown.length) + ' of ' + all.length + '</span>' +
-      (pages > 1 ? '<nav class="pg" aria-label="People and agents pages"><button type="button" aria-label="Previous page"' + (at === 0 ? ' disabled' : '') + ' data-go="' + (at - 1) + '">‹</button><span class="at">' + (at + 1) + ' of ' + pages + '</span><button type="button" aria-label="Next page"' + (at === pages - 1 ? ' disabled' : '') + ' data-go="' + (at + 1) + '">›</button></nav>' : '<span>' + PER + ' per page</span>');
+      (pages > 1 ? '<nav class="pg" aria-label="People and agents pages"><button type="button" aria-label="Back to the previous page"' + (at === 0 ? ' disabled' : '') + ' data-go="' + (at - 1) + '">‹</button><span class="at">' + (at + 1) + ' of ' + pages + '</span><button type="button" aria-label="Next page"' + (at === pages - 1 ? ' disabled' : '') + ' data-go="' + (at + 1) + '">›</button></nav>' : '<span>' + PER + ' per page</span>');
     if (note) $('#announce').textContent = note;
   }
   $('#pe-pager').addEventListener('click', function (e) { var b = e.target.closest('button[data-go]'); if (!b || b.disabled) return; at = +b.dataset.go; note = ''; render(); $('#announce').textContent = 'Page ' + (at + 1); });

@@ -506,12 +506,12 @@ const icon = (id, n = 16) => `<svg width="${n}" height="${n}" aria-hidden="true"
 const QUESTIONS = [
   { header: "Page size", question: "How many History rows per page, and can the user change it?", multi: false, options: [
     { label: "25/50/100, default 50", rec: true, description: "Same Pager and choices as Admin > Reporters (#167); default 50." },
-    { label: "Fixed 50, no choice", description: "No rows-per-page control; just Previous and Next." } ] },
+    { label: "Fixed 50, no choice", description: "No rows-per-page control; just Back and Next." } ] },
   { header: "Day selector", question: "Should History keep its day selector once it is paged?", multi: false, options: [
     { label: "Keep it, page within the day", rec: true, description: "The pager restarts at page 1 when the day changes.",
-      preview: "History                 [Today ▾]\n─────────────────────────────────\n claude-dashboard   12:04  $1.55\n podium-reporter    11:40  $0.38\n ...\n─────────────────────────────────\n ‹ Previous   Page 1 of 3   Next ›" },
+      preview: "History                 [Today ▾]\n─────────────────────────────────\n claude-dashboard   12:04  $1.55\n podium-reporter    11:40  $0.38\n ...\n─────────────────────────────────\n ‹ Back   Page 1 of 3   Next ›" },
     { label: "One paged list, newest first", description: "Drop the day selector; dates become group rows.",
-      preview: "History\n─────────────────────────────────\n Today\n claude-dashboard   12:04  $1.55\n Yesterday\n podium-reporter    18:21  $0.92\n─────────────────────────────────\n ‹ Previous   Page 1 of 9   Next ›" } ] },
+      preview: "History\n─────────────────────────────────\n Today\n claude-dashboard   12:04  $1.55\n Yesterday\n podium-reporter    18:21  $0.92\n─────────────────────────────────\n ‹ Back   Page 1 of 9   Next ›" } ] },
   { header: "Back state", question: "When someone opens a session from History and comes back, what should Back restore?", multi: true, options: [
     { label: "The page number", description: "Return to page 3, not page 1." },
     { label: "The rows-per-page choice", description: "Keep 100 if they picked 100." },

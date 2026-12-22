@@ -5,7 +5,7 @@
 // The text of an offer is read as Markdown in a quote box (the renderer builds elements, never markup). Saving asks which project the copy goes to (the offer's own first, Global for a user or feedback memory), and the person may change the
 // description, the tags and the text of their copy first (#1676, mockup/podium-align-my-memories.html sections 19 and 20). What the person did is told in the lower-right notice.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { Pager, PAGE_SIZES } from "./admin/Pager";
+import { Pager } from "./admin/Pager";
 import { PageHeader, Panel } from "./admin/Page";
 import { Blank } from "./components/Blank";
 import { Markdown } from "./components/Markdown";
@@ -234,9 +234,7 @@ export function InboxPage({ api, rev, now, selected, sent: startOnSent }: { api:
               </li>
             ))}
           </ul>
-          {received.total > PAGE_SIZES[0]! && (
-            <Pager id="inbox-pager" page={received.page} pageSize={received.pageSize} total={received.total} onPage={setPage} onSize={(s) => (setPageSize(s), setPage(1), setSentPage(1))} />
-          )}
+          <Pager id="inbox-pager" page={received.page} pageSize={received.pageSize} total={received.total} onPage={setPage} onSize={(s) => (setPageSize(s), setPage(1), setSentPage(1))} />
         </nav>
         <ReceivedOffer key={pick.id} api={api} row={pick} now={now} draft={draft} used={used} onDraft={(next) => setDraft(pick.id, next)} onDone={() => void reload()} />
       </div>
@@ -748,7 +746,7 @@ function SentOffers({
               </tbody>
             </table>
           </div>
-          {data.total > PAGE_SIZES[0]! && <Pager id="sent-pager" page={data.page} pageSize={data.pageSize} total={data.total} onPage={onPage} onSize={onSize} />}
+          <Pager id="sent-pager" page={data.page} pageSize={data.pageSize} total={data.total} onPage={onPage} onSize={onSize} />
         </div>
         {asking && (
           <Ask

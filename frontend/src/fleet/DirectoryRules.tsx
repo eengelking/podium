@@ -158,7 +158,7 @@ export function DirectoryRules({ api, reporters }: { api: BrainApi; reporters: {
             </table>
           </div>
         )}
-        {data && data.rules.total > 0 && <Pager id="pm-dirs" page={data.rules.page} pageSize={data.rules.pageSize} total={data.rules.total} onPage={(n) => setPaging({ ...paging, page: n })} onSize={(n) => setPaging({ page: 1, pageSize: n })} />}
+        {data && <Pager id="pm-dirs" page={data.rules.page} pageSize={data.rules.pageSize} total={data.rules.total} onPage={(n) => setPaging({ ...paging, page: n })} onSize={(n) => setPaging({ page: 1, pageSize: n })} />}
         {data && offered.length > 0 && (
           <form className="ruleform" onSubmit={(e) => void add(e)} autoComplete="off">
             <label htmlFor="pm-dir">Directory</label>

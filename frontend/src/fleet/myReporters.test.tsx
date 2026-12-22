@@ -548,7 +548,7 @@ describe("Your reporters", () => {
     expect(off).toHaveTextContent("In OpenCode there, add PODIUM_PEERS=true to ~/.podium/config.env, then run opencode service restart.");
     // The row of text that said this under the table is gone; only the hover note carries it.
     expect(document.querySelector(".pm-note")?.textContent ?? "").not.toContain("has messaging off");
-    expect(screen.getByText("Showing 1 to 4 of 4")).toBeInTheDocument();
+    expect(screen.queryByText(/^Showing \d+ to /)).toBeNull();
   });
 
   it("explains messaging in the harness the machine runs, from the sessions the console holds on it (#857)", async () => {
@@ -687,7 +687,7 @@ describe("Revoked reporters (#684)", () => {
     expect(table.getByText("10.0.0.9").closest("tr")).toHaveTextContent("Revoked");
     // The live reporters stay, and the pager counts every row.
     expect(table.getByText("ed-mbp")).toBeInTheDocument();
-    expect(screen.getByText("Showing 1 to 6 of 6")).toBeInTheDocument();
+    expect(screen.queryByText(/^Showing \d+ to /)).toBeNull();
   });
 
   it("says how to connect it again, and how long a refused machine stays listed", async () => {

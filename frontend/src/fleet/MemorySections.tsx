@@ -425,7 +425,7 @@ export function HistorySection({ versions, onOpen }: { versions: VersionRow[]; o
             </li>
           ))}
         </ul>
-        {versions.length > 25 && <Pager id="mm-hist-pager" page={at} pageSize={size} total={versions.length} onPage={setPage} onSize={(s) => (setSize(s), setPage(1))} />}
+        <Pager id="mm-hist-pager" page={at} pageSize={size} total={versions.length} onPage={setPage} onSize={(s) => (setSize(s), setPage(1))} />
       </Panel>
     </Section>
   );
@@ -483,7 +483,7 @@ export function LogSection({ log, err, name, me, now, onPage, onSize }: { log: M
                 </tbody>
               </table>
             </div>
-            {log.total > 25 && <Pager id="mm-log-pager" page={log.page} pageSize={log.pageSize} total={log.total} onPage={onPage} onSize={onSize} />}
+            <Pager id="mm-log-pager" page={log.page} pageSize={log.pageSize} total={log.total} onPage={onPage} onSize={onSize} />
           </>
         )}
       </Panel>

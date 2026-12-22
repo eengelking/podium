@@ -41,6 +41,7 @@ import { RequestReadNotes, useConversationReads } from "./requestReads";
 import { failReason, type MyPeers } from "./useMyPeers";
 import type { RespondMe, SessionView } from "./types";
 import { Blank } from "./components/Blank";
+import { ShowingAll } from "./admin/Pager";
 
 type View = "map" | "table";
 const VIEWS = [
@@ -336,11 +337,7 @@ function LinkTable({ links, selected, onSelect, now }: { links: TrafficLink[]; s
           </tbody>
         </table>
       </div>
-      <div className="apager">
-        <span className="hint" role="status">
-          Showing 1 to {links.length} of {links.length}
-        </span>
-      </div>
+      <ShowingAll count={links.length} />
     </div>
   );
 }

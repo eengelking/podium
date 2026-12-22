@@ -80,6 +80,8 @@ const openStudio = async () => {
 
 export const ADMIN_SCREENS: Record<string, Screen> = {
   "admin-people": admin(null),
+  // More than 25 people, the fewest that draw the pager (#1684).
+  "admin-people-paged": admin(null, { people: 30 }),
   "admin-groups": admin(/^Groups/),
   "admin-reporters": admin(/^Reporters/),
   "admin-reporting": admin(/^Security/),

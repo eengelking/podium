@@ -71,7 +71,7 @@ describe("Admin > Archived channels", () => {
     // The Archived cell is two lines: the time, then who.
     expect(cell[2]!.querySelector(".hint")).toHaveTextContent("by Dana");
     expect(cell[5]).toHaveTextContent(/^Actions/);
-    expect(screen.getByText("Showing 1 to 1 of 1")).toBeInTheDocument();
+    expect(screen.queryByText(/^Showing \d+ to /)).toBeNull();
   });
 
   it("says there is none when nothing is archived, and has no search", async () => {
@@ -124,9 +124,9 @@ describe("Admin > Archived channels", () => {
     fireEvent.click(item("ch-00-1800000000002", "Unarchive"));
     fireEvent.click(dialog().getByRole("button", { name: "Unarchive channel" }));
     await waitFor(() => expect(s.calls).toContain("POST /archived-channels/2/unarchive"));
-    await waitFor(() => expect(screen.getByText("Showing 1 to 25 of 25")).toBeInTheDocument());
+    await waitFor(() => expect(names(screen.getByRole("table", { name: "Archived channels" }))).toHaveLength(25));
     expect(screen.queryByText("No archived channels.")).not.toBeInTheDocument();
-    expect(names(screen.getByRole("table", { name: "Archived channels" }))).toHaveLength(25);
+    expect(screen.queryByText(/^Showing \d+ to /)).toBeNull();
   });
 
   it("asks before it unarchives, says who is told, and brings the channel back under its name", async () => {

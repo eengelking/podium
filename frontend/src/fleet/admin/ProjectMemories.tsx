@@ -175,7 +175,7 @@ function MemoriesList(props: { api: AdminApi; project: { id: number; name: strin
             Showing the best matches. Search for more words to narrow them.
           </p>
         )}
-        {d.total > 0 && !searching && <Pager id="project-memories-pager" page={d.page} pageSize={d.pageSize} total={d.total} onPage={setPage} onSize={(s) => (setPageSize(s), setPage(1))} />}
+        {!searching && <Pager id="project-memories-pager" page={d.page} pageSize={d.pageSize} total={d.total} onPage={setPage} onSize={(s) => (setPageSize(s), setPage(1))} />}
       </Panel>
       {removing && (
         <RemoveMemory
@@ -284,7 +284,7 @@ function ProjectLogPage(props: { api: AdminApi; project: { id: number; name: str
             </div>
           </div>
         )}
-        {d.total > 0 && <Pager id="project-log-pager" page={d.page} pageSize={d.pageSize} total={d.total} onPage={setPage} onSize={(s) => (setPageSize(s), setPage(1))} />}
+        <Pager id="project-log-pager" page={d.page} pageSize={d.pageSize} total={d.total} onPage={setPage} onSize={(s) => (setPageSize(s), setPage(1))} />
       </Panel>
     </>
   );

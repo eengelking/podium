@@ -199,7 +199,7 @@ export function ProjectsTab(props: ProjectPaging & { api: AdminApi; onPaging: (p
               </div>
             )
           )}
-          {list.data && list.data.total > 0 && <Pager id="admin-projects" page={list.data.page} pageSize={list.data.pageSize} total={list.data.total} onPage={(n) => props.onPaging({ page: n })} onSize={(n) => props.onPaging({ pageSize: n, page: 1 })} />}
+          {list.data && <Pager id="admin-projects" page={list.data.page} pageSize={list.data.pageSize} total={list.data.total} onPage={(n) => props.onPaging({ page: n })} onSize={(n) => props.onPaging({ pageSize: n, page: 1 })} />}
         </Panel>
       </Section>
     </>

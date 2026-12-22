@@ -543,9 +543,9 @@ function pager(key, total) {
   const g = A.pgs[key], pages = Math.max(1, Math.ceil(total / g.size));
   if (g.page > pages) g.page = pages;
   const a = total ? (g.page - 1) * g.size + 1 : 0, b = Math.min(total, g.page * g.size);
-  return `<div class="pager"><span class="hint" role="status">Showing ${a} to ${b} of ${total}</span>
+  return total <= 25 ? "" : `<div class="pager"><span class="hint" role="status">Showing ${a} to ${b} of ${total}</span>
     <span class="row2"><label class="hint" for="size-${key}">Rows per page</label><select class="field" id="size-${key}" data-size="${key}">${[25, 50, 100].map((n) => `<option ${n === g.size ? "selected" : ""}>${n}</option>`).join("")}</select>
-    <button type="button" class="btn sm" id="pg-${key}-prev" data-pg="${key}:-1" ${g.page <= 1 ? "disabled" : ""}>Previous</button><span class="hint">Page ${g.page} of ${pages}</span><button type="button" class="btn sm" id="pg-${key}-next" data-pg="${key}:1" ${g.page >= pages ? "disabled" : ""}>Next</button></span></div>`;
+    <button type="button" class="btn sm" id="pg-${key}-prev" data-pg="${key}:-1" ${g.page <= 1 ? "disabled" : ""}>Back</button><span class="hint">Page ${g.page} of ${pages}</span><button type="button" class="btn sm" id="pg-${key}-next" data-pg="${key}:1" ${g.page >= pages ? "disabled" : ""}>Next</button></span></div>`;
 }
 const pageOf = (key, arr) => { const g = A.pgs[key]; const pages = Math.max(1, Math.ceil(arr.length / g.size)); if (g.page > pages) g.page = pages; return arr.slice((g.page - 1) * g.size, g.page * g.size); };
 

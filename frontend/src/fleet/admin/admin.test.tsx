@@ -294,10 +294,11 @@ describe("paging and search", () => {
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
     expect(await screen.findByText("Showing 101 to 125 of 125")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
-    fireEvent.click(screen.getByRole("button", { name: "Previous" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
     expect(await screen.findByText("Showing 51 to 100 of 125")).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Search people"), { target: { value: "person-099" } });
-    expect(await screen.findByText("Showing 1 to 1 of 1")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getAllByRole("row")).toHaveLength(2));
+    expect(screen.queryByText(/^Showing \d+ to /)).toBeNull();
     expect(s.calls.some((c) => c.includes("q=person-099") && c.includes("page=1"))).toBe(true);
     fireEvent.change(screen.getByLabelText("Search people"), { target: { value: "zzz" } });
     expect(await screen.findByText(/No one matches/)).toBeInTheDocument();

@@ -135,7 +135,7 @@ function PeopleList({ api, onOpen, onLocked }: { api: AdminApi; onOpen: (p: { id
           </div>
         )}
         {d && d.counted !== undefined && <p className="hint">Sorted by a count over the first {d.counted} people.</p>}
-        {d && d.total > 0 && <Pager id="people-memories-pager" page={d.page} pageSize={d.pageSize} total={d.total} onPage={setPage} onSize={(s) => (setPageSize(s), setPage(1))} />}
+        {d && <Pager id="people-memories-pager" page={d.page} pageSize={d.pageSize} total={d.total} onPage={setPage} onSize={(s) => (setPageSize(s), setPage(1))} />}
         <div className="pm-note">
           <p className="hint">A person's memory searches, offers, conflicts, import lists, sync state, directory rules and votes are theirs alone. Admin has no page that shows them.</p>
         </div>
@@ -167,6 +167,10 @@ function PersonMemoriesPage(props: {
   opened.current = props.onOpened;
   useEffect(() => {
     if (d) opened.current();
+  }, [d]);
+  // A delete or a purge can leave the page it was on empty, and the pager is drawn with the rows: step back one.
+  useEffect(() => {
+    if (d && d.rows.length === 0 && d.total > 0 && d.page > 1) setPage(d.page - 1);
   }, [d]);
   const name = person.name;
   const back = (
@@ -206,7 +210,7 @@ function PersonMemoriesPage(props: {
       {/* The Admin's own list tells no one (the server names no one to tell), so no red line says it does. */}
       {d.told.names.length > 0 && <ReadBanner words={`Reading ${name}'s memories as an Admin. You cannot add or edit.`} who={`${name} is told while you read, in the console and in their session, and a line stays afterward.`} onStop={props.onStop} />}
       <Panel>
-        {d.rows.length === 0 ? (
+        {d.rows.length === 0 && !(d.total > 0 && d.page > 1) ? (
           <div className="none">
             <b>No memories</b>
             <p className="hint">{name} has none.</p>

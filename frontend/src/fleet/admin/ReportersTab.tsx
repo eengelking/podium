@@ -337,7 +337,7 @@ export function ReportersTab(props: {
             </div>
           )
         )}
-        {data && data.total > 0 && <Pager id="reporters" page={data.page} pageSize={data.pageSize} total={data.total} onPage={(n) => onPaging({ page: n })} onSize={(n) => onPaging({ pageSize: n, page: 1 })} />}
+        {data && <Pager id="reporters" page={data.page} pageSize={data.pageSize} total={data.total} onPage={(n) => onPaging({ page: n })} onSize={(n) => onPaging({ pageSize: n, page: 1 })} />}
       </Panel>
     </Section>
     <IgnoreRules api={api} rules={rules.data?.rules} error={rules.error} onLocked={props.onLocked} onChanged={() => (rules.reload(), list.reload())} />

@@ -245,7 +245,7 @@ const panel = (b) => `<div class="panel">${b}</div>`;
 const note = (words, extra = "", crit = true) => `<div class="ch-nav ro${crit ? " crit" : ""}" role="status">${EYE}<span>${words}</span>${extra}</div>`;
 const pager = (total) => {
   const pages = Math.max(1, Math.ceil(total / S.size)), from = total ? (S.page - 1) * S.size + 1 : 0, to = Math.min(total, S.page * S.size);
-  return `<div class="apager"><span class="hint" role="status">Showing ${from} to ${to} of ${total}</span><span class="row2"><label class="hint" for="ar-size">Rows per page</label><select class="field sm" id="ar-size">${[25, 50, 100].map((n) => `<option${n === S.size ? " selected" : ""}>${n}</option>`).join("")}</select><button type="button" class="btn sm" data-act="prev"${S.page <= 1 ? " disabled" : ""}>Previous</button><span class="hint">Page ${S.page} of ${pages}</span><button type="button" class="btn sm" data-act="next"${S.page >= pages ? " disabled" : ""}>Next</button></span></div>`;
+  return total <= 25 ? "" : `<div class="apager"><span class="hint" role="status">Showing ${from} to ${to} of ${total}</span><span class="row2"><label class="hint" for="ar-size">Rows per page</label><select class="field sm" id="ar-size">${[25, 50, 100].map((n) => `<option${n === S.size ? " selected" : ""}>${n}</option>`).join("")}</select><button type="button" class="btn sm" data-act="prev"${S.page <= 1 ? " disabled" : ""}>Back</button><span class="hint">Page ${S.page} of ${pages}</span><button type="button" class="btn sm" data-act="next"${S.page >= pages ? " disabled" : ""}>Next</button></span></div>`;
 };
 
 // ---------- 1. Admin ----------

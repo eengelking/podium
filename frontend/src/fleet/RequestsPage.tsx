@@ -457,7 +457,7 @@ function MemberList({ api, data, onChanged, onPage, onSize }: { api: RequestsApi
           ))}
         </ul>
       )}
-      {data.rows.length > 0 && <Pager id="rq-mine-pager" page={data.page} pageSize={data.pageSize} total={data.total} onPage={onPage} onSize={onSize} />}
+      <Pager id="rq-mine-pager" page={data.page} pageSize={data.pageSize} total={data.total} onPage={onPage} onSize={onSize} />
     </Panel>
   );
 }

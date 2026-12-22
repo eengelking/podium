@@ -454,7 +454,7 @@ function TrashPage({ api, rev, now, projects }: { api: MemoriesApi; rev: number;
                 </tbody>
               </table>
             </div>
-            {(data.total > 25 || data.total > data.pageSize) && <Pager id="mm-trash-pager" page={data.page} pageSize={data.pageSize} total={data.total} onPage={setPage} onSize={(s) => (setPageSize(s), setPage(1))} />}
+            <Pager id="mm-trash-pager" page={data.page} pageSize={data.pageSize} total={data.total} onPage={setPage} onSize={(s) => (setPageSize(s), setPage(1))} />
           </div>
         </Panel>
       )}
@@ -523,7 +523,7 @@ function MyLog({ api, rev, meId }: { api: MemoriesApi; rev: number; meId: number
                 </tbody>
               </table>
             </div>
-            {data.total > 25 && <Pager id="mm-mylog-pager" page={data.page} pageSize={data.pageSize} total={data.total} onPage={setPage} onSize={(s) => (setPageSize(s), setPage(1))} />}
+            <Pager id="mm-mylog-pager" page={data.page} pageSize={data.pageSize} total={data.total} onPage={setPage} onSize={(s) => (setPageSize(s), setPage(1))} />
           </div>
         )}
       </Panel>

@@ -6,7 +6,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import { usePersonLeft } from "../signInTurn";
 import "../chat.css";
 import { AdminError, type AdminApi, type Paged } from "./adminApi";
-import { Pager } from "./Pager";
+import { PAGE_SIZES, Pager } from "./Pager";
 import { Panel, Section } from "./Page";
 import { ago } from "./ReportersTab";
 import { failText } from "./useList";
@@ -292,6 +292,12 @@ export function ReporterRequests(props: RequestsProps) {
     go();
   };
 
+  // Requests answered or withdrawn under the reader can leave the page they are on empty: step back to the last one.
+  useEffect(() => {
+    const last = Math.ceil(requests.total / requests.pageSize);
+    if (requests.rows.length === 0 && requests.total > 0 && requests.page > last) props.onPage(last);
+  }, [requests]);
+
   // The request being read stays in view, though newer ones may have pushed it to the next page.
   const rows = reading && !requests.rows.some((r) => r.id === reading.row.id) ? [reading.row, ...requests.rows] : requests.rows;
   const stopButton = (
@@ -368,7 +374,7 @@ export function ReporterRequests(props: RequestsProps) {
         <Panel>
           {note && <PlainNote>{note}</PlainNote>}
           {rows.map(row)}
-          <Pager id="ar" page={requests.page} pageSize={requests.pageSize} total={requests.total} onPage={(n) => turnPage(() => props.onPage(n))} onSize={(n) => turnPage(() => props.onSize(n))} />
+          <Pager id="ar" page={requests.page} pageSize={requests.pageSize} total={requests.total} onPage={(n) => (requests.total > PAGE_SIZES[0]! ? turnPage(() => props.onPage(n)) : props.onPage(n))} onSize={(n) => turnPage(() => props.onSize(n))} />
         </Panel>
       ) : (
         <>

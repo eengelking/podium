@@ -444,7 +444,7 @@ function ImportCard({ u, api, counts, reload, folder, reloadFolder, onDone }: { 
               </tbody>
             </table>
           </div>
-          {files.length > PAGE_SIZES[0]! && <Pager id={id} page={Math.min(page, pages)} pageSize={pageSize} total={files.length} onPage={setPage} onSize={(n) => (setPageSize(n), setPage(1))} />}
+          <Pager id={id} page={Math.min(page, pages)} pageSize={pageSize} total={files.length} onPage={setPage} onSize={(n) => (setPageSize(n), setPage(1))} />
           <div className="mm-acts">
             <button type="button" className="btn sm" onClick={() => files.forEach((r) => r.item.scan === null && change(r.item.pos, { include: true }))}>
               Select all

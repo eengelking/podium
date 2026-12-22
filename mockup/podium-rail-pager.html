@@ -123,7 +123,7 @@ h1 { font-size: 17px; margin: 0 0 4px; letter-spacing: -0.01em; }
       var from = 0, shown = 0;
       pages.forEach(function (pg, i) { var c = pg.filter(function (l) { return l.s; }).length; if (i < at) from += c; if (i === at) shown = c; });
       pager = '<div class="pager"><span>Showing ' + (from + 1) + '–' + (from + shown) + ' of ' + list.length + '</span>' +
-        '<nav class="pg" aria-label="Orchestrators pages"><button type="button" aria-label="Previous page"' + (at === 0 ? " disabled" : "") + '>‹</button><span class="at">' + (at + 1) + ' of ' + pages.length + '</span><button type="button" aria-label="Next page"' + (at === pages.length - 1 ? " disabled" : "") + '>›</button></nav>' +
+        '<nav class="pg" aria-label="Orchestrators pages"><button type="button" aria-label="Back to the previous page"' + (at === 0 ? " disabled" : "") + '>‹</button><span class="at">' + (at + 1) + ' of ' + pages.length + '</span><button type="button" aria-label="Next page"' + (at === pages.length - 1 ? " disabled" : "") + '>›</button></nav>' +
         (opts.sel && selPage !== at ? '<div class="sel-note">Selected: ' + opts.sel + ' is on <button type="button">page ' + (selPage + 1) + '</button></div>' : '') + '</div>';
     }
     var foot = '<footer class="rail-foot"><span><a href="#">Theme credits</a> · <a href="#">License</a></span><span>Podium v0.16.0 · © Ed Engelking</span></footer>';
@@ -144,7 +144,7 @@ h1 { font-size: 17px; margin: 0 0 4px; letter-spacing: -0.01em; }
     c("7. Grouped, short window", "420px: two or three rows per band slice, header repeated on each page that continues it.", frame({ height: 420, count: 24, grouped: true, page: 1 })) +
     c("8. Selection on another page", "tokenizer is selected but lives on page 3; the pager says so and links to it. Paging does not change the selection or the wall.", frame({ height: 640, count: 24, sel: "tokenizer" })) +
     '</div>' +
-    '<ul class="note"><li><b>Keyboard and screen readers:</b> the buttons are real buttons with labels (“Previous page”, “Next page”). A visually hidden live region announces “Page 2 of 3, showing 10 to 18 of 24 orchestrators” after each change.</li>' +
+    '<ul class="note"><li><b>Keyboard and screen readers:</b> the buttons are real buttons with labels (“Back to the previous page”, “Next page”). A visually hidden live region announces “Page 2 of 3, showing 10 to 18 of 24 orchestrators” after each change.</li>' +
     '<li><b>When the list changes</b> while someone is on page 3, the page stays unless it no longer exists, then the last page shows.</li>' +
     '<li><b>Band counts, attention marks and the band toggle</b> still count the whole band, not the rows on the page, and the wall never loses a card.</li>' +
     '<li><b>Window resize</b> re-measures; the current page is kept by the first row it showed, so the reader stays near the same place.</li></ul>';

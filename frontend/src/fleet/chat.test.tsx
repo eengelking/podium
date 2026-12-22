@@ -4072,7 +4072,7 @@ describe("the redesigned sidebar", () => {
     const rows = () => Array.from(document.querySelectorAll("#list-pe > li")).map((li) => li.getAttribute("data-testid"));
     const pager = () => within(screen.getByRole("navigation", { name: "People and agents pages" }));
 
-    it("shows ten rows and the standard footer, with Previous off on the first page and Next off on the last", async () => {
+    it("shows ten rows and the standard footer, with Back off on the first page and Next off on the last", async () => {
       page({ chat: fakeChat(many()) });
       await flush();
       const sec = screen.getByRole("heading", { level: 2, name: /^People and agents/ }).closest("section")!;
@@ -4080,13 +4080,13 @@ describe("the redesigned sidebar", () => {
       expect(within(sec).getByText("Showing 1–10 of 17")).toBeInTheDocument();
       expect(sec.querySelector(".ch-count")).toHaveTextContent("17");
       expect(pager().getByText("1 of 2")).toBeInTheDocument();
-      expect(pager().getByRole("button", { name: "Previous page" })).toBeDisabled();
+      expect(pager().getByRole("button", { name: "Back to the previous page" })).toBeDisabled();
       fireEvent.click(pager().getByRole("button", { name: "Next page" }));
       expect(rows()).toHaveLength(7);
       expect(within(sec).getByText("Showing 11–17 of 17")).toBeInTheDocument();
       expect(within(sec).getByRole("status")).toHaveTextContent("Page 2 of 2");
       expect(pager().getByRole("button", { name: "Next page" })).toBeDisabled();
-      fireEvent.click(pager().getByRole("button", { name: "Previous page" }));
+      fireEvent.click(pager().getByRole("button", { name: "Back to the previous page" }));
       expect(rows()).toHaveLength(10);
     });
 

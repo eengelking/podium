@@ -299,7 +299,7 @@ export function ConflictsPage({ api, rev, selected }: { api: SyncApi; rev: numbe
                   </tbody>
                 </table>
               </div>
-              {list.length > PAGE_SIZES[0]! && <Pager id="conflicts" page={page} pageSize={paging.pageSize} total={list.length} onPage={(n) => setPaging({ ...paging, page: n })} onSize={(n) => setPaging({ page: 1, pageSize: n })} />}
+              <Pager id="conflicts" page={page} pageSize={paging.pageSize} total={list.length} onPage={(n) => setPaging({ ...paging, page: n })} onSize={(n) => setPaging({ page: 1, pageSize: n })} />
             </Panel>
           )}
           {open && <ConflictCard key={open.id} row={open} api={api} onDone={reload} />}

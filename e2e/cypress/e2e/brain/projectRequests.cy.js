@@ -112,8 +112,10 @@ describe('project requests', () => {
     cy.tid('requests-link').click();
     cy.contains('h1', 'Requests to shop').should('exist');
     cy.contains('button', 'Pending 1').should('have.attr', 'aria-pressed', 'true');
-    cy.get('#rq-pager-size').should('have.value', '50').closest('.apager').should('contain.text', 'Showing 1 to 1 of 1');
     row('release_checklist').should('contain.text', 'Sam').and('contain.text', 'Update').and('contain.text', 'Version 1').and('contain.text', 'Pending').and('contain.text', 'path');
+    // One request fits one page, so there is no pager (#1684).
+    cy.tid('requests-table').find('tbody tr').should('have.length', 1);
+    cy.get('#rq-pager-size').should('not.exist');
     row('release_checklist').find('button.mm-open').click();
     cy.get('#rq-title').should('have.text', 'Request to update release_checklist');
     cy.get('[data-testid=request-diff]').should('contain.text', 'Run the checks.').and('contain.text', 'Run the checks from /Users/sam/shop.');
@@ -148,7 +150,8 @@ describe('project requests', () => {
     // The member's own list keeps a decided request, with its result and the reason (sheet 1d).
     open(requestsPage());
     cy.tid('my-requests').contains('li', 'Reason: Keep the paths out of the checklist.').should('contain.text', 'release_checklist').and('contain.text', 'Rejected');
-    cy.get('#rq-mine-pager-size').closest('.apager').should('contain.text', 'Showing 1 to 2 of 2');
+    cy.tid('my-requests').children('li').should('have.length', 2);
+    cy.get('#rq-mine-pager-size').should('not.exist');
   });
 
   it('approves a request: the memory becomes version 2, the sender is told and the page that opened it shows who decided', () => {
@@ -303,7 +306,7 @@ describe('project requests', () => {
     as(w, 'Alex');
     open(`${page()}/log`);
     cy.tid('project-log').find('thead th').then(($h) => expect([...$h].map((h) => h.textContent)).to.deep.eq(['When', 'Outcome', 'What', 'Who']));
-    // Every line of this story fits one page of 100.
+    // The log has more than 25 lines (every opening is one), so it is paged (#1684); every line of this story fits one page of 100.
     cy.get('#project-log-pager-size').scrollIntoView().select('100', { force: true }).should('have.value', '100');
     cy.tid('project-log').should('contain.text', 'release_checklist: Update from version 1, now version 2. Sent by Sam.')
       .and('contain.text', 'Reason: Keep the paths out of the checklist.')

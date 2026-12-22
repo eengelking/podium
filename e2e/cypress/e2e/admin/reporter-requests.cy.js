@@ -70,8 +70,10 @@ describe('an Admin reads a waiting request, and the person is told', () => {
       expect(JSON.stringify(body)).not.to.contain(REASON_WORDS);
     });
     open();
-    section().should('contain.text', 'Requests waiting for Ed').and('contain.text', 'Ed is told every time you do.').and('contain.text', 'Showing 1 to 3 of 3');
+    section().should('contain.text', 'Requests waiting for Ed').and('contain.text', 'Ed is told every time you do.');
+    // Three requests fit one page, so there is no pager (#1684).
     section().find('[data-testid="admin-request"]').should('have.length', 3);
+    section().find('.apager').should('not.exist');
     row('Held message').should('contain.text', 'From invoice-v2 on ed-mbp to arm64-check on build-pi.');
     row('Access request').should('contain.text', 'Tester on ci-runner-01 asks to send to build-pi.');
     row('Admin proposal').should('contain.text', 'It holds no words, so there is nothing to read.').find('button').should('not.exist');

@@ -50,7 +50,7 @@ describe("Admin > Memory record", () => {
     expect(onCount).toHaveBeenCalledWith(4);
     expect(calls).toContain("/brain/access-alerts?page=1&pageSize=100");
     expect(calls).toContain("/brain/record?show=all&page=1&pageSize=100");
-    expect(screen.getByText("Showing 1 to 4 of 4")).toBeInTheDocument();
+    expect(screen.queryByText(/^Showing \d+ to /)).toBeNull();
   });
 
   it("draws the alert as a red line with no X while it is shown, and the older ones as quiet lines with an X that hides them here", async () => {

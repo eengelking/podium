@@ -217,7 +217,7 @@ export function GroupsTab(
               </>
             )
           )}
-          {list.data && list.data.total > 0 && (
+          {list.data && (
             <Pager id="admin-groups" page={list.data.page} pageSize={list.data.pageSize} total={list.data.total} onPage={(n) => props.onPaging({ page: n })} onSize={(n) => props.onPaging({ pageSize: n, page: 1 })} />
           )}
         </Panel>

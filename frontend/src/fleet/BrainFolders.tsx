@@ -275,8 +275,7 @@ export function FolderList({ r, api, rev, escape, onRows }: { r: BrainReporter; 
           </tbody>
         </table>
       </div>
-      {/* The pager shows only for a list longer than its smallest page (mockup `pager`). */}
-      {paged && <Pager id="folders" page={page} pageSize={pageSize} total={sorted.length} onPage={setPage} onSize={(n) => (setPageSize(n), setPage(1))} />}
+      <Pager id="folders" page={page} pageSize={pageSize} total={sorted.length} onPage={setPage} onSize={(n) => (setPageSize(n), setPage(1))} />
       <p className="hint mm-gap">Include Global memories writes your Global memories into that folder too. Off by default.</p>
       {err && (
         <div className="err" role="alert">

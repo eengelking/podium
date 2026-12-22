@@ -1728,11 +1728,6 @@ describe("Recently deleted and My log", () => {
     show("#/me/memories/trash", trashApi([row(trashed())], 26));
     expect(await screen.findByText(/Rows per page/)).toBeInTheDocument();
   });
-  it("shows the pager when the page size is 10 and there are 20 rows, though 20 is under 25", async () => {
-    const api = fakeApi({ trash: vi.fn(async () => ({ ok: true, total: 20, page: 1, pageSize: 10, sort: "trashed", rows: [row(trashed())] })) });
-    show("#/me/memories/trash", api);
-    expect(await screen.findByText(/Rows per page/)).toBeInTheDocument();
-  });
   it("shows the reason an Admin gave on a deleted memory, in the list and on its page", async () => {
     const gave = trashed({ trashedByName: "Dana", trashedByKind: "admin", trashReason: "held a supplier's price" });
     const api = fakeApi({ trash: vi.fn(async () => ({ ok: true, total: 1, page: 1, pageSize: 50, sort: "trashed", rows: [row(gave)] })), get: vi.fn(async () => detail(gave)) });

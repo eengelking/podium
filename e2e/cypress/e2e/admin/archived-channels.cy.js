@@ -62,7 +62,9 @@ describe('admin: archived channels', () => {
       cy.get('td').eq(4).should('have.text', '1');
     });
     cy.get('nav[aria-label="Admin sections"] [aria-current=page]').should('contain.text', '1');
-    cy.contains('Showing 1 to 1 of 1').should('exist');
+    // One channel fits one page, so there is no pager (#1684).
+    archivedTable().find('tbody tr').should('have.length', 1);
+    cy.get('.apager').should('not.exist');
     cy.get('body').should('not.contain.text', WORDS);
     cy.signInAs(ann);
     cy.openConsole('#/chat');

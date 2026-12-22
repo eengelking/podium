@@ -51,7 +51,7 @@ describe("Usage, the shared report page", () => {
     expect(within(table).getByText("Whole period").closest("tr")).toHaveTextContent("157");
     expect(screen.getByText("active people").previousElementSibling).toHaveTextContent("11");
     expect(screen.getByRole("img", { name: /Sessions started per day: 2 periods from 2026-10-12 to 2026-10-19, highest 88 on 2026-10-12, 157 in all/ })).toBeInTheDocument();
-    expect(screen.getByText("Showing 1 to 2 of 2")).toBeInTheDocument();
+    expect(screen.queryByText(/^Showing \d+ to /)).toBeNull();
   });
 
   it("states the time zone and what the figures are based on", async () => {

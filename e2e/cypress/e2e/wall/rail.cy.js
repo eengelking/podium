@@ -23,12 +23,12 @@ describe('rail', () => {
       cy.cards().should('have.length', 12);
     });
 
-    it('pages the list when the rows do not fit and shows "Showing 1–8 of 12" with Previous and Next', () => {
+    it('pages the list when the rows do not fit and shows "Showing 1–8 of 12" with Back and Next', () => {
       cy.viewport(1440, 900);
       cy.get('#podium-rail-body').within(() => {
         cy.contains('Showing 1–8 of 12');
         cy.contains('1 of 2');
-        cy.get('button[aria-label="Previous page"]').should('be.disabled');
+        cy.get('button[aria-label="Back to the previous page"]').should('be.disabled');
         cy.get('button[aria-label="Next page"]').click();
         cy.contains('Showing 9–12 of 12');
         cy.get('[role=status]').should('contain.text', 'Page 2 of 2, showing 9 to 12 of 12 orchestrators');

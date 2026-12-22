@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 /**
  * The footer shared by the Files tab, the Plan tab and the left list: the range shown, then page buttons once there is more than one page.
- * `compact` swaps the button per page for "1 of 3" between Previous and Next, for the narrow left list; `children` sit below the row.
+ * `compact` swaps the button per page for "1 of 3" between Back and Next, for the narrow left list; `children` sit below the row.
  */
 export function PageNav(props: { label: string; at: number; pages: number; from: number; shown: number; total: number; perPage: number; onPage: (page: number) => void; compact?: boolean; children?: ReactNode }) {
   const { label, at, pages, from, shown, total, perPage, onPage, compact, children } = props;
@@ -15,7 +15,7 @@ export function PageNav(props: { label: string; at: number; pages: number; from:
       </span>
       {pages > 1 ? (
         <nav className="pg" aria-label={label}>
-          <button type="button" aria-label="Previous page" disabled={at === 0} onClick={() => onPage(at - 1)}>
+          <button type="button" aria-label="Back to the previous page" disabled={at === 0} onClick={() => onPage(at - 1)}>
             {"‹"}
           </button>
           {compact ? (

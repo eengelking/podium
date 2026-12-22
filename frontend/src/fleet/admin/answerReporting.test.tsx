@@ -76,7 +76,7 @@ describe("answers sent through Podium", () => {
     const table = screen.getByRole("table", { name: "Answers sent through Podium by day" });
     const firsts = within(table).getAllByRole("row").slice(1, 5).map((r) => within(r).getAllByRole("cell")[0]!.textContent);
     expect(firsts).toEqual(["2026-10-12", "2026-10-05", "2026-09-28", "2026-09-21"]);
-    expect(screen.getAllByText("Showing 1 to 4 of 4")).toHaveLength(2);
+    expect(screen.queryByText(/^Showing \d+ to /)).toBeNull();
   });
 });
 

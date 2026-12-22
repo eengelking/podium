@@ -54,7 +54,8 @@ describe('my reporters', () => {
         expect($td).to.have.length(9);
       }));
       cy.contains('table.ptab tr', 'build-pi').should('contain.text', 'Debian 12, arm64');
-      cy.contains('Showing 1 to 3 of 3');
+      // Three reporters fit one page, so there is no count line or pager under the table (#1684).
+      cy.get('.apager').should('not.exist');
     });
 
     it('turns "Trust my own reporters" on and off', () => {

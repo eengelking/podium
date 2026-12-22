@@ -284,7 +284,7 @@ function listHtml() {
       <td>${esc(r.who)}</td><td>${tokHtml(r)}</td><td>${compatHtml(r)}</td><td class="mono" style="color:var(--ink2);white-space:nowrap">${ago(r.last, r)}</td>
       <td class="num mono">${r.sessions}${r.live ? ` <span class="hint">· ${r.live} live</span>` : ""}</td></tr>`).join("")}</tbody></table></div>`
     : `<div class="empty">${all.length ? "No reporter matches. Clear the search or pick another state." : "No reporter has connected yet. Install podium-reporter and point it at this server."}</div>`}
-  <div class="pager"><span>${rows.length} of ${all.length} reporters</span><span class="hint">Page 1 of 1</span></div>
+  <div class="pager"><span>${rows.length} of ${all.length} reporters</span></div>
   ${rulesHtml()}`;
 }
 
@@ -343,7 +343,7 @@ function detailHtml(r) {
   <div class="dsecs">
     <section class="asec" aria-labelledby="rs-h"><div><h2 id="rs-h">Recent sessions</h2><p class="hint">The sessions this reporter sent that the server still holds, newest first.</p></div>
       <div class="dpanel">${r.recent.length ? `<table class="ptab"><thead><tr><th>Session</th><th>State</th><th>Last report</th><th class="num">Cost</th></tr></thead><tbody>${r.recent.map(([n, st, t, c]) => `<tr><td class="nm" style="font-weight:600">${esc(n)}</td><td>${esc(st)}</td><td class="mono" style="color:var(--ink2)">${esc(t)}</td><td class="num mono">${esc(c)}</td></tr>`).join("")}</tbody></table>
-        <div class="apager"><span class="hint" role="status">Showing 1 to ${r.recent.length} of ${r.sessions}</span><span class="row2"><label class="hint">Rows per page</label><select class="field sm"><option>25</option><option>50</option><option>100</option></select><button type="button" class="btn sm" disabled>Previous</button><span class="hint">Page 1 of ${Math.max(1, Math.ceil(r.sessions / 25))}</span><button type="button" class="btn sm"${r.sessions > 25 ? "" : " disabled"}>Next</button></span></div>` : `<div class="empty"><span class="tt" data-hint="Sessions are deleted 30 days after they end.">No sessions left.</span></div>`}</div></section>
+        ${r.sessions <= 25 ? "" : `<div class="apager"><span class="hint" role="status">Showing 1 to ${r.recent.length} of ${r.sessions}</span><span class="row2"><label class="hint">Rows per page</label><select class="field sm"><option>25</option><option>50</option><option>100</option></select><button type="button" class="btn sm" disabled>Back</button><span class="hint">Page 1 of ${Math.ceil(r.sessions / 25)}</span><button type="button" class="btn sm">Next</button></span></div>`}` :`<div class="empty"><span class="tt" data-hint="Sessions are deleted 30 days after they end.">No sessions left.</span></div>`}</div></section>
     <section class="asec" aria-labelledby="rj-h"><div><h2 id="rj-h">Reports the server turned away</h2><p class="hint">The latest refusals from this reporter's address. The server keeps them in memory only, so a restart clears them.</p></div>
       <div class="dpanel">${r.rej.length ? `<ul class="rej">${r.rej.map(([t, m]) => `<li><span class="t mono">${esc(t)}</span><span class="bad">${esc(m)}</span></li>`).join("")}</ul>` : `<div class="empty">None lately.</div>`}</div></section>
   </div>`;
