@@ -13,7 +13,7 @@ import { Modal } from "./components/Modal";
 import { Tip } from "./components/Tip";
 import { PickBox } from "./MemoryListParts";
 import { agoWord } from "./memoryListModel";
-import { harnessesOnMachine } from "./pluginOptions";
+import { harnessesOfReporter } from "./pluginOptions";
 import type { BrainReporter, BrainSwitchesApi, SyncApi, SyncDirection, SyncFolder } from "./respondApi";
 
 const LEAD = "Which of your machines use the brain, in which mode, and how each machine's memory folders sync with it. These are the same switches as in My reporters: change one here or there.";
@@ -157,7 +157,7 @@ function MachineRow({ r, adminOff, sessions, synced, onChoose }: { r: BrainRepor
   // A refused reporter is read-only, as the server holds it (#1693).
   const no = r.option === "off" || !!r.refused;
   const off = !r.on;
-  const harnesses = harnessesOnMachine(sessions, r.key);
+  const harnesses = harnessesOfReporter(r, sessions);
   const folderless = harnesses.length > 0 && !harnesses.includes("claude-code");
   return (
     <tr>

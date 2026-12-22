@@ -1,7 +1,7 @@
 // SPEC 13.8, Settings > Memories of My memories (#1689, mockup/podium-align-my-memories.html sections 28 and 29): the person's machines with their Brain, Mode and folder-sync switches, what raising one asks first, what turning
 // the brain off resets, the memory folders of a machine that syncs, and that the switches are the ones of the My reporters Memories window. The seed reports Alex's alex-laptop with the `brain` option `sync` and Ed's ed-mbp with
-// `memory`. A folder shows once the machine plans a sync for it, which `asReporter` makes. Not reached here: the OpenCode
-// note (no seeded machine runs OpenCode alone); the component tests hold it. The warning that changes wait in a machine's outbox is in reporterStatus.cy.js.
+// `memory`. A folder shows once the machine plans a sync for it, which `asReporter` makes. The OpenCode
+// note is in openCodeFolders.cy.js. The warning that changes wait in a machine's outbox is in reporterStatus.cy.js.
 // Order: the tests run in order on one server and a later one reads what an earlier one left; the file resets it once, in `before`.
 import { seeded } from '../../../support/commands';
 

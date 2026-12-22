@@ -8,7 +8,7 @@ import { raiseSaid } from "./memoriesView";
 import { CancelButton } from "./components/CancelButton";
 import { IconCheck, IconClock, IconOff, IconWarn, IconX } from "./components/Icons";
 import { Modal } from "./components/Modal";
-import { harnessesOnMachine, harnessesToShow, OPENCODE_RESTART, OPENCODE_SETTINGS_FILE, OPTION_CMD } from "./pluginOptions";
+import { harnessesOfReporter, harnessesToShow, OPENCODE_RESTART, OPENCODE_SETTINGS_FILE, OPTION_CMD } from "./pluginOptions";
 import { FolderList, foldersNeedingYou, useEscape } from "./BrainFolders";
 import { contactOf, copyEnds, dayOf, hasBrainState, StatusTab, tooOld, type BrainClock } from "./BrainStatusTab";
 import { stampOf } from "./overviewModel";
@@ -1011,7 +1011,7 @@ export function MemoriesDialog({
   /** How many of this machine's folders wait for the person: the count on the Folders tab, kept by the list when it is open. */
   const [needing, setNeeding] = useState(0);
   const countRows = useCallback((rows: SyncFolder[]) => setNeeding(foldersNeedingYou(rows)), []);
-  const counted = r !== undefined && noFolderSync(r, adminOn, harnessesOnMachine(sessions, r.key)) === null;
+  const counted = r !== undefined && noFolderSync(r, adminOn, harnessesOfReporter(r, sessions)) === null;
   useEffect(() => {
     if (!counted) return setNeeding(0);
     let live = true;
@@ -1038,9 +1038,7 @@ export function MemoriesDialog({
   if (!r) return null;
   const clock = state.data!;
   const waiting = hasBrainState(r, adminOn) ? r.outbox : 0;
-  // A refused machine has no live session, so the harness of its reporter stands in.
-  const seen = harnessesOnMachine(sessions, r.key);
-  const known = seen.length || !r.harness ? seen : [r.harness];
+  const known = harnessesOfReporter(r, sessions);
   const harnesses = harnessesToShow(known);
   const how = (want: string) => optionHow(want, harnesses);
   const close = () => {
