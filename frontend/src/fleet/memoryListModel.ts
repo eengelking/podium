@@ -141,5 +141,8 @@ export function agoWord(t: number | null, now: number): string {
   if (h < 160) return `${Math.round(h / 24)} days ago`;
   if (h < 300) return "last week";
   if (h < 600) return `${Math.round(h / 168)} weeks ago`;
-  return "last month";
+  if (h < 1100) return "last month";
+  // Past what the board's example data reaches: an old date is not "last month".
+  if (h < 8760) return `${Math.round(h / 730)} months ago`;
+  return "over a year ago";
 }

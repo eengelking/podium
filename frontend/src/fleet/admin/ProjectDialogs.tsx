@@ -21,12 +21,11 @@ export function ConfirmDialog(props: { id: string; title: ReactNode; words: Reac
         )}
       </div>
       <div className="sfoot">
-        <span className="grow" />
-        <button ref={cancel} type="button" className="btn" onClick={props.onClose}>
-          Cancel
-        </button>
         <button type="button" className={props.danger ? "btn bad" : "btn pri"} disabled={props.busy} data-testid="project-confirm-yes" onClick={props.onYes}>
           {props.yes}
+        </button>
+        <button ref={cancel} type="button" className="btn" onClick={props.onClose}>
+          Cancel
         </button>
       </div>
     </Modal>
@@ -70,12 +69,11 @@ export function RenameDialog(props: { api: AdminApi; id: number; name: string; o
           )}
         </div>
         <div className="sfoot">
-          <span className="grow" />
-          <button type="button" className="btn" onClick={props.onClose}>
-            Cancel
-          </button>
           <button type="submit" className="btn pri">
             Rename
+          </button>
+          <button type="button" className="btn" onClick={props.onClose}>
+            Cancel
           </button>
         </div>
       </form>
@@ -126,12 +124,11 @@ export function MoveNameDialog(props: { api: AdminApi; from: { id: number; name:
         )}
       </div>
       <div className="sfoot">
-        <span className="grow" />
-        <button type="button" className="btn" onClick={props.onClose}>
-          Cancel
-        </button>
         <button type="button" className="btn pri" disabled={!to} data-testid="project-move-yes" onClick={() => void move()}>
           Move name
+        </button>
+        <button type="button" className="btn" onClick={props.onClose}>
+          Cancel
         </button>
       </div>
     </Modal>

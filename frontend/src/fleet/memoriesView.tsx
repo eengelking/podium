@@ -201,14 +201,6 @@ export const codeOf = (e: unknown): string | null => (e instanceof RespondError 
 
 const DAY = 86_400_000;
 
-/** "3 days ago", "today", "never": the quiet form the lists use. */
-export function agoOf(t: number | null, now: number, never = "never"): string {
-  if (t === null) return never;
-  const d = Math.floor((now - t) / DAY);
-  if (d <= 0) return "today";
-  return d === 1 ? "yesterday" : `${d} days ago`;
-}
-
 export const dayOf = (t: number): string => new Date(t).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" });
 
 /** The words of the days left in the trash, from the day it is gone for good. */

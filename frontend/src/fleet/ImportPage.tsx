@@ -538,7 +538,6 @@ function ImportCard({ u, api, counts, reload, folder, reloadFolder, onDone }: { 
               : `${machine} uploads ${plural(up.length, "file", "files")} to the brain and writes ${written} into its folder, at its next sync. Files you left out stay where they are.`
           }
           yes={`Upload ${up.length} and write ${down.length}`}
-          yesFirst
           busy={busy}
           err={err}
           onNo={() => setAsking(null)}
@@ -551,7 +550,6 @@ function ImportCard({ u, api, counts, reload, folder, reloadFolder, onDone }: { 
           title="Throw this list away?"
           text={`The list is dropped now, not after 7 days. Nothing is uploaded, written or deleted, and the files stay in the folder on ${machine}. The folder's next first sync makes a new list.`}
           yes="Throw it away"
-          yesFirst
           busy={busy}
           err={err}
           onNo={() => setAsking(null)}

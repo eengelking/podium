@@ -81,9 +81,14 @@ export function toldSentence(c: ReadConfirm, what: string): string {
 }
 
 /** The confirmation before a told read: who is told, what they see in the console and in the reporter, and what the Admin log keeps. */
-export function ConfirmReadDialog(props: { id: string; title: ReactNode; text: ReactNode; confirm: ReadConfirm; yes: string; /** What the record line never holds: "memory text" unless the read is of something else, such as "request text". */ noun?: string; onYes: () => void; onClose: () => void }) {
+export function ConfirmReadDialog(props: { id: string; title: ReactNode; text: ReactNode; confirm: ReadConfirm; yes: string; /** What the record line never holds: "memory text" unless the read is of something else, such as "request text". */ noun?: string; /** The project-requests board draws Cancel first, at the right; the Admin board draws the answer first. */ cancelFirst?: boolean; onYes: () => void; onClose: () => void }) {
   const cancel = useRef<HTMLButtonElement>(null);
   const c = props.confirm;
+  const no = (
+    <button ref={cancel} type="button" className="btn" onClick={props.onClose}>
+      Cancel
+    </button>
+  );
   return (
     <Modal titleId={props.id} title={props.title} onClose={props.onClose} className="sm sg-adm" role="alertdialog" describedBy={`${props.id}-d`} initialFocus={cancel}>
       <div className="sbody">
@@ -115,13 +120,16 @@ export function ConfirmReadDialog(props: { id: string; title: ReactNode; text: R
         </div>
       </div>
       <div className="sfoot">
-        <span className="grow" />
-        <button ref={cancel} type="button" className="btn" onClick={props.onClose}>
-          Cancel
-        </button>
+        {props.cancelFirst && (
+          <>
+            <span className="grow" />
+            {no}
+          </>
+        )}
         <button type="button" className="btn pri" data-testid="read-confirm-yes" onClick={props.onYes}>
           {props.yes}
         </button>
+        {!props.cancelFirst && no}
       </div>
     </Modal>
   );

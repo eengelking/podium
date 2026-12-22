@@ -124,12 +124,11 @@ export function RemoveMemory(props: {
         )}
       </div>
       <div className="sfoot">
-        <span className="grow" />
-        <button ref={cancel} type="button" className="btn" onClick={props.onClose}>
-          Cancel
-        </button>
         <button type="button" className="btn bad" disabled={busy} data-testid="remove-memory-yes" onClick={() => void send()}>
           {yes}
+        </button>
+        <button ref={cancel} type="button" className="btn" onClick={props.onClose}>
+          Cancel
         </button>
       </div>
     </Modal>

@@ -97,6 +97,8 @@ describe("the words for time", () => {
     expect(at(200)).toBe("last week");
     expect(at(400)).toBe("2 weeks ago");
     expect(at(900)).toBe("last month");
+    expect(at(2200)).toBe("3 months ago");
+    expect(at(20_000)).toBe("over a year ago");
   });
 });
 

@@ -7,6 +7,7 @@ import { Blank } from "./components/Blank";
 import { IconWarn } from "./components/Icons";
 import { ConflictCard } from "./ConflictCard";
 import { Modal } from "./components/Modal";
+import { Tip } from "./components/Tip";
 import { untilWord } from "./MemoryListDialogs";
 import { hashOf, plural, raiseSaid, refusalOf, useLive } from "./memoriesView";
 import { whenOf } from "./recordLines";
@@ -47,14 +48,9 @@ export function useOpenConflicts(api: SyncApi, rev: number): Map<string, SyncCon
   return rows;
 }
 
-/** The dialogs of this area ask first and put the focus on their safe button. `yesFirst` draws the answer before Cancel, as Import's board does. */
-export function Ask(props: { id: string; title: string; text: string; yes: string; danger?: boolean; yesFirst?: boolean; busy: boolean; err: string; onYes: () => void; onNo: () => void }) {
+/** The dialogs of this area ask first and put the focus on their safe button. The answer is drawn before Cancel, as every dialog of the board does. */
+export function Ask(props: { id: string; title: string; text: string; yes: string; danger?: boolean; busy: boolean; err: string; onYes: () => void; onNo: () => void }) {
   const no = useRef<HTMLButtonElement>(null);
-  const yes = (
-    <button type="button" className={props.danger ? "btn bad" : "btn pri"} disabled={props.busy} onClick={props.onYes}>
-      {props.yes}
-    </button>
-  );
   return (
     <Modal titleId={`${props.id}-h`} title={props.title} onClose={props.onNo} className="sm sg-adm" role="alertdialog" describedBy={`${props.id}-d`} initialFocus={no}>
       <div className="sbody">
@@ -69,11 +65,12 @@ export function Ask(props: { id: string; title: string; text: string; yes: strin
         )}
       </div>
       <div className="sfoot">
-        {props.yesFirst ? yes : <span className="grow" />}
+        <button type="button" className={props.danger ? "btn bad" : "btn pri"} disabled={props.busy} onClick={props.onYes}>
+          {props.yes}
+        </button>
         <button ref={no} type="button" className="btn" onClick={props.onNo}>
           Cancel
         </button>
-        {!props.yesFirst && yes}
       </div>
     </Modal>
   );
@@ -141,6 +138,7 @@ function PausedCard({ u, api, reload }: { u: ImportUpload; api: SyncApi; reload:
     }
   };
   const id = `ps-${u.id.slice(0, 8)}`;
+  const one = n === 1;
   return (
     <article className="panel mm-card" aria-labelledby={`${id}-h`} data-testid="paused-card">
       <div className="dhead">
@@ -176,20 +174,28 @@ function PausedCard({ u, api, reload }: { u: ImportUpload; api: SyncApi; reload:
           <b>Were the files deleted on purpose?</b>
         </p>
         <div className="row2">
-          <button type="button" className="btn bad" aria-haspopup="dialog" onClick={() => setAsking("yes")}>
-            Yes, delete the {plural(n, "memory", "memories")}…
-          </button>
-          <button type="button" className="btn" aria-haspopup="dialog" onClick={() => setAsking("no")}>
-            No, keep the {plural(n, "memory", "memories")}…
-          </button>
+          <Tip bare className="mm-tipw" text={`${one ? "It goes" : "They go"} to Recently deleted, where you can restore ${one ? "it" : "them"} for 30 days. Your other machines remove their ${one ? "copy" : "copies"} at their next sync.`}>
+            {(d) => (
+              <button type="button" className="btn bad" aria-haspopup="dialog" aria-describedby={d} onClick={() => setAsking("yes")}>
+                Yes, delete the {plural(n, "memory", "memories")}…
+              </button>
+            )}
+          </Tip>
+          <Tip bare className="mm-tipw" text={`Nothing is deleted. ${u.machine} writes the ${one ? "file" : "files"} back at its next sync. Choose this if the folder was moved, cleared or is a fresh checkout.`}>
+            {(d) => (
+              <button type="button" className="btn" aria-haspopup="dialog" aria-describedby={d} onClick={() => setAsking("no")}>
+                No, keep the {plural(n, "memory", "memories")}…
+              </button>
+            )}
+          </Tip>
         </div>
       </div>
       {asking === "yes" && (
         <Ask
           id={`${id}-yes`}
-          title={`Delete ${plural(n, "memory", "memories")}?`}
-          text={`They go to Recently deleted, where you can restore them for 30 days. Your other machines remove their copies at their next sync. ${u.machine} deletes them at its next sync, once you approve.`}
-          yes="Delete them"
+          title={`Delete the ${plural(n, "memory", "memories")}?`}
+          text={`${one ? "It waits" : "They wait"} in Recently deleted, where you can restore ${one ? "it" : "them"}, until ${untilWord(Date.now())}. Your other machines remove their ${one ? "copy" : "copies"} at their next sync.`}
+          yes={`Delete the ${plural(n, "memory", "memories")}`}
           danger
           busy={busy}
           err={err}
@@ -197,7 +203,7 @@ function PausedCard({ u, api, reload }: { u: ImportUpload; api: SyncApi; reload:
           onYes={() =>
             void run(async () => {
               await api.approve(u.id, { all: true });
-              raiseSaid({ id: `paused-${u.id}`, title: `${plural(n, "memory", "memories")} deleted`, text: `They are in Recently deleted until ${untilWord(Date.now())}.`, href: { label: "Open Recently deleted", href: hashOf({ view: "trash" }) } });
+              raiseSaid({ id: `paused-${u.id}`, title: `${plural(n, "memory", "memories")} deleted`, text: `${one ? "It is" : "They are"} in Recently deleted until ${untilWord(Date.now())}.`, href: { label: "Open Recently deleted", href: hashOf({ view: "trash" }) } });
             })
           }
         />
@@ -205,16 +211,16 @@ function PausedCard({ u, api, reload }: { u: ImportUpload; api: SyncApi; reload:
       {asking === "no" && (
         <Ask
           id={`${id}-no`}
-          title={`Keep ${plural(n, "memory", "memories")}?`}
-          text={`Nothing is deleted. ${u.machine} writes the files back at its next sync. Choose this if the folder was moved, cleared or is a fresh checkout.`}
-          yes="Keep them"
+          title={`Keep the ${plural(n, "memory", "memories")}?`}
+          text={`Nothing is deleted. ${u.machine} writes the ${plural(n, "file", "files")} back at its next sync.`}
+          yes={`Keep the ${plural(n, "memory", "memories")}`}
           busy={busy}
           err={err}
           onNo={() => setAsking(null)}
           onYes={() =>
             void run(async () => {
               await api.discard(u.id);
-              raiseSaid({ id: `paused-${u.id}`, title: "Kept", text: `${u.machine} writes the files back at its next sync.` });
+              raiseSaid({ id: `paused-${u.id}`, title: "Kept", text: `${u.machine} writes the ${one ? "file" : "files"} back at its next sync.` });
             })
           }
         />

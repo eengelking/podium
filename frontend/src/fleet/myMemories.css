@@ -17,6 +17,9 @@
 .adminv .mm-tags { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; min-height: 24px; min-width: 0; flex: 1 1 auto; }
 .adminv .chip.mm-tag { min-height: 24px; padding: 0 8px; font-size: 12px; background: none; color: var(--ink2); }
 .adminv button.chip.mm-tag:hover { border-color: var(--axis); color: var(--ink); background: var(--hover); }
+/* A list's memory cell is one column as wide as the table gives it: a tag of forty characters wraps inside its chip and does not widen the cell, or the words spill into the next column. */
+.adminv table.mm-lst .mm-cell { grid-template-columns: minmax(0, 1fr); }
+.adminv table.mm-lst .chip.mm-tag { max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: left; }
 .adminv .mm-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 320px); gap: 16px; align-items: start; }
 .adminv .mm-stack { display: grid; gap: 16px; min-width: 0; }
 .adminv .mm-actrow { row-gap: 8px; }
@@ -101,6 +104,8 @@
 :is(.adminv, .sg-adm) .mm-quote { border: 1px solid var(--grid); border-radius: 6px; background: var(--bg); padding: 10px 14px; margin: 0 16px 12px; }
 .sg-adm .mm-quote { margin: 0; }
 .sg-adm .mm-quote.mm-gap { margin-top: 12px; }
+/* The reason field under a dialog's warning (Admin's delete and purge) stands clear of it, as the warning stands clear of the heading. */
+.sg-adm .f.mm-gap { margin-top: 12px; }
 :is(.adminv, .sg-adm) .mm-h3 { margin: 16px 0 8px; font-size: 13.5px; }
 :is(.adminv, .sg-adm) .kv { display: grid; gap: 8px; margin: 0; }
 :is(.adminv, .sg-adm) .kvrow { display: grid; grid-template-columns: minmax(110px, 38%) minmax(0, 1fr); gap: 12px; }
@@ -248,7 +253,11 @@
 
 /* Conflicts, three steps (#1677, mockup/podium-align-my-memories.html section 21): each change its own panel, the result line by line, the conflict bar on a memory. The mockup's rules, with its tokens. */
 .adminv .mm-pad0 { padding: 0; margin: 0; }
+/* A line under a card's heading with no space above it keeps the card's side padding: the rule above would take both. */
+.adminv .mm-pad0.mm-padx { padding-left: 16px; padding-right: 16px; }
 .adminv .mm-row2 { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+/* The head card of a conflict is its heading alone: a rule under it would be a second line inside the card's own border. */
+.adminv .mm-confhead > .dhead:last-child { border-bottom: 0; }
 .adminv ins.mm-wd { text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 2px; background: color-mix(in srgb, var(--good) 28%, transparent); color: var(--ink); }
 .adminv .mm-hunk h3 { margin: 0; font-size: 14px; }
 .adminv .mm-hunk { padding: 12px 16px 14px; border-top: 1px solid var(--border); display: grid; gap: 8px; scroll-margin-top: 16px; }
@@ -294,6 +303,11 @@
 .adminv .mm-bulkn { color: var(--ink); margin-right: 4px; }
 .adminv .mm-bulk .spacer { flex: 1 1 auto; }
 .adminv .ptab tr.mm-sel td { background: color-mix(in srgb, var(--sel) 70%, transparent); }
+/* Stacked (the list's own narrow layout), each cell is a box of its own: a selected memory is lit as a whole and not cell by cell. */
+@container (max-width: 900px) {
+  .adminv .mm-list tr.mm-sel { background: color-mix(in srgb, var(--sel) 70%, transparent); }
+  .adminv .mm-list tr.mm-sel td { background: none; }
+}
 .adminv .tip.mm-tipw { display: inline-flex; }
 .adminv .mm-check input { width: 15px; height: 15px; accent-color: var(--ink); margin: 0; }
 .adminv .mm-fs, .sg-adm .mm-fs { border: 0; margin: 0; padding: 0; display: grid; gap: 8px; min-width: 0; }
