@@ -4,6 +4,7 @@
 // is a person like any other here, so no one else's list is read and no one is told (PROJECT.md, "An Admin Never Reads in Silence"). No answer holds the text of a memory, only names and counts.
 import type { Request, Response, Router } from 'express';
 import { asyncHandler } from './asyncHandler.js';
+import { REFUSED_WORDS, reporterRefused } from './refusedReporters.js';
 import { jsonBody } from '../jsonBody.js';
 import { CODE_STATUS } from './brainCall.js';
 import { Refused, invalid, isObject } from './brainMemoryRoutes.js';
@@ -13,6 +14,39 @@ import { BrainError, type MirrorFolder, type SyncFolderChange } from '../storage
 const NO_PERSON_WORDS = 'the admin secret has no folders or memories of its own: sign in with your own name and token';
 const ID = /^[0-9a-f-]{36}$/;
 const FOLDER_TEXT = /^[A-Za-z0-9._:-]{1,64}$/;
+
+/** Where a folder stands: not found where it was, waiting for its first sync, paused, with no project, or up to date. */
+const stateOf = (f: { present: boolean; includeGlobal: boolean }, waiting: readonly { kind: string }[], project: number | null) =>
+  !f.present ? 'moved' : waiting.some((u) => u.kind === 'import') ? 'first' : waiting.some((u) => u.kind === 'pause') ? 'paused' : project === null && !f.includeGlobal ? 'noproject' : 'ok';
+
+const sameFolder = (a: MirrorFolder, b: MirrorFolder) => a.reporterKey === b.reporterKey && a.harness === b.harness && a.folderId === b.folderId;
+
+/** The folders of each of a person's machines that the Brain cell names, by id, in the order the list has them (#1693). A folder has no project when none of yours is mapped to it, whatever its state. */
+export interface FolderNeeds {
+  moved: string[];
+  first: string[];
+  noproject: string[];
+}
+export async function folderNeedsOf(fleet: PeerDeps['fleet'], personId: number): Promise<Map<string, FolderNeeds>> {
+  const brain = fleet.brainFor({ personId });
+  const rows = await brain.syncFoldersOf(personId);
+  const out = new Map<string, FolderNeeds>();
+  if (!rows.length) return out;
+  const [uploads, projects] = await Promise.all([fleet.brainSync.imports(personId), fleet.storage.projects.projectsOf(personId)]);
+  const mine = new Set(projects.map((p) => p.id));
+  for (const f of rows) {
+    const project = f.projectId ?? f.seenProjectId;
+    const state = stateOf(f, uploads.filter((u) => sameFolder(u, f)), project);
+    const needs = out.get(f.reporterKey) ?? { moved: [], first: [], noproject: [] };
+    out.set(f.reporterKey, needs);
+    if (state === 'moved') needs.moved.push(f.folderId);
+    else {
+      if (state === 'first') needs.first.push(f.folderId);
+      if (project === null || !mine.has(project)) needs.noproject.push(f.folderId);
+    }
+  }
+  return out;
+}
 
 export function mountBrainSyncFolderRoutes(browser: Router, d: PeerDeps, h: BrowserHelpers): void {
   const { fleet } = d;
@@ -48,6 +82,10 @@ export function mountBrainSyncFolderRoutes(browser: Router, d: PeerDeps, h: Brow
     return { key: found.key, machine: found.machine };
   };
 
+  const notRefused = async (personId: number, key: string): Promise<void> => {
+    if (await reporterRefused(d, personId, key, fleet.now())) throw new Refused(403, 'reporter-refused', REFUSED_WORDS);
+  };
+
   const folderIn = (b: Record<string, unknown>): MirrorFolder => {
     if (typeof b.reporterKey !== 'string' || typeof b.harness !== 'string' || typeof b.folderId !== 'string' || !FOLDER_TEXT.test(b.harness) || !FOLDER_TEXT.test(b.folderId)) throw invalid('reporterKey, harness and folderId name a folder');
     return { reporterKey: b.reporterKey, harness: b.harness, folderId: b.folderId };
@@ -73,9 +111,9 @@ export function mountBrainSyncFolderRoutes(browser: Router, d: PeerDeps, h: Brow
       const out = [];
       for (const f of rows) {
         const project = f.projectId ?? f.seenProjectId;
-        const waiting = uploads.filter((u) => u.reporterKey === f.reporterKey && u.harness === f.harness && u.folderId === f.folderId);
+        const waiting = uploads.filter((u) => sameFolder(u, f));
         const mirrors = await brain.mirrorsOf(f, fleet.now());
-        const state = !f.present ? 'moved' : waiting.some((u) => u.kind === 'import') ? 'first' : waiting.some((u) => u.kind === 'pause') ? 'paused' : project === null && !f.includeGlobal ? 'noproject' : 'ok';
+        const state = stateOf(f, waiting, project);
         out.push({
           reporterKey: f.reporterKey, machine: names.get(f.reporterKey)!, harness: f.harness, folderId: f.folderId, label: f.label, files: f.files, state,
           projectId: project === null || !projects.has(project) ? null : project, projectName: project === null ? null : (projects.get(project) ?? null), named: f.projectId !== null,
@@ -96,6 +134,7 @@ export function mountBrainSyncFolderRoutes(browser: Router, d: PeerDeps, h: Brow
       const b = isObject(req.body) ? req.body : {};
       const folder = folderIn(b);
       await ownReporter(me.id, folder.reporterKey);
+      await notRefused(me.id, folder.reporterKey);
       const change: SyncFolderChange = {};
       if (b.includeGlobal !== undefined) {
         if (typeof b.includeGlobal !== 'boolean') throw invalid('includeGlobal is true or false');
@@ -125,6 +164,7 @@ export function mountBrainSyncFolderRoutes(browser: Router, d: PeerDeps, h: Brow
       const b = isObject(req.body) ? req.body : {};
       const from = folderIn(b);
       await ownReporter(me.id, from.reporterKey);
+      await notRefused(me.id, from.reporterKey);
       if (typeof b.to !== 'string' || !FOLDER_TEXT.test(b.to)) throw invalid('to is the id of the folder it is now');
       const row = await fleet.brainFor({ personId: me.id }).relinkSyncFolder(me.id, from.reporterKey, from.harness, from.folderId, b.to, fleet.now());
       void fleet.brainChanged([]);
@@ -160,6 +200,7 @@ export function mountBrainSyncFolderRoutes(browser: Router, d: PeerDeps, h: Brow
     await attempt(res, async () => {
       const b = isObject(req.body) ? req.body : {};
       const reporter = await ownReporter(me.id, b.reporterKey);
+      await notRefused(me.id, reporter.key);
       if (typeof b.ask !== 'boolean') throw invalid('ask is true or false');
       const brain = fleet.brainFor({ personId: me.id });
       if (b.ask) {

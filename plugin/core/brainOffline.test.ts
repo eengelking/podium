@@ -3,6 +3,7 @@ import { describe, test, expect } from 'claude-code/testing';
 import { createBrainOffline, offlineKey, COPY_TTL_MS, OfflineSessions, type BrainOffline, type OfflineFs } from './brainOffline.ts';
 import { runBrainTool } from './brainTools.ts';
 import type { PeerCallOutcome } from './peerTools.ts';
+import type { BrainMode } from './protocol.ts';
 
 const DAY = 86_400_000;
 const T0 = Date.UTC(2026, 11, 10, 12, 0, 0);
@@ -133,7 +134,7 @@ describe('the offline copy', () => {
     const body = JSON.parse((out as { text: string }).text);
     expect(body.memory.body).toBe('body of m1');
     expect(body.offline.at).toBe(T0);
-    expect(w.fs.names()).toEqual(['copy-maya.json']);
+    expect(w.fs.names()).toEqual(['copy-maya.json', 'copy-maya.summary.json']);
     expect([...w.fs.files.keys()][0]).toBe('/home/me/.podium/brain/copy-maya.json');
   });
 
@@ -1070,5 +1071,160 @@ describe('the session-start load (#1430)', () => {
     await w.off.call('GET', `${BRAIN}/load`);
     await w.off.idle();
     expect(await w.off.queued()).toHaveLength(0);
+  });
+});
+
+describe('what a report says of the brain (#1693)', () => {
+  const COPY = '/d/brain/copy-maya_podium.test.json';
+  const OUTBOX = '/d/brain/outbox-maya_podium.test.json';
+  const BASE_LINE = 'podium v1.8.0 ● 2 live';
+
+  function sessions(over: { mode?: BrainMode; user?: string; fs?: MemFs } = {}) {
+    const x = { mode: over.mode ?? ('memory' as BrainMode), t: T0, fs: over.fs ?? new MemFs(), reads: [] as string[] };
+    const read = x.fs.read.bind(x.fs);
+    x.fs.read = async (path) => {
+      x.reads.push(path);
+      return read(path);
+    };
+    const s = new OfflineSessions({ fs: x.fs, dir: '/d', now: () => x.t, mode: () => x.mode, user: () => over.user ?? 'Maya', server: () => 'https://podium.test' });
+    return Object.assign(x, { s });
+  }
+  const shown = (words: string | null, base = BASE_LINE) => ({ base, words });
+
+  test('says nothing with the brain off', async () => {
+    const x = sessions({ mode: 'off' });
+    expect(await x.s.report(shown('live brain'))).toBeUndefined();
+    expect(x.fs.writes).toBe(0);
+  });
+
+  test('the copy by its date and count, and each waiting change by name, kind and time, never its text', async () => {
+    const x = sessions();
+    let down = false;
+    const call = async (method: string, path: string): Promise<PeerCallOutcome> => (down ? 'unreachable' : okAnswer(method, path));
+    const o = x.s.for('s1', call)!;
+    await o.call('GET', `${BRAIN}/memories/m1`);
+    await o.idle();
+    down = true;
+    x.t = T0 + 1000;
+    await o.call('PUT', `${BRAIN}/memories/m1`, { version: 'v1', body: 'SECRET TEXT' });
+    await o.call('POST', `${BRAIN}/memories`, { name: 'a new one', body: 'SECRET TEXT' });
+    await o.call('POST', `${BRAIN}/requests`, { action: 'remove', memoryId: 'm1', version: 'v1', reason: 'SECRET TEXT' });
+    await o.call('POST', `${BRAIN}/requests`, { action: 'link', memoryId: 'gone', version: 'v1' });
+    x.reads.length = 0;
+    const state = await x.s.report(shown('offline copy'));
+    expect(state).toEqual({
+      line: `${BASE_LINE} · offline copy`,
+      copy: { at: T0, memories: 1 },
+      waiting: 4,
+      outbox: [
+        { name: 'name m1', kind: 'save', at: T0 + 1000 },
+        { name: 'a new one', kind: 'create', at: T0 + 1000 },
+        { name: 'name m1', kind: 'request', at: T0 + 1000 },
+        { name: 'A memory', kind: 'request', at: T0 + 1000 },
+      ],
+    });
+    expect(JSON.stringify(state)).not.toContain('SECRET TEXT');
+    expect(x.reads, 'a heartbeat never reads the copy').not.toContain(COPY);
+  });
+
+  test('a change request says its project by name, from the memory it is about or the session\'s, and nothing else does', async () => {
+    const x = sessions();
+    let down = false;
+    const o = x.s.for('s1', async (method, path) => (down ? 'unreachable' : okAnswer(method, path)))!;
+    await o.call('GET', `${BRAIN}/load`);
+    await o.idle();
+    down = true;
+    await o.call('POST', `${BRAIN}/requests`, { action: 'update', memoryId: 'p1', version: 'v1' });
+    await o.call('POST', `${BRAIN}/requests`, { action: 'add', name: 'a new rule' });
+    await o.call('POST', `${BRAIN}/memories`, { name: 'a new one', body: 'b' });
+    expect((await x.s.report(null))!.outbox.map((e) => e.project)).toEqual(['podium', 'podium', undefined]);
+  });
+
+  test('a queued save renamed while it waits shows its new name, and the name is not sent', async () => {
+    const x = sessions();
+    let down = true;
+    const bodies: unknown[] = [];
+    const o = x.s.for('s1', async (method, path, body) => {
+      if (down) return 'unreachable';
+      bodies.push(body);
+      return okAnswer(method, path);
+    })!;
+    await o.call('PUT', `${BRAIN}/memories/m1`, { version: 'v1', body: 'b' });
+    expect((await x.s.report(null))!.outbox[0]!.name).toBe('A memory');
+    await o.call('PUT', `${BRAIN}/memories/m1`, { version: 'v1', name: 'renamed' });
+    expect((await x.s.report(null))!.outbox[0]!.name).toBe('renamed');
+    down = false;
+    await o.call('GET', `${BRAIN}/tags`);
+    await o.idle();
+    expect(bodies).toContainEqual({ version: 'v1', body: 'b', name: 'renamed' });
+    expect((await x.s.report(null))!.waiting).toBe(0);
+  });
+
+  test('outside memory mode nothing is drained, so nothing is said to wait, and what is on disk stays', async () => {
+    const x = sessions({ mode: 'sync' });
+    const file = JSON.stringify({ v: 1, queued: [{ id: 'q1', at: 1, kind: 'create', body: { name: 'left behind' } }], conflicts: [], shown: [] });
+    x.fs.files.set(OUTBOX, file);
+    expect(await x.s.report(null)).toMatchObject({ waiting: 0, outbox: [] });
+    expect(x.fs.files.get(OUTBOX)).toBe(file);
+    x.mode = 'memory';
+    expect((await x.s.report(null))!.waiting).toBe(1);
+  });
+
+  test('cuts a long outbox and a long name, and counts all that wait; a conflict does not wait', async () => {
+    const x = sessions();
+    const queued = Array.from({ length: 130 }, (_, i) => ({ id: `q${i}`, at: i, kind: 'create', body: { name: 'n'.repeat(400) } }));
+    x.fs.files.set(OUTBOX, JSON.stringify({ v: 1, queued, conflicts: [{ id: 'c', body: { name: 'conflicted' } }], shown: [] }));
+    const state = (await x.s.report(null))!;
+    expect(state.copy).toBeNull();
+    expect(state.waiting).toBe(130);
+    expect(state.outbox).toHaveLength(100);
+    expect(state.outbox[0]!.name.length).toBeLessThanOrEqual(200);
+  });
+
+  test('a copy from before the summary gets one, an expired copy is none, and a removed one leaves no summary', async () => {
+    const x = sessions();
+    x.fs.files.set(COPY, JSON.stringify({ v: 1, contactAt: T0, entries: { a: {}, b: {} } }));
+    expect((await x.s.report(null))!.copy).toEqual({ at: T0, memories: 2 });
+    x.reads.length = 0;
+    expect((await x.s.report(null))!.copy).toEqual({ at: T0, memories: 2 });
+    expect(x.reads).not.toContain(COPY);
+    x.t = T0 + COPY_TTL_MS;
+    expect((await x.s.report(null))!.copy).toBeNull();
+    x.t = T0;
+    await x.s.for('s1', async () => 'unreachable')!.purge();
+    expect(x.fs.names()).toEqual([]);
+    expect((await x.s.report(null))!.copy).toBeNull();
+  });
+
+  test('a line is kept when it changes, so two sessions that differ do not take turns', async () => {
+    const fs = new MemFs();
+    const one = sessions({ fs });
+    const two = sessions({ fs });
+    const first = `${BASE_LINE} · live brain`;
+    expect((await one.s.report(shown('live brain')))!.line).toBe(first);
+    // Another session that has not asked the brain yet, and one still connecting or cut off, keep nothing.
+    expect((await two.s.report(shown(null)))!.line).toBe(first);
+    expect((await two.s.report(shown('offline copy', 'podium v1.8.0 ○ offline')))!.line).toBe(first);
+    const second = `${BASE_LINE} · offline copy`;
+    expect((await two.s.report(shown('offline copy')))!.line).toBe(second);
+    expect((await one.s.report(shown('live brain')))!.line).toBe(second);
+    expect((await two.s.report(shown('offline copy')))!.line).toBe(second);
+    // With the status line off there is none.
+    expect((await one.s.report(null))!.line).toBeUndefined();
+  });
+
+  test('in sync mode the line has no words for the brain', async () => {
+    const x = sessions({ mode: 'sync' });
+    expect((await x.s.report(shown(null)))!.line).toBe(BASE_LINE);
+  });
+
+  test('with no user name there is no copy or outbox to say, and files that cannot be read say nothing', async () => {
+    const x = sessions({ user: '' });
+    expect(await x.s.report(shown('live brain'))).toEqual({ line: `${BASE_LINE} · live brain`, copy: null, waiting: 0, outbox: [] });
+    const broken = sessions();
+    broken.fs.read = async () => {
+      throw new Error('no');
+    };
+    expect(await broken.s.report(null)).toBeUndefined();
   });
 });

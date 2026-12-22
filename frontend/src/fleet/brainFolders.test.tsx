@@ -25,7 +25,7 @@ afterEach(() => {
 });
 
 const NOW = 1_800_000_000_000;
-const r: BrainReporter = { key: "k1", machine: "laptop", os: "macOS", version: "1.8.0", option: "memory", mode: "sync", on: true, access: "readwrite", syncDirection: "both", importAsked: false, effective: "sync", canWrite: true };
+const r: BrainReporter = { key: "k1", machine: "laptop", os: "macOS", version: "1.8.0", option: "memory", mode: "sync", on: true, access: "readwrite", syncDirection: "both", importAsked: false, effective: "sync", canWrite: true, outbox: 0, status: null, state: "reporting", lastSeenAt: 0 };
 const folder = (over: Partial<SyncFolder> = {}): SyncFolder => ({
   reporterKey: "k1", machine: "laptop", harness: "claude-code", folderId: "f1", label: "The podium memory folder", files: 12, state: "ok", projectId: 3, projectName: "podium", named: false, includeGlobal: false, pinnedOnly: false, lastSynced: NOW - 600_000,
   index: { all: { files: 12, bytes: 19_800 }, pinned: { files: 2, bytes: 1_600 } }, relinkTo: [], ...over,

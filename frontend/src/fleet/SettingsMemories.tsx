@@ -129,17 +129,18 @@ const Why = ({ text }: { text: string }) => (text ? <span className="hint mm-dd"
 
 /** The note under a switch that is off for a reason, or empty. */
 function brainWhy(r: BrainReporter, adminOff: boolean): string {
+  if (r.refused) return "Podium refuses this reporter.";
   if (adminOff) return "Waiting for your Admin.";
   if (r.option === "off") return "This machine does not allow the brain. Its brain option is off.";
   return r.option === null ? "This machine has not said what it allows yet." : "";
 }
 function modeWhy(r: BrainReporter, adminOff: boolean): string {
-  if (adminOff || r.option === "off") return "";
+  if (adminOff || r.option === "off" || r.refused) return "";
   if (!r.on) return "Turn Brain on first.";
   return r.option === "sync" ? "Memory is not allowed there." : "";
 }
 function syncWhy(r: BrainReporter, adminOff: boolean, folderless: boolean): string {
-  if (adminOff || r.option === "off" || !r.on) return "";
+  if (adminOff || r.option === "off" || !r.on || r.refused) return "";
   if (r.mode === "memory") return "Memory mode does not sync.";
   return folderless ? "OpenCode has no memory folder." : "";
 }
@@ -153,7 +154,8 @@ function syncedWords(r: BrainReporter, folders: SyncFolder[] | null, now: number
 }
 
 function MachineRow({ r, adminOff, sessions, synced, onChoose }: { r: BrainReporter; adminOff: boolean; sessions: ReadonlyArray<SessionHarness>; synced: string; onChoose: (choice: Choice, from: HTMLButtonElement) => void }) {
-  const no = r.option === "off";
+  // A refused reporter is read-only, as the server holds it (#1693).
+  const no = r.option === "off" || !!r.refused;
   const off = !r.on;
   const harnesses = harnessesOnMachine(sessions, r.key);
   const folderless = harnesses.length > 0 && !harnesses.includes("claude-code");

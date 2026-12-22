@@ -59,8 +59,8 @@ export class BrainSwitches {
     private readonly changed: () => void = () => {},
   ) {}
 
-  /** Notes one accepted report: who sent it, the reporter it came from and the option it stated (absent from a reporter older than the brain, which has it off). */
-  noteReport(sessionId: string, from: { reporterKey: string | null; personId: number | null; option: BrainMode | undefined }): void {
+  /** Notes one accepted report: who sent it, the reporter it came from and the option it stated (absent from a reporter older than the brain, which has it off). True when the reporter has just stated `off`. */
+  noteReport(sessionId: string, from: { reporterKey: string | null; personId: number | null; option: BrainMode | undefined }): boolean {
     const option = from.option ?? null;
     this.sessions.delete(sessionId); // re-insert, so the oldest entry is the one forgotten at the cap
     this.sessions.set(sessionId, { reporterKey: from.reporterKey, personId: from.personId, option });
@@ -70,7 +70,10 @@ export class BrainSwitches {
       this.options.set(from.reporterKey, option);
       // Only a first statement or a different one is news: every report states the option again, and none of those may wake a console.
       if (before !== option) this.changed();
+      // Newly `off`, the first statement since a restart included: what the reporter said of its brain before is to be dropped (#1693).
+      return option === 'off' && before !== 'off';
     }
+    return false;
   }
 
   /** A session that ended or was deleted. */

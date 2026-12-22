@@ -18,6 +18,7 @@ import { PEER_ANSWERS, PEER_DROP_WORDS, PEER_LEVELS, PEER_LIMITS, PEER_RESULTS, 
 import type { Actor, LiveOrchestrator, MachineName, MessageRow, MessageTrail, PeerRequestRow, Refusal, ReporterRef, RightsTrail } from './peerTypes.js';
 import type { Logger } from '../logging/logger.js';
 import { asyncHandler, type NamedParams } from './asyncHandler.js';
+import { REFUSED_WORDS, reporterRefused } from './refusedReporters.js';
 import { agentGate, refuser, sourceOf } from './routeGate.js';
 import { isPersonId } from './chatTypes.js';
 import { cleanPeerText } from '../storage/peerText.js';
@@ -365,6 +366,8 @@ export function mountPeerBrowserRoutes(browser: Router, d: PeerDeps, h: BrowserH
     const key = req.params.key!;
     const ref = await fleet.peers.reporters.get(key);
     if (!ref || ref.ownerId === null || ref.ownerId !== me.personId) return void res.status(404).json({ ok: false, error: 'no such reporter' });
+    // Turning it on for a reporter the server refuses changes nothing, and the page's switch is off and disabled there (#1693).
+    if (allow && (await reporterRefused(d, me.personId, key, now()))) return void res.status(403).json({ ok: false, error: REFUSED_WORDS, code: 'reporter-refused' });
     const out = await withSource(sourceOf(req), () => fleet.setAdminAllowed(key, allow, me.actor));
     if (!out.ok) return void send(res, out);
     res.json({ ok: true, adminRespond: allow });

@@ -171,3 +171,15 @@ describe('Transport holds a large report that only counted (#752)', () => {
     expect(sent).toHaveLength(2)
   })
 })
+
+describe('Transport waits for a report that reads something first (#1693)', () => {
+  test('it is busy meanwhile, and sends what the build resolves with', async () => {
+    const { t, sent } = transport()
+    let done!: (r: ReturnType<typeof report>) => void
+    const first = t.send(() => new Promise((resolve) => (done = resolve)), T)
+    expect(await t.send(() => report(1), T)).toBe('busy')
+    done(report(2))
+    expect(await first).toBe('ok')
+    expect(sent).toHaveLength(1)
+  })
+})

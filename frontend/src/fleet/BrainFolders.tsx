@@ -140,7 +140,7 @@ export function useSyncFolders(api: SyncApi, rev: unknown, reporterKey?: string,
 }
 
 /** The folders of one machine. `escape` is where the window asks whether Esc closed a question here first. `onRows` is told each list read, so the window's tab count follows it. */
-export function FolderList({ r, api, rev, escape, onRows }: { r: BrainReporter; api: SyncApi; rev: unknown; escape: { current: (() => boolean) | null }; onRows?: (rows: SyncFolder[]) => void }) {
+export function FolderList({ r, api, rev, escape, onRows, target: marked, shownMark: held }: { r: BrainReporter; api: SyncApi; rev: unknown; escape: { current: (() => boolean) | null }; onRows?: (rows: SyncFolder[]) => void; target?: string; shownMark?: { current: boolean } }) {
   const { rows, projects, err, said, choose, relink: relinkTo } = useSyncFolders(api, rev, r.key, onRows);
   const [asking, setAsking] = useState<string | null>(null);
   const [target, setTarget] = useState("");
@@ -154,6 +154,21 @@ export function FolderList({ r, api, rev, escape, onRows }: { r: BrainReporter; 
   const relink = async (f: SyncFolder) => {
     if (await relinkTo(f, target)) setAsking(null);
   };
+  // The row the Brain cell named: its page is opened, it is scrolled to and its control takes the focus, once: the window holds `shownMark`, since this list is made anew each time its tab is opened.
+  const markedRow = useRef<HTMLTableRowElement>(null);
+  const own = useRef(false);
+  const shownMark = held ?? own;
+  const at = marked && rows ? sortedFolders(rows).findIndex((f) => f.folderId === marked) : -1;
+  useEffect(() => {
+    if (at >= 0 && !shownMark.current) setPage(Math.floor(at / pageSize) + 1);
+  }, [at, pageSize]);
+  useEffect(() => {
+    const row = markedRow.current;
+    if (!row || shownMark.current) return;
+    shownMark.current = true;
+    row.scrollIntoView?.({ block: "center" });
+    (row.querySelector<HTMLElement>('[data-l="State"] button') ?? row.querySelector<HTMLElement>("select:not([disabled])"))?.focus();
+  });
   if (!rows) return err ? <div className="err" role="alert">{err}</div> : <p className="hint">Loading…</p>;
   if (rows.length === 0)
     return (
@@ -208,7 +223,7 @@ export function FolderList({ r, api, rev, escape, onRows }: { r: BrainReporter; 
               const id = `fp-${f.folderId}`;
               return (
                 <Fragment key={f.folderId}>
-                  <tr>
+                  <tr ref={f.folderId === marked ? markedRow : undefined} className={f.folderId === marked ? "mm-target" : undefined}>
                     <td className="name">
                       <b>{f.label}</b>
                     </td>

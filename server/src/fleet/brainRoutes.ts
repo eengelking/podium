@@ -24,7 +24,9 @@ import { mountBrainLoadRoute } from './brainLoadRoute.js';
 import { mountBrainShownRoute } from './brainShownRoute.js';
 import { mountBrainSyncRoutes } from './brainSyncRoutes.js';
 import { mountBrainSyncConsoleRoutes } from './brainSyncConsoleRoutes.js';
-import { mountBrainSyncFolderRoutes } from './brainSyncFolderRoutes.js';
+import { folderNeedsOf, mountBrainSyncFolderRoutes } from './brainSyncFolderRoutes.js';
+import { REFUSED_WORDS, isRefused, reporterRefused } from './refusedReporters.js';
+import { reporterKind } from './reporterNames.js';
 import { BrainRequests, agentActorOf, consoleActorOf, type Actor } from './brainRequests.js';
 import { mountAgentRequestRoutes, mountConsoleRequestRoutes } from './brainRequestRoutes.js';
 import { mountAgentReviewRoutes, mountConsoleReviewRoutes } from './brainReviewRoutes.js';
@@ -319,13 +321,18 @@ export function mountBrainBrowserRoutes(browser: Router, d: PeerDeps, h: Browser
   browser.get('/brain/access', asyncHandler(async (req, res) => {
     const me = await viewer(req, res);
     if (!me) return;
-    const [reporters, modes, projects, grants, directions, asks] = await Promise.all([fleet.peers.reporters.ofOwner(me.id), store.modesOf(me.id), fleet.storage.projects.projectsOf(me.id), store.agentGrantsOf(me.id), store.syncDirectionsOf(me.id), fleet.brainFor({ personId: me.id }).importAsksOf(me.id)]);
+    const [reporters, modes, projects, grants, directions, asks, statuses] = await Promise.all([fleet.peers.reporters.ofOwnerSeen(me.id, now()), store.modesOf(me.id), fleet.storage.projects.projectsOf(me.id), store.agentGrantsOf(me.id), store.syncDirectionsOf(me.id), fleet.brainFor({ personId: me.id }).importAsksOf(me.id), store.statusesOf(me.id)]);
+    const [needs, refused] = await Promise.all([folderNeedsOf(fleet, me.id), d.reporters?.refusedTokenReporters(me.id, now()) ?? []]);
+    const statusOf = new Map(statuses.map((s) => [s.reporterKey, { ...s.status, reportedAt: s.reportedAt }]));
     const asked = new Set(asks.map((a) => a.reporterKey));
     const settingOf = new Map(modes.map((m) => [m.reporterKey, m]));
     const directionOf = new Map(directions.map((d) => [d.reporterKey, d.direction]));
     const maintained = projects.filter((p) => p.maintainer).map((p) => ({ id: p.id, name: p.name }));
     res.set('Cache-Control', 'no-store').json({
       on: fleet.brain.adminOn(),
+      // The search index is being built (#1693): memory tools answer that search is back shortly. The server's clock times each reporter's `lastSeenAt`.
+      indexing: fleet.brainSearch.status().state !== 'ready',
+      serverTime: now(),
       reporters: reporters
         .filter((r) => !r.adminSecret)
         .sort((a, b) => a.machine.localeCompare(b.machine) || a.key.localeCompare(b.key))
@@ -339,7 +346,13 @@ export function mountBrainBrowserRoutes(browser: Router, d: PeerDeps, h: Browser
           const effective = fleet.brain.effective(on ? mode : 'off', option);
           // `canWrite` is what the Maintainer tab depends on (SPEC 13.1): the brain works for this reporter and its person chose Read and write.
           // `syncDirection` is what the person chose for the sync of memory files (#1408): `off` until they choose.
-          return { key: r.key, machine: r.machine, os: r.os, version: r.version, option, mode, on, access, syncDirection: directionOf.get(r.key) ?? 'off', importAsked: asked.has(r.key), effective, canWrite: effective !== 'off' && access === 'readwrite' };
+          // What the reporter last said of its offline copy and outbox (#1693), the person's own only, and whether it is reporting now.
+          const status = statusOf.get(r.key) ?? null;
+          // What the Brain cell names of its memory folders, and whether the server refuses it now (#1693): both the person's own.
+          const folders = needs.get(r.key) ?? { moved: [], first: [], noproject: [] };
+          const kind = reporterKind(r.reporterName);
+          const harness = kind === 'claudecode' ? 'claude-code' : kind === 'opencode' ? 'opencode' : null;
+          return { folders, harness, refused: isRefused(refused, r, status !== null), status, outbox: status?.waiting ?? 0, state: r.state, lastSeenAt: r.lastSeenAt, key: r.key, machine: r.machine, os: r.os, version: r.version, option, mode, on, access, syncDirection: directionOf.get(r.key) ?? 'off', importAsked: asked.has(r.key), effective, canWrite: effective !== 'off' && access === 'readwrite' };
         }),
       projects: maintained,
       others: projects.filter((p) => !p.maintainer).map((p) => p.name),
@@ -673,10 +686,18 @@ export function mountBrainBrowserRoutes(browser: Router, d: PeerDeps, h: Browser
     }
   }));
 
+  /** A reporter the server refuses is read-only (#1693): answers the refusal and says so. */
+  const refusedNow = async (res: Response, personId: number, key: string): Promise<boolean> => {
+    if (!(await reporterRefused(d, personId, key, now()))) return false;
+    res.status(403).json({ ok: false, error: REFUSED_WORDS, code: 'reporter-refused' });
+    return true;
+  };
+
   browser.put('/brain/access/:reporterKey', asyncHandler(async (req, res) => {
     const me = await viewer(req, res);
     const key = me && (await mine(req, res, me));
     if (!me || key === null || key === undefined) return;
+    if (await refusedNow(res, me.id, key)) return;
     // `on` turns the brain on or off; off resets the mode to `sync` and the sync direction to `off` (#1689), so on again starts from those. `mode` sets the mode, and `off` there is the same as `on: false`. `access` (`read` or `readwrite`, #1401) is what the reporter's agents may do, and may be sent alone.
     const body = (req.body ?? {}) as { mode?: unknown; on?: unknown; access?: unknown; syncDirection?: unknown };
     const was = await store.modeOf(key);
@@ -712,6 +733,7 @@ export function mountBrainBrowserRoutes(browser: Router, d: PeerDeps, h: Browser
     const me = await viewer(req, res);
     const key = me && (await mine(req, res, me));
     if (!me || key === null || key === undefined) return;
+    if (await refusedNow(res, me.id, key)) return;
     const projectId = /^\d{1,12}$/.test(String(req.params.projectId)) ? Number(req.params.projectId) : null;
     const allow = (req.body as { allow?: unknown } | undefined)?.allow;
     if (projectId === null) return void res.status(400).json({ ok: false, error: 'bad id' });

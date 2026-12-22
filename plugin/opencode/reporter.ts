@@ -16,7 +16,7 @@ import { isRecordingGrant, Transport, type FetchLike } from '../core/transport.t
 import { setTitle } from '../core/plan.ts';
 import { connectFailed, type PeerToolName } from '../core/peerTools.ts';
 import { runBrainTool, type BrainToolName } from '../core/brainTools.ts';
-import { OfflineSessions, type OfflineCall, type OfflineFs } from '../core/brainOffline.ts';
+import { OfflineSessions, statusLine, type OfflineCall, type OfflineFs } from '../core/brainOffline.ts';
 import { UNREACHABLE_MS } from '../core/brainMemorySession.ts';
 import { isOwnMemoryPath } from '../core/brainMemory.ts';
 import { OpenCodeMemory, type OpenCodeMemoryHost } from './memoryMode.ts';
@@ -417,12 +417,14 @@ export class Reporter {
     root.dirty = false;
     // The full texts this report carries, by agent, so only those are marked sent when it is accepted.
     let texts: Record<string, { promptText?: string; answerText?: string }> = {};
-    const build = (events: Parameters<Parameters<Transport['send']>[0]>[0]) => {
-      const report = buildReport(root, events, { ...this.meta(now), respond: this.respondFor(root, t) });
+    const build = (events: Parameters<Parameters<Transport['send']>[0]>[0], brainState?: ReportMeta['brainState']) => {
+      const report = buildReport(root, events, { ...this.meta(now), respond: this.respondFor(root, t), ...(brainState ? { brainState } : {}) });
       texts = Object.fromEntries(report.agents.map((a) => [a.id, { promptText: a.promptText, answerText: a.answerText }]));
       return report;
     };
-    return t.send(build, now, force).then((outcome) => {
+    // With the brain on, the report says what this machine keeps of it (#1693), read from the reporter's own files first.
+    const offline = (this.opts.brain ?? 'off') === 'off' ? null : this.offline;
+    return t.send(offline ? async (events) => build(events, await offline.report(this.statusParts())) : (events) => build(events), now, force).then((outcome) => {
       // A report that did not get through must go again, and so must one held back for being a large one that only counted (#752).
       if (outcome === 'failed' || outcome === 'refused' || outcome === 'rejected' || outcome === 'held') root.dirty = true;
       if (outcome === 'ok') this.accepted(root, t, texts);
@@ -886,8 +888,13 @@ export class Reporter {
   /** The text of the prompt footer: the connection's status, and the brain's words after it when the brain is the session's memory. */
   slotText(): string | null {
     const text = this.statusText();
-    const words = this.memoryWords();
-    return text && words ? `${text} · ${words}` : text;
+    return text ? statusLine(text, this.memoryWords()) : text;
+  }
+
+  /** What the footer's line is made of, for the report (#1693); null before there is a connection to name. */
+  private statusParts(): { base: string; words: string | null } | null {
+    const base = this.statusText();
+    return base ? { base, words: this.memoryWords() } : null;
   }
 
   /** `/podium allow|decline|deliver <id>` typed in a session, and the waiting requests `/podium` lists. */

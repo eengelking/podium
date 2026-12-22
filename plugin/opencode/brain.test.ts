@@ -257,6 +257,39 @@ describe('a brain tool call', () => {
   });
 });
 
+describe('what the report says of the brain (#1693)', () => {
+  const report = async (x: Rig) => {
+    x.r.handle(ev('session.status', { sessionID: ROOT, status: { type: 'busy' } }, 10_000));
+    await x.r.tick();
+    return x.reports.at(-1)!.session.brainState;
+  };
+
+  it('leaves the field out with the brain off', async () => {
+    const x = rig({}, true);
+    expect(await report(x)).toBeUndefined();
+  });
+
+  it('names the copy, what waits and the footer\'s own line, and a change left by an earlier run goes out before any brain tool runs', async () => {
+    const x = rig({ PODIUM_BRAIN: 'memory' }, true);
+    x.files.set('/home/me/.podium/brain/outbox-ed_podium.test.json', JSON.stringify({ v: 1, queued: [{ id: 'q1', at: 5, kind: 'request', name: 'deploys', projectName: 'podium', body: { body: 'SECRET' } }], conflicts: [], shown: [] }));
+    expect(await report(x)).toEqual({ copy: null, waiting: 1, outbox: [{ name: 'deploys', kind: 'request', at: 5, project: 'podium' }] });
+    // Once connected, and with the brain's words, the line is the footer's.
+    await x.r.memoryContext({ sessionID: ROOT, messages: [] });
+    x.r.memoryWords = () => 'live brain';
+    const state = await report(x);
+    expect(state!.line).toBe(x.r.slotText());
+    expect(state!.line).toContain('· live brain');
+    expect(JSON.stringify(state)).not.toContain('SECRET');
+  });
+
+  it('gives a sync session the line with no copy', async () => {
+    const x = rig({ PODIUM_BRAIN: 'sync' }, true);
+    await report(x);
+    const state = await report(x);
+    expect(state).toEqual({ line: x.r.slotText(), copy: null, waiting: 0, outbox: [] });
+  });
+});
+
 describe('the offline copy (#1432, SPEC 13.12)', () => {
   const MEMORY = { id: 'm1', kind: 'personal', project: null, flagged: false, writtenBy: { kind: 'person', name: 'Ed' }, weight: 2, type: 'feedback', name: 'N', description: 'D', body: 'the body', tags: [], resources: [], version: 'v1', updatedAt: 0, checkedAt: null, links: [], supersededBy: [] };
   const open = async (x: Rig) => {
@@ -268,7 +301,7 @@ describe('the offline copy (#1432, SPEC 13.12)', () => {
     const x = rig({ PODIUM_BRAIN: 'memory' }, true);
     await x.r.tick();
     expect(await open(x)).not.toContain('offline copy');
-    expect([...x.files.keys()]).toEqual(['/home/me/.podium/brain/copy-ed_podium.test.json']);
+    expect([...x.files.keys()].filter((p) => p.includes('/copy-'))).toEqual(['/home/me/.podium/brain/copy-ed_podium.test.json', '/home/me/.podium/brain/copy-ed_podium.test.summary.json']);
     x.down = true;
     const out = await x.r.brainTool('podium_brain_get', ROOT, { id: 'm1' });
     expect(out).toContain("offline copy of 1970-01-01");

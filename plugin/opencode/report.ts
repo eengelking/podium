@@ -9,7 +9,7 @@ import { DEFAULT_RESUME_WINDOW_DAYS } from '../core/resumeWindow.ts';
 import { reportStats } from '../core/toolStats.ts';
 import { reportSignals } from '../core/signals.ts';
 import { toPlan } from '../core/plan.ts';
-import type { ActivityEvent, AgentReport, AgentStatus, Ask, BrainMode, Capabilities, ContextFill, MachineInfo, ModelUsage, Report, RespondInfo } from '../core/protocol.ts';
+import type { ActivityEvent, AgentReport, AgentStatus, Ask, BrainMode, BrainStateReport, Capabilities, ContextFill, MachineInfo, ModelUsage, Report, RespondInfo } from '../core/protocol.ts';
 import { loopChain, loopKey, type Root, type Sess } from './state.ts';
 
 const HARNESS_ID = 'opencode';
@@ -54,6 +54,8 @@ export interface ReportMeta {
   peers?: boolean;
   /** The `PODIUM_BRAIN` option, `off`, `sync` or `memory` (#1395). Always stated, so the server reads a session that sent it as a decision of the machine. */
   brain?: BrainMode;
+  /** The offline copy, outbox and status line (#1693); absent with the brain off. */
+  brainState?: BrainStateReport;
 }
 
 function contextOf(s: Sess, meta: ReportMeta): ContextFill {
@@ -227,6 +229,7 @@ export function buildReport(root: Root, events: readonly ActivityEvent[], meta: 
       sessionRecording: meta.sessionRecording === true,
       peers: meta.peers === true,
       brain: meta.brain ?? 'off',
+      ...(meta.brainState ? { brainState: meta.brainState } : {}),
       ...(meta.activity && main.activity.length ? { activity: feedOf(main.activity, meta.activityOutput === true) } : {}),
       ...backgroundOf(root, main, meta),
       ...(st.status === 'waiting' && root.background ? { background: root.background } : {}),

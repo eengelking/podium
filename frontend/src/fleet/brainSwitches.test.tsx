@@ -26,7 +26,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const laptop: BrainReporter = { key: "m1", machine: "laptop", os: "macOS", version: "1.8.0", option: "memory", mode: "sync", on: false, access: "read", syncDirection: "off", importAsked: false, effective: "off", canWrite: false };
+const laptop: BrainReporter = { key: "m1", machine: "laptop", os: "macOS", version: "1.8.0", option: "memory", mode: "sync", on: false, access: "read", syncDirection: "off", importAsked: false, effective: "off", canWrite: false, outbox: 0, status: null, state: "reporting", lastSeenAt: 0 };
 
 function api(initial: BrainAccess, fail = false) {
   let data = initial;
@@ -76,7 +76,7 @@ function api(initial: BrainAccess, fail = false) {
   };
   return { a, calls };
 }
-const base: BrainAccess = { on: true, reporters: [laptop], projects: [], agents: [], others: [] };
+const base: BrainAccess = { on: true, indexing: false, serverTime: 0, reporters: [laptop], projects: [], agents: [], others: [] };
 
 /** The table and the window, as My reporters holds them. */
 function Page({ a, adminOn = true, sessions = [], tab, rev = 0, sync }: { a: BrainSwitchesApi; rev?: number; adminOn?: boolean; sessions?: { harness?: string; machine?: { id: string } }[]; tab?: BrainTab; sync?: SyncApi }) {
@@ -135,7 +135,7 @@ describe("the Brain cell", () => {
     const { rerender } = render(<BrainCell r={{ ...laptop, on: true, effective: "sync" }} adminOn />);
     expect(screen.getByTestId("brain-cell")).toHaveTextContent("Sync");
     expect(screen.getByTestId("brain-cell")).toHaveClass("badge", "ok");
-    expect(screen.queryByRole("button", { name: /Brain on laptop/ })).toBeNull();
+    expect(document.querySelector(`[role="dialog"][aria-label="Brain on laptop"]`)).toHaveTextContent("Sync mode, read onlyLiveNothing needs you.");
     rerender(<BrainCell r={laptop} adminOn />);
     expect(screen.getByTestId("brain-cell")).toHaveClass("badge", "off");
     expect(screen.getByTestId("brain-cell").querySelector("svg circle")).not.toBeNull();
@@ -151,7 +151,7 @@ describe("the Brain cell", () => {
     expect(note).toHaveTextContent("Off");
     expect(within(note).getByText("Not allowed on this machine")).toBeInTheDocument();
     fireEvent.click(within(note).getByRole("button", { name: /See how in Settings/ }));
-    expect(go).toHaveBeenCalledWith("m1", "set", word);
+    expect(go).toHaveBeenCalledWith("m1", "set", word, undefined);
   });
   it("closes with Escape and gives the focus back to the word", () => {
     render(<BrainCell r={{ ...laptop, option: null }} adminOn />);
@@ -167,7 +167,30 @@ describe("the Brain cell", () => {
     expect(f({ ...laptop, option: "off" }).items[0]).toMatchObject({ title: "Not allowed on this machine", go: "See how in Settings", tab: "set" });
     expect(f({ ...laptop, option: null })).toMatchObject({ word: "Not said", kind: "serious" });
     expect(f({ ...laptop, option: "sync", mode: "memory", on: true, effective: "sync" }).items[0]).toMatchObject({ title: "Memory not allowed there", go: "See Harness memory", tab: "own" });
-    expect(f({ ...laptop, on: true, effective: "memory" })).toMatchObject({ kind: "ok", word: "Memory", items: [] });
+    expect(f({ ...laptop, on: true, effective: "memory" })).toMatchObject({ kind: "ok", word: "Memory", items: [{ title: "Live", text: "Nothing needs you." }] });
+    expect(f({ ...laptop, on: true, effective: "sync", state: "idle" }).items).toMatchObject([{ title: "Idle", text: "Nothing needs you." }]);
+    expect(f(laptop, false).kind).toBe("off");
+  });
+  it("says a refused reporter and an older one need something first", () => {
+    const refused = brainFacts({ ...laptop, refused: true, harness: "opencode" }, true);
+    expect(refused).toMatchObject({ kind: "bad", word: "Refused", head: "Podium refuses this reporter" });
+    expect(refused.items.map((i) => [i.title, i.go ?? null])).toEqual([["Needs a certificate", null], ["Update, and install a reporter config", "See how in Settings"]]);
+    const old = brainFacts({ ...laptop, option: null, version: "1.7.2", harness: "claude-code" }, true);
+    expect(old).toMatchObject({ kind: "serious", word: "Needs update", head: "Reporter 1.7.2 is older than the brain" });
+    expect(old.items).toMatchObject([{ title: "Update to 1.8 or later", text: "Run claude plugin update podium-reporter@eengelking-marketplace, then /reload-plugins. It has a reporter config, so the rest keeps working.", go: "See Settings" }]);
+  });
+  it("names the memory folders that need the person, only where folders sync and the machine can be heard", () => {
+    const clock = { serverTime: 1_000_000, indexing: false };
+    const r: BrainReporter = { ...laptop, on: true, effective: "sync", syncDirection: "both", state: "reporting", lastSeenAt: 999_000, folders: { moved: ["a"], first: ["b", "c"], noproject: ["d"] } };
+    const items = brainFacts(r, true, clock).items;
+    expect(items.map((i) => [i.kind, i.title, i.go, i.target])).toEqual([
+      ["bad", "1 folder moved", "Re-link in Folders", "a"],
+      ["soon", "2 first syncs wait", "Open it in Folders", "b"],
+      ["off", "1 folder has no project", "Name its project in Folders", "d"],
+    ]);
+    expect(brainFacts({ ...r, syncDirection: "off" }, true, clock).items).toMatchObject([{ title: "Live" }]);
+    expect(brainFacts({ ...r, state: "silent" }, true, clock).items.map((i) => i.title)).not.toContain("1 folder moved");
+    expect(brainFacts({ ...r, folders: { moved: [], first: ["b"], noproject: ["d", "e"] } }, true, clock).items.map((i) => i.title)).toEqual(["1 first sync waits", "2 folders have no project"]);
   });
   it("waits for the read", () => {
     render(<BrainCell r={undefined} adminOn />);

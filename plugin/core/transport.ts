@@ -222,7 +222,7 @@ export class Transport {
    * anything else keeps them and backs off. A large report that differs from the last one only in counters is `held` until
    * `holdMs` has passed since the last one (#752) unless `force` is set; nothing is posted and the events stay queued.
    */
-  send(build: (events: ActivityEvent[]) => Report, now: number, force = false): Promise<SendOutcome> {
+  send(build: (events: ActivityEvent[]) => Report | Promise<Report>, now: number, force = false): Promise<SendOutcome> {
     if (this.inFlight) return Promise.resolve('busy');
     this.inFlight = true;
     const p = this.post(build, now, force);
@@ -241,10 +241,12 @@ export class Transport {
     if (this.current) await this.current.catch(() => undefined);
   }
 
-  private async post(build: (events: ActivityEvent[]) => Report, now: number, force: boolean): Promise<SendOutcome> {
+  private async post(build: (events: ActivityEvent[]) => Report | Promise<Report>, now: number, force: boolean): Promise<SendOutcome> {
     const events = this.queue.slice(0, EVENTS_PER_REPORT);
     try {
-      const report = build(events);
+      // Only a report that has something to read first (#1693) is waited for: the others are sent in the same step as before.
+      const built = build(events);
+      const report = built instanceof Promise ? await built : built;
       const body = reportBody(report);
       // Pacing never fails a send: a report whose key cannot be read is sent at once. The key is only read when a large report is involved.
       let key: string | null = null;

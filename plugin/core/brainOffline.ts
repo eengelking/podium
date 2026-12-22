@@ -12,7 +12,7 @@
 // This file only wraps the one HTTP call a brain tool makes (`BrainToolIo.call`), so a harness adds it in one place. What it keeps goes through `OfflineFs`, which each harness
 // implements over its own files (a folder only the user can open, a file only the user can read).
 import { errorOf, oneLine } from './peers.ts';
-import type { BrainMode } from './protocol.ts';
+import { BRAIN_REPORT_OUTBOX_MAX, BRAIN_REPORT_TEXT_MAX, type BrainMode, type BrainStateReport } from './protocol.ts';
 import { connectFailed, type PeerCallOutcome } from './peerTools.ts';
 import { sessionPath } from './respond.ts';
 
@@ -102,6 +102,10 @@ interface Queued {
   rest: string;
   body: Record<string, unknown>;
   memoryId?: string;
+  /** The memory's name when it was queued, for the report (#1693). It is never sent with the change. */
+  name?: string;
+  /** A change request's project by name, when it was known then, for the report only (#1693). */
+  projectName?: string;
   claim?: { by: string; at: number };
 }
 
@@ -277,9 +281,63 @@ function outboxOf(raw: string | null): OutboxFile {
 
 const haystack = (e: Entry): string => `${e.name}\n${e.description}\n${e.tags.join(' ')}\n${e.full?.body ?? ''}`.toLowerCase();
 
+/** What the report says of the copy (#1693), kept beside it so that a heartbeat never reads the copy itself, which can be megabytes. Every session of the reporter reads the same file. */
+interface CopySummary {
+  v: 1;
+  at: number;
+  memories: number;
+}
+
+const copyFile = (dir: string, key: string): string => `${dir}/brain/copy-${key}.json`;
+const summaryFile = (dir: string, key: string): string => `${dir}/brain/copy-${key}.summary.json`;
+const outboxFile = (dir: string, key: string): string => `${dir}/brain/outbox-${key}.json`;
+const lineFile = (dir: string, key: string): string => `${dir}/brain/line-${key}.json`;
+
+const summaryOfCopy = (copy: CopyFile): CopySummary => ({ v: 1, at: copy.contactAt, memories: Object.keys(copy.entries).length });
+
+async function removeCopy(fs: OfflineFs, dir: string, key: string): Promise<void> {
+  await fs.remove(copyFile(dir, key));
+  await fs.remove(summaryFile(dir, key));
+}
+
+function fieldsOf(raw: string | null): Record<string, unknown> {
+  try {
+    const v: unknown = raw ? JSON.parse(raw) : null;
+    return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
+/** The copy's date and count, or null when none is kept or it has expired. A copy written before there was a summary is read once, and gets one. */
+async function copyState(fs: OfflineFs, dir: string, key: string, now: number): Promise<{ at: number; memories: number } | null> {
+  let { at, memories } = fieldsOf(await fs.read(summaryFile(dir, key)));
+  if (typeof at !== 'number' || typeof memories !== 'number') {
+    const copy = copyOf(await fs.read(copyFile(dir, key)));
+    if (!copy) return null;
+    const summary = summaryOfCopy(copy);
+    await fs.write(summaryFile(dir, key), JSON.stringify(summary));
+    ({ at, memories } = summary);
+  }
+  return now - (at as number) < COPY_TTL_MS ? { at: at as number, memories: memories as number } : null;
+}
+
+/** How many changes wait in the outbox, and the first of them by name. Conflicts are not waiting, and no text of a memory leaves here. */
+async function outboxState(fs: OfflineFs, dir: string, key: string): Promise<Pick<BrainStateReport, 'waiting' | 'outbox'>> {
+  const { queued } = outboxOf(await fs.read(outboxFile(dir, key)));
+  return {
+    waiting: queued.length,
+    outbox: queued.slice(0, BRAIN_REPORT_OUTBOX_MAX).map((q) => ({ name: oneLine(q.name || text(q.body.name) || 'A memory', BRAIN_REPORT_TEXT_MAX), kind: q.kind, at: q.at, ...(q.projectName ? { project: oneLine(q.projectName, BRAIN_REPORT_TEXT_MAX) } : {}) })),
+  };
+}
+
+/** A session's status line: the connection, and the brain's words after it when the session has some. What a harness shows and what it reports are made here. */
+export const statusLine = (base: string, words: string | null | undefined): string => (words ? `${base} · ${words}` : base);
+
 export function createBrainOffline(deps: OfflineDeps): BrainOffline {
-  const copyPath = `${deps.dir}/brain/copy-${deps.key}.json`;
-  const outboxPath = `${deps.dir}/brain/outbox-${deps.key}.json`;
+  const copyPath = copyFile(deps.dir, deps.key);
+  const outboxPath = outboxFile(deps.dir, deps.key);
+  const dropCopy = (): Promise<void> => removeCopy(deps.fs, deps.dir, deps.key);
   const base = `${sessionPath(deps.sessionId)}/brain`;
   let chain: Promise<unknown> = Promise.resolve();
   let background: Promise<void> | null = null;
@@ -289,6 +347,8 @@ export function createBrainOffline(deps: OfflineDeps): BrainOffline {
   let reconciledAt: number | null = null;
   /** The projects this session has seen memories of: the one it works in. */
   const projects = new Set<number>();
+  /** The names of those projects, for the report (#1693). */
+  const projectNames = new Map<number, string>();
 
   const locked = <T>(fn: () => Promise<T>): Promise<T> => {
     const run = chain.then(fn, fn);
@@ -304,7 +364,7 @@ export function createBrainOffline(deps: OfflineDeps): BrainOffline {
     const copy = copyOf(await deps.fs.read(copyPath));
     if (!copy) return null;
     if (deps.now() - copy.contactAt >= COPY_TTL_MS) {
-      await deps.fs.remove(copyPath);
+      await dropCopy();
       return null;
     }
     return copy;
@@ -320,6 +380,7 @@ export function createBrainOffline(deps: OfflineDeps): BrainOffline {
       delete copy.entries[e.id];
     }
     await deps.fs.write(copyPath, JSON.stringify(copy));
+    await deps.fs.write(summaryFile(deps.dir, deps.key), JSON.stringify(summaryOfCopy(copy)));
   }
 
   const loadOutbox = async (): Promise<OutboxFile> => outboxOf(await deps.fs.read(outboxPath));
@@ -328,7 +389,10 @@ export function createBrainOffline(deps: OfflineDeps): BrainOffline {
   // ---- what a call leaves in the copy --------------------------------------------------------------
 
   function seen(project: { id?: unknown } | null | undefined): void {
-    if (typeof project?.id === 'number') projects.add(project.id);
+    const { id, name } = (project ?? {}) as { id?: unknown; name?: unknown };
+    if (typeof id !== 'number') return;
+    projects.add(id);
+    if (text(name)) projectNames.set(id, text(name));
   }
 
   function upsertFull(copy: CopyFile, m: Record<string, unknown>): boolean {
@@ -441,7 +505,7 @@ export function createBrainOffline(deps: OfflineDeps): BrainOffline {
   async function observe(route: Route, out: PeerCallOutcome): Promise<void> {
     const code = out === 'unreachable' || out === 'unanswered' ? null : codeOf(out);
     if (code === 'brain-off' || code === 'no-person') {
-      await deps.fs.remove(copyPath);
+      await dropCopy();
       return;
     }
     const copy = await loadCopy();
@@ -462,7 +526,7 @@ export function createBrainOffline(deps: OfflineDeps): BrainOffline {
         const answer = parse(out);
         // A session that is not in `memory` mode keeps no copy.
         if (answer.mode !== 'memory') {
-          await deps.fs.remove(copyPath);
+          await dropCopy();
           return;
         }
         const c = copy ?? emptyCopy(deps.now());
@@ -571,6 +635,9 @@ export function createBrainOffline(deps: OfflineDeps): BrainOffline {
     await saveCopy(copy);
   }
 
+  /** A project's name as the copy has it, or ''. */
+  const nameOfProject = async (id: number): Promise<string> => Object.values((await loadCopy())?.entries ?? {}).find((e) => e.project?.id === id && e.project.name)?.project?.name ?? '';
+
   async function enqueue(route: Route, rest: string, body: unknown, method: 'POST' | 'PUT'): Promise<PeerCallOutcome | null> {
     if (!isObject(body)) return null;
     const kind: Queued['kind'] | null = route.t === 'save' ? 'save' : route.t === 'create' ? 'create' : route.t === 'request' && ['add', 'update', 'remove', 'link'].includes(text(body.action)) ? 'request' : null;
@@ -580,7 +647,17 @@ export function createBrainOffline(deps: OfflineDeps): BrainOffline {
     const open = kind === 'save' ? ob.queued.find((q) => q.kind === 'save' && q.memoryId === memoryId && !q.claim && q.body.version === body.version) : undefined;
     if (!open && ob.queued.length >= OUTBOX_MAX) return reply(503, { ok: false, code: 'outbox-full', error: `Podium cannot be reached, and ${OUTBOX_MAX} changes already wait on this machine, so this one was not kept.` });
     if (open) open.body = { ...open.body, ...body };
-    else ob.queued.push({ id: newId('q'), at: deps.now(), kind, session: deps.sessionId, projectId: projects.size === 1 ? [...projects][0]! : null, method, rest, body, ...(memoryId ? { memoryId } : {}) });
+    else {
+      // The name for the report (#1693): the change's own, or the copy's for the memory it is about.
+      const about = memoryId ?? (text(body.memoryId) || text(body.sourceMemory));
+      const entry = about ? (await loadCopy())?.entries[about] : undefined;
+      const name = text(body.name) || (entry?.name ?? '');
+      const projectId = projects.size === 1 ? [...projects][0]! : null;
+      // A request asks in the project of the memory it is about, or for a new one in the session's.
+      const projectName = kind === 'request' ? (entry?.project?.name || (projectId === null ? '' : (projectNames.get(projectId) ?? (await nameOfProject(projectId))))) : '';
+      ob.queued.push({ id: newId('q'), at: deps.now(), kind, session: deps.sessionId, projectId, method, rest, body, ...(memoryId ? { memoryId } : {}), ...(name ? { name } : {}), ...(projectName ? { projectName } : {}) });
+    }
+    if (open && text(body.name)) open.name = text(body.name);
     await saveOutbox(ob);
     if (memoryId) await applyPending(memoryId, body);
     const copy = await loadCopy();
@@ -686,7 +763,7 @@ export function createBrainOffline(deps: OfflineDeps): BrainOffline {
     const code = codeOf(out);
     const body = parse(out);
     if (code === 'brain-off' || code === 'no-person' || (out.status === 200 && typeof body.mode === 'string' && body.mode !== 'memory')) {
-      await locked(() => deps.fs.remove(copyPath));
+      await locked(dropCopy);
       reconciledAt = deps.now();
       return;
     }
@@ -792,7 +869,7 @@ export function createBrainOffline(deps: OfflineDeps): BrainOffline {
     tellPending,
     told,
     shown: async () => (await locked(loadOutbox)).shown,
-    purge: () => locked(() => deps.fs.remove(copyPath)),
+    purge: () => locked(dropCopy),
   };
 }
 
@@ -816,6 +893,8 @@ export interface OfflineSessionsConfig {
 export class OfflineSessions {
   private readonly sessions = new Map<string, BrainOffline>();
   private purged = false;
+  /** The last status line this process kept for the report (#1693). */
+  private keptLine: string | null = null;
 
   constructor(private readonly cfg: OfflineSessionsConfig) {}
 
@@ -826,7 +905,7 @@ export class OfflineSessions {
     if (this.cfg.mode() !== 'memory') {
       if (!this.purged) {
         this.purged = true;
-        void this.cfg.fs.remove(`${this.cfg.dir}/brain/copy-${key}.json`).catch(() => undefined);
+        void removeCopy(this.cfg.fs, this.cfg.dir, key).catch(() => undefined);
       }
       return null;
     }
@@ -837,6 +916,42 @@ export class OfflineSessions {
       this.sessions.set(sessionId, o);
     }
     return o;
+  }
+
+  /**
+   * What a report says of the brain (#1693), or undefined with the `brain` option off or when the files cannot be read (the server then keeps what it had). `shown` is what this session's status line is made
+   * of, and null when the person turned the line off.
+   *
+   * The server keeps one line for each reporter, and its sessions can show different ones (one has asked the brain and another not yet), so no session reports its own: a line is written to a file the sessions
+   * share when it **changes** in one of them, and every report carries the file's. So it moves only when a line on this machine really does, and never back and forth between heartbeats. Only a connected line is
+   * kept (`●`): a report that arrives says the machine is connected. In `memory` mode a session that has not asked the brain yet has no words for it and keeps nothing.
+   */
+  async report(shown: { base: string; words: string | null | undefined } | null): Promise<BrainStateReport | undefined> {
+    const mode = this.cfg.mode();
+    if (mode === 'off') return undefined;
+    const { fs, dir, now } = this.cfg;
+    const own = offlineKey(this.cfg.user(), this.cfg.server());
+    const key = own ?? 'reporter';
+    try {
+      let line: string | null = null;
+      if (shown) {
+        const mine = statusLine(shown.base, shown.words);
+        if (mine !== this.keptLine && mine.includes(' ● ') && (mode !== 'memory' || shown.words)) {
+          await fs.write(lineFile(dir, key), JSON.stringify({ v: 1, line: mine }));
+          this.keptLine = mine;
+        }
+        const kept = fieldsOf(await fs.read(lineFile(dir, key))).line;
+        line = typeof kept === 'string' ? kept.slice(0, BRAIN_REPORT_TEXT_MAX) : null;
+      }
+      return {
+        ...(line ? { line } : {}),
+        copy: own && mode === 'memory' ? await copyState(fs, dir, own, now()) : null,
+        // Only memory mode drains the outbox, so in any other what is left on disk is not waiting to be sent.
+        ...(own && mode === 'memory' ? await outboxState(fs, dir, own) : { waiting: 0, outbox: [] }),
+      };
+    } catch {
+      return undefined;
+    }
   }
 
   /** Shows what a session of this reporter could not show before. */

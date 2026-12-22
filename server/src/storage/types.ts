@@ -1,6 +1,7 @@
 // The async storage interfaces (#313). Every method of the stores keeps its name, arguments and result, and returns a Promise.
 // Each interface is written out here and imports nothing from an adapter, so another database implements this file alone; an
 // adapter proves it does by being typed against these interfaces, and a signature that drifts is a compile error there.
+import type { BrainReporterStatus } from './brainStatus.js';
 import type { AcrossInput, Actor, LinkPauser, PersonLinkOp, AccessOutcome, AnswerOutcome, ConversationSummary, EffectiveRight, LiveOrchestrator, MachineName, MessagePage, MessageRow, MessageThreadPage, ReplyCounts, MessageTrail, PeerChange, PeerMessageEdit, OwnerConversation, OwnerDefaults, PersonMessageInput, PeerListResult, PeerReporterLookup, PeerRequestRow, Refusal, RightRow, RightsTrail, SendOutcome } from '../fleet/peerTypes.js';
 import type { ModelPricesView, PeerAnswer, PeerLevel, PeerResult, RecordingAdminRow, RecordingBatch, RecordingGrant, RecordingLoopInfo, RecordingRow, RecordingSettings, RecordingState, RecordingView, Report, WallSettingsView } from '../fleet/protocol.js';
 import type { ActivityEntryView } from '../fleet/activity.js';
@@ -1555,6 +1556,12 @@ export interface BrainSetting {
 
 /** What a person decided about the brain for their own reporters (#1395, SPEC 13.1 and 13.3). Both settings are off until set, and a reporter that is not the person's is the route's to refuse, not the store's. */
 export interface BrainAccessApi {
+  /** Keeps what a person's reporter last said of its brain (#1693). Writes only when it differs from what is kept, and answers whether anything but the time of the copy differs: that is what a console is told of. */
+  setStatus(personId: number, reporterKey: string, status: BrainReporterStatus, now: number): Promise<boolean>;
+  /** Drops what a reporter said, which names memories: its brain is off. Answers whether there was something to drop. */
+  clearStatus(reporterKey: string): Promise<boolean>;
+  /** What the person's reporters last said, by reporter key, each with when the kept value was reported. Another person's is never answered. */
+  statusesOf(personId: number): Promise<{ reporterKey: string; status: BrainReporterStatus; reportedAt: number }[]>;
   /** What the person set for a reporter. `chosen` is the mode they picked (`sync` until they pick), `on` whether the brain is on, and `mode` what that comes to: `chosen` while on, otherwise `off`. No person and `off` when none is set. */
   modeOf(reporterKey: string): Promise<BrainSetting & { personId: number | null }>;
   /** Every reporter the person has set, on or off: by reporter key. */

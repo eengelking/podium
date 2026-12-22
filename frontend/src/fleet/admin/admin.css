@@ -106,6 +106,7 @@
 /* My reporters > Brain (#1395, mockup/podium-my-reporters-brain.html): the Memories window, the Brain note and the words of a tab. These are the mockup's own rules, scoped as it scopes them. */
 .adminv .modal.sm.mm-rm { width: min(820px, 100%); height: min(78vh, 760px); max-height: 100%; }
 .adminv .modal.mm-rm .mh h2 { overflow-wrap: anywhere; }
+.adminv .modal.mm-rm .sbody:focus-visible { outline: 2px solid var(--sonnet); outline-offset: -2px; }
 .adminv .modal.mm-rm .tabs { margin: 0; padding: 0 8px; flex: none; }
 .adminv .modal.mm-rm .mh, .adminv .modal.mm-rm .sfoot { flex: none; }
 .adminv .modal.mm-rm .sfoot { border-top: 1px solid var(--grid); }
@@ -119,6 +120,10 @@
 .adminv .modal.mm-rm .sbody > .warnbar:first-child { margin-top: -14px; }
 /* Add a project at a narrow width: the button keeps its own height beside the named field and does not stretch over the label too. */
 .adminv .tool.mm-addproj { align-items: flex-end; }
+/* The Status tab (#1693): the waiting changes line up with the tab's text, and its rows keep clear of what follows. */
+.adminv .modal.mm-rm .mm-rows > li { padding: 10px 0; }
+.adminv .modal .kv { margin-bottom: 4px; }
+.adminv .modal.mm-rm .warnbar + .kv { margin-top: 10px; }
 /* A tab that is only a sentence, under a warning: the same gap above it as a setting row has. */
 .adminv .modal.mm-rm .warnbar + .mm-what { margin-top: 10px; }
 /* A question or a notice in the Memories window keeps clear of what is above and below it, and its buttons of its words (mockup/podium-my-reporters-brain.html). */
@@ -147,6 +152,7 @@
 .adminv .tipbox .mm-thead { display: block; }
 .adminv .tipbox .mm-titem { display: block; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--grid); }
 .adminv .tipbox .mm-titem .badge { display: flex; white-space: normal; }
+.adminv .modal.mm-rm .callout.mm-ask ol { margin: 6px 0 0; padding-left: 18px; }
 .adminv .tipbox .mm-ttext, .adminv .tipbox .mm-tgo { display: block; color: var(--ink2); margin: 2px 0 0 20px; }
 .adminv .tipbox .mm-tgo { color: var(--ink); text-decoration: underline; text-underline-offset: 2px; }
 .adminv .tipbox b { font-weight: 600; }
@@ -155,6 +161,7 @@
 .adminv .mm-pop button.mm-titem { width: 100%; font: inherit; text-align: left; color: inherit; background: none; border: 0; border-top: 1px solid var(--grid); border-radius: 0; padding: 8px 0 0; cursor: pointer; }
 .adminv .mm-pop button.mm-titem:hover .mm-tgo { text-decoration-thickness: 2px; }
 .adminv .mm-pop button:focus-visible { outline: 2px solid var(--sonnet); outline-offset: 2px; }
+.adminv tr.mm-target > td:first-child { box-shadow: inset 3px 0 0 var(--ink); }
 .adminv .badge.mm-popwrap { gap: 6px; }
 :is(.adminv, .sg-adm) .who.isadmin { color: var(--admin-text); }
 .adminv .acts { display: flex; gap: 6px; justify-content: flex-end; align-items: center; flex-wrap: wrap; }

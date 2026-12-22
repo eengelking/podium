@@ -1,16 +1,18 @@
 // The brain's switches on My reporters (#1395, SPEC 13.1 and 13.8, mockup/podium-my-reporters-brain.html): a Brain column in the table of the person's reporters, a Memories button on each row, and the window it opens.
-// The mockup is the specification and its words are used as they are wherever they are true today. A tab or a row with nothing behind it says why in one sentence and draws no rows of its own (the window's Status, Folders
-// and Harness memory tabs, and the sync of memory folders, wait for the issues that build them; Read and Read and write are #1401). The mode is `off` until the person turns it on, turning it off puts the mode back to Sync and the folder sync to Off (#1689),
+// The mockup is the specification and its words are used as they are wherever they are true today. A tab or a row with nothing behind it says why in one sentence and draws no rows of its own. The Status tab is `BrainStatusTab` (#1693). The mode is `off` until the person turns it on, turning it off puts the mode back to Sync and the folder sync to Off (#1689),
 // and the machine has the last word: a session does the lowest of the Admin's switch, the machine's own `brain` option and this mode. It is the person's own data; the Admin sees none of it.
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { lowerBrainMode, MEMORY_MODE_LIMITS, type BrainMode } from "../../../plugin/core/protocol";
 import { Panel, Section } from "./admin/Page";
 import { raiseSaid } from "./memoriesView";
 import { CancelButton } from "./components/CancelButton";
-import { IconCheck, IconOff, IconWarn } from "./components/Icons";
+import { IconCheck, IconClock, IconOff, IconWarn, IconX } from "./components/Icons";
 import { Modal } from "./components/Modal";
 import { harnessesOnMachine, harnessesToShow, OPENCODE_RESTART, OPENCODE_SETTINGS_FILE, OPTION_CMD } from "./pluginOptions";
 import { FolderList, foldersNeedingYou, useEscape } from "./BrainFolders";
+import { contactOf, copyEnds, dayOf, hasBrainState, StatusTab, tooOld, type BrainClock } from "./BrainStatusTab";
+import { stampOf } from "./overviewModel";
+import type { RefusedReporter } from "./peers";
 import { syncApi, type BrainAccess, type BrainAccessLevel, type BrainReporter, type BrainSwitchesApi, type SyncApi, type SyncDirection, type SyncFolder } from "./respondApi";
 import { ShowingAll } from "./admin/Pager";
 
@@ -37,6 +39,10 @@ export interface BrainState {
   loadErr: string;
   err: string;
   said: string;
+  /** Moves with each read a change or the stream asked for, and not with `refresh`: what the folders are read again on. */
+  version: number;
+  /** Reads again so that what only time changes (who is live, how long ago) stays true while a window is open (#1693). */
+  refresh: () => Promise<void>;
   setMode: (r: BrainReporter, mode: Chosen) => Promise<void>;
   setOn: (r: BrainReporter, on: boolean) => Promise<void>;
   setAccess: (r: BrainReporter, access: BrainAccessLevel) => Promise<void>;
@@ -50,22 +56,41 @@ const NEXT_SESSION = "It takes effect at its next session.";
 
 const failWords = (e: unknown): string => (e instanceof Error && e.message ? e.message : "the server did not answer");
 
-/** One read of the brain's switches, asked again when the stream's `brain` counter (`rev`) moves or the Admin turns the flag on or off, and the changes the page makes. Nothing asks on a timer (#1395). */
+/** One read of the brain's switches, asked again when the stream's `brain` counter (`rev`) moves or the Admin turns the flag on or off, and the changes the page makes. The page asks on no timer (#1395); the Memories window does (#1693). */
 export function useBrainAccess(api: BrainSwitchesApi | undefined, on: boolean, brainOn: boolean, rev: number): BrainState {
   const [data, setData] = useState<BrainAccess | null>(null);
   const [loadErr, setLoadErr] = useState("");
   const [err, setErr] = useState("");
   const [said, setSaid] = useState("");
+  const [version, setVersion] = useState(0);
+  /** Changes not yet saved: a timed read would take back what they show. */
+  const saving = useRef(0);
 
-  const reload = useCallback(async () => {
+  /** The reads asked for, and the newest one whose answer is shown or has been overtaken by a change. */
+  const asked = useRef(0);
+  const settled = useRef(0);
+
+  const read = useCallback(async () => {
     if (!api) return;
+    const n = ++asked.current;
+    // An answer older than what is shown is dropped.
+    const late = () => n <= settled.current || (settled.current = n, false);
     try {
-      setData(await api.access());
+      const got = await api.access();
+      if (late()) return;
+      setData(got);
       setLoadErr("");
     } catch (e) {
-      setLoadErr(failWords(e));
+      if (!late()) setLoadErr(failWords(e));
     }
   }, [api]);
+  const reload = useCallback(async () => {
+    await read();
+    setVersion((v) => v + 1);
+  }, [read]);
+  const refresh = useCallback(async () => {
+    if (!saving.current) await read();
+  }, [read]);
 
   useEffect(() => {
     if (!on || !api) return;
@@ -79,11 +104,16 @@ export function useBrainAccess(api: BrainSwitchesApi | undefined, on: boolean, b
     setErr("");
     setSaid(said);
     setData((d) => d && show(d));
+    // A read that is out now would take the change back.
+    settled.current = asked.current;
+    saving.current++;
     try {
       await save();
       if (card) raiseSaid({ id: `machine-${card.r.key}`, title: `${card.r.machine} updated`, text: card.text });
     } catch (e) {
       setErr(`Could not save the change: ${failWords(e)}. Nothing changed.`);
+    } finally {
+      saving.current--;
     }
     await reload();
   };
@@ -100,6 +130,8 @@ export function useBrainAccess(api: BrainSwitchesApi | undefined, on: boolean, b
     loadErr,
     err,
     said,
+    version,
+    refresh,
     setMode: (r, mode) => change(`Mode on ${r.machine}: ${WORD[mode]}.`, edit(r, derive(r, { mode, on: true })), () => api!.setMode(r.key, mode), { r, text: `Mode: ${WORD[mode]}. ${NEXT_SESSION}` }),
     setOn: (r, to) =>
       change(`Brain on ${r.machine}: ${to ? "On" : "Off"}.`, edit(r, derive(r, to ? { on: to } : { on: to, mode: "sync", syncDirection: "off" })), () => api!.setOn(r.key, to), { r, text: to ? `Brain: on. ${NEXT_SESSION}` : "Its agents no longer use the brain, and its folders stop syncing." }),
@@ -128,40 +160,130 @@ export function whyNot(adminOn: boolean, r: BrainReporter): string | null {
 }
 
 /** What the person is told about one machine, as the mockup's `brainCell` has it: the word, a heading and a badged item for each thing worth knowing, each with where to go. */
-interface Item {
-  kind: "ok" | "off" | "serious" | "bad";
+interface CellItem {
+  kind: "ok" | "off" | "serious" | "bad" | "soon";
   title: string;
-  text?: string;
+  text?: ReactNode;
   go?: string;
   tab?: BrainTab;
+  /** The folder whose row the tab marks and focuses. */
+  target?: string;
 }
-export function brainFacts(r: BrainReporter, adminOn: boolean): { kind: Item["kind"]; word: string; head: string; items: Item[] } {
-  const e = adminOn ? r.effective : "off";
-  const items: Item[] = [];
+type GoTo = (key: string, tab: BrainTab, opener: HTMLElement | null, target?: string) => void;
+
+const HARNESS_WORD = { "claude-code": "Claude Code", opencode: "OpenCode" } as const;
+const UPDATE_HOW = {
+  "claude-code": "Run claude plugin update podium-reporter@eengelking-marketplace, then /reload-plugins.",
+  opencode: "Run opencode plugin update, then opencode service restart.",
+} as const;
+/** How the machine's reporter is updated (mockup, `updateHow`): for its harness, or for both when the server knows none. */
+const updateHow = (harness: BrainReporter["harness"]): string => (harness ? UPDATE_HOW[harness] : `${UPDATE_HOW["claude-code"]} ${UPDATE_HOW.opencode}`);
+const harnessWord = (harness: BrainReporter["harness"]): string => HARNESS_WORD[harness ?? "claude-code"];
+
+/** A machine the server only knows by its refusals, shown as the refused reporter it is: nothing about it was ever accepted. */
+export function refusedStandIn(x: RefusedReporter): BrainReporter {
+  return { key: `refused:${x.source}`, machine: x.machineName ?? x.source, os: null, version: "", option: null, mode: "sync", on: false, access: "read", effective: "off", syncDirection: "off", importAsked: false, outbox: 0, canWrite: false, status: null, state: "silent", lastSeenAt: x.firstAt, refused: true, harness: null };
+}
+
+interface Facts {
+  kind: CellItem["kind"];
+  word: string;
+  head: string;
+  items: CellItem[];
+}
+
+/** What keeps a machine from using the brain at all, or null when nothing does (mockup, `brainCell`'s first branches). */
+function blockedFacts(r: BrainReporter): Facts | null {
+  if (r.refused)
+    return {
+      kind: "bad",
+      word: "Refused",
+      head: "Podium refuses this reporter",
+      items: [
+        { kind: "bad", title: "Needs a certificate", text: "It signs in with a token over plain HTTP. Podium refuses that from 1.8." },
+        {
+          kind: "serious",
+          title: "Update, and install a reporter config",
+          text: (
+            <>
+              {updateHow(r.harness)} Save a reporter config in <span className="mono">~/.podium/</span>, then start a new {harnessWord(r.harness)} session.
+            </>
+          ),
+          go: "See how in Settings",
+          tab: "set",
+        },
+      ],
+    };
+  if (r.option === null && tooOld(r.version))
+    return {
+      kind: "serious",
+      word: "Needs update",
+      head: `Reporter ${r.version} is older than the brain`,
+      items: [{ kind: "serious", title: "Update to 1.8 or later", text: `${updateHow(r.harness)} It has a reporter config, so the rest keeps working.`, go: "See Settings", tab: "set" }],
+    };
+  return null;
+}
+
+/** The connection and what waits in the outbox. */
+function contactItems(r: BrainReporter, mode: BrainMode, clock: BrainClock): CellItem[] {
+  const items: CellItem[] = [];
+  const contact = contactOf(r, clock.serverTime);
+  const copy = mode === "memory" ? r.status?.copy : null;
+  const status = { go: "See Status", tab: "status" as const };
+  const gone = r.state === "restart" ? "Not since restart" : "Offline";
+  if (contact === "offline") items.push({ kind: "serious", title: copy ? `Offline copy, ${dayOf(copy.at)}` : gone, text: copy ? "It expires after 3 days without contact." : "No memories until the machine reconnects.", ...status });
+  else if (contact === "expired") items.push({ kind: "bad", title: copy ? `Offline copy expired ${dayOf(copyEnds(copy.at))}` : gone, text: "No memories until the machine reconnects.", ...status });
+  else if (clock.indexing) items.push({ kind: "soon", title: copy ? `Offline copy, ${dayOf(copy.at)}` : "Search is back shortly", text: "Podium is rebuilding its search index.", ...status });
+  if (r.outbox) items.push({ kind: "soon", title: `${r.outbox.toLocaleString("en-US")} waiting to be sent`, go: "See what is waiting", tab: "status" });
+  return items;
+}
+
+/** The memory folders that need the person (mockup, `folderNeeds`): only where folders sync and the machine can be heard. */
+function folderItems(r: BrainReporter, mode: BrainMode, clock: BrainClock): CellItem[] {
+  const contact = contactOf(r, clock.serverTime);
+  if (!r.folders || mode !== "sync" || r.syncDirection === "off" || contact === "offline" || contact === "expired") return [];
+  const { moved, first, noproject } = r.folders;
+  const items: CellItem[] = [];
+  const add = (ids: string[], kind: CellItem["kind"], title: string, go: string) => ids.length && items.push({ kind, title, go, tab: "fold", target: ids[0] });
+  add(moved, "bad", `${moved.length} ${moved.length === 1 ? "folder" : "folders"} moved`, "Re-link in Folders");
+  add(first, "soon", `${first.length} first ${first.length === 1 ? "sync waits" : "syncs wait"}`, "Open it in Folders");
+  add(noproject, "off", `${noproject.length} ${noproject.length === 1 ? "folder has" : "folders have"} no project`, "Name its project in Folders");
+  return items;
+}
+
+export function brainFacts(r: BrainReporter, adminOn: boolean, clock?: BrainClock): Facts {
+  const blocked = blockedFacts(r);
+  if (blocked) return blocked;
+  // After a server restart the machine has not said again what it allows: while its last status is kept, the person's own choice says which mode it is, as the Status tab has it.
+  const chosen = r.on ? r.mode : "off";
+  const e = !adminOn ? "off" : r.option === null ? chosen : r.effective;
+  const items: CellItem[] = [];
   let head = "Off";
   if (!adminOn) items.push({ kind: "serious", title: "Turned off by your Admin", text: "Agents on this machine have no memory tools." });
-  else if (r.option === null) {
-    head = "This machine has not said what it allows";
-    items.push({
+  else if (r.option === null && !r.status) {
+    // A state the mockup does not draw: a current reporter that has not reported since the server started.
+    return {
       kind: "serious",
-      title: "Not said",
-      text: "Its reporter may be older than the brain, which needs 1.8 or later. It says so with its next report if it is current.",
-      go: "See Settings",
-      tab: "set",
-    });
+      word: "Not said",
+      head: "This machine has not said what it allows",
+      items: [{ kind: "serious", title: "Not said", text: "Its reporter may be older than the brain, which needs 1.8 or later. It says so with its next report if it is current.", go: "See Settings", tab: "set" }],
+    };
   } else if (r.option === "off") items.push({ kind: "serious", title: "Not allowed on this machine", text: "", go: "See how in Settings", tab: "set" });
   else if (e !== "off") {
     head = `${WORD[e]} mode, ${r.access === "readwrite" ? "read and write" : "read only"}`;
     if (r.on && r.mode === "memory" && e === "sync") items.push({ kind: "serious", title: "Memory not allowed there", text: "It runs in Sync until then.", go: "See Harness memory", tab: "own" });
+    // No folder syncs until the machine has said what it allows.
+    if (clock) items.push(...contactItems(r, e, clock), ...(r.option === null ? [] : folderItems(r, e, clock)));
+    // An idle machine says so, in the reporters table's word.
+    if (!items.length) items.push({ kind: "ok", title: r.state === "idle" ? "Idle" : "Live", text: "Nothing needs you." });
   }
-  const kind: Item["kind"] = e !== "off" ? "ok" : items.length ? "serious" : "off";
-  return { kind, word: r.option === null && adminOn && e === "off" ? "Not said" : WORD[e], head, items };
+  return { kind: e === "off" ? "off" : "ok", word: WORD[e], head, items };
 }
 
-const Mark = ({ kind }: { kind: Item["kind"] }) => (kind === "ok" ? <IconCheck /> : kind === "off" ? <IconOff /> : <IconWarn />);
+const Mark = ({ kind }: { kind: CellItem["kind"] }) => (kind === "ok" ? <IconCheck /> : kind === "off" ? <IconOff /> : kind === "soon" ? <IconClock /> : kind === "bad" ? <IconX /> : <IconWarn />);
 
-/** The Brain cell of a row (mockup, `brainCell`): the mode its sessions really run, as a word that opens a note when there is something to tell, and where to go for each thing. */
-export function BrainCell({ r, adminOn, onGo }: { r: BrainReporter | undefined; adminOn: boolean; onGo?: (key: string, tab: BrainTab, opener: HTMLElement | null) => void }) {
+/** A cell that is one word with a note (mockup, `popCell`): the word opens a heading and an item for each thing, and an item with somewhere to go is a button. */
+export function PopCell({ what, machine, reporterKey, facts, onGo, testid }: { what: "Brain" | "Messaging"; machine: string; reporterKey: string; facts: Facts; onGo?: GoTo; testid?: string }) {
   const id = useId();
   const [open, setOpen] = useState(false);
   const word = useRef<HTMLButtonElement>(null);
@@ -195,23 +317,9 @@ export function BrainCell({ r, adminOn, onGo }: { r: BrainReporter | undefined; 
     };
   }, [open, id]);
 
-  if (!r) return <span className="muted">…</span>;
-  const f = brainFacts(r, adminOn);
-  const badge = (
-    <>
-      <Mark kind={f.kind} />
-      {f.word}
-    </>
-  );
-  if (!f.items.length)
-    return (
-      <span className={`badge ${f.kind}`} data-testid="brain-cell" data-machine={r.machine}>
-        {badge}
-      </span>
-    );
   return (
-    <span className={`badge ${f.kind} mm-popwrap`} data-testid="brain-cell" data-machine={r.machine}>
-      <Mark kind={f.kind} />
+    <span className={`badge ${facts.kind} mm-popwrap`} data-testid={testid} data-machine={machine}>
+      <Mark kind={facts.kind} />
       <span className="tip mm-pop" data-pop={id}>
         <button
           ref={word}
@@ -220,14 +328,14 @@ export function BrainCell({ r, adminOn, onGo }: { r: BrainReporter | undefined; 
           aria-haspopup="dialog"
           aria-expanded={open}
           aria-controls={id}
-          aria-label={`Brain on ${r.machine}: ${f.word}`}
+          aria-label={`${what} on ${machine}: ${facts.word}`}
           onClick={() => setOpen((o) => !o)}
         >
-          {f.word}
+          {facts.word}
         </button>
-        <span ref={box} id={id} role="dialog" aria-label={`Brain on ${r.machine}`} className="tipbox" hidden={!open} style={pos ? { top: pos.top, left: pos.left } : { visibility: "hidden" }}>
-          <b className="mm-thead">{f.head}</b>
-          {f.items.map((i) => {
+        <span ref={box} id={id} role="dialog" aria-label={`${what} on ${machine}`} className="tipbox" hidden={!open} style={pos ? { top: pos.top, left: pos.left } : { visibility: "hidden" }}>
+          <b className="mm-thead">{facts.head}</b>
+          {facts.items.map((i) => {
             const inner = (
               <>
                 <span className={`badge ${i.kind}`}>
@@ -239,7 +347,7 @@ export function BrainCell({ r, adminOn, onGo }: { r: BrainReporter | undefined; 
               </>
             );
             return i.go && i.tab && onGo ? (
-              <button key={i.title} type="button" className="mm-titem" onClick={() => (setOpen(false), onGo(r.key, i.tab!, word.current))}>
+              <button key={i.title} type="button" className="mm-titem" onClick={() => (setOpen(false), onGo(reporterKey, i.tab!, word.current, i.target))}>
                 {inner}
               </button>
             ) : (
@@ -252,6 +360,20 @@ export function BrainCell({ r, adminOn, onGo }: { r: BrainReporter | undefined; 
       </span>
     </span>
   );
+}
+
+/** The Brain cell of a row (mockup, `brainCell`): the mode its sessions really run, as a word that opens a note when there is something to tell, and where to go for each thing. */
+export function BrainCell({ r, adminOn, clock, onGo }: { r: BrainReporter | undefined; adminOn: boolean; clock?: BrainClock; onGo?: GoTo }) {
+  if (!r) return <span className="muted">…</span>;
+  const f = brainFacts(r, adminOn, clock);
+  if (!f.items.length)
+    return (
+      <span className={`badge ${f.kind}`} data-testid="brain-cell" data-machine={r.machine}>
+        <Mark kind={f.kind} />
+        {f.word}
+      </span>
+    );
+  return <PopCell what="Brain" machine={r.machine} reporterKey={r.key} facts={f} onGo={onGo} testid="brain-cell" />;
 }
 
 /** The Memories button of a row. */
@@ -284,6 +406,20 @@ export function BrainAdminOff({ data }: { data: BrainAccess | null }) {
   );
 }
 
+/** Said once at the top of the page while the search index is being built (mockup, "index"). */
+export function BrainIndexing({ data }: { data: BrainAccess | null }) {
+  if (!data?.indexing || data.reporters.length === 0) return null;
+  return (
+    <Panel>
+      <div data-testid="brain-indexing">
+        <Warn>
+          <b>The brain is being re-indexed.</b> Search is back shortly. Your settings can still be changed.
+        </Warn>
+      </div>
+    </Panel>
+  );
+}
+
 /** Said once, while no machine uses the brain (mockup, `offIntro`). */
 export function BrainIntro({ data }: { data: BrainAccess | null }) {
   if (!data || !data.on || data.reporters.length === 0) return null;
@@ -308,9 +444,11 @@ export function BrainReporters({
   state: BrainState;
   adminOn: boolean;
   onOpen: (key: string, el: HTMLElement) => void;
-  onGo: (key: string, tab: BrainTab, opener: HTMLElement | null) => void;
+  onGo: GoTo;
 }) {
   const { data, loadErr } = state;
+  // A refused machine has its own row, in the table of refused ones.
+  const reporters = data?.reporters.filter((r) => !r.refused) ?? [];
   return (
     <Section id="pm-brain-h" title="Your reporters" help="Every machine that reports with your name and token. Memories sets what each may do with the brain.">
       <Panel>
@@ -321,7 +459,7 @@ export function BrainReporters({
         )}
         {!data && !loadErr && <div className="hint">Loading…</div>}
         {data && data.reporters.length === 0 && <p className="hint">A machine shows here once it reports with your name.</p>}
-        {data && data.reporters.length > 0 && (
+        {reporters.length > 0 && (
           <div className="mm-tbox">
             <div className="tw2">
               <table className="ptab mm-list mm-namefirst" aria-label="The brain on your reporters" data-testid="brain-table">
@@ -336,7 +474,7 @@ export function BrainReporters({
                   </tr>
                 </thead>
                 <tbody>
-                  {data.reporters.map((r) => (
+                  {reporters.map((r) => (
                     <tr key={r.key}>
                       <td className="name">
                         <span className="pm-name strong" title={r.key}>
@@ -347,7 +485,7 @@ export function BrainReporters({
                         {r.os ?? "Unknown"}
                       </td>
                       <td className="mm-c mm-br" data-l="Brain">
-                        <BrainCell r={r} adminOn={adminOn} onGo={onGo} />
+                        <BrainCell r={r} adminOn={adminOn} clock={data!} onGo={onGo} />
                       </td>
                       <td className="n">
                         <MemoriesButton machine={r.machine} onOpen={(el) => onOpen(r.key, el)} />
@@ -357,7 +495,7 @@ export function BrainReporters({
                 </tbody>
               </table>
             </div>
-            <ShowingAll count={data.reporters.length} />
+            <ShowingAll count={reporters.length} />
           </div>
         )}
       </Panel>
@@ -420,8 +558,20 @@ function optionHow(want: string, harnesses: readonly string[]): ReactNode {
   );
 }
 
-/** What a session there has to know first: why it cannot use the brain, or why it uses less than was chosen (mockup, `alerts`). */
-function Alerts({ r, adminOn, how }: { r: BrainReporter; adminOn: boolean; how: (want: string) => ReactNode }) {
+/** What a session there has to know first: why it cannot use the brain, why it uses less than was chosen, or why what it uses is not live (mockup, `alerts`). */
+function Alerts({ r, adminOn, how, clock }: { r: BrainReporter; adminOn: boolean; how: (want: string) => ReactNode; clock: BrainClock }) {
+  if (r.refused)
+    return (
+      <Warn>
+        <b>Podium refuses this reporter.</b> Nothing accepted since {stampOf(r.lastSeenAt)}. It signs in with a token over plain HTTP, refused from 1.8, so this machine shows no sessions, sends no messages and cannot use the brain.
+      </Warn>
+    );
+  if (r.option === null && tooOld(r.version))
+    return (
+      <Warn>
+        <b>This machine's reporter, {r.version}, is older than the brain.</b> It needs 1.8 or later; everything else it does keeps working. {updateHow(r.harness)}
+      </Warn>
+    );
   if (!adminOn)
     return (
       <Warn>
@@ -434,19 +584,53 @@ function Alerts({ r, adminOn, how }: { r: BrainReporter; adminOn: boolean; how: 
         <b>This machine has not allowed the brain.</b> Only the machine can allow it: a browser cannot. {how("sync or memory")}
       </Warn>
     );
-  if (r.option === null)
+  if (r.option === null && !r.status)
     return (
       <Warn>
         <b>This machine has not said what it allows yet.</b> Its reporter may be older than the brain, which needs 1.8 or later. If it is current, it says so with its next report.
       </Warn>
     );
-  if (r.option === "sync" && r.mode === "memory" && r.on)
+  const onlySync = r.option === "sync" && r.mode === "memory" && r.on;
+  const contact = hasBrainState(r, adminOn) ? contactWords(r, clock) : null;
+  return (
+    <>
+      {onlySync && (
+        <Warn>
+          <b>Sessions there do Sync.</b> You chose Memory, and this machine allows only Sync. {how("memory")}
+        </Warn>
+      )}
+      {contact && <Warn>{contact}</Warn>}
+    </>
+  );
+}
+
+/** Why what a machine's sessions use is not live, or null when it is (mockup, `alerts`). */
+function contactWords(r: BrainReporter, clock: BrainClock): ReactNode {
+  const contact = contactOf(r, clock.serverTime);
+  const mem = r.option === null ? r.mode === "memory" : r.effective === "memory";
+  const copy = mem ? r.status?.copy : null;
+  if (contact === "offline")
     return (
-      <Warn>
-        <b>Sessions there do Sync.</b> You chose Memory, and this machine allows only Sync. {how("memory")}
-      </Warn>
+      <>
+        <b>Not heard from since {stampOf(r.lastSeenAt)}.</b>{" "}
+        {copy ? `If it cannot reach Podium, its sessions use the offline copy of that time, until ${stampOf(copyEnds(copy.at))}.` : "Agents there cannot reach memories. Nothing is lost: the next sync compares both sides."}
+      </>
     );
-  return null;
+  if (contact === "expired")
+    return copy ? (
+      <>
+        <b>The offline copy expired on {dayOf(copyEnds(copy.at))}.</b> Sessions on this machine have no memories until it reaches Podium again.
+      </>
+    ) : (
+      <>
+        <b>Not heard from since {dayOf(r.lastSeenAt)}.</b> Agents there cannot reach memories.
+      </>
+    );
+  return clock.indexing ? (
+    <>
+      <b>The brain is being re-indexed.</b> Search is back shortly. Your settings can still be changed.
+    </>
+  ) : null;
 }
 
 const Nothing = ({ children }: { children: ReactNode }) => <p className="mm-what">{children}</p>;
@@ -491,7 +675,7 @@ function SettingsTab({
   setAsk: (to: SyncDirection | null) => void;
   go: (tab: BrainTab) => void;
 }) {
-  const locked = !adminOn || r.option === "off";
+  const locked = !adminOn || r.option === "off" || !!r.refused || (r.option === null && tooOld(r.version));
   const brainText = !r.on
     ? "Agents there have no memory tools. The harness keeps its own memory, and no file is read or written."
     : r.access === "read"
@@ -511,8 +695,30 @@ function SettingsTab({
   const dirWhy = locked || !r.on ? "" : mem ? "Memory mode does not sync." : noFolders ? "OpenCode has no memory folder." : "";
   const chooseDir = (to: SyncDirection) => (to === "off" ? (setAsk(null), void state.setSyncDirection(r, to)) : setAsk(to));
   const asked = ask === null || ask === "off" ? null : SYNC_ASK[ask];
+  const session = harnessWord(r.harness);
   return (
     <>
+      {/* A revoked machine: what connects it again comes before the switches, which wait for it. */}
+      {r.refused && (
+        <div className="callout mm-ask" data-testid="reconnect">
+          <IconWarn className="wicon" />
+          <div>
+            <h3>To connect this machine again</h3>
+            <ol>
+              <li>
+                <b>Update podium-reporter there.</b> {updateHow(r.harness)}
+              </li>
+              <li>
+                <b>Install a reporter config.</b> Save the file in <span className="mono">~/.podium/</span> on that machine and make it readable by you only (<span className="mono">chmod 600</span>). Copy the file your other machines use, or ask
+                an Admin for a new one. Admin &gt; People &gt; Reissue config stops the old file on every machine that has it, so each then needs the new one.
+              </li>
+              <li>
+                <b>Start a new {session} session there.</b> A session already running does not pick the file up. podium-reporter needs Node.js on the machine's PATH.
+              </li>
+            </ol>
+          </div>
+        </div>
+      )}
       <div className="pm-defs">
         <SwitchRow name="Brain" text={brainText}>
           <Seg
@@ -534,7 +740,7 @@ function SettingsTab({
               { id: "sync", label: "Sync" },
               { id: "memory", label: "Memory", off: r.option === "sync" },
             ]}
-            value={r.mode}
+            value={r.refused || (r.option === null && tooOld(r.version)) ? "" : r.mode}
             disabled={locked || !r.on}
             onChange={(v) => void state.setMode(r, v)}
           />
@@ -596,22 +802,10 @@ function SettingsTab({
   );
 }
 
-/** The sentence a tab with nothing behind it yet says (mockup: "A tab with nothing to do on this machine says why, in one sentence"). */
-function StatusTab({ r, adminOn }: { r: BrainReporter; adminOn: boolean }) {
-  const off = !adminOn || r.option === "off" || !r.on;
-  return (
-    <Nothing>
-      {r.option === null
-        ? "There is no brain status until this machine's reporter has said what it allows."
-        : off
-          ? "The brain is off on this machine, so there is no connection or offline copy to show."
-          : "The connection, the offline copy and what waits to be sent are shown here once sessions use the brain."}
-    </Nothing>
-  );
-}
-
 /** Why no folder syncs on this machine, in the sentence the Folders tab says, or null when they do. */
 function noFolderSync(r: BrainReporter, adminOn: boolean, harnesses: readonly string[]): string | null {
+  if (r.refused) return "Nothing syncs: Podium refuses this reporter, and it has never had the brain.";
+  if (r.option === null && tooOld(r.version)) return "No folder syncs until this reporter is updated.";
   if (r.option === null) return "No folder syncs until this machine's reporter has said what it allows.";
   if (harnesses.length > 0 && !harnesses.includes("claude-code")) return "OpenCode has no memory folder, so there is nothing to sync on this machine.";
   if (!adminOn) return "No folder syncs while the brain is turned off for this server.";
@@ -622,13 +816,15 @@ function noFolderSync(r: BrainReporter, adminOn: boolean, harnesses: readonly st
   return null;
 }
 
-function FoldersTab({ r, adminOn, harnesses, api, rev, escape, onRows }: { r: BrainReporter; adminOn: boolean; harnesses: readonly string[]; api: SyncApi; rev: unknown; escape: { current: (() => boolean) | null }; onRows: (rows: SyncFolder[]) => void }) {
+function FoldersTab({ r, adminOn, harnesses, api, rev, escape, onRows, target, shownMark }: { r: BrainReporter; adminOn: boolean; harnesses: readonly string[]; api: SyncApi; rev: unknown; escape: { current: (() => boolean) | null }; onRows: (rows: SyncFolder[]) => void; target?: string; shownMark: { current: boolean } }) {
   const why = noFolderSync(r, adminOn, harnesses);
   if (why) return <Nothing>{why}</Nothing>;
-  return <FolderList r={r} api={api} rev={rev} escape={escape} onRows={onRows} />;
+  return <FolderList r={r} api={api} rev={rev} escape={escape} onRows={onRows} target={target} shownMark={shownMark} />;
 }
 
-function DirsTab() {
+function DirsTab({ r }: { r: BrainReporter }) {
+  if (r.refused) return <Nothing>No directory is listed: this machine has never had the brain, and Podium refuses its reporter.</Nothing>;
+  if (r.option === null && tooOld(r.version)) return <Nothing>No directory needs a project until this reporter is updated.</Nothing>;
   return (
     <>
       <p className="mm-what mm-gap0">
@@ -704,6 +900,7 @@ function ImportOffer({ r, harnesses, state }: { r: BrainReporter; harnesses: rea
 }
 
 function OwnTab({ r, adminOn, harnesses, state }: { r: BrainReporter; adminOn: boolean; harnesses: readonly string[]; state: BrainState }) {
+  if (r.refused) return <Nothing>This machine has never used memory mode, so its harness keeps its own memory. No import can be asked for while Podium refuses its reporter.</Nothing>;
   if (adminOn && r.on && r.mode === "memory" && r.option === "memory")
     return (
       <>
@@ -718,7 +915,17 @@ function MaintainerTab({ r, adminOn, state }: { r: BrainReporter; adminOn: boole
   const data = state.data;
   if (!data) return null;
   if (data.projects.length === 0) return <Nothing>You are not a maintainer of any project, so there is nothing to allow.</Nothing>;
-  const ro = !adminOn || !r.canWrite;
+  const old = r.option === null && tooOld(r.version);
+  const ro = !adminOn || !r.canWrite || !!r.refused || old;
+  const needs = r.refused
+    ? "Needs reporter 1.8 or later and a reporter config."
+    : old
+      ? "Needs reporter 1.8 or later."
+      : !adminOn
+        ? "Your Admin has turned the brain off."
+        : r.option === null
+          ? "Needs a reporter that has said what it allows."
+          : "Needs Brain: Read and write on this machine.";
   return (
     <>
       <h3 className="mm-h3 mm-pad0">Agent may act as maintainer</h3>
@@ -729,8 +936,7 @@ function MaintainerTab({ r, adminOn, state }: { r: BrainReporter; adminOn: boole
       {ro && (
         <p className="mm-warnline">
           <IconWarn />
-          {!adminOn ? "Your Admin has turned the brain off." : r.option === null ? "Needs a reporter that has said what it allows." : "Needs Brain: Read and write on this machine."} What you chose here is
-          kept.
+          {needs} What you chose here is kept.
         </p>
       )}
       <div className="pm-defs">
@@ -761,6 +967,9 @@ function MaintainerTab({ r, adminOn, state }: { r: BrainReporter; adminOn: boole
   );
 }
 
+/** How often the open window asks again, so who is live and how long ago stay true: the server says nothing when a reporter goes quiet. */
+const WINDOW_MS = 10_000;
+
 /** The window one reporter's Memories button opens (mockup, `memModal`): the six tabs, always all there, the saved line and Close. */
 export function MemoriesDialog({
   reporterKey,
@@ -769,7 +978,9 @@ export function MemoriesDialog({
   sessions,
   opener,
   tab: first = "set",
+  target,
   sync = syncApi,
+  refused = [],
   onClose,
 }: {
   reporterKey: string;
@@ -778,18 +989,25 @@ export function MemoriesDialog({
   sessions: ReadonlyArray<SessionHarness>;
   opener: HTMLElement | null;
   tab?: BrainTab;
+  /** The folder whose row the Folders tab marks and focuses, from the Brain cell. */
+  target?: string;
   /** The folders, the first syncs and the conflicts (#1411). */
   sync?: SyncApi;
+  /** The machines Podium refuses: one it has no accepted report from has a window all the same. */
+  refused?: readonly RefusedReporter[];
   onClose: () => void;
 }) {
   const [tab, setTab] = useState<BrainTab>(first);
+  /** Whether the folder the Brain cell named has had the focus: once, however often the person comes back to the tab. */
+  const shownMark = useRef(false);
   /** Where the Folders tab keeps its own answer to Esc (a question it asked), which the window asks after its own. */
   const escape = useEscape();
   /** The sync direction waiting for the person's yes (#1411): Esc answers the question before it closes the window. */
   const [ask, setAsk] = useState<SyncDirection | null>(null);
   const closed = useRef(onClose);
   closed.current = onClose;
-  const r = state.data?.reporters.find((x) => x.key === reporterKey);
+  const only = state.data ? refused.find((x) => `refused:${x.source}` === reporterKey) : undefined;
+  const r = only ? refusedStandIn(only) : state.data?.reporters.find((x) => x.key === reporterKey);
   /** How many of this machine's folders wait for the person: the count on the Folders tab, kept by the list when it is open. */
   const [needing, setNeeding] = useState(0);
   const countRows = useCallback((rows: SyncFolder[]) => setNeeding(foldersNeedingYou(rows)), []);
@@ -804,15 +1022,26 @@ export function MemoriesDialog({
     return () => {
       live = false;
     };
-  }, [counted, sync, reporterKey, state.data, countRows]);
+  }, [counted, sync, reporterKey, state.version, countRows]);
+  const { refresh } = state;
+  useEffect(() => {
+    const t = setInterval(() => {
+      if (document.visibilityState !== "hidden") void refresh();
+    }, WINDOW_MS);
+    return () => clearInterval(t);
+  }, [refresh]);
   // Closed only when a read has answered without the machine: the button can be pressed before the first read is back, and the window then waits for it.
   const gone = state.data !== null && !r;
   useEffect(() => {
     if (gone) closed.current();
   }, [gone]);
   if (!r) return null;
-  const harnesses = harnessesToShow(harnessesOnMachine(sessions, r.key));
-  const known = harnessesOnMachine(sessions, r.key);
+  const clock = state.data!;
+  const waiting = hasBrainState(r, adminOn) ? r.outbox : 0;
+  // A refused machine has no live session, so the harness of its reporter stands in.
+  const seen = harnessesOnMachine(sessions, r.key);
+  const known = seen.length || !r.harness ? seen : [r.harness];
+  const harnesses = harnessesToShow(known);
   const how = (want: string) => optionHow(want, harnesses);
   const close = () => {
     onClose();
@@ -826,7 +1055,7 @@ export function MemoriesDialog({
     <Modal
       titleId="brainDlgTitle"
       title={`Memories on ${r.machine}`}
-      sub={[r.os, harnesses.map((h) => (h === "claude-code" ? "Claude Code" : "OpenCode")).join(" and ")].filter(Boolean).join(", ") || undefined}
+      sub={only ? undefined : [r.os, harnesses.map((h) => HARNESS_WORD[h]).join(" and ")].filter(Boolean).join(", ")}
       onClose={close}
       onEscape={() => {
         if (ask !== null) {
@@ -858,16 +1087,17 @@ export function MemoriesDialog({
             }}
           >
             {name}
+            {id === "status" && waiting > 0 && <span className="ct">{waiting}</span>}
             {id === "fold" && needing > 0 && <span className="ct">{needing}</span>}
           </button>
         ))}
       </div>
-      <div className="sbody" id="brain-panel" role="tabpanel" aria-labelledby={`brain-tab-${tab}`}>
-        <Alerts r={r} adminOn={adminOn} how={how} />
+      <div className="sbody" id="brain-panel" role="tabpanel" aria-labelledby={`brain-tab-${tab}`} tabIndex={0}>
+        <Alerts r={r} adminOn={adminOn} how={how} clock={clock} />
         {tab === "set" && <SettingsTab r={r} adminOn={adminOn} state={state} harnesses={known} ask={ask} setAsk={setAsk} go={move} />}
-        {tab === "status" && <StatusTab r={r} adminOn={adminOn} />}
-        {tab === "fold" && <FoldersTab r={r} adminOn={adminOn} harnesses={known} api={sync} rev={state.data} escape={escape} onRows={countRows} />}
-        {tab === "dirs" && <DirsTab />}
+        {tab === "status" && <StatusTab key={r.key} r={r} adminOn={adminOn} clock={clock} />}
+        {tab === "fold" && <FoldersTab r={r} adminOn={adminOn} harnesses={known} api={sync} rev={state.version} escape={escape} onRows={countRows} target={target} shownMark={shownMark} />}
+        {tab === "dirs" && <DirsTab r={r} />}
         {tab === "own" && <OwnTab r={r} adminOn={adminOn} harnesses={known} state={state} />}
         {tab === "maint" && <MaintainerTab r={r} adminOn={adminOn} state={state} />}
         {state.err && (
@@ -880,7 +1110,7 @@ export function MemoriesDialog({
         </p>
       </div>
       <div className="sfoot">
-        <span className="grow">Changes save as you make them and take effect at the next session.</span>
+        <span className="grow">{r.refused ? "Nothing here can be changed until this machine connects again." : "Changes save as you make them and take effect at the next session."}</span>
         <button type="button" className="btn" onClick={close}>
           Close
         </button>

@@ -322,7 +322,11 @@ export function createFleetRouter(fleet: Fleet, opts: FleetRouterOptions = {}): 
           fleet.now(),
         );
         // The brain (#1395) knows a session by its person, its reporter and the option the machine stated, and never has one with no person.
-        fleet.brain.noteReport(out.sessionId, { reporterKey: key, personId: id.kind === 'person' && !asHooks ? id.person.id : null, option: r.session.brain });
+        const turnedOff = fleet.brain.noteReport(out.sessionId, { reporterKey: key, personId: id.kind === 'person' && !asHooks ? id.person.id : null, option: r.session.brain });
+        // What the reporter said of its offline copy and outbox (#1693): kept for a person's own reporter only, since it names memories, and open consoles are told only that something changed.
+        const state = result.brainState;
+        if (state && key && id.kind === 'person' && !asHooks && (await fleet.storage.brainAccess.setStatus(id.person.id, key, { ...state, line: state.line ?? null }, fleet.now()))) fleet.brainAccessChanged();
+        if (turnedOff && key && (await fleet.storage.brainAccess.clearStatus(key))) fleet.brainAccessChanged();
         // Orchestrator messaging (#347) knows a session by its reporter, and only a person's own reporter takes part.
         if (key && id.kind === 'person' && !asHooks) await fleet.noteOrchestrator(out.sessionId, key, id.person.name, id.person.id, r);
       }

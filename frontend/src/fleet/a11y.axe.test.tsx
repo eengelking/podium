@@ -31,6 +31,7 @@ import { MemoryPane } from "./components/MemoryPane";
 import { FolderList } from "./BrainFolders";
 import { SettingsMemoriesPage } from "./SettingsMemories";
 import { SettingsTagsPage } from "./SettingsTags";
+import { MemoriesDialog } from "./BrainSwitches";
 import { MemoryPage } from "./MemoryPage";
 import { MemoryListPage } from "./MemoryList";
 import { ImportPage } from "./ImportPage";
@@ -110,6 +111,18 @@ describe("axe on the console's pages (#636)", () => {
     expect(await violations(document.body, ["region"])).toEqual([]);
     fireEvent.keyDown(document, { key: "Escape" });
     fireEvent.click(screen.getByRole("button", { name: "Re-link…" }));
+    expect(await violations(document.body, ["region"])).toEqual([]);
+  });
+
+  it("the Status tab of a machine that is offline, with changes waiting (#1693)", async () => {
+    const r = {
+      key: "k1", machine: "build-box", os: "Linux", version: "1.8.0", option: "memory", mode: "memory", on: true, access: "readwrite", syncDirection: "off", importAsked: false, effective: "memory", canWrite: true, outbox: 1, state: "silent", lastSeenAt: 0,
+      status: { line: "podium 1.8.0 ● 1 live", copy: { at: 0, memories: 3 }, waiting: 1, outbox: [{ name: "feedback_a-note", kind: "create" as const, at: 0 }], reportedAt: 0 },
+    } as const;
+    const data = { on: true, indexing: false, serverTime: 3_600_000, reporters: [r], projects: [], agents: [], others: [] };
+    const state = { data, loadErr: "", err: "", said: "", version: 0, refresh: async () => {} } as never;
+    render(<MemoriesDialog reporterKey="k1" state={state} adminOn sessions={[]} opener={null} tab="status" onClose={() => {}} />);
+    expect(screen.getByRole("heading", { name: "Outbox: 1 waiting to be sent" })).toBeInTheDocument();
     expect(await violations(document.body, ["region"])).toEqual([]);
   });
 

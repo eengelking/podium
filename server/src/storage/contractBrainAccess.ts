@@ -97,4 +97,47 @@ export function brainAccessCases(o: Openers): void {
     await s.projects.delete(shop.id, T0 + 6);
     expect(await s.brainAccess.agentGrantsOf(ed.id)).toEqual([]);
   });
+
+  onEachAdapter(o, 'what a reporter last said of its brain is kept for its person, written only when it differs (#1693)', async (s) => {
+    const ed = await person(s, 'ed');
+    const dana = await person(s, 'dana');
+    expect(await s.brainAccess.statusesOf(ed.id)).toEqual([]);
+    // A name as long as the parser lets through, in characters of more than one byte, and a full outbox: the text is kept whole.
+    const long = 'é🙂'.repeat(100);
+    const status = {
+      line: 'brain live', copy: { at: T0, memories: 3 }, waiting: 101,
+      outbox: Array.from({ length: 100 }, (_, i) => ({ name: `${long}${i}`, kind: (['create', 'save', 'request'] as const)[i % 3]!, at: T0 + i, ...(i % 3 === 2 ? { project: long } : {}) })),
+    };
+    expect(await s.brainAccess.setStatus(ed.id, 'laptop', status, T0)).toBe(true);
+    // The same value again, its fields in another order, writes nothing and keeps the time.
+    expect(await s.brainAccess.setStatus(ed.id, 'laptop', { outbox: status.outbox, waiting: 101, copy: { memories: 3, at: T0 }, line: 'brain live' }, T0 + 5)).toBe(false);
+    expect(await s.brainAccess.statusesOf(ed.id)).toEqual([{ reporterKey: 'laptop', status, reportedAt: T0 }]);
+    const none = { line: null, copy: null, waiting: 0, outbox: [] };
+    expect(await s.brainAccess.setStatus(ed.id, 'laptop', none, T0 + 6)).toBe(true);
+    expect(await s.brainAccess.setStatus(ed.id, 'desktop', none, T0 + 7)).toBe(true);
+    // By reporter key, and only the person's own.
+    expect(await s.brainAccess.statusesOf(ed.id)).toEqual([{ reporterKey: 'desktop', status: none, reportedAt: T0 + 7 }, { reporterKey: 'laptop', status: none, reportedAt: T0 + 6 }]);
+    expect(await s.brainAccess.statusesOf(dana.id)).toEqual([]);
+    // A reporter that changed hands is the new person's, even when it says the same thing.
+    expect(await s.brainAccess.setStatus(dana.id, 'laptop', none, T0 + 8)).toBe(true);
+    expect((await s.brainAccess.statusesOf(ed.id)).map((r) => r.reporterKey)).toEqual(['desktop']);
+    expect((await s.brainAccess.statusesOf(dana.id)).map((r) => r.reporterKey)).toEqual(['laptop']);
+    // A copy whose time alone moved is stored, and is nothing to tell a console about; anything else that moved is.
+    const kept = { line: 'brain live', copy: { at: T0, memories: 2 }, waiting: 0, outbox: [] };
+    expect(await s.brainAccess.setStatus(dana.id, 'desk', kept, T0)).toBe(true);
+    const later = { ...kept, copy: { at: T0 + 60_000, memories: 2 } };
+    expect(await s.brainAccess.setStatus(dana.id, 'desk', later, T0 + 9)).toBe(false);
+    expect((await s.brainAccess.statusesOf(dana.id)).find((r) => r.reporterKey === 'desk')).toEqual({ reporterKey: 'desk', status: later, reportedAt: T0 + 9 });
+    expect(await s.brainAccess.setStatus(dana.id, 'desk', { ...later, copy: { at: T0 + 60_000, memories: 3 } }, T0 + 9)).toBe(true);
+    expect(await s.brainAccess.setStatus(dana.id, 'desk', { ...later, copy: null }, T0 + 9)).toBe(true);
+    // A reporter whose brain is off keeps nothing: one row goes, and only that one.
+    expect(await s.brainAccess.clearStatus('desk')).toBe(true);
+    expect(await s.brainAccess.clearStatus('desk')).toBe(false);
+    expect((await s.brainAccess.statusesOf(dana.id)).map((r) => r.reporterKey)).toEqual(['laptop']);
+    // A person who is deleted takes what their reporters said with them.
+    await s.people.deleteMany([ed.id], T0 + 9, { id: dana.id, name: 'dana' });
+    expect(await s.brainAccess.statusesOf(ed.id)).toEqual([]);
+    await expect(s.brainAccess.setStatus(dana.id, '', none, T0)).rejects.toBeInstanceOf(RangeError);
+    await expect(s.brainAccess.setStatus(dana.id, 'laptop', none, 0.5)).rejects.toBeInstanceOf(RangeError);
+  });
 }

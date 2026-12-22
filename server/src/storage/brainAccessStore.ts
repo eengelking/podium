@@ -3,12 +3,14 @@
 // Nothing here names a database. Both settings are off until the person turns them on, and an absent row is `off`: turning a mode off keeps the row and the access, and resets the mode to `sync` and the sync
 // direction to `off` (#1689), so that turning it on again brings back neither.
 import { BRAIN_MODES, brainModeOf } from '../../../plugin/core/protocol.js';
+import type { BrainReporterStatus } from './brainStatus.js';
 import { BRAIN_ACCESS, SYNC_DIRECTIONS, type BrainAccess, type BrainAccessApi, type BrainSetting, type SyncDirection } from './types.js';
 
 /** The longest reporter key a table holds on every database (`reporters.key`). */
 const REPORTER_KEY_MAX = 383;
 
 export interface DbBrainMode { reporter_key: string; person_id: number; mode: string; enabled: number; access: string; sync_direction: string; updated_at: number }
+export interface DbBrainStatus { reporter_key: string; person_id: number; status: string; reported_at: number }
 export interface DbBrainAgent { reporter_key: string; person_id: number; project_id: number; granted_at: number }
 
 /** The queries the brain access store needs. The order of rows is the one named. */
@@ -27,6 +29,14 @@ export interface BrainAccessDb {
   setSyncDirection(personId: number, reporterKey: string, direction: string, now: number): Promise<void>;
   /** Every permission of a person for an agent to act as maintainer: by reporter key, then project id. */
   agents(personId: number): Promise<DbBrainAgent[]>;
+  /** What one reporter last said of its brain, whoever owns it. */
+  status(reporterKey: string): Promise<DbBrainStatus | undefined>;
+  /** What a person's reporters last said: by reporter key. */
+  statuses(personId: number): Promise<DbBrainStatus[]>;
+  /** Keeps what a reporter said: a new row, or the person, the value and the time of the one it has. */
+  upsertStatus(personId: number, reporterKey: string, status: string, now: number): Promise<void>;
+  /** Drops what a reporter said, if anything. */
+  deleteStatus(reporterKey: string): Promise<void>;
   /** The permission a reporter's agents have in one project, with the person who gave it. */
   agent(reporterKey: string, projectId: number): Promise<DbBrainAgent | undefined>;
   /** Gives the permission: a new row, or the person and the time of the one it has. */
@@ -92,6 +102,27 @@ export function brainAccessStoreOver(db: BrainAccessDb): BrainAccessApi {
       checkTime(now);
       if (!SYNC_DIRECTIONS.includes(direction)) throw new RangeError('A sync direction is off, pull or both');
       await db.setSyncDirection(personId, reporterKey, direction, now);
+    },
+    async setStatus(personId, reporterKey, status, now) {
+      checkKey(reporterKey);
+      checkTime(now);
+      // Built field by field in one order, so that the same value is the same text and an unchanged report writes nothing.
+      const { line, copy, waiting, outbox } = status;
+      const text = JSON.stringify({ line, copy: copy && { at: copy.at, memories: copy.memories }, waiting, outbox: outbox.map((e) => ({ name: e.name, kind: e.kind, at: e.at, project: e.project })) });
+      const had = await db.status(reporterKey);
+      if (had?.person_id === personId && had.status === text) return false;
+      await db.upsertStatus(personId, reporterKey, text, now);
+      // A copy's time moves about once a minute on its own, so it is stored and is no news.
+      const timeless = (s: string) => { const v = JSON.parse(s) as BrainReporterStatus; return JSON.stringify({ ...v, copy: v.copy && { ...v.copy, at: 0 } }); };
+      return had?.person_id !== personId || timeless(had.status) !== timeless(text);
+    },
+    async clearStatus(reporterKey) {
+      if (!(await db.status(reporterKey))) return false;
+      await db.deleteStatus(reporterKey);
+      return true;
+    },
+    async statusesOf(personId) {
+      return (await db.statuses(personId)).map((r) => ({ reporterKey: r.reporter_key, status: JSON.parse(r.status) as BrainReporterStatus, reportedAt: r.reported_at }));
     },
     async agentGrantsOf(personId) {
       return (await db.agents(personId)).map((r) => ({ reporterKey: r.reporter_key, projectId: r.project_id, grantedAt: r.granted_at }));
