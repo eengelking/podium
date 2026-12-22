@@ -567,7 +567,7 @@ footer { margin-top: 16px; color: var(--ink2); font-size: 12.5px; display: flex;
         ln("why", "Rate limit is 120 a minute per key|Retry client backs off with jitter"); await W(1600);
         ln("gain", "The agent knew the rate limit and the retry rules without anyone pasting them in. In run 1 it had to guess.");
       },
-      outcome: ["Nobody pasted anything in.", "The agent started the task already knowing the limit and the retry rules."]
+      outcome: ["The brain loaded itself.", "At session start it sent a title and one line for each note, then searched the question for more. Nobody pasted anything in."]
     },
     {
       tab: "Search and read", sub: "One place to look",
@@ -593,7 +593,7 @@ footer { margin-top: 16px; color: var(--ink2); font-size: 12.5px; display: flex;
         ln("why", "Dry-run staging migrations first"); await W(1600);
         ln("gain", "The agent found the dry-run rule by itself and avoided the 20 minute lock a real run once caused on staging. In run 1 it ran the migration straight away.");
       },
-      outcome: ["Found in one search, opened in one call.", "Summaries come first, so an agent's context holds only what it needs, however many notes there are."]
+      outcome: ["The brain answered a search.", "It returned one match, ranked by how well it fits and how useful it has been, and sent the full note only when the agent asked for it."]
     },
     {
       tab: "Resources on demand", sub: "Read it like a skill",
@@ -619,7 +619,7 @@ footer { margin-top: 16px; color: var(--ink2); font-size: 12.5px; display: flex;
         ln("tool", 'podium_brain_resource  id: "m_41d7"  resource: "r_7c13"  (smoke-test.sh)', "The agent asks for a second file: smoke-test.sh."); kb.res.deploy.loaded["smoke-test.sh"] = true; kb.res.deploy.last = "smoke-test.sh"; kb.fres = "smoke-test.sh"; render(); reveal("deploy"); ctxAdd("r2", "smoke-test.sh"); ctxUse("r2"); setCtx("8.4 KB"); await W(2600);
         ln("gain", "The agent loaded 8.4 KB of the 12.5 KB runbook: only the parts it needed, when it needed them. In run 1 all of it rode along every session.");
       },
-      outcome: ["Only what the task needs.", "The agent paid for the summary, the body and two resources. The rest cost nothing until it was asked for."]
+      outcome: ["The brain handed over only what was asked for.", "It sent the note's summary, its body and two files, 8.4 KB of 12.5 KB. The third file stayed on the shelf until someone asked."]
     },
     {
       tab: "Across machines", sub: "Laptop writes, server reads",
@@ -646,7 +646,7 @@ footer { margin-top: 16px; color: var(--ink2); font-size: 12.5px; display: flex;
         ln("why", "runner-04 fills its disk about monthly"); await W(1600);
         ln("gain", "The build server's agent went straight to the fix that an agent on the laptop found. In run 1 it started from scratch.");
       },
-      outcome: ["Saved on one machine, used on another.", "The memory belongs to the person and the project, not to a machine, a session or a harness."]
+      outcome: ["The brain kept the note for the person, not the machine.", "A note saved from the laptop reached an agent on another machine, in a different harness, at its next session."]
     },
     {
       tab: "Weights rise and fall", sub: "Use lifts it, neglect fades it",
@@ -683,7 +683,7 @@ footer { margin-top: 16px; color: var(--ink2); font-size: 12.5px; display: flex;
         ln("out", "Opened again: +1. A note that matters comes back up."); kb.extra.retry = { w: 2.5, uses: 10 }; dl("retry", "up", "▲ +1"); mark("retry", "back in use"); await W(2400);
         ln("gain", "Notes that help rise, notes that mislead sink, and nobody tidies by hand. In run 1 the out-of-date note was followed.");
       },
-      outcome: ["Useful rises, neglected fades.", "Use and votes push a weight up or down. Time pulls an untouched one toward zero, and nothing is lost."]
+      outcome: ["The brain re-ranked itself.", "Use and votes pushed weights up or down, and time pulled untouched notes toward zero. Nothing was deleted."]
     },
     {
       tab: "Secrets stay out", sub: "Refused, scanned, purged",
@@ -710,7 +710,7 @@ footer { margin-top: 16px; color: var(--ink2); font-size: 12.5px; display: flex;
         ln("out", "The check is best effort. It can also refuse harmless text, so rephrase and save again."); guard("limits"); await W(2600);
         ln("gain", "The key never reached a note, a search or a synced file. In run 1 it was saved as written, for anyone who could read the note.");
       },
-      outcome: ["Secrets stay out of the brain.", "Refused at save, skipped in prompts and sync, and purged from Podium if one slips through. Rotate anything that leaks."]
+      outcome: ["The brain kept the secret out.", "It refused the save, skipped the prompt and the file, and can purge anything that slips through. Rotate anything that leaks."]
     },
     {
       tab: "Becomes a file", sub: "Sync writes it to disk",
@@ -738,9 +738,9 @@ footer { margin-top: 16px; color: var(--ink2); font-size: 12.5px; display: flex;
         ctxUse("std");
         ln("agent", "I will open the PR on one branch, tests passing, and name its issue in the description."); await W(1000);
         ln("why", "Team CLAUDE.md"); await W(1600);
-        ln("gain", "The project follows the current team standard, and nobody copied a file by hand. In run 1 the agent worked from an old copy.");
+        ln("gain", "The agent followed the current team standard and named the issue in its PR. In run 1 it worked from an old copy and left the issue out.");
       },
-      outcome: ["Keep it once, get it everywhere.", "Edit a memory and the files that come from it follow, in every project that syncs it."]
+      outcome: ["The brain kept the files in step.", "Raj edited one memory, and the files that come from it followed at the next session, in every project that syncs it."]
     }
   ];
 
