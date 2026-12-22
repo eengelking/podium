@@ -342,6 +342,8 @@ mark.mm-hit { background: color-mix(in srgb, var(--warn) 30%, transparent); colo
 .adminv .mm-tagacts { margin-top: 6px; }
 /* A tag being renamed in its row (#1689, Settings > Tags). */
 .adminv .mm-ren { display: grid; gap: 6px; max-width: 360px; }
+.adminv .mm-ren .field.mono { font-family: var(--font-mono); }
+@container (max-width: 900px) { .adminv .mm-ren { max-width: none; } }
 .adminv .mm-tagerr { display: flex; gap: 6px; align-items: flex-start; margin: 4px 0 0; color: var(--crit-text); font-size: 12px; }
 .adminv .mm-notags { font-size: 12px; }
 /* The list's table: its own column widths, and a badge on one line with its shape and word centred on each other (F17, F18). */

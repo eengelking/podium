@@ -435,6 +435,14 @@ describe("the overview", () => {
     await waitFor(() => expect(search).toHaveFocus());
   });
 
+  it("keeps the server's counts in the menu while the Admin has the brain off (#1689)", async () => {
+    show("#/me/memories/settings/memories", fakeApi(), ME, { brainOn: false, overview: { ...DASH, needs: { requests: 2, offers: 3, conflicts: 1, imports: 0, paused: 0, review: 4, total: 10 } } });
+    const nav = within(await screen.findByRole("navigation", { name: "My memories" }));
+    expect(nav.getByRole("link", { name: /^Overview/ })).toHaveTextContent("10");
+    expect(nav.getByRole("link", { name: /^Inbox/ })).toHaveTextContent("3");
+    expect(nav.getByRole("link", { name: /^Review(?!er)/ })).toHaveTextContent("4");
+  });
+
   it("opens a list with the quick filter pressed, the State on Flagged, or sorted by last use", async () => {
     show("#/me/memories/project/3?quick=since", fakeApi(), ME, { overview: DASH });
     expect(await screen.findByRole("button", { name: /Changed since your last visit/ })).toHaveAttribute("aria-pressed", "true");

@@ -148,111 +148,114 @@ export function SettingsTagsPage({ api, rev, projects }: { api: MemoriesApi; rev
             {text}
           </div>
         ))}
-        <div className="tw2">
-          <table className="ptab mm-list mm-fixed" data-testid="tags-list">
-            <caption className="vh">Tags</caption>
-            <colgroup>
-              <col className="mm-p38" />
-              <col className="mm-p12" />
-              <col className="mm-p16" />
-              <col className="mm-p34" />
-              <col className="mm-w180" />
-            </colgroup>
-            <thead>
-              <tr>
-                <th scope="col">Tag</th>
-                <th scope="col" className="mm-num">
-                  Yours
-                </th>
-                <th scope="col" className="mm-num">
-                  By others
-                </th>
-                <th scope="col">Projects</th>
-                <th scope="col">
-                  <span className="vh">Actions</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {shown.map((t) => (
-                <tr key={t.tag}>
-                  <td className="name">
-                    {renaming?.tag === t.tag ? (
-                      <div className="mm-ren">
-                        <label className="vh" htmlFor="ren-in">
-                          New name for {t.tag}
-                        </label>
-                        <input
-                          id="ren-in"
-                          className="field mono"
-                          value={renaming.to}
-                          aria-invalid={renaming.err !== ""}
-                          aria-describedby={renaming.err ? "ren-help ren-err" : "ren-help"}
-                          onChange={(e) => setRenaming({ ...renaming, to: e.target.value })}
-                          onKeyDown={(e) => keys(e, t.yours)}
-                        />
-                        <span className="row2">
-                          <button type="button" className="btn sm" disabled={busy} onClick={() => save(t.yours)}>
-                            Rename
-                          </button>
-                          <button type="button" className="btn sm" onClick={cancel}>
-                            Cancel
-                          </button>
-                        </span>
-                        <span className="hint" id="ren-help">
-                          Lowercase letters, digits and -, at most 40 characters. A name in use merges the two.
-                        </span>
-                        {renaming.err && (
-                          <p className="mm-tagerr" id="ren-err" role="alert">
-                            <IconWarn />
-                            {renaming.err}
-                          </p>
-                        )}
-                      </div>
-                    ) : (
-                      <button type="button" className={`chip mm-tag${f ? " mm-on" : ""}`} aria-label={`Show memories tagged ${t.tag}`} onClick={() => (askSearchFocus(), (window.location.hash = listOf(t)))}>
-                        {t.tag}
-                      </button>
-                    )}
-                  </td>
-                  <td className="mm-c mm-num" data-l="Yours">
-                    {t.yours}
-                  </td>
-                  <td className="mm-c mm-num" data-l="By others">
-                    {t.others || <span className="muted">0</span>}
-                  </td>
-                  <td className="mm-c" data-l="Projects">
-                    {t.projects.map((p) => p.name).join(", ")}
-                  </td>
-                  <td className="n mm-c">
-                    <span className="row2">
-                      {t.yours > 0 ? (
-                        <>
-                          <button type="button" id={`tag-ren-${t.tag}`} className="btn sm" disabled={busy} aria-label={`Rename ${t.tag}`} onClick={() => ((focus.current = "ren-in"), setRenaming({ tag: t.tag, to: t.tag, err: "" }))}>
-                            Rename
-                          </button>
-                          <button type="button" id={`tag-del-${t.tag}`} className="btn sm bad" disabled={busy} aria-label={`Delete ${t.tag}`} aria-haspopup="dialog" onClick={() => setAsk({ kind: "delete", tag: t.tag, yours: t.yours })}>
-                            Delete…
-                          </button>
-                        </>
-                      ) : (
-                        <span className="hint">Only on others&apos; memories</span>
-                      )}
-                    </span>
-                  </td>
-                </tr>
-              ))}
-              {rows.length === 0 && (
+        {/* Stacked by its own width, so each tag is a card at 400 px. */}
+        <div className="mm-tbox">
+          <div className="tw2">
+            <table className="ptab mm-list mm-fixed" data-testid="tags-list">
+              <caption className="vh">Tags</caption>
+              <colgroup>
+                <col className="mm-p38" />
+                <col className="mm-p12" />
+                <col className="mm-p16" />
+                <col className="mm-p34" />
+                <col className="mm-w180" />
+              </colgroup>
+              <thead>
                 <tr>
-                  <td colSpan={5} className="muted">
-                    No tag has “{f}” in it.
-                  </td>
+                  <th scope="col">Tag</th>
+                  <th scope="col" className="mm-num">
+                    Yours
+                  </th>
+                  <th scope="col" className="mm-num">
+                    By others
+                  </th>
+                  <th scope="col">Projects</th>
+                  <th scope="col">
+                    <span className="vh">Actions</span>
+                  </th>
                 </tr>
-              )}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {shown.map((t) => (
+                  <tr key={t.tag}>
+                    <td className="name">
+                      {renaming?.tag === t.tag ? (
+                        <div className="mm-ren">
+                          <label className="vh" htmlFor="ren-in">
+                            New name for {t.tag}
+                          </label>
+                          <input
+                            id="ren-in"
+                            className="field mono"
+                            value={renaming.to}
+                            aria-invalid={renaming.err !== ""}
+                            aria-describedby={renaming.err ? "ren-help ren-err" : "ren-help"}
+                            onChange={(e) => setRenaming({ ...renaming, to: e.target.value })}
+                            onKeyDown={(e) => keys(e, t.yours)}
+                          />
+                          <span className="row2">
+                            <button type="button" className="btn sm" disabled={busy} onClick={() => save(t.yours)}>
+                              Rename
+                            </button>
+                            <button type="button" className="btn sm" onClick={cancel}>
+                              Cancel
+                            </button>
+                          </span>
+                          <span className="hint" id="ren-help">
+                            Lowercase letters, digits and -, at most 40 characters. A name in use merges the two.
+                          </span>
+                          {renaming.err && (
+                            <p className="mm-tagerr" id="ren-err" role="alert">
+                              <IconWarn />
+                              {renaming.err}
+                            </p>
+                          )}
+                        </div>
+                      ) : (
+                        <button type="button" className={`chip mm-tag${f ? " mm-on" : ""}`} aria-label={`Show memories tagged ${t.tag}`} onClick={() => (askSearchFocus(), (window.location.hash = listOf(t)))}>
+                          {t.tag}
+                        </button>
+                      )}
+                    </td>
+                    <td className="mm-c mm-num" data-l="Yours">
+                      {t.yours}
+                    </td>
+                    <td className="mm-c mm-num" data-l="By others">
+                      {t.others || <span className="muted">0</span>}
+                    </td>
+                    <td className="mm-c" data-l="Projects">
+                      {t.projects.map((p) => p.name).join(", ")}
+                    </td>
+                    <td className="n mm-c">
+                      <span className="row2">
+                        {t.yours > 0 ? (
+                          <>
+                            <button type="button" id={`tag-ren-${t.tag}`} className="btn sm" disabled={busy} aria-label={`Rename ${t.tag}`} onClick={() => ((focus.current = "ren-in"), setRenaming({ tag: t.tag, to: t.tag, err: "" }))}>
+                              Rename
+                            </button>
+                            <button type="button" id={`tag-del-${t.tag}`} className="btn sm bad" disabled={busy} aria-label={`Delete ${t.tag}`} aria-haspopup="dialog" onClick={() => setAsk({ kind: "delete", tag: t.tag, yours: t.yours })}>
+                              Delete…
+                            </button>
+                          </>
+                        ) : (
+                          <span className="hint">Only on others&apos; memories</span>
+                        )}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+                {rows.length === 0 && (
+                  <tr>
+                    <td colSpan={5} className="muted">
+                      No tag has “{f}” in it.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+          <Pager id="mm-tags-pager" page={at} pageSize={pageSize} total={rows.length} onPage={setPage} onSize={(s) => (setPageSize(s), setPage(1))} />
         </div>
-        <Pager id="mm-tags-pager" page={at} pageSize={pageSize} total={rows.length} onPage={setPage} onSize={(s) => (setPageSize(s), setPage(1))} />
         <div className="pm-note">
           <p className="hint">A tag on a project memory another member wrote is theirs, so a rename or delete here leaves it as it is.</p>
         </div>

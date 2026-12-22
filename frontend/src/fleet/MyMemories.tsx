@@ -80,7 +80,9 @@ export function MyMemoriesPage(props: Props) {
   const inboxCount = useInboxCount(props.offers ?? offersApi, props.rev, person && brainOn);
   const off = useBrainOff(props.brainAccess ?? brainSwitchesApi, props.rev, person && brainOn);
   // What waits on the person: the server counts the requests, and the five pages that count their own rows keep their live counts (the Overview and the menu show the same numbers).
-  const needs: Needs = { ...noNeeds, requests: overview?.needs?.requests ?? 0, offers: inboxCount, conflicts: waiting.conflicts, imports: waiting.imports, paused: waiting.paused, review: reviewCount };
+  // With the Admin's flag off the pages that count their own rows are not read, so the server's counts stand (the board's "Admin off" keeps them).
+  const counted = brainOn ? { requests: overview?.needs?.requests ?? 0, offers: inboxCount, conflicts: waiting.conflicts, imports: waiting.imports, paused: waiting.paused, review: reviewCount } : overview?.needs;
+  const needs: Needs = { ...noNeeds, ...counted };
   needs.total = totalOf(needs);
 
   let body;

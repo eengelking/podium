@@ -4,7 +4,7 @@
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Pager, PAGE_SIZES } from "./admin/Pager";
 import { CancelButton } from "./components/CancelButton";
-import { IconWarn } from "./components/Icons";
+import { IconCheck, IconClock, IconOff, IconWarn, IconX } from "./components/Icons";
 import { raiseSaid, refusalOf } from "./memoriesView";
 import { whenOf } from "./recordLines";
 import type { BrainReporter, SyncApi, SyncFolder, SyncFolderChoice } from "./respondApi";
@@ -18,7 +18,10 @@ export function FolderState({ f, relink, synced }: { f: SyncFolder; relink: Reac
   if (f.state === "first")
     return (
       <div className="mm-stcell">
-        <span className="badge soon">First sync waits for you</span>
+        <span className="badge soon">
+          <IconClock />
+          First sync waits for you
+        </span>
         <a className="btn sm mm-dd" href="#/me/memories/import">
           Open Import
         </a>
@@ -27,7 +30,10 @@ export function FolderState({ f, relink, synced }: { f: SyncFolder; relink: Reac
   if (f.state === "paused")
     return (
       <div className="mm-stcell">
-        <span className="badge serious">Paused</span>
+        <span className="badge serious">
+          <IconWarn />
+          Paused
+        </span>
         <a className="btn sm mm-dd" href="#/me/memories/paused">
           Open Paused syncs
         </a>
@@ -36,20 +42,29 @@ export function FolderState({ f, relink, synced }: { f: SyncFolder; relink: Reac
   if (f.state === "moved")
     return (
       <div className="mm-stcell">
-        <span className="badge bad">Not found where it was</span>
+        <span className="badge bad">
+          <IconX />
+          Not found where it was
+        </span>
         {relink}
       </div>
     );
   if (f.state === "noproject")
     return (
       <div className="mm-stcell">
-        <span className="badge off">No project</span>
+        <span className="badge off">
+          <IconOff />
+          No project
+        </span>
         <span className="hint mm-dd">It does not sync until you name one.</span>
       </div>
     );
   return (
     <div className="mm-stcell">
-      <span className="badge ok">Up to date</span>
+      <span className="badge ok">
+        <IconCheck />
+        Up to date
+      </span>
       {synced}
     </div>
   );
