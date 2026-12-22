@@ -35,6 +35,7 @@ session, so what it reads is in that session's transcript, recording and answers
 
 - `podium_brain_review_queue` lists the memories a run may look at, oldest unreviewed first, with the reason each was queued: new,
   downvoted, flagged, possible duplicate, superseded by something heavier, or not checked for a long time ([13.2](13-02-the-memory.md)).
+  A memory a person asked the review to look at again comes before them all (below).
 - `podium_brain_review_propose` records a **proposal** against one memory: `flag` (a reason and a note), `edit` (the new text),
   `merge` (this memory into another, as a `supersedes` edge) or `delete` (a reason).
 
@@ -45,7 +46,8 @@ request to its maintainers ([13.3](13-03-who-can-read-and-write.md)).
 ## 13.6 A run belongs to one session
 
 The console asks which of the starter's live sessions in that project will do the run, shows what it may read and an estimate of
-its size, and asks for confirmation. The server **binds the run to that one session id** and refuses every review call from any
+its size (how many memories, and about how many input tokens: the characters of the bodies of the memories the run may read,
+divided by 4, to the nearest thousand, never counting another person's personal memories), and asks for confirmation. The server **binds the run to that one session id** and refuses every review call from any
 other session. Until a run is started the review tools answer `403`. A run ends when the reviewer says so, when the starter ends
 it, after 200 proposals or 2 hours, or when its session ends. A run reads at most 500 memories. Turning **Reviewer** or the
 reporter's mode off ends the run at the next call.
@@ -61,7 +63,15 @@ switch. A session that never had a run is told how to start one. The answer goes
 2. The approver reads each one: the memory, the change as a diff, and the reason.
 3. The approver approves or rejects it. **Nothing is written until it is approved.** An approval makes a new version that names
    the review run and the approver, or trashes the memory for a `delete`.
-4. A proposal against a version that has changed since is **stale**. It can only be rejected or re-proposed.
+4. A proposal against a version that has changed since is **stale**. It cannot be approved. The person who would decide it can
+   instead (#1727):
+   - **Dismiss** it: the proposal is removed with no reason, and the memory stays as it is.
+   - **Ask again**: the review looks at the memory's current version and may propose again. The next run that may read the memory
+     (for a project memory, any run of that project; for a personal one, its owner's runs) is shown it first, with the reason
+     `asked-again`, even if that run has already been shown it and nothing else queues it, and only once. A memory the run may not
+     read, or that its 500 leave no room for, stays asked, for as long as the proposal is kept ([13.9](13-09-storage-limits-and-retention.md)).
+
+   Either takes the proposal out of the console's lists and counts. Rejecting it with a reason stays possible through the API.
 5. The replaced text, like any trashed memory, is kept for **30 days** ([13.2](13-02-the-memory.md)).
 
 **Who approves.** A personal memory's owner approves a proposal about it. A project's maintainers approve proposals about its

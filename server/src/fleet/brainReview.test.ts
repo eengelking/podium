@@ -14,7 +14,7 @@ import { BRAIN } from '../storage/features.js';
 import { RELEASE_LINES } from './releaseLines.js';
 import { createLogger } from '../logging/logger.js';
 import type { BrainContentIn } from '../storage/brainRows.js';
-import { REVIEW_KEEP_DAYS, REVIEW_RUN_MS } from '../storage/brainReviewRows.js';
+import { REVIEW_KEEP_DAYS, REVIEW_RUN_MS, ReviewError } from '../storage/brainReviewRows.js';
 import { sweepBrainMemory } from './sweeper.js';
 
 const closers: (() => Promise<void> | void)[] = [];
@@ -240,12 +240,33 @@ describe('starting a run', () => {
     expect(out.status).toBe(200);
     expect(out.body).toMatchObject({
       ok: true, project: { id: w.shop.id, name: 'shop' }, reviewer: true, brainOn: true, run: null, sessions: [{ id: 's2', name: 's2', eligible: true, why: null }],
-      estimate: { project: 1, own: 1, total: 2, reads: 2 }, limits: { memories: 500, proposals: 200, minutes: 120 },
+      estimate: { project: 1, own: 1, total: 2, reads: 2, tokens: 0 }, limits: { memories: 500, proposals: 200, minutes: 120 },
     });
     // A person who is not a member reads none of it, and an Admin who is not a member is no exception.
     expect((await w.as.eve.get(`${WEB}/projects/${w.shop.id}/review`)).body).toMatchObject({ ok: false, code: 'not-a-member' });
     expect((await w.as.root.get(`${WEB}/projects/${w.shop.id}/review`)).body).toMatchObject({ ok: false, code: 'not-a-member' });
   });
+
+  it('estimates the input tokens from the bodies the person may read, to the nearest thousand, never from another person\'s own (#1727)', async () => {
+    const w = await setup();
+    const tokens = async (who: 'dana' | 'ed') => (await w.as[who].get(`${WEB}/projects/${w.shop.id}/review`)).body.estimate.tokens;
+    expect(await tokens('dana')).toBe(0);
+    await w.shared('long', { body: 'é'.repeat(5_000) });
+    await w.storage.brain.createMemory({ kind: 'personal', ownerId: w.dana.person.id, projectId: w.shop.id, content: text('own', { type: 'feedback', body: 'x'.repeat(1_100) }), author: AGENT }, w.now());
+    await w.storage.brain.createMemory({ kind: 'personal', ownerId: w.mara.person.id, projectId: w.shop.id, content: text('theirs', { type: 'feedback', body: 'x'.repeat(9_000) }), author: AGENT }, w.now());
+    const hidden = await w.shared('hidden', { body: 'x'.repeat(8_000) });
+    for (const p of [w.mara.person.id, w.rita.person.id, w.dana.person.id]) await w.storage.brain.flag(hidden.id, p, w.now());
+    // 6,100 characters are 1,525 tokens, so 2,000; the maintainer also reads the hidden one, and not Dana's or Mara's own: 13,000 characters.
+    expect(await tokens('dana')).toBe(2_000);
+    expect(await tokens('ed')).toBe(3_000);
+  });
+
+  it('scales the estimate to the 500 memories a run reads (#1727)', async () => {
+    const w = await setup();
+    for (let i = 0; i < 501; i++) await w.shared(`m${i}`, { body: 'x'.repeat(4_000) });
+    const out = await w.as.dana.get(`${WEB}/projects/${w.shop.id}/review`);
+    expect(out.body.estimate).toMatchObject({ total: 501, reads: 500, tokens: 500_000 });
+  }, 60_000);
 
   it('makes a run bound to one live session of the starter and says how it was made, and one session has one run', async () => {
     const w = await setup();
@@ -659,7 +680,7 @@ describe("approving a proposal about the starter's own memory", () => {
     expect((await w.storage.brain.flaggers(c.id)).map((f) => [f.personName, f.reason])).toEqual([['Dana', 'because']]);
   });
 
-  it('refuses an approval of a proposal against a version that changed, as stale, and the proposal can only be rejected', async () => {
+  it('refuses an approval of a proposal against a version that changed, as stale, and the proposal is out of date', async () => {
     const w = await setup();
     const m = await w.mine(w.dana.person.id, 'my note');
     await w.running();
@@ -704,6 +725,146 @@ describe("approving a proposal about the starter's own memory", () => {
     expect((await w.as.dana.get(`${WEB}/review/proposals`)).body.rows ?? []).toEqual([]);
     expect(await w.decide('dana', p.id, { outcome: 'approve' })).toMatchObject({ status: 404 });
   });
+});
+
+describe('an out-of-date proposal is dismissed or asked again (#1727)', () => {
+  type M = { id: string; versionId: string | null };
+  const make = async (w: W, m: M, change = 'delete') => (await propose(w.agents.dana, { memoryId: m.id, version: m.versionId, change, reason: 'because' })).body.proposal.id as string;
+  /** The memory moves on, so the proposals made against it are out of date. */
+  const move = (w: W, m: M, name: string, type: BrainContentIn['type'] = 'feedback', body = 'moved on') => w.storage.brain.saveMemory(m.id, { version: m.versionId!, content: text(name, { type, body }), author: AGENT }, w.now());
+  const queued = async (w: W, who: 'dana' | 'ed' | 'mara' = 'dana', query = '') => ((await w.agents[who].get(`review/queue${query}`)).body.items as { name: string; reasons: string[] }[]).map((i) => [i.name, i.reasons]);
+  const stateOf = async (w: W, id: string) => (await w.storage.brainReview.getProposal(id))!.state;
+
+  it('takes neither for a proposal that is not out of date, no reason, and only once', async () => {
+    const w = await setup();
+    const m = await w.mine(w.dana.person.id, 'my note');
+    await w.running();
+    const id = await make(w, m);
+    for (const outcome of ['dismiss', 'again']) expect(await w.decide('dana', id, { outcome })).toMatchObject({ status: 409, body: { ok: false, code: 'not-stale' } });
+    await move(w, m, 'my note');
+    for (const outcome of ['dismiss', 'again']) for (const reason of ['why', '']) expect((await w.decide('dana', id, { outcome, reason })).status).toBe(400);
+    // Another person's personal memory is not theirs to decide.
+    expect((await w.decide('mara', id, { outcome: 'dismiss' })).status).toBe(404);
+    const out = await w.decide('dana', id, { outcome: 'dismiss' });
+    expect(out).toMatchObject({ status: 200, body: { ok: true, applied: null, requestId: null, proposal: { id, state: 'dismissed', stale: false, decisionReason: null } } });
+    for (const outcome of ['dismiss', 'again', 'approve']) expect(await w.decide('dana', id, { outcome })).toMatchObject({ status: 409, body: { code: 'already-decided' } });
+    for (const state of ['open', 'decided', 'all']) expect((await w.as.dana.get(`${WEB}/review/proposals?state=${state}`)).body).toMatchObject({ total: 0, rows: [], counts: { open: 0, decided: 0 } });
+  });
+
+  it('takes one already stored as stale, and leaves a project memory\'s to its maintainers', async () => {
+    const w = await setup();
+    const m = await w.shared('deploys');
+    await w.running();
+    const id = await make(w, m, 'flag');
+    await move(w, m, 'deploys', 'project');
+    expect((await w.decide('ed', id, { outcome: 'approve' })).body.code).toBe('stale-proposal');
+    expect(await stateOf(w, id)).toBe('stale');
+    expect(await w.decide('dana', id, { outcome: 'again' })).toMatchObject({ status: 403, body: { code: 'not-a-maintainer' } });
+    expect(await w.decide('ed', id, { outcome: 'again' })).toMatchObject({ status: 200, body: { proposal: { state: 'again' } } });
+    expect((await w.as.dana.get(`${WEB}/review/proposals?state=all`)).body.total).toBe(0);
+  });
+
+  it('shows a memory asked again first, once, even to a run that was shown it and though nothing else queues it', async () => {
+    const w = await setup();
+    const t = w.now() - 30 * DAY;
+    const m = await w.shared('deploys', {}, t);
+    await w.shared('long ago', {}, w.now() - 200 * DAY);
+    await w.running();
+    await w.storage.brain.markChecked(m.id, { kind: 'person', id: '1', name: 'x' }, w.now());
+    const id = await make(w, m, 'flag');
+    expect(await queued(w)).toEqual([['long ago', ['not-checked']]]);
+    await move(w, m, 'deploys', 'project');
+    expect((await w.decide('ed', id, { outcome: 'again' })).status).toBe(200);
+    // No run has been shown it and it changed just now, so it is new as well.
+    expect(await queued(w)).toEqual([['deploys', ['asked-again', 'new']]]);
+    expect(await stateOf(w, id)).toBe('dismissed');
+    expect(await queued(w)).toEqual([]);
+    // Ahead of what no run has seen, for another member's run too; the one already shown to this run does not count again.
+    const second = await make(w, (await w.storage.brain.memoryView(m.id))!, 'flag');
+    await move(w, (await w.storage.brain.memoryView(m.id))!, 'deploys', 'project', 'moved again');
+    expect((await w.decide('ed', second, { outcome: 'again' })).status).toBe(200);
+    await w.shared('young');
+    const before = (await w.storage.brainReview.runOfSession('s2', w.now()))!.reads;
+    expect(await queued(w, 'dana', '?limit=1')).toEqual([['deploys', ['asked-again']]]);
+    expect((await w.storage.brainReview.runOfSession('s2', w.now()))!.reads).toBe(before);
+  });
+
+  it('still shows it when another run used it up meanwhile, and reports any other failure of using it up', async () => {
+    const w = await setup();
+    const m = await w.mine(w.dana.person.id, 'my note');
+    await w.running();
+    const id = await make(w, m);
+    await move(w, m, 'my note');
+    await w.decide('dana', id, { outcome: 'again' });
+    const spy = vi.spyOn(w.storage.brainReview, 'decideProposal');
+    spy.mockRejectedValueOnce(new ReviewError('already-decided', 'used up'));
+    expect((await queued(w))[0]![0]).toBe('my note');
+    spy.mockRejectedValueOnce(new Error('the database is gone'));
+    expect((await w.agents.dana.get('review/queue')).status).toBe(500);
+    spy.mockRestore();
+  });
+
+  it('shows a personal memory asked again to its owner\'s runs alone', async () => {
+    const w = await setup();
+    const m = await w.mine(w.dana.person.id, 'my note');
+    await w.running();
+    const id = await make(w, m);
+    await move(w, m, 'my note');
+    await w.decide('dana', id, { outcome: 'again' });
+    await w.settings('mara', true);
+    expect((await w.start('mara', 's4')).status).toBe(201);
+    expect(await queued(w, 'mara')).toEqual([]);
+    expect(await stateOf(w, id)).toBe('again');
+    expect(await queued(w)).toEqual([['my note', ['asked-again', 'new']]]);
+    expect(await stateOf(w, id)).toBe('dismissed');
+  });
+
+  it('keeps a memory asked while the run may not read it: in the trash, or hidden from a member', async () => {
+    const w = await setup();
+    const gone = await w.shared('gone');
+    const hidden = await w.shared('hidden');
+    await w.running();
+    const ids = [await make(w, gone, 'flag'), await make(w, hidden, 'flag')];
+    await move(w, gone, 'gone', 'project');
+    await move(w, hidden, 'hidden', 'project');
+    for (const id of ids) expect((await w.decide('ed', id, { outcome: 'again' })).status).toBe(200);
+    await w.storage.brain.trashMemory(gone.id, { kind: 'person', id: '1', name: 'x' }, w.now());
+    for (const p of [w.mara.person.id, w.rita.person.id, w.dana.person.id]) await w.storage.brain.flag(hidden.id, p, w.now());
+    expect(await queued(w)).toEqual([]);
+    expect(await Promise.all(ids.map((id) => stateOf(w, id)))).toEqual(['again', 'again']);
+    // The maintainer's run reads the hidden one, and the trashed one stays.
+    await w.settings('ed', true);
+    expect((await w.start('ed', 's1')).status).toBe(201);
+    expect((await queued(w, 'ed'))[0]).toEqual(['hidden', ['asked-again', 'flagged']]);
+    expect(await Promise.all(ids.map((id) => stateOf(w, id)))).toEqual(['again', 'dismissed']);
+  });
+
+  it('leaves a memory asked when the 500 of a run leave no room for it', async () => {
+    const w = await setup();
+    const all: M[] = [];
+    for (let i = 0; i < 501; i++) all.push(await w.shared(`m${i}`));
+    const run = await w.running();
+    const [first, last] = [all[0]!, all[500]!];
+    const ids = [await make(w, first, 'flag'), await make(w, last, 'flag')];
+    await w.storage.brainReview.noteReads(run.id, all.slice(0, 500).map((m) => m.id), w.now());
+    await move(w, first, 'm0', 'project');
+    await move(w, last, 'm500', 'project');
+    for (const id of ids) await w.decide('ed', id, { outcome: 'again' });
+    expect(await queued(w)).toEqual([['m0', ['asked-again']]]);
+    expect(await Promise.all(ids.map((id) => stateOf(w, id)))).toEqual(['dismissed', 'again']);
+  }, 60_000);
+
+  it('finds a memory asked again that the scan of the oldest 1,000 does not reach', async () => {
+    const w = await setup();
+    for (let i = 0; i < 1_000; i++) await w.shared(`m${i}`, {}, w.now() - DAY);
+    const newest = await w.shared('the newest');
+    await w.running();
+    const id = await make(w, newest, 'flag');
+    await move(w, newest, 'the newest', 'project');
+    await w.decide('ed', id, { outcome: 'again' });
+    expect((await queued(w, 'dana', '?limit=1'))[0]![0]).toBe('the newest');
+    expect(await stateOf(w, id)).toBe('dismissed');
+  }, 120_000);
 });
 
 describe('the proposals a maintainer reads and decides', () => {
@@ -794,7 +955,7 @@ describe('the proposals a maintainer reads and decides', () => {
 });
 
 describe('a purge for an exposed secret', () => {
-  it('leaves no proposal holding the memory\'s text, and the proposal that waited can only be rejected', async () => {
+  it('leaves no proposal holding the memory\'s text, and the proposal that waited is out of date', async () => {
     const w = await setup();
     clock = () => w.tick(1);
     const m = await w.shared('deploys', { body: `the key is ${KEY}` });

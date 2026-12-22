@@ -1266,7 +1266,7 @@ export const syncApi = {
 export type SyncApi = typeof syncApi;
 
 export type ReviewChange = "flag" | "edit" | "merge" | "delete";
-export type ReviewState = "open" | "approved" | "requested" | "rejected" | "stale" | "expired";
+export type ReviewState = "open" | "approved" | "requested" | "rejected" | "stale" | "expired" | "dismissed" | "again";
 
 /** A review run (#1407, SPEC 13.6): a member's, for one project and one live session of theirs. */
 export interface ReviewRun {
@@ -1317,7 +1317,8 @@ export interface ReviewPreview {
   brainOn: boolean;
   run: ReviewRun | null;
   sessions: { id: string; name: string; eligible: boolean; why: string | null }[];
-  estimate: { project: number; own: number; total: number; reads: number };
+  /** `reads` is how many memories the run would read; `tokens` their characters divided by 4, already rounded to the thousand (#1727). */
+  estimate: { project: number; own: number; total: number; reads: number; tokens: number };
   limits: ReviewRun["limits"];
 }
 
@@ -1354,6 +1355,9 @@ export const reviewApi = {
   proposal: (id: string) => callRespond<ReviewProposalDetail>("GET", `/brain/review/proposals/${encodeURIComponent(id)}`),
   approve: (id: string) => callRespond<{ ok: true; proposal: ReviewProposal; applied: { memoryId: string; version: string | null } | null; requestId: string | null }>("POST", `/brain/review/proposals/${encodeURIComponent(id)}`, { outcome: "approve" }),
   reject: (id: string, reason: string) => callRespond<{ ok: true; proposal: ReviewProposal }>("POST", `/brain/review/proposals/${encodeURIComponent(id)}`, { outcome: "reject", reason }),
+  /** An out-of-date proposal only (#1727): `dismiss` removes it, `again` has the review look at the memory's current version. Neither takes a reason. */
+  dismiss: (id: string) => callRespond<{ ok: true; proposal: ReviewProposal; applied: null; requestId: null }>("POST", `/brain/review/proposals/${encodeURIComponent(id)}`, { outcome: "dismiss" }),
+  again: (id: string) => callRespond<{ ok: true; proposal: ReviewProposal; applied: null; requestId: null }>("POST", `/brain/review/proposals/${encodeURIComponent(id)}`, { outcome: "again" }),
 };
 
 export type ReviewApi = typeof reviewApi;

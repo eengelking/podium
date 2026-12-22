@@ -1,5 +1,5 @@
 // The reviewer in My memories (#1407, mockup/podium-my-memories.html "Review" and "Settings > Reviewer"): the address of its views, the Reviewer switch, the start of a run, the proposals as a list and the one picked, deciding one
-// (approve after a question, reject with a reason), and that every word of a proposal is drawn as text and the counts follow the stream's counter.
+// (approve after a question, reject with a reason, dismiss or ask again when it is out of date), and that every word of a proposal is drawn as text and the counts follow the stream's counter.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MyMemoriesPage } from "./MyMemories";
@@ -35,7 +35,7 @@ const detail = (p: ReviewProposal, over: Partial<ReviewProposalDetail> = {}): Re
 const preview = (over: Partial<ReviewPreview> = {}): ReviewPreview => ({
   ok: true, project: { id: 3, name: "podium" }, reviewer: true, brainOn: true, run: null,
   sessions: [{ id: "s1", name: "dev-laptop", eligible: true, why: null }, { id: "s2", name: "tablet", eligible: false, why: "This session is set to Read in My reporters: a review run needs Read and write." }],
-  estimate: { project: 4, own: 3, total: 7, reads: 7 }, limits: { memories: 500, proposals: 200, minutes: 120 }, ...over,
+  estimate: { project: 4, own: 3, total: 7, reads: 7, tokens: 12000 }, limits: { memories: 500, proposals: 200, minutes: 120 }, ...over,
 });
 
 function fakeReview(over: Partial<Record<keyof ReviewApi, unknown>> = {}): ReviewApi {
@@ -50,6 +50,8 @@ function fakeReview(over: Partial<Record<keyof ReviewApi, unknown>> = {}): Revie
     proposal: vi.fn(async (id: string) => detail(proposal({ id }))),
     approve: vi.fn(async () => ({ ok: true, proposal: proposal({ state: "approved" }), applied: null, requestId: null })),
     reject: vi.fn(async () => ({ ok: true, proposal: proposal({ state: "rejected" }) })),
+    dismiss: vi.fn(async () => ({ ok: true, proposal: proposal({ state: "dismissed" }), applied: null, requestId: null })),
+    again: vi.fn(async () => ({ ok: true, proposal: proposal({ state: "again" }), applied: null, requestId: null })),
     ...over,
   } as unknown as ReviewApi;
 }
@@ -150,15 +152,6 @@ describe("the lower-right card of a decided proposal (#1683)", () => {
     await waitFor(() => expect(screen.getByTestId("said")).toHaveTextContent("Done. prefer-tabs is replaced by the other memory."));
   });
 
-  it("says an out-of-date proposal was dismissed", async () => {
-    const p = CARD({ stale: true });
-    render(<Said />);
-    render(<ReviewPage api={fakeReview({ proposals: vi.fn(async () => list([p])), proposal: vi.fn(async () => detail(p)) })} rev={0} now={NOW} projects={PROJECTS} selected={null} />);
-    fireEvent.click(await screen.findByTestId("review-reject"));
-    fireEvent.change(await screen.findByTestId("review-reject-reason"), { target: { value: "old" } });
-    fireEvent.click(screen.getByTestId("review-reject-yes"));
-    await waitFor(() => expect(screen.getByTestId("said")).toHaveTextContent("Dismissed. The memory stays as it is."));
-  });
 });
 
 describe("Settings > Reviewer", () => {
@@ -254,8 +247,7 @@ describe("starting a run", () => {
     render(<ReviewPage api={api} rev={0} now={NOW} projects={PROJECTS} selected={null} />);
     const est = await screen.findByTestId("review-estimate");
     expect(est.textContent).toContain("Never another person's personal ones.");
-    expect(est.textContent).toContain("7 memories (4 in the project, 3 yours)");
-    expect(est.textContent).toContain("about 7");
+    expect(within(est).getByText("Estimate").nextElementSibling?.textContent).toBe("7 memories, about 12,000 input tokens");
     expect(est.textContent).toContain("200 proposals or 2 hours");
     const sel = screen.getByTestId("review-session") as HTMLSelectElement;
     expect(sel.value).toBe("s1");
@@ -264,6 +256,10 @@ describe("starting a run", () => {
     fireEvent.click(screen.getByTestId("review-start"));
     await waitFor(() => expect(api.start).toHaveBeenCalledWith(3, "s1"));
     await waitFor(() => expect(screen.getByTestId("said")).toHaveTextContent("The review started."));
+  });
+  it("says one memory in the singular in the estimate", async () => {
+    render(<ReviewPage api={fakeReview({ preview: vi.fn(async () => preview({ estimate: { project: 1, own: 0, total: 1, reads: 1, tokens: 1000 } })) })} rev={0} now={NOW} projects={PROJECTS} selected={null} />);
+    expect(within(await screen.findByTestId("review-estimate")).getByText("Estimate").nextElementSibling?.textContent).toBe("1 memory, about 1,000 input tokens");
   });
   it("loads the other project's preview when it is picked", async () => {
     const api = fakeReview();
@@ -348,15 +344,114 @@ describe("the proposals", () => {
     const cur2 = (await screen.findAllByTestId("review-row")).find((r) => r.getAttribute("aria-current") === "true")!;
     expect(cur2.textContent).toContain("prefer-tabs");
   });
-  it("says out of date on a row, and the detail can only be rejected", async () => {
-    const stale = proposal({ stale: true });
+  it("draws an out-of-date proposal as the board does: the paragraph with the reason, Dismiss and Ask again, and nothing of the change", async () => {
+    const stale = proposal({ stale: true, note: "a note" });
     render(<ReviewPage api={fakeReview({ proposals: vi.fn(async () => list([stale])), proposal: vi.fn(async () => detail(stale)) })} rev={0} now={NOW} projects={PROJECTS} selected={null} />);
     expect((await screen.findByTestId("review-row")).textContent).toContain("Out of date.");
-    expect((await screen.findByTestId("review-stale")).textContent).toContain("can no longer be approved");
-    expect(screen.queryByTestId("review-approve")).toBeNull();
-    expect(screen.getByTestId("review-approve-off").textContent).toContain("out of date");
-    expect(screen.getByTestId("review-reject")).toBeTruthy();
-    expect(screen.getByTestId("review-state").textContent).toBe("Out of date");
+    const det = screen.getByTestId("review-detail");
+    expect((await within(det).findByTestId("review-stale")).textContent).toBe("Out of date. The memory changed after the review proposed this, so it can no longer be approved. The text says <b>spaces</b>.");
+    expect(within(det).getByTestId("review-dismiss")).toHaveAccessibleDescription("Removes the proposal. The memory stays as it is.");
+    expect(within(det).getByTestId("review-again")).toHaveAccessibleDescription("The review looks at the current version and may propose again.");
+    expect(within(det).queryByTestId("review-approve")).toBeNull();
+    expect(within(det).queryByTestId("review-reject")).toBeNull();
+    expect(within(det).queryByTestId("review-state")).toBeNull();
+    await waitFor(() => expect(within(det).getByRole("link", { name: "prefer-tabs" })).toBeTruthy());
+    expect(det.textContent).not.toContain("Why:");
+    expect(det.textContent).not.toContain("a note");
+    expect(det.textContent).not.toContain("The change:");
+    expect(det.textContent).not.toContain("Approve is off");
+  });
+  it("draws a proposal the server ended as out of date the same way, with no reason to give", async () => {
+    const stale = proposal({ state: "stale", reason: null });
+    render(<ReviewPage api={fakeReview({ proposals: vi.fn(async () => list([stale])), proposal: vi.fn(async () => detail(stale)) })} rev={0} now={NOW} projects={PROJECTS} selected={null} />);
+    expect((await screen.findByTestId("review-stale")).textContent).toContain("can no longer be approved. No reason given.");
+    expect(screen.getByTestId("review-dismiss")).toBeTruthy();
+    expect(screen.queryByTestId("review-state")).toBeNull();
+  });
+  it.each([
+    ["dismiss", "Dismissed. The memory stays as it is."],
+    ["again", "Asked again. The review looks at the current version and may propose again."],
+  ] as const)("%s clears an out-of-date proposal at once, says so, and focus goes to the next one", async (how, words) => {
+    render(<Said />);
+    let rows = [proposal({ stale: true }), proposal({ id: ID2, name: "other" })];
+    const send = vi.fn(async () => {
+      rows = rows.slice(1);
+      return { ok: true };
+    });
+    const api = fakeReview({ [how]: send, proposals: vi.fn(async () => list(rows)), proposal: vi.fn(async (id: string) => detail(rows.find((r) => r.id === id)!)) });
+    render(<ReviewPage api={api} rev={0} now={NOW} projects={PROJECTS} selected={null} />);
+    const button = await screen.findByTestId(`review-${how}`);
+    button.focus();
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledWith(ID1);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() => expect(screen.getByTestId("said")).toHaveTextContent(words));
+    await waitFor(() => expect(screen.getAllByTestId("review-row")).toHaveLength(1));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("review-row")));
+  });
+  it("sends focus to the Waiting tab when the last proposal is dismissed", async () => {
+    let rows = [proposal({ stale: true })];
+    const api = fakeReview({ dismiss: vi.fn(async () => ((rows = []), { ok: true })), proposals: vi.fn(async () => list(rows)), proposal: vi.fn(async () => detail(proposal({ stale: true }))) });
+    render(<ReviewPage api={api} rev={0} now={NOW} projects={PROJECTS} selected={null} />);
+    fireEvent.click(await screen.findByTestId("review-dismiss"));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("review-tab-open")));
+  });
+  it("shows the server's refusal to dismiss, and leaves the proposal there to try again", async () => {
+    const stale = proposal({ stale: true });
+    const dismiss = vi.fn(async () => Promise.reject(refused("This proposal is not out of date.", "not-stale")));
+    render(<ReviewPage api={fakeReview({ dismiss, proposals: vi.fn(async () => list([stale])), proposal: vi.fn(async () => detail(stale)) })} rev={0} now={NOW} projects={PROJECTS} selected={null} />);
+    fireEvent.click(await screen.findByTestId("review-dismiss"));
+    expect((await screen.findByRole("alert")).textContent).toBe("This proposal is not out of date.");
+    expect(screen.getByTestId("review-dismiss").getAttribute("aria-disabled")).toBeNull();
+    fireEvent.click(screen.getByTestId("review-dismiss"));
+    expect(dismiss).toHaveBeenCalledTimes(2);
+  });
+  it("gives the buttons of an out-of-date project flag to a maintainer only, and clears it from the project's page", async () => {
+    const stale = proposal({ stale: true, change: "flag", kind: "project" });
+    const { unmount } = render(<ReviewPage api={fakeReview({ proposals: vi.fn(async () => list([stale])), proposal: vi.fn(async () => detail(stale)) })} rev={0} now={NOW} projects={[{ id: 3, name: "podium", maintainer: false }]} selected={null} />);
+    await screen.findByTestId("review-stale");
+    expect(screen.queryByTestId("review-dismiss")).toBeNull();
+    expect(screen.queryByTestId("review-again")).toBeNull();
+    expect(screen.queryByTestId("review-maintainers")).toBeNull();
+    unmount();
+    let rows = [stale, proposal({ id: ID2, change: "flag", kind: "project" })];
+    const api = fakeReview({ dismiss: vi.fn(async () => ((rows = rows.slice(1)), { ok: true })), proposals: vi.fn(async () => list(rows)), proposal: vi.fn(async (id: string) => detail(rows.find((r) => r.id === id) ?? stale)) });
+    render(
+      <>
+        <h1>podium</h1>
+        <MaintainerProposalsProbe api={api} />
+      </>,
+    );
+    fireEvent.click(await screen.findByTestId("review-dismiss"));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("review-approve")));
+  });
+  it("sends focus to the page's title when the last flag leaves the project's page, and leaves it where the person put it", async () => {
+    const stale = proposal({ stale: true, change: "flag", kind: "project" });
+    for (const moved of [false, true]) {
+      let rows = [stale];
+      const api = fakeReview({ again: vi.fn(async () => ((rows = []), { ok: true })), proposals: vi.fn(async () => list(rows)), proposal: vi.fn(async () => detail(stale)) });
+      const { unmount } = render(
+        <>
+          <h1>podium</h1>
+          <button type="button">elsewhere</button>
+          <MaintainerProposalsProbe api={api} />
+        </>,
+      );
+      fireEvent.click(await screen.findByTestId("review-again"));
+      if (moved) screen.getByRole("button", { name: "elsewhere" }).focus();
+      await waitFor(() => expect(screen.queryByTestId("maintainer-proposals")).toBeNull());
+      await act(() => new Promise((r) => requestAnimationFrame(() => r(undefined))));
+      expect(document.activeElement).toBe(moved ? screen.getByRole("button", { name: "elsewhere" }) : screen.getByRole("heading", { name: "podium" }));
+      unmount();
+    }
+  });
+  it("keeps a flag the server ended as out of date on the project's page, for its maintainer to clear (#1727)", async () => {
+    const stale = proposal({ state: "stale", change: "flag", kind: "project" });
+    render(<MaintainerProposalsProbe api={fakeReview({ proposals: vi.fn(async () => list([stale])), proposal: vi.fn(async () => detail(stale)) })} />);
+    expect(await screen.findByTestId("review-dismiss")).toBeTruthy();
+    expect(screen.getByTestId("review-again")).toBeTruthy();
   });
   it("shows the Decided tab with approved, rejected, requested and expired ones", async () => {
     const rows = [
@@ -590,6 +685,8 @@ describe("the routes the page asks", () => {
     await reviewApi.proposal("p1");
     await reviewApi.approve("p1");
     await reviewApi.reject("p1", "no");
+    await reviewApi.dismiss("p1");
+    await reviewApi.again("p1");
     const calls = (fetchMock.mock.calls as unknown as [string, RequestInit][]).map(([u, i]) => `${i?.method ?? "GET"} ${u.replace(/^.*\/brain/, "")} ${i?.body ?? ""}`);
     expect(calls).toEqual([
       "GET /settings ",
@@ -604,6 +701,8 @@ describe("the routes the page asks", () => {
       "GET /review/proposals/p1 ",
       'POST /review/proposals/p1 {"outcome":"approve"}',
       'POST /review/proposals/p1 {"outcome":"reject","reason":"no"}',
+      'POST /review/proposals/p1 {"outcome":"dismiss"}',
+      'POST /review/proposals/p1 {"outcome":"again"}',
     ]);
     vi.unstubAllGlobals();
   });

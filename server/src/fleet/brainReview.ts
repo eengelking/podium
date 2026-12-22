@@ -5,14 +5,14 @@
 // - a run reads that project's memories and the starter's own of that project, never another person's personal ones, and at most 500 of them; it makes at most 200 proposals and lasts at most two hours.
 // - a proposal changes nothing until it is approved. A personal memory's proposal is approved or rejected by its owner, the starter, and made at once. A project memory's edit, delete or merge becomes a request to the project's
 //   maintainers when it is proposed (state `requested`), who decide it as any request, with #1404's own stale rule; its flag waits for a maintainer of the project, who applies it as their own flag or rejects it. A proposal against
-//   a version that changed since is stale: it cannot be approved.
+//   a version that changed since is stale: it cannot be approved. It can be rejected, dismissed (no reason) or asked again (#1727): a run that may read the memory is then shown it first, once.
 // - there is no Admin-run review and no Admin read of a proposal. The console's door refuses the admin secret. A person reads the proposals of their own runs; a maintainer of a project also reads the proposals about its project
 //   memories (never a personal memory's), as they read its requests, so an Admin who is a member reads as a maintainer with the line in the Admin log and an Admin who is not a member reads none.
 // Every refusal is a `Refused` or a `BrainError`. A proposal's text is only ever text: the routes return it as data and nothing here renders or follows it.
-import { BrainError, DECISION_REASON_MAX, type BrainActor, type BrainContentIn, type BrainReader, type MemoryRow, type ReadableList } from '../storage/brainRows.js';
+import { BrainError, DECISION_REASON_MAX, type BrainActor, type BrainContentIn, type BrainReader, type ListedMemory, type MemoryRow, type ReadableList } from '../storage/brainRows.js';
 import {
   REVIEW_CHANGES, REVIEW_MEMORIES_MAX, REVIEW_NOTE_MAX, REVIEW_PROPOSALS_MAX, REVIEW_REASON_MAX, REVIEW_RUN_MS, ReviewError, type ReviewEnd,
-  type ProposalQuery, type ReviewAgent, type ReviewChange, type ReviewProposal, type ReviewRun, type ReviewState,
+  type DecideOutcome, type ProposalQuery, type ReviewAgent, type ReviewChange, type ReviewProposal, type ReviewRun, type ReviewState,
 } from '../storage/brainReviewRows.js';
 import { IndexingError } from '../brain/brainSearch.js';
 import type { AuditedBrain } from '../brain/memoryLog.js';
@@ -34,7 +34,7 @@ const QUEUE_PAGE_DEFAULT = 20;
 const QUEUE_PAGE_MAX = 50;
 
 /** Why a memory is queued (SPEC 13.6). */
-type QueueReason = 'new' | 'downvoted' | 'flagged' | 'duplicate' | 'superseded' | 'not-checked';
+type QueueReason = 'asked-again' | 'new' | 'downvoted' | 'flagged' | 'duplicate' | 'superseded' | 'not-checked';
 
 const NO_RUN_WORDS = 'There is no review run for this session. A project member starts one in the console (the Reviewer switch must be on in Settings, and the run is bound to the one session they choose).';
 const REVIEWER_OFF_WORDS = 'This run ended: the Reviewer was switched off. Turn it on in the console to start another.';
@@ -53,7 +53,8 @@ const ENDED_WORDS: Record<ReviewEnd, string> = {
 const GATE_OFF_WORDS = 'This run ended: the brain, or this reporter’s access to it, was switched off.';
 /** How many runs the gate ended are remembered for their words; past it the oldest is forgotten and reads as the Reviewer switch. */
 const GATE_OFF_MAX = 1000;
-const STALE_WORDS = 'This proposal is out of date: the memory changed after it was made. It can only be rejected, and the reviewer can propose again from the new version.';
+const STALE_WORDS = 'This proposal is out of date: the memory changed after it was made. It cannot be approved: dismiss it, ask again or reject it, and the reviewer can propose again from the new version.';
+const NOT_STALE_WORDS = 'This proposal is not out of date: approve it or reject it.';
 const DECIDED_WORDS = 'This proposal was decided already.';
 const BRAIN_OFF_WORDS = 'The brain is off: the Podium Admin has not turned it on.';
 
@@ -100,7 +101,7 @@ export interface ProposalView {
   reason: string | null;
   note: string | null;
   state: ReviewState;
-  /** An open proposal whose memory moved on from the version it was made against, or whose memory or merge target is gone: it can only be rejected. */
+  /** An open proposal whose memory moved on from the version it was made against, or whose memory or merge target is gone: it cannot be approved, only rejected, dismissed or asked again. */
   stale: boolean;
   targetMemory: string | null;
   createdAt: number;
@@ -130,6 +131,9 @@ export interface QueueItem {
 interface Candidate extends QueueItem {
   weight: number;
 }
+
+/** What a decision's body may name, and the state each makes. */
+const OUTCOMES = new Map<unknown, 'approved' | 'rejected' | 'dismissed' | 'again'>([['approve', 'approved'], ['approved', 'approved'], ['reject', 'rejected'], ['rejected', 'rejected'], ['dismiss', 'dismissed'], ['again', 'again']]);
 
 const kindOf = (h: Pick<MemoryRow, 'kind'>): 'project' | 'personal' => (h.kind === 'project' ? 'project' : 'personal');
 
@@ -210,12 +214,16 @@ export class BrainReviewService {
   /** The page that starts a run for one project: which of the person's live sessions there can do it, what a run may read and how much of it there is, and the run that is open. */
   async preview(a: Actor, projectId: number): Promise<{
     project: { id: number; name: string }; reviewer: boolean; brainOn: boolean; run: RunView | null; sessions: { id: string; name: string; eligible: boolean; why: string | null }[];
-    estimate: { project: number; own: number; total: number; reads: number }; limits: RunView['limits'];
+    estimate: { project: number; own: number; total: number; reads: number; tokens: number }; limits: RunView['limits'];
   }> {
     const scope = await this.requests.scopeOf(a, projectId, false, true);
     const brain = this.fleet.brainFor(a.toucher);
     const count = async (kind: 'project' | 'personal'): Promise<number> => (await brain.listReadable(a.reader, { sort: 'changed', kind, project: projectId }, { page: 1, pageSize: 1 })).total;
-    const [project, own, reviewer] = await Promise.all([count('project'), count('personal'), this.store.reviewerOn(a.personId)]);
+    const [project, own, reviewer, chars] = await Promise.all([count('project'), count('personal'), this.store.reviewerOn(a.personId), brain.readableBodyChars(a.reader, projectId)]);
+    const total = project + own;
+    const reads = Math.min(total, REVIEW_MEMORIES_MAX);
+    // About the input of a run (#1727): the bodies' characters over 4, to the nearest thousand, scaled to what one run reads when there is more than it reads.
+    const tokens = total === 0 ? 0 : Math.round((chars * reads) / total / 4000) * 1000;
     const rows = await this.fleet.db.getSessions(this.fleet.liveIds());
     const sessions: { id: string; name: string; eligible: boolean; why: string | null }[] = [];
     for (const row of rows.filter((r) => r.owner_id === a.personId).sort((x, y) => x.name.localeCompare(y.name) || (x.id < y.id ? -1 : 1))) {
@@ -227,7 +235,7 @@ export class BrainReviewService {
     const open = (await this.store.runsOf(a.personId, this.now())).find((r) => r.endedAt === null && r.projectId === projectId);
     return {
       project: scope.project, reviewer, brainOn: this.fleet.brain.adminOn(), run: open ? await this.runView(open) : null, sessions,
-      estimate: { project, own, total: project + own, reads: Math.min(project + own, REVIEW_MEMORIES_MAX) }, limits: { memories: REVIEW_MEMORIES_MAX, proposals: REVIEW_PROPOSALS_MAX, minutes: REVIEW_RUN_MS / 60_000 },
+      estimate: { project, own, total, reads, tokens }, limits: { memories: REVIEW_MEMORIES_MAX, proposals: REVIEW_PROPOSALS_MAX, minutes: REVIEW_RUN_MS / 60_000 },
     };
   }
 
@@ -290,7 +298,10 @@ export class BrainReviewService {
     if (runId !== '' && !MEMORY_ID.test(runId)) throw invalid('runId is a run');
     const project = one(q.projectId) === '' ? null : Number(q.projectId);
     if (project !== null && (!Number.isSafeInteger(project) || project < 1)) throw invalid('projectId is a project');
-    const states = (s: 'open' | 'decided' | 'all'): ReviewState[] => (s === 'open' ? ['open', 'stale'] : s === 'decided' ? ['approved', 'requested', 'rejected', 'expired'] : []);
+    // A dismissed proposal and one asked again (#1727) are in no list and no count.
+    const open_: ReviewState[] = ['open', 'stale'];
+    const decided_: ReviewState[] = ['approved', 'requested', 'rejected', 'expired'];
+    const states = (s: 'open' | 'decided' | 'all'): ReviewState[] => (s === 'open' ? open_ : s === 'decided' ? decided_ : [...open_, ...decided_]);
     let base: Omit<ProposalQuery, 'states'>;
     if (scope === 'mine') base = { starterId: a.personId, projectIds: project === null ? a.reader.memberOf : a.reader.memberOf.filter((p) => p === project), ...(runId === '' ? {} : { runId }) };
     else {
@@ -359,13 +370,15 @@ export class BrainReviewService {
    * Rejects a proposal (a reason of 1 to 200 characters, which an out-of-date one can be rejected with too) or approves it. The starter decides a proposal about their own memory, and an approval makes it at once: a new version that
    * names the run and the approver, the memory in the trash, a `supersedes` edge or the flag. A maintainer of the project decides a flag proposal about a project memory (an approval is their own flag, with #1404's notices); the
    * other proposals about a project memory are requests already and are decided there (`already-decided` here).
-   * A proposal against a version that changed since is `stale-proposal` and changes nothing.
+   * A proposal against a version that changed since is `stale-proposal` and changes nothing. An out-of-date one can instead be dismissed or asked again (#1727), by the same people as a rejection and with no reason: a proposal
+   * that is not out of date is `not-stale`.
    */
   async decide(a: Actor, id: string, body: unknown): Promise<{ proposal: ProposalView; applied: { memoryId: string; version: string | null } | null; requestId: string | null }> {
     if (!isObject(body)) throw invalid('The decision is a JSON object');
-    const outcome = body.outcome === 'approve' || body.outcome === 'approved' ? 'approved' : body.outcome === 'reject' || body.outcome === 'rejected' ? 'rejected' : null;
-    if (outcome === null) throw invalid('outcome is approve or reject');
+    const outcome = OUTCOMES.get(body.outcome);
+    if (outcome === undefined) throw invalid('outcome is approve, reject, dismiss or again');
     const reason = textField(body, 'reason')?.trim();
+    if ((outcome === 'dismissed' || outcome === 'again') && reason !== undefined) throw invalid('Only a rejection has a reason');
     if (outcome === 'rejected' && (reason === undefined || reason.length < 1 || reason.length > DECISION_REASON_MAX)) throw invalid(`A rejection has a reason of 1 to ${DECISION_REASON_MAX} characters`);
     if (outcome === 'approved' && reason !== undefined && reason !== '') throw invalid('Only a rejection has a reason');
     if (reason && secretPatternNames(reason).length > 0) throw new Refused(422, 'secret-found', `Nothing was decided: the reason looks like it holds a secret (${secretPatternNames(reason).join(', ')}). Remove it and send again.`);
@@ -374,6 +387,12 @@ export class BrainReviewService {
     if (p.memoryKind === 'project' && !(a.reader.maintainerOf ?? []).includes(p.projectId)) throw new Refused(403, 'not-a-maintainer', 'Only a maintainer of this project decides a proposal about its memories.');
     if (outcome === 'rejected') {
       const done = await this.settle(p.id, 'rejected', a, { reason: reason! });
+      return { proposal: (await this.proposalViews(a, [done]))[0]!, applied: null, requestId: null };
+    }
+    if (outcome === 'dismissed' || outcome === 'again') {
+      if (p.state !== 'open' && p.state !== 'stale') throw decided();
+      if (!(await this.staleOf(this.fleet.brainFor(a.toucher), p))) throw new Refused(409, 'not-stale', NOT_STALE_WORDS);
+      const done = await this.settle(p.id, outcome, a);
       return { proposal: (await this.proposalViews(a, [done]))[0]!, applied: null, requestId: null };
     }
     if (p.state === 'stale') throw stale();
@@ -401,7 +420,7 @@ export class BrainReviewService {
   }
 
   /** Ends a proposal, once: one that was decided meanwhile is `already-decided`. */
-  private async settle(id: string, outcome: 'approved' | 'requested' | 'rejected' | 'stale', a: Actor, o: { reason?: string; requestId?: string } = {}): Promise<ReviewProposal> {
+  private async settle(id: string, outcome: DecideOutcome, a: Actor, o: { reason?: string; requestId?: string } = {}): Promise<ReviewProposal> {
     try {
       const done = await this.store.decideProposal(id, outcome, a.personId, this.now(), o);
       this.changed();
@@ -510,29 +529,69 @@ export class BrainReviewService {
 
   /**
    * `podium_brain_review_queue`: the next memories the run may look at, oldest unreviewed first, each with why it is queued. The run reads this project's memories and the starter's own of this project and no one else's. Each
-   * memory is shown once per run and counted against the 500; an empty answer with `done` means there is nothing more (or the 500 are used).
+   * memory is shown once per run and counted against the 500; an empty answer with `done` means there is nothing more (or the 500 are used). A memory a person asked the review to look at again (#1727) comes first, even if
+   * the run was shown it or nothing else queues it, and only once: showing it makes its proposal `dismissed`. One the run may not read, or that the 500 leave no room for, stays asked.
    */
   async queue(a: Actor, run: ReviewRun, raw: unknown): Promise<{ items: QueueItem[]; done: boolean; left: { memories: number; proposals: number }; expiresAt: number }> {
     if (this.fleet.brainSearch.status().state !== 'ready') throw new IndexingError();
     const asked = Number(raw);
     const limit = Number.isSafeInteger(asked) && asked >= 1 ? Math.min(asked, QUEUE_PAGE_MAX) : QUEUE_PAGE_DEFAULT;
     const seen = new Set(await this.store.readsOf(run.id));
-    const pool = (await this.candidates(a, run)).filter((c) => !seen.has(c.memoryId) && c.reasons.length > 0);
+    const again = await this.askedAgain(a, run);
+    const all = await this.candidates(a, run, [...again.keys()]);
+    const byId = new Map(all.map((c) => [c.memoryId, c]));
+    const first = [...again.keys()].flatMap((id) => byId.get(id) ?? []).map((c) => ({ ...c, reasons: ['asked-again' as const, ...c.reasons] }));
+    const pool = all.filter((c) => !again.has(c.memoryId) && !seen.has(c.memoryId) && c.reasons.length > 0);
     const reviewed = new Map<string, number>();
-    for (let i = 0; i < pool.length; i += 200) for (const r of await this.store.lastReviewed(pool.slice(i, i + 200).map((c) => c.memoryId))) reviewed.set(r.memoryId, r.t);
-    const queued = pool
-      .map((c) => ({ ...c, lastReviewed: reviewed.get(c.memoryId) ?? null }))
-      .sort((x, y) => (x.lastReviewed ?? 0) - (y.lastReviewed ?? 0) || x.updatedAt - y.updatedAt || (x.memoryId < y.memoryId ? -1 : x.memoryId > y.memoryId ? 1 : 0));
-    // A memory that was never shown to any run is `new` only while it is young; the order above puts what no run has seen first.
-    const counted = new Set(await this.store.noteReads(run.id, queued.slice(0, limit).map((c) => c.memoryId), this.now()));
-    const items = queued.filter((c) => counted.has(c.memoryId)).map(({ weight: _w, ...item }) => item);
+    const ids = [...first, ...pool].map((c) => c.memoryId);
+    for (let i = 0; i < ids.length; i += 200) for (const r of await this.store.lastReviewed(ids.slice(i, i + 200))) reviewed.set(r.memoryId, r.t);
+    const withReviewed = (c: Candidate): Candidate => ({ ...c, lastReviewed: reviewed.get(c.memoryId) ?? null });
+    const queued = [
+      ...first.map(withReviewed),
+      ...pool.map(withReviewed).sort((x, y) => (x.lastReviewed ?? 0) - (y.lastReviewed ?? 0) || x.updatedAt - y.updatedAt || (x.memoryId < y.memoryId ? -1 : x.memoryId > y.memoryId ? 1 : 0)),
+    ];
+    // A memory that was never shown to any run is `new` only while it is young; the order above puts what no run has seen first. One asked again that this run was shown is counted already.
+    const page = queued.slice(0, limit);
+    const counted = new Set(await this.store.noteReads(run.id, page.filter((c) => !seen.has(c.memoryId)).map((c) => c.memoryId), this.now()));
+    const shown = page.filter((c) => seen.has(c.memoryId) || counted.has(c.memoryId));
+    for (const c of shown) for (const p of again.get(c.memoryId) ?? []) await this.useUp(a, p);
+    const items = shown.map(({ weight: _w, ...item }) => item);
     const fresh = await this.store.getRun(run.id, this.now());
     const left = { memories: Math.max(0, REVIEW_MEMORIES_MAX - (fresh?.reads ?? run.reads)), proposals: Math.max(0, REVIEW_PROPOSALS_MAX - (fresh?.proposals ?? run.proposals)) };
     return { items, done: items.length === 0 || left.memories === 0, left, expiresAt: run.startedAt + REVIEW_RUN_MS };
   }
 
-  /** The memories a run may look at, with the reasons each is queued for: the project's and the starter's own of this project, the oldest changed first, at most 1,000 of each. */
-  private async candidates(a: Actor, run: ReviewRun): Promise<Candidate[]> {
+  /**
+   * The memories a person asked a review to look at again (#1727) that this run's starter may be shown, the longest asked first, each with its proposals: a project memory's for any run of its project, a personal memory's for its
+   * owner's runs alone. Whether the memory may still be read is `candidates`'.
+   */
+  private async askedAgain(a: Actor, run: ReviewRun): Promise<Map<string, ReviewProposal[]>> {
+    const rows: ReviewProposal[] = [];
+    for (let page = 1; ; page++) {
+      const got = await this.store.listProposals({ projectId: run.projectId, states: ['again'] }, { page, pageSize: 100 });
+      rows.push(...got.rows);
+      if (page * got.pageSize >= got.total) break;
+    }
+    const out = new Map<string, ReviewProposal[]>();
+    const mine = rows.filter((p) => p.memoryKind === 'project' || p.starterId === a.personId);
+    for (const p of mine.sort((x, y) => x.decidedAt! - y.decidedAt! || (x.id < y.id ? -1 : 1))) out.set(p.memoryId, [...(out.get(p.memoryId) ?? []), p]);
+    return out;
+  }
+
+  /** A proposal asked again whose memory was shown to a run is done with. One another run used up meanwhile is left. */
+  private async useUp(a: Actor, p: ReviewProposal): Promise<void> {
+    try {
+      await this.store.decideProposal(p.id, 'dismissed', p.decidedBy ?? a.personId, this.now());
+    } catch (err) {
+      if (!(err instanceof ReviewError && err.code === 'already-decided')) throw err;
+    }
+  }
+
+  /**
+   * The memories a run may look at, with the reasons each is queued for: the project's and the starter's own of this project, the oldest changed first, at most 1,000 of each, and those of `also` that the run may read and the
+   * scan did not reach.
+   */
+  private async candidates(a: Actor, run: ReviewRun, also: string[]): Promise<Candidate[]> {
     const brain = this.fleet.brainFor(a.toucher);
     const index = this.fleet.brainSearch.index;
     const now = this.now();
@@ -540,6 +599,19 @@ export class BrainReviewService {
     const maintains = await this.fleet.storage.projects.maintainerOf(run.projectId, a.personId);
     const reader: BrainReader = { personId: a.personId, projectId: run.projectId, memberOf: [run.projectId], ...(maintains ? { maintainerOf: [run.projectId] } : {}) };
     const all: Candidate[] = [];
+    const add = (m: ListedMemory): void => {
+      if (m.kind === 'personal' && m.ownerId !== a.personId) return;
+      const weight = index.weightAt(m.id, now);
+      const superseded = index.supersededBy(m.id).some((from) => index.weightAt(from, now) > weight);
+      const reasons: QueueReason[] = [];
+      if (m.state === 'flagged' || m.flaggers > 0) reasons.push('flagged');
+      if (weight < 0) reasons.push('downvoted');
+      if (superseded) reasons.push('superseded');
+      if ((m.checkedAt ?? m.updatedAt) < now - UNCHECKED_DAYS * DAY_MS) reasons.push('not-checked');
+      all.push({
+        memoryId: m.id, kind: kindOf(m), type: m.type, name: m.name, description: m.description, version: m.versionId!, reasons, flagged: m.state === 'flagged', updatedAt: m.updatedAt, checkedAt: m.checkedAt, lastReviewed: null, weight,
+      });
+    };
     for (const kind of ['project', 'personal'] as const) {
       const q: ReadableList = { sort: 'changed', kind, project: run.projectId, states: ['active', 'flagged'] };
       const total = (await brain.listReadable(reader, q, { page: 1, pageSize: 1 })).total;
@@ -547,20 +619,14 @@ export class BrainReviewService {
       // The oldest first: the list is newest first, so its last pages are read, the last first.
       for (let page = pages; page >= 1 && page > pages - SCAN_PER_SOURCE / SCAN_PAGE; page--) {
         const rows = (await brain.listReadable(reader, q, { page, pageSize: SCAN_PAGE })).rows;
-        for (const m of [...rows].reverse()) {
-          if (m.kind === 'personal' && m.ownerId !== a.personId) continue;
-          const weight = index.weightAt(m.id, now);
-          const superseded = index.supersededBy(m.id).some((from) => index.weightAt(from, now) > weight);
-          const reasons: QueueReason[] = [];
-          if (m.state === 'flagged' || m.flaggers > 0) reasons.push('flagged');
-          if (weight < 0) reasons.push('downvoted');
-          if (superseded) reasons.push('superseded');
-          if ((m.checkedAt ?? m.updatedAt) < now - UNCHECKED_DAYS * DAY_MS) reasons.push('not-checked');
-          all.push({
-            memoryId: m.id, kind: kindOf(m), type: m.type, name: m.name, description: m.description, version: m.versionId!, reasons, flagged: m.state === 'flagged', updatedAt: m.updatedAt, checkedAt: m.checkedAt, lastReviewed: null, weight,
-          });
-        }
+        for (const m of [...rows].reverse()) add(m);
       }
+    }
+    const got = new Set(all.map((c) => c.memoryId));
+    const missed = also.filter((id) => !got.has(id));
+    for (let i = 0; i < missed.length; i += SCAN_PAGE) {
+      const q: ReadableList = { sort: 'changed', project: run.projectId, states: ['active', 'flagged'], ids: missed.slice(i, i + SCAN_PAGE) };
+      for (const m of (await brain.listReadable(reader, q, { page: 1, pageSize: SCAN_PAGE })).rows) add(m);
     }
     // Two memories of one name, in either source, are possible duplicates of each other.
     const names = new Map<string, number>();

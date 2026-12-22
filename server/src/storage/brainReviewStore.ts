@@ -91,7 +91,10 @@ export interface BrainReviewDb {
   /** Newest first, then by id. */
   proposalRows(f: DbProposalFilter, limit: number, offset: number): Promise<DbProposal[]>;
   countProposalRows(f: DbProposalFilter): Promise<number>;
-  /** Ends a proposal that is open: sets its state and decision and removes an edit's text. Resolves with how many were ended (0 or 1). */
+  /**
+   * Ends a proposal: sets its state and decision and removes an edit's text. An open one takes any state, a stale one also `rejected`, `dismissed` or `again`, and one asked again only `dismissed` (the run that is shown the
+   * memory uses it up). Resolves with how many were ended (0 or 1).
+   */
   decideProposalRow(id: string, d: { state: string; at: number; by: number; reason: string | null; request_id: string | null }): Promise<number>;
   /** Ends the open proposals created before `before` as expired with their text gone. Resolves with how many. */
   expireProposalsBefore(before: number, now: number): Promise<number>;

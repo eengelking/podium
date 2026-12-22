@@ -1683,6 +1683,11 @@ export interface BrainStore {
    * the database found, by `weightOf` (the index's faded weight), at most 5000 memories deep. A memory in the trash is listed only for its own person and, for a project's, the project's maintainers, with `states: ['trashed']`.
    */
   listReadable(reader: BrainReader, q: ReadableList, page?: Partial<PageIn>, weightOf?: (id: string) => number): Promise<Paged<ListedMemory>>;
+  /**
+   * The characters (not bytes) of the bodies of the current versions of the active and flagged memories of one project that `reader` may read: the project's, under the hidden rule, and the reader's own personal ones of it, never
+   * another person's (a memory shared into a conversation included). One number and no text; the review's estimate (#1727, SPEC 13.11) is made from it.
+   */
+  readableBodyChars(reader: BrainReader, projectId: number): Promise<number>;
   /** Pins a personal memory so that it leads its person's lists, or unpins it. Pinning one that is pinned changes nothing. It is not a change of the memory: no version, change id or `updatedAt`. Rejects with `not-found` for a memory that is not active or flagged. */
   pinMemory(id: string, pinned: boolean, now: number): Promise<MemoryRow>;
   /** The versions of a memory, newest first. */
