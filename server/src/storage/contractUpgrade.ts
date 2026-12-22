@@ -115,7 +115,8 @@ export interface LegacyExtras {
   /** Memories and memory log rows as a database from before the record of what a session was shown stores them (#1406): a memory with only the columns the older schema requires, and a log row as the log wrote it. */
   brainLog?: {
     /** `name` gives the memory a current version of that name, as every memory that is not a tombstone has. */
-    memories: { id: string; kind: 'personal' | 'project'; ownerId: number | null; projectId: number | null; name?: string }[];
+    /** `writtenBy` is who wrote it (an agent without it); with `askedBy` as well, the version is still the one the request made, as before trimming drops it (#1738). */
+    memories: { id: string; kind: 'personal' | 'project'; ownerId: number | null; projectId: number | null; name?: string; writtenBy?: string; askedBy?: string }[];
     log: { t: number; act: string; memoryId: string | null; projectId: number | null; sessionId: string | null; loaded: string[] | null }[];
   };
   /** Requests for a project's memories as a database from before a request named a memory it was copied from, the other end of a link and when its outcome was seen stores them (#1404). */
@@ -1204,6 +1205,28 @@ export function upgradeCases(o: UpgradeOpeners): void {
       expect(rows.map((r) => [r.memoryId, r.memoryName])).toEqual([['never-was', undefined], [null, undefined], ['m-gone', undefined], ['m-a', 'Tabs rule']]);
       await s.brain.appendLog([{ t: T0 + 4, act: 'change', memoryId: 'm-a', ownerId: null, projectId: 7, personId: null, agentId: null, agentName: null, sessionId: null, loaded: null, memoryName: 'Spaces rule', version: 2 }]);
       expect((await s.brain.projectLog(7)).rows[0]).toMatchObject({ memoryName: 'Spaces rule', version: 2 });
+    } finally {
+      await s.close();
+    }
+  });
+  it('keeps who asked on every memory a request made, from its first version or else from the request, and on none where both are gone, when the database is upgraded (#1738)', async () => {
+    const memory = (id: string, writtenBy: string, askedBy?: string) => ({ id, kind: 'project' as const, ownerId: null, projectId: 7, name: id, writtenBy, ...(askedBy === undefined ? {} : { askedBy }) });
+    const request = (id: string, requesterId: number) => ({ id, action: 'add', memoryId: null, projectId: 7, requesterId, requesterName: 'sam', baseVersion: null, contentJson: null, state: 'approved', createdAt: T0, decidedAt: T0 + 1, decidedBy: 'person:1' });
+    const s = await o.openUpgraded([], [], [], [], [], [], [], {
+      brainLog: {
+        memories: [memory('m-version', 'request:r-gone', 'person:5'), memory('m-request', 'request:r-kept'), memory('m-lost', 'request:r-swept'), memory('m-agent', 'agent:1'), memory('m-other', 'request:r-other')],
+        log: [],
+      },
+      brainRequests: [request('r-kept', 5), request('r-other', 6)],
+    });
+    try {
+      for (const id of ['m-version', 'm-request', 'm-lost', 'm-agent', 'm-other']) {
+        const content = { type: 'project' as const, name: id, description: 'd', body: 'b2', tags: ['lint'], resources: [] };
+        await s.brain.saveMemory(id, { version: `v-${id}`, content, author: { kind: 'agent', id: '1', name: 'w' } }, T0 + 2);
+      }
+      const reader = { personId: 5, projectId: null, memberOf: [7], maintainerOf: [7], console: true };
+      expect((await s.brain.ownTagged(reader, 'lint')).map((m) => m.id)).toEqual(['m-request', 'm-version']);
+      expect((await s.brain.ownTagged({ ...reader, personId: 6 }, 'lint')).map((m) => m.id)).toEqual(['m-other']);
     } finally {
       await s.close();
     }

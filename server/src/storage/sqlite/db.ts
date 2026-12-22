@@ -1850,6 +1850,17 @@ CREATE INDEX brain_log_request ON brain_log(request_id, t, seq);
 UPDATE brain_log SET memory_name = (SELECT v.name FROM brain_memories m JOIN brain_versions v ON v.id = m.version_id WHERE m.id = brain_log.memory_id) WHERE memory_id IS NOT NULL;
 `,
   },
+  {
+    version: 98,
+    // Who asked for a memory made from a request is kept on the memory (#1738), because trimming removes the version that says it (SPEC 13.9) and a decided request is swept. Every memory `request:<id>` wrote takes the person from its first version, or else from the request; where both are gone nothing says who, and it stays NULL. The same step is PostgreSQL step 73 and MariaDB step 73.
+    sql: `
+ALTER TABLE brain_memories ADD COLUMN requested_by TEXT;
+UPDATE brain_memories SET requested_by = COALESCE(
+  (SELECT MIN(v.asked_by) FROM brain_versions v WHERE v.memory_id = brain_memories.id AND v.author_kind = 'request' AND brain_memories.written_by = 'request:' || v.author_id),
+  (SELECT 'person:' || r.requester_id FROM brain_requests r WHERE brain_memories.written_by = 'request:' || r.id)
+) WHERE written_by LIKE 'request:%';
+`,
+  },
 ];
 const storedCost: CostOf = (r) => r.cost_usd;
 

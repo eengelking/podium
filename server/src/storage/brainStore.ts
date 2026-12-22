@@ -62,6 +62,8 @@ export interface DbMemory {
   source_removed_at: number | null;
   pin_message: string | null;
   share_thread: string | null;
+  /** Who asked for a memory made from a person's request, as `person:<id>`, and null for any other. Written when the memory is made and never changed, because the version and the request that also say it do not last (#1738). */
+  requested_by: string | null;
 }
 export interface DbVersion {
   id: string;
@@ -912,6 +914,7 @@ export function brainStoreOver(db: BrainDb): BrainStore {
       last_used: null, trashed_at: null, trashed_by: null, trashed_by_name: null, trashed_from: null, deleted_at: null, deleted_by: null, deleted_by_name: null, delete_reason: null, rev: 0, last_change: '',
       versions_checked_at: now, checked_at: null, checked_by: null, checked_by_name: null, pinned_at: null, trash_reason: null,
       source_message: null, source_thread: null, source_at: null, source_removed_at: null, pin_message: null, share_thread: null,
+      requested_by: input.author.kind === 'request' ? (input.asked ?? null) : null,
     };
     if (input.chat) setChatSource(row, input.chat);
     await db.insertMemoryRow(row);

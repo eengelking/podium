@@ -1470,6 +1470,17 @@ CREATE INDEX brain_log_request ON brain_log(request_id, t, seq);
 UPDATE brain_log SET memory_name = (SELECT v.name FROM brain_memories m JOIN brain_versions v ON v.id = m.version_id WHERE m.id = brain_log.memory_id) WHERE memory_id IS NOT NULL;
 `),
   },
+  {
+    version: 73,
+    // Who asked for a memory made from a request is kept on the memory (#1738). See SQLite migration 98.
+    sql: typed(`
+ALTER TABLE brain_memories ADD COLUMN requested_by TXT;
+UPDATE brain_memories SET requested_by = COALESCE(
+  (SELECT MIN(v.asked_by) FROM brain_versions v WHERE v.memory_id = brain_memories.id AND v.author_kind = 'request' AND brain_memories.written_by = 'request:' || v.author_id),
+  (SELECT 'person:' || r.requester_id FROM brain_requests r WHERE brain_memories.written_by = 'request:' || r.id)
+) WHERE written_by LIKE 'request:%';
+`),
+  },
 ];
 
 export const ACTIVITY_STEPS: Step[] = [

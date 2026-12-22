@@ -174,9 +174,10 @@ async function build(td: TestDatabase, rows: LegacyRequest[], reporters: LegacyR
       // The memory log is step 51 and the record of what a session was shown step 62 (#1406), which fills it from the log, so the rows go in at the schema before it.
       await migrate(old, MAIN_SCHEMA, MAIN_STEPS.filter((s) => s.version <= 61));
       for (const m of extras.brainLog.memories) {
-        await old.run("INSERT INTO brain_memories (id, kind, owner_id, project_id, type, state, written_by, written_by_name, created_at, updated_at, rev, last_change, versions_checked_at) VALUES (?, ?, ?, ?, 'project', 'active', 'agent:1', 'w', 0, 0, 1, 'c', 0)", [m.id, m.kind, m.ownerId, m.projectId]);
+        await old.run("INSERT INTO brain_memories (id, kind, owner_id, project_id, type, state, written_by, written_by_name, created_at, updated_at, rev, last_change, versions_checked_at) VALUES (?, ?, ?, ?, 'project', 'active', ?, 'w', 0, 0, 1, 'c', 0)", [m.id, m.kind, m.ownerId, m.projectId, m.writtenBy ?? 'agent:1']);
         if (m.name === undefined) continue;
-        await old.run("INSERT INTO brain_versions (id, memory_id, author_kind, author_id, author_name, t, hash, type, name, description, body) VALUES (?, ?, 'agent', '1', 'w', 0, 'h', 'project', ?, 'd', 'b')", [`v-${m.id}`, m.id, m.name]);
+        const [kind, author] = m.askedBy === undefined ? ['agent', '1'] : ['request', m.writtenBy!.slice('request:'.length)];
+        await old.run("INSERT INTO brain_versions (id, memory_id, author_kind, author_id, author_name, asked_by, t, hash, type, name, description, body) VALUES (?, ?, ?, ?, 'w', ?, 0, 'h', 'project', ?, 'd', 'b')", [`v-${m.id}`, m.id, kind!, author!, m.askedBy ?? null, m.name]);
         await old.run('UPDATE brain_memories SET version_id = ? WHERE id = ?', [`v-${m.id}`, m.id]);
       }
       for (const r of extras.brainLog.log) {
