@@ -12,7 +12,7 @@ export function mariaBrainAccessDb(db: MariaDbConn): BrainAccessDb {
         'INSERT INTO brain_reporters (reporter_key, person_id, mode, enabled, updated_at) VALUES (?, ?, ?, 1, ?) ON DUPLICATE KEY UPDATE person_id = VALUES(person_id), mode = VALUES(mode), enabled = 1, updated_at = VALUES(updated_at)',
         [key, personId, mode, now],
       )),
-    disableMode: async (key, now) => void (await run('UPDATE brain_reporters SET enabled = 0, updated_at = ? WHERE reporter_key = ?', [now, key])),
+    disableMode: async (key, now) => void (await run('UPDATE brain_reporters SET enabled = 0, mode = \'sync\', sync_direction = \'off\', updated_at = ? WHERE reporter_key = ?', [now, key])),
     setAccess: async (personId, key, access, now) =>
       void (await run(
         "INSERT INTO brain_reporters (reporter_key, person_id, mode, enabled, access, updated_at) VALUES (?, ?, 'sync', 0, ?, ?) ON DUPLICATE KEY UPDATE person_id = VALUES(person_id), access = VALUES(access), updated_at = VALUES(updated_at)",

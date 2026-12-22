@@ -638,6 +638,8 @@
 .adminv .mm-list td:has(> .mm-projsel) { max-width: 100%; }
 .adminv .mm-stcell { display: grid; gap: 4px; justify-items: start; }
 .adminv .mm-stcell .mm-dd { margin-top: 0; }
+/* A link drawn as a button keeps its label in the middle, which `mm-dd` alone (a block) does not. */
+.adminv .mm-stcell a.btn.mm-dd { display: inline-flex; justify-content: center; }
 .adminv .mm-first { margin-bottom: 12px; }
 
 @media (max-width: 720px) {

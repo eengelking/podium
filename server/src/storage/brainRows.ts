@@ -62,7 +62,7 @@ export const QUERY_KEEP_DAYS = 30;
 export const DAY_MS = 86_400_000;
 /** The longest stored query text. A query is what a person typed, kept for them, and a longer one is cut here and not refused. */
 export const QUERY_TEXT_MAX = 4_000;
-const TAG = /^[a-z0-9-]{1,40}$/;
+export const TAG = /^[a-z0-9-]{1,40}$/;
 
 export const limitsOf = (o?: Partial<BrainLimits>): BrainLimits => ({ ...DEFAULT_BRAIN_LIMITS, ...o });
 
@@ -725,6 +725,27 @@ export interface MemorySummary {
 export interface TagCount {
   tag: string;
   count: number;
+}
+
+/** One tag of Settings > Tags (#1689): how many of the memories a reader may read have it, apart into those a rename or delete by them changes and the rest. */
+export interface TagTableRow {
+  tag: string;
+  /** Their personal memories, and the project memories they wrote in projects they maintain. */
+  yours: number;
+  others: number;
+  /** The projects of the memories counted, by id, with null (Global) last. */
+  projects: (number | null)[];
+  /** The projects whose project memories are counted, by id. */
+  projectMemories: number[];
+}
+
+/** A memory a rename or delete of a tag changes, as it is now: its kind, project, current version and that version's tags. */
+export interface TaggedMemory {
+  id: string;
+  kind: BrainKind;
+  projectId: number | null;
+  versionId: string;
+  tags: string[];
 }
 
 /** An upload of a first or a paused sync that is not approved is purged after this many days (SPEC 13.5, 13.9). */

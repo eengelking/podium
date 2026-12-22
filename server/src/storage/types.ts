@@ -23,7 +23,7 @@ import type { PeerLimits } from './settings.js';
 import type { BrainReviewApi } from './brainReviewRows.js';
 import type { BrainOffersApi } from './brainOfferRows.js';
 import type {
-  BrainActor, BrainActorKind, BrainEdge, ChatSource, ImportAsk, MergeNotice, SyncFolderChange, SyncFolderNote, SyncFolderRow, SyncIndexSize, BrainLimits, BrainLimitsResult, BrainReader, BrainRequest, BrainSweep, ConflictChoice, ConflictRow, MirrorEntryIn, MirrorFolder, MirrorRow, NewConflict, NewSyncUpload, SyncSetItem, SyncUpload, SyncFirst, BrainContentIn, DecidedRequest, FlagResult, NewRequest, ProjectAct, RequestQuery, IndexedMemory, IndexPage, ListedMemory, LogEntry, MemoryFilter, MemoryRow, MemorySummary, MemoryView, NewLogEntry, NewMemory, NewShown, ProjectNoticeIn, ProjectNoticeRow, ReadableList, SaveMemory, StoredMemoryQuery, SweepOptions, TagCount, VersionRow,
+  BrainActor, BrainActorKind, BrainEdge, ChatSource, ImportAsk, MergeNotice, SyncFolderChange, SyncFolderNote, SyncFolderRow, SyncIndexSize, BrainLimits, BrainLimitsResult, BrainReader, BrainRequest, BrainSweep, ConflictChoice, ConflictRow, MirrorEntryIn, MirrorFolder, MirrorRow, NewConflict, NewSyncUpload, SyncSetItem, SyncUpload, SyncFirst, BrainContentIn, DecidedRequest, FlagResult, NewRequest, ProjectAct, RequestQuery, IndexedMemory, IndexPage, ListedMemory, LogEntry, MemoryFilter, MemoryRow, MemorySummary, MemoryView, NewLogEntry, NewMemory, NewShown, ProjectNoticeIn, ProjectNoticeRow, ReadableList, SaveMemory, StoredMemoryQuery, SweepOptions, TagCount, TagTableRow, TaggedMemory, VersionRow,
 } from './brainRows.js';
 import type {
   DirectoryRuleRow, MAINTAINER_SORTS, MemberProject, PROJECT_GROUP_SORTS, PROJECT_SORTS, ProjectChangeRow, ProjectDetail, ProjectGroupRow, MaintainAsk, ProjectListRow, ProjectMaintainerRow, ProjectPick,
@@ -1559,7 +1559,7 @@ export interface BrainAccessApi {
   modeOf(reporterKey: string): Promise<BrainSetting & { personId: number | null }>;
   /** Every reporter the person has set, on or off: by reporter key. */
   modesOf(personId: number): Promise<(BrainSetting & { reporterKey: string; updatedAt: number })[]>;
-  /** Sets the mode, `sync` or `memory`, and turns the brain on; `off` turns it off and keeps the mode that was chosen, and makes nothing for a reporter with none. Rejects with a RangeError for a mode that is none of the three. */
+  /** Sets the mode, `sync` or `memory`, and turns the brain on; `off` turns it off, resets the mode to `sync` and the sync direction to `off` (keeping the access, #1689), and makes nothing for a reporter with none. Rejects with a RangeError for a mode that is none of the three. */
   setMode(personId: number, reporterKey: string, mode: BrainMode, now: number): Promise<void>;
   /** Sets what the reporter's agents may do, `read` or `readwrite`, and keeps the mode and whether the brain is on; a reporter with no row gets one that is off. Rejects with a RangeError for any other value. */
   setAccess(personId: number, reporterKey: string, access: BrainAccess, now: number): Promise<void>;
@@ -1933,6 +1933,13 @@ export interface BrainStore {
   readableSummaries(reader: BrainReader, ids: string[]): Promise<MemorySummary[]>;
   /** The tags of the memories `reader` may read, each with how many of them carry it, most first and then by tag, `limit` at most (500 when it is not given). */
   tagCounts(reader: BrainReader, limit?: number): Promise<TagCount[]>;
+  /**
+   * Settings > Tags (#1689): every tag of the active and flagged memories the reader may read, most memories first and then by tag. `yours` counts those a rename or delete by the reader changes: their own personal
+   * memories, and the project memories they wrote in a project of `maintainerOf`. A project memory is theirs when they wrote it first, directly or through a request of theirs that was approved.
+   */
+  tagTable(reader: BrainReader): Promise<TagTableRow[]>;
+  /** The memories that `tagTable` counts as the reader's own under one tag, by id. */
+  ownTagged(reader: BrainReader, tag: string): Promise<TaggedMemory[]>;
   /** A memory without its text, a tombstone included; undefined for an id that is no memory. */
   memoryHeader(id: string): Promise<MemoryRow | undefined>;
   /** One edge by its id; undefined when there is none. */

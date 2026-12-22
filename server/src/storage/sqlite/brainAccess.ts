@@ -14,7 +14,7 @@ export function sqliteBrainAccessDb(db: DatabaseSync, lock: AsyncLock): BrainAcc
         'INSERT INTO brain_reporters (reporter_key, person_id, mode, enabled, updated_at) VALUES (?, ?, ?, 1, ?) ON CONFLICT (reporter_key) DO UPDATE SET person_id = excluded.person_id, mode = excluded.mode, enabled = 1, updated_at = excluded.updated_at',
         key, personId, mode, now,
       )),
-    disableMode: async (key, now) => void (await run('UPDATE brain_reporters SET enabled = 0, updated_at = ? WHERE reporter_key = ?', now, key)),
+    disableMode: async (key, now) => void (await run('UPDATE brain_reporters SET enabled = 0, mode = \'sync\', sync_direction = \'off\', updated_at = ? WHERE reporter_key = ?', now, key)),
     setAccess: async (personId, key, access, now) =>
       void (await run(
         "INSERT INTO brain_reporters (reporter_key, person_id, mode, enabled, access, updated_at) VALUES (?, ?, 'sync', 0, ?, ?) ON CONFLICT (reporter_key) DO UPDATE SET person_id = excluded.person_id, access = excluded.access, updated_at = excluded.updated_at",

@@ -230,6 +230,8 @@ export interface BrainReporter {
   syncDirection: SyncDirection;
   /** The person asked this machine to list its memory files once, and it has not yet (memory mode's first import, #1411). */
   importAsked: boolean;
+  /** Saved changes still waiting in its outbox. No route sends it yet, so the warning that names them (#1689) is silent until one does. */
+  outbox?: number;
   /** The brain works for it and the person chose Read and write: what the Maintainer tab depends on. */
   canWrite: boolean;
 }
@@ -256,7 +258,7 @@ export const brainSwitchesApi = {
   access: () => callRespond<BrainAccess>("GET", "/brain/access"),
   /** Chooses the mode and turns the brain on. */
   setMode: (reporterKey: string, mode: Exclude<BrainMode, "off">) => callRespond<{ ok: true; mode: Exclude<BrainMode, "off">; on: boolean }>("PUT", `/brain/access/${encodeURIComponent(reporterKey)}`, { mode }),
-  /** Turns the brain on, back to the mode they chose, or off, keeping it. */
+  /** Turns the brain on or off. Off resets the mode to Sync and the folder sync to Off. */
   setOn: (reporterKey: string, on: boolean) => callRespond<{ ok: true; mode: Exclude<BrainMode, "off">; on: boolean }>("PUT", `/brain/access/${encodeURIComponent(reporterKey)}`, { on }),
   /** Chooses Read or Read and write; `turnOn` also turns the brain on, for a choice made while it is off. */
   setAccess: (reporterKey: string, access: BrainAccessLevel, turnOn: boolean) =>
@@ -684,6 +686,16 @@ export interface MemoryOverview extends Partial<MemoryOverviewDashboard> {
   projects: { id: number; name: string; maintainer: boolean; personal: number; shared: number }[];
   global: number;
   trash: number;
+  /** How many tags Settings > Tags lists, which its menu item shows (#1689). Absent from an older server. */
+  tags?: number;
+}
+
+/** One tag of Settings > Tags (#1689): the memories with it that a rename or delete changes (`yours`), the rest the person reads, and their projects (a null id is Global). */
+export interface MemoryTag {
+  tag: string;
+  yours: number;
+  others: number;
+  projects: { id: number | null; name: string }[];
 }
 
 /** One version's content, for the version dialog. `type` and `resources` are there when the server sends them, and the Changes view then says what they changed too. */
@@ -823,6 +835,10 @@ export const memoriesApi = {
   listAll: (f: Pick<MemoryFilters, "project" | "kind" | "type" | "tag"> = {}) => callRespond<{ ok: true; total: number; truncated: boolean; rows: MemoryListRow[] }>("GET", `/brain/memories${query({ ...f, view: "list" })}`),
   search: (b: { query: string; type?: string; kind?: string; tags?: string[]; cursor?: string; limit?: number; project?: number | "global" }) =>
     callRespond<{ ok: true; more: boolean; cursor: string | null; rows: MemoryListRow[] }>("POST", "/brain/memories/search", b),
+  tags: () => callRespond<{ ok: true; tags: MemoryTag[] }>("GET", "/brain/tags"),
+  /** Changes every memory of the person's with the tag; `failed` could not be changed and still have it. */
+  renameTag: (from: string, to: string) => callRespond<{ ok: true; changed: number; failed: number }>("POST", "/brain/tags/rename", { from, to }),
+  deleteTag: (tag: string) => callRespond<{ ok: true; changed: number; failed: number }>("POST", "/brain/tags/delete", { tag }),
   trash: (page = 1, pageSize = 50) => callRespond<MemoryListPage>("GET", `/brain/trash${query({ page, pageSize })}`),
   get: (id: string) => callRespond<MemoryDetail>("GET", mem(id)),
   version: (id: string, versionId: string) => callRespond<{ ok: true; version: MemoryVersionText }>("GET", `${mem(id)}/versions/${encodeURIComponent(versionId)}`),

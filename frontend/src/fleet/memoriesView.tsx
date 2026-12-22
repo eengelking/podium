@@ -48,6 +48,18 @@ export type MemoriesView =
   | { view: "settingsMemories" }
   | { view: "settingsTags" };
 
+let searchFocusAsked = false;
+/** Asks the list that opens next to put the focus in its search box, as a tag's chip on Settings > Tags does (#1689). */
+export const askSearchFocus = (): void => {
+  searchFocusAsked = true;
+};
+/** The search box takes the ask, once. */
+export const focusIfAsked = (el: HTMLInputElement | null): void => {
+  if (!el || !searchFocusAsked) return;
+  searchFocusAsked = false;
+  el.focus();
+};
+
 const QUICK_KEYS: readonly string[] = ["stale", "down", "never", "since"];
 /** The list's opening state an address carries: `?quick=since`, `?state=flagged`, `?sort=used`. Anything else is nothing. */
 function presetOf(query: string): ListPreset | undefined {

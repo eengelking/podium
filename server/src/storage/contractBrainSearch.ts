@@ -236,4 +236,47 @@ export function brainSearchStoreCases(o: Openers): void {
     for (const m of readable) for (const t of m.tags) counted.set(t, (counted.get(t) ?? 0) + 1);
     expect(new Map((await s.brain.tagCounts(reader)).map((t) => [t.tag, t.count]))).toEqual(counted);
   });
+
+  onEachAdapter(o, 'the tags of Settings > Tags count what a reader may change apart from what they only read, with the projects of each (#1689)', async (s) => {
+    const ed = await person(s, 'ed');
+    const dana = await person(s, 'dana');
+    const alpha = await s.projects.create('alpha', T0);
+    const beta = await s.projects.create('beta', T0);
+    const byEd: BrainActor = { kind: 'person', id: String(ed.id), name: 'ed' };
+    const mine = await personal(s, ed.id, { projectId: alpha.id, content: named('mine', ['both', 'lint']) }, T0 + 1);
+    const global = await personal(s, ed.id, { content: text({ type: 'user', name: 'global', tags: ['lint'] }) }, T0 + 2);
+    const wrote = await project(s, alpha.id, { content: named('wrote', ['lint'], { type: 'project' }), author: byEd }, T0 + 3);
+    // Sent by ed and approved: written by the request, and theirs.
+    const request = await s.brain.openRequest({ action: 'add', memoryId: null, projectId: alpha.id, requesterId: ed.id, requesterName: 'ed', content: named('asked', ['lint'], { type: 'project' }) }, T0 + 4);
+    const asked = (await s.brain.decideRequest(request.id, 'approved', ADMIN, T0 + 5)).applied!.id;
+    // Not theirs to change: a project memory another wrote, one an agent wrote, one they wrote where they do not maintain, and one another person's request made.
+    await project(s, alpha.id, { content: named('danas', ['lint', 'theirs'], { type: 'project' }), author: { kind: 'person', id: String(dana.id), name: 'dana' } }, T0 + 6);
+    await project(s, alpha.id, { content: named('agents', ['lint'], { type: 'project' }) }, T0 + 7);
+    const unkept = await project(s, beta.id, { content: named('unkept', ['lint'], { type: 'project' }), author: byEd }, T0 + 8);
+    const other = await s.brain.openRequest({ action: 'add', memoryId: null, projectId: alpha.id, requesterId: dana.id, requesterName: 'dana', content: named('hers', ['lint'], { type: 'project' }) }, T0 + 9);
+    await s.brain.decideRequest(other.id, 'approved', ADMIN, T0 + 10);
+    // Not read at all: another person's, one in the trash, and a project the reader is not in.
+    await personal(s, dana.id, { content: text({ type: 'user', name: 'private', tags: ['private'] }) }, T0 + 11);
+    const trashed = await personal(s, ed.id, { content: text({ type: 'user', name: 'gone', tags: ['gone'] }) }, T0 + 12);
+    await s.brain.trashMemory(trashed.id, ADMIN, T0 + 13);
+    const reader: BrainReader = { personId: ed.id, projectId: null, memberOf: [alpha.id, beta.id], maintainerOf: [alpha.id], console: true };
+    expect(await s.brain.tagTable(reader)).toEqual([
+      { tag: 'lint', yours: 4, others: 4, projects: [alpha.id, beta.id, null], projectMemories: [alpha.id, beta.id] },
+      { tag: 'both', yours: 1, others: 0, projects: [alpha.id], projectMemories: [] },
+      { tag: 'theirs', yours: 0, others: 1, projects: [alpha.id], projectMemories: [alpha.id] },
+    ]);
+    const owned = await s.brain.ownTagged(reader, 'lint');
+    // The store orders by id in binary order, which a locale's order would not be.
+    const byId = (a: string, b: string): number => (a < b ? -1 : Number(a > b));
+    expect(owned.map((m) => m.id)).toEqual([mine.id, global.id, wrote.id, asked].sort(byId));
+    expect(owned.find((m) => m.id === mine.id)).toEqual({ id: mine.id, kind: 'personal', projectId: alpha.id, versionId: mine.versionId, tags: ['both', 'lint'] });
+    expect(owned.find((m) => m.id === global.id)!.projectId).toBeNull();
+    // A project memory is theirs only where they maintain: with none, their personal ones are all they change.
+    const member: BrainReader = { ...reader, maintainerOf: [] };
+    expect((await s.brain.ownTagged(member, 'lint')).map((m) => m.id)).toEqual([mine.id, global.id].sort(byId));
+    expect((await s.brain.tagTable(member))[0]).toMatchObject({ tag: 'lint', yours: 2, others: 6 });
+    expect((await s.brain.ownTagged({ ...reader, maintainerOf: [beta.id] }, 'lint')).map((m) => m.id)).toContain(unkept.id);
+    expect(await s.brain.ownTagged(reader, 'theirs')).toEqual([]);
+    expect(await s.brain.tagTable({ personId: 999, projectId: null, memberOf: [], console: true })).toEqual([]);
+  });
 }

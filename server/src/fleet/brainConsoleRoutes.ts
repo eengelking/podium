@@ -20,7 +20,7 @@ import { versionLabels } from './versionLabels.js';
 import { allListed, extrasOf, snippetOf, standingVotes } from './brainListView.js';
 import { overviewDashboard, overviewNeeds } from './brainOverview.js';
 import {
-  BrainError, LIST_SORTS, mayRead, trashEndsAt,
+  BrainError, LIST_SORTS, TAG, mayRead, trashEndsAt,
   type BrainActor, type BrainLimits, type BrainReader, type BrainType, type ListSort, type ListedMemory, type MemoryRow,
 } from '../storage/brainRows.js';
 
@@ -199,7 +199,88 @@ export function mountBrainConsoleRoutes(browser: Router, d: PeerDeps, h: Browser
       rows.push({ id: p.id, name: p.name, maintainer: p.maintainer === true, personal: await count({ sort: 'changed', kind: 'personal', project: p.id }), shared: await count({ sort: 'changed', kind: 'project', project: p.id }) });
     }
     // `indexing` is true while the search index is being built: the page turns its search off and says so (#1674); every list still answers.
-    res.json({ ok: true, indexing: fleet.brainSearch.status().state !== 'ready', projects: rows, global: await count({ sort: 'changed', kind: 'personal', project: null }), trash: await count({ sort: 'trashed', states: ['trashed'] }), needs: await overviewNeeds(d, requests, who), ...(req.query.dashboard === '1' ? await overviewDashboard(d, who, mine, (ids) => logged(who, ids)) : { lastVisit: (await fleet.brainFor({ personId: who.id }).visitOf(who.id)).previous }) });
+    // The menu needs only how many tags there are, so it asks the plain count, uncapped, and not the table of Settings > Tags (#1689).
+    const tags = (await fleet.brainFor({ personId: who.id }).tagCounts(who.reader, Number.MAX_SAFE_INTEGER)).length;
+    res.json({ ok: true, indexing: fleet.brainSearch.status().state !== 'ready', projects: rows, global: await count({ sort: 'changed', kind: 'personal', project: null }), trash: await count({ sort: 'trashed', states: ['trashed'] }), tags, needs: await overviewNeeds(d, requests, who), ...(req.query.dashboard === '1' ? await overviewDashboard(d, who, mine, (ids) => logged(who, ids)) : { lastVisit: (await fleet.brainFor({ personId: who.id }).visitOf(who.id)).previous }) });
+    });
+  }));
+
+  /**
+   * Settings > Tags (#1689): each tag of the memories the person may read, with how many of them a rename or delete here changes (`yours`), how many it leaves (`others`) and their projects. A tag name on a project
+   * memory is that project's text, so an Admin member's read of it is on the Admin log, as for the list.
+   */
+  browser.get('/brain/tags', asyncHandler(async (req, res) => {
+    const who = await viewer(req, res);
+    if (!who) return;
+    await attempt(res, async () => {
+    const rows = await fleet.brainFor({ personId: who.id }).tagTable(who.reader);
+    await logged(who, rows.flatMap((r) => r.projectMemories));
+    const names = new Map<number, string>();
+    for (const projectId of new Set(rows.flatMap((r) => r.projects))) if (projectId !== null) names.set(projectId, (await projects.get(projectId))?.name ?? '');
+    const last = (p: { id: number | null }): number => (p.id === null ? 1 : 0);
+    res.json({
+      ok: true,
+      tags: rows.map((r) => ({
+        tag: r.tag, yours: r.yours, others: r.others,
+        projects: r.projects.map((projectId) => ({ id: projectId, name: projectId === null ? 'Global' : names.get(projectId)! })).sort((a, b) => last(a) - last(b) || a.name.localeCompare(b.name)),
+      })),
+    });
+    });
+  }));
+
+  /**
+   * Takes the tag off each of the person's own memories that have it, or puts `to` in its place (a memory with both keeps one). Each memory is changed on its own, by the way an edit of its tags goes (a project memory
+   * as its maintainer's act), so each is a new version with its line in the log. One that cannot be changed is counted and left as it was, and the rest go on: asking again changes only what is left.
+   */
+  const retag = async (who: Me, from: string, to: string | null): Promise<{ changed: number; failed: number }> => {
+    const brain = fleet.brainFor({ personId: who.id });
+    const limits = await brain.brainLimits();
+    let changed = 0;
+    let failed = 0;
+    for (const m of await brain.ownTagged(who.reader, from)) {
+      const next = (tags: string[]): string[] => [...new Set(tags.flatMap((t) => (t !== from ? [t] : to === null ? [] : [to])))];
+      try {
+        if (m.kind === 'project') await requests.apply(consoleActorOf(who), m.projectId!, { action: 'update', memoryId: m.id, version: m.versionId, tags: next(m.tags) });
+        else {
+          await brain.changeMemory(m.id, (current) => {
+            const content = mergedContent({ tags: next(current.content.tags), links: [] }, current.content);
+            checkContent(content, limits, current.content);
+            return { version: current.id, content, author: who.author };
+          }, fleet.now());
+        }
+        changed += 1;
+      } catch (err) {
+        if (!(err instanceof BrainError || err instanceof Refused)) throw err;
+        failed += 1;
+      }
+    }
+    return { changed, failed };
+  };
+
+  const tagOf = (value: unknown): string => {
+    if (typeof value !== 'string' || !TAG.test(value)) throw invalid('A tag uses only a to z, 0 to 9 and -, 1 to 40 of them.');
+    return value;
+  };
+
+  /** The tag words are in the body, so that none is in a URL or a log. */
+  browser.post('/brain/tags/rename', jsonBody({ limit: '1kb' }), asyncHandler(async (req, res) => {
+    const who = await viewer(req, res);
+    if (!who) return;
+    await attempt(res, async () => {
+    const body = isObject(req.body) ? req.body : {};
+    const from = tagOf(body.from);
+    const to = tagOf(body.to);
+    if (from === to) throw invalid('The new name is the old one');
+    res.json({ ok: true, ...(await retag(who, from, to)) });
+    });
+  }));
+
+  browser.post('/brain/tags/delete', jsonBody({ limit: '1kb' }), asyncHandler(async (req, res) => {
+    const who = await viewer(req, res);
+    if (!who) return;
+    await attempt(res, async () => {
+    const body = isObject(req.body) ? req.body : {};
+    res.json({ ok: true, ...(await retag(who, tagOf(body.tag), null)) });
     });
   }));
 

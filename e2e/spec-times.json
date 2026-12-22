@@ -1,7 +1,7 @@
 {
   "about": "Seconds each end-to-end spec took, the weights scripts/e2e-shards.mjs uses to split the suite into shards (#1130). Refresh it from the logs of a whole run: node scripts/e2e-shards.mjs --record <Cypress logs> (see --help).",
-  "recorded": "2026-12-09",
-  "logs": 6,
+  "recorded": "2026-12-21",
+  "logs": 3,
   "times": {
     "cypress/e2e/a11y/axe-more.cy.js": 43,
     "cypress/e2e/a11y/axe.cy.js": 26,
@@ -28,6 +28,8 @@
     "cypress/e2e/admin/stored-activity.cy.js": 22,
     "cypress/e2e/board/board-paging.cy.js": 4,
     "cypress/e2e/board/board.cy.js": 16,
+    "cypress/e2e/brain/settingsMemories.cy.js": 18,
+    "cypress/e2e/brain/settingsTags.cy.js": 14,
     "cypress/e2e/brain/switches.cy.js": 11,
     "cypress/e2e/chat/access-notices.cy.js": 69,
     "cypress/e2e/chat/admin-read-notices.cy.js": 147,

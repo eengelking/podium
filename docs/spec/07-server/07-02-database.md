@@ -331,7 +331,7 @@ CREATE TABLE directory_rules (person_id INTEGER NOT NULL REFERENCES people(id) O
   created_at INTEGER NOT NULL, PRIMARY KEY (person_id, machine_id, directory));
 CREATE TABLE project_changes (id INTEGER PRIMARY KEY AUTOINCREMENT, t INTEGER NOT NULL, kind TEXT NOT NULL, project_id INTEGER NOT NULL, project_name TEXT NOT NULL,
   group_id INTEGER, group_name TEXT, person_id INTEGER, person_name TEXT, by_id INTEGER, by_name TEXT NOT NULL);
--- 67 (#1395, PostgreSQL and MariaDB step 42): what a person decides about the brain for each of their reporters (SPEC 13.1 and 13.3). brain_reporters holds the mode the person chose, sync or memory, and whether the brain is on for the reporter (enabled; a reporter with no row is off, and turning it off keeps the mode),
+-- 67 (#1395, PostgreSQL and MariaDB step 42): what a person decides about the brain for each of their reporters (SPEC 13.1 and 13.3). brain_reporters holds the mode the person chose, sync or memory, and whether the brain is on for the reporter (enabled; a reporter with no row is off, and since #1689 turning it off sets the mode back to sync and the folder sync to off),
 -- and the person who set it; brain_agent_maintainers the permission, off by default, for a reporter's agents to act as maintainer in one project. A reporter key is the key of the reporters table with no
 -- foreign key to it, so a reporter taken off the list keeps what its person set. Both tables are new, so no row is rewritten
 CREATE TABLE brain_reporters (reporter_key TEXT PRIMARY KEY, person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE, mode TEXT NOT NULL, enabled INTEGER NOT NULL, updated_at INTEGER NOT NULL);

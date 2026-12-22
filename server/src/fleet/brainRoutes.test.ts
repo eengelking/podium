@@ -305,8 +305,8 @@ describe('a permission that outlives the role or the owner', () => {
   });
 });
 
-describe('turning the brain off keeps the mode the person chose', () => {
-  it('shows the chosen mode while off, and turning it on again returns to it, with the gate off in between', async () => {
+describe('turning the brain off resets the mode and the folder sync (#1689)', () => {
+  it('goes back to Sync with folder sync off, keeps the access, and turning it on again brings back neither', async () => {
     const w = await setup();
     await post(w, w.ed.token, report('s1', 'memory'));
     const url = `/api/fleet/respond/brain/access/${encodeURIComponent(await keyOf(w))}`;
@@ -316,15 +316,37 @@ describe('turning the brain off keeps the mode the person chose', () => {
     expect((await w.edA.put(url).set(H).send({ on: true })).body).toMatchObject({ ok: true, on: true, mode: 'sync' });
     expect((await w.edA.put(url).set(H).send({ mode: 'memory' })).body).toMatchObject({ mode: 'memory', on: true });
     expect((await status(w, 's1')).body).toMatchObject({ ok: true, mode: 'memory' });
-    expect((await w.edA.put(url).set(H).send({ on: false })).body).toMatchObject({ ok: true, on: false, mode: 'memory' });
-    // Off: the chosen mode is still shown, and the gate refuses brain-off.
-    expect(await row()).toMatchObject({ mode: 'memory', on: false, effective: 'off' });
+    await w.edA.put(url).set(H).send({ access: 'readwrite', syncDirection: 'both' });
+    expect((await w.edA.put(url).set(H).send({ on: false })).body).toMatchObject({ ok: true, on: false, mode: 'sync', access: 'readwrite', syncDirection: 'off' });
+    expect(await row()).toMatchObject({ mode: 'sync', on: false, effective: 'off', syncDirection: 'off', access: 'readwrite' });
     expect((await status(w, 's1')).body).toMatchObject({ code: 'brain-off' });
-    expect((await w.edA.put(url).set(H).send({ on: true })).body).toMatchObject({ on: true, mode: 'memory' });
-    expect((await status(w, 's1')).body).toMatchObject({ ok: true, mode: 'memory' });
-    // A mode set as off by the older form keeps the choice too, and a bad body is refused.
-    expect((await w.edA.put(url).set(H).send({ mode: 'off' })).body).toMatchObject({ on: false, mode: 'memory' });
+    expect((await w.edA.put(url).set(H).send({ on: true })).body).toMatchObject({ on: true, mode: 'sync', syncDirection: 'off', access: 'readwrite' });
+    expect((await status(w, 's1')).body).toMatchObject({ ok: true, mode: 'sync' });
+    // A folder sync sent for a machine whose brain is off is refused and nothing of the request is kept, so turning it on syncs nothing (#1689).
+    await w.edA.put(url).set(H).send({ on: false });
+    for (const body of [{ syncDirection: 'both' }, { syncDirection: 'pull', access: 'read' }, { on: false, syncDirection: 'pull' }, { mode: 'off', syncDirection: 'both' }]) {
+      const res = await w.edA.put(url).set(H).send(body);
+      expect([res.status, res.body.path]).toEqual([400, '$.syncDirection']);
+    }
+    expect(await row()).toMatchObject({ on: false, syncDirection: 'off', access: 'readwrite' });
+    expect((await w.edA.put(url).set(H).send({ syncDirection: 'off' })).status).toBe(200);
+    // Turning it on in the same request is a real choice.
+    expect((await w.edA.put(url).set(H).send({ on: true, syncDirection: 'pull' })).body).toMatchObject({ on: true, syncDirection: 'pull' });
+    // A mode set as off by the older form resets the same way, and a bad body is refused.
+    await w.edA.put(url).set(H).send({ mode: 'memory', syncDirection: 'pull' });
+    expect((await w.edA.put(url).set(H).send({ mode: 'off' })).body).toMatchObject({ on: false, mode: 'sync', syncDirection: 'off' });
     expect((await w.edA.put(url).set(H).send({ on: 'yes' })).status).toBe(400);
+  });
+
+  it('starts a brain turned on from off in Sync with no folder sync, whatever a row turned off before that rule still holds', async () => {
+    const w = await setup();
+    await post(w, w.ed.token, report('s1', 'memory'));
+    const key = await keyOf(w);
+    const url = `/api/fleet/respond/brain/access/${encodeURIComponent(key)}`;
+    // What such a row reads as: off, with Memory chosen and a folder sync.
+    await w.storage.brainAccess.setSyncDirection(w.ed.person.id, key, 'both', NOW);
+    vi.spyOn(w.storage.brainAccess, 'modeOf').mockResolvedValueOnce({ personId: w.ed.person.id, mode: 'off', chosen: 'memory', on: false, access: 'read' });
+    expect((await w.edA.put(url).set(H).send({ on: true })).body).toMatchObject({ on: true, mode: 'sync', syncDirection: 'off' });
   });
 });
 

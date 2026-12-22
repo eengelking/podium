@@ -38,8 +38,11 @@ export function brainSyncCases(o: Openers): void {
     expect(await s.brainAccess.syncDirectionOf('laptop')).toEqual({ personId: ed.id, direction: 'pull' });
     await s.brainAccess.setSyncDirection(ed.id, 'laptop', 'both', T0 + 3);
     expect(await s.brainAccess.modeOf('laptop')).toEqual({ personId: ed.id, mode: 'memory', chosen: 'memory', on: true, access: 'readwrite' });
+    // Off puts the direction back to off (#1689), so turning the brain on again syncs nothing.
     await s.brainAccess.setMode(ed.id, 'laptop', 'off', T0 + 4);
-    expect(await s.brainAccess.syncDirectionOf('laptop')).toEqual({ personId: ed.id, direction: 'both' });
+    expect(await s.brainAccess.syncDirectionOf('laptop')).toEqual({ personId: ed.id, direction: 'off' });
+    await s.brainAccess.setMode(ed.id, 'laptop', 'sync', T0 + 4);
+    expect(await s.brainAccess.syncDirectionOf('laptop')).toEqual({ personId: ed.id, direction: 'off' });
     await s.brainAccess.setSyncDirection(ed.id, 'laptop', 'off', T0 + 5);
     await s.brainAccess.setSyncDirection(dana.id, 'dana-box', 'pull', T0 + 6);
     // By reporter key, and only the person's own.

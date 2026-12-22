@@ -9,7 +9,7 @@ const T0 = 1_800_000_000_000;
 const person = async (s: Storage, name: string) => (await s.people.createPerson(name, [], T0)).person;
 
 export function brainAccessCases(o: Openers): void {
-  onEachAdapter(o, 'a reporter has the brain off until its person turns it on, and off keeps the mode they chose (#1395)', async (s) => {
+  onEachAdapter(o, 'a reporter has the brain off until its person turns it on, and off resets the mode they chose (#1395, #1689)', async (s) => {
     const ed = await person(s, 'ed');
     const dana = await person(s, 'dana');
     const none = { personId: null, mode: 'off', chosen: 'sync', on: false, access: 'read' };
@@ -27,10 +27,10 @@ export function brainAccessCases(o: Openers): void {
     // A second set changes the one row.
     await s.brainAccess.setMode(ed.id, 'laptop', 'memory', T0 + 3);
     expect((await s.brainAccess.modesOf(ed.id)).map((r) => [r.reporterKey, r.mode, r.updatedAt])).toEqual([['desktop', 'memory', T0 + 1], ['laptop', 'memory', T0 + 3]]);
-    // Off turns the brain off and keeps what was chosen, so turning it on again returns to it.
+    // Off turns the brain off and resets the chosen mode to sync (#1689), so turning it on again does not bring memory mode back.
     await s.brainAccess.setMode(ed.id, 'laptop', 'off', T0 + 4);
-    expect(await s.brainAccess.modeOf('laptop')).toEqual({ personId: ed.id, mode: 'off', chosen: 'memory', on: false, access: 'read' });
-    expect((await s.brainAccess.modesOf(ed.id)).map((r) => [r.reporterKey, r.mode, r.chosen, r.on])).toEqual([['desktop', 'memory', 'memory', true], ['laptop', 'off', 'memory', false]]);
+    expect(await s.brainAccess.modeOf('laptop')).toEqual({ personId: ed.id, mode: 'off', chosen: 'sync', on: false, access: 'read' });
+    expect((await s.brainAccess.modesOf(ed.id)).map((r) => [r.reporterKey, r.mode, r.chosen, r.on])).toEqual([['desktop', 'memory', 'memory', true], ['laptop', 'off', 'sync', false]]);
     await s.brainAccess.setMode(ed.id, 'laptop', 'memory', T0 + 5);
     expect(await s.brainAccess.modeOf('laptop')).toMatchObject({ mode: 'memory', on: true });
     // Off for a reporter that never had a mode makes nothing, and a person never sees another's.

@@ -9,6 +9,7 @@ import {
   type BrainActor, type BrainActorKind, type ChatSource, type BrainContent, type BrainDeleteReason, type BrainEdge, type BrainKind, type BrainLimits, type BrainReferenceKind,
   type BrainLimitsResult, type ConflictResolution, type ConflictRow, type MirrorFolder, type MirrorRow, type BrainRequest, type BrainRequestAction, type BrainRequestState, type BrainState, type BrainSweep, type BrainType, type IndexedMemory, type ListedMemory, type LogEntry, type MemoryAct, type MemoryFilter, type MemoryRow, type MemorySummary, type MemoryView, type NewLogEntry, type NewMemory,
   type SaveMemory, type SyncSetItem, type SyncUpload, type SyncFolderRow, type SyncIndexSize, type MergeNotice, type SweepOptions, type VersionRow, type BrainContentIn, type BrainReader, type DecidedRequest, type FlagResult, type NewRequest, type ProjectAct, type ProjectNoticeIn, type RequestQuery,
+  type TagTableRow, type TaggedMemory,
 } from './brainRows.js';
 import {
   addToWeight, dayOf, fadeTo, settingsOf, settledWeight, useAmount, voteAmount, weightAt, weightSettingError, weightStateOf, WEIGHT_KEYS, USE_KINDS, VOTE_REASONS,
@@ -295,6 +296,10 @@ export interface BrainDb extends BrainSyncDb {
   referencesOfVersions(ids: string[]): Promise<DbReference[]>;
   /** Each tag among the current versions of the active and flagged memories in the scope, with how many carry it, by tag. */
   tagCountRows(scope: DbScope): Promise<{ tag: string; n: number }[]>;
+  /** The tags of the memories the scope reads, counted by tag, project, kind and whether it is the person's to retag (see `tagTable`). */
+  tagUseRows(scope: DbScope): Promise<{ tag: string; project_id: number | null; kind: string; mine: number; n: number }[]>;
+  /** The memories with one tag that are the person's to retag, by id. */
+  ownTaggedRows(scope: DbScope, tag: string): Promise<{ id: string; kind: string; project_id: number | null; version_id: string }[]>;
   insertLogRow(e: Omit<DbLog, 'seq'>): Promise<void>;
   /** The entries of a filter, newest first, then the later insertion first. */
   logRows(f: DbLogFilter, limit: number, offset: number): Promise<DbLog[]>;
@@ -2345,6 +2350,33 @@ export function brainStoreOver(db: BrainDb): BrainStore {
         .map((r) => ({ tag: r.tag, count: Number(r.n) }))
         .sort((a, b) => b.count - a.count || byCodeUnit(a.tag, b.tag))
         .slice(0, Math.max(0, limit));
+    },
+
+    async tagTable(reader) {
+      const rows = await db.tagUseRows(scopeOf(reader, (await limitsFor()).flagsToHide));
+      const tags = new Map<string, { yours: number; others: number; projects: Set<number | null>; shared: Set<number> }>();
+      for (const r of rows) {
+        const t = tags.get(r.tag) ?? { yours: 0, others: 0, projects: new Set<number | null>(), shared: new Set<number>() };
+        tags.set(r.tag, t);
+        const project = r.project_id === null ? null : Number(r.project_id);
+        if (Number(r.mine) === 1) t.yours += Number(r.n);
+        else t.others += Number(r.n);
+        t.projects.add(project);
+        if (r.kind === 'project' && project !== null) t.shared.add(project);
+      }
+      const byId = (a: number | null, b: number | null): number => (a ?? Number.MAX_SAFE_INTEGER) - (b ?? Number.MAX_SAFE_INTEGER);
+      return [...tags]
+        .map(([tag, t]): TagTableRow => ({ tag, yours: t.yours, others: t.others, projects: [...t.projects].sort(byId), projectMemories: [...t.shared].sort(byId) }))
+        .sort((a, b) => b.yours + b.others - (a.yours + a.others) || byCodeUnit(a.tag, b.tag));
+    },
+
+    async ownTagged(reader, tag) {
+      const rows = await db.ownTaggedRows(scopeOf(reader, (await limitsFor()).flagsToHide), tag);
+      const tagsOf = new Map<string, string[]>();
+      for (let i = 0; i < rows.length; i += SUMMARIES_MAX) {
+        for (const t of await db.tagsOfVersions(rows.slice(i, i + SUMMARIES_MAX).map((r) => r.version_id))) tagsOf.set(t.version_id, [...(tagsOf.get(t.version_id) ?? []), t.tag]);
+      }
+      return rows.map((r): TaggedMemory => ({ id: r.id, kind: r.kind as BrainKind, projectId: r.project_id === null ? null : Number(r.project_id), versionId: r.version_id, tags: (tagsOf.get(r.version_id) ?? []).sort(byCodeUnit) }));
     },
 
     async memoryHeader(id) {

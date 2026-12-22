@@ -9,6 +9,9 @@ import { PageHeader, Panel } from "./admin/Page";
 import { Blank } from "./components/Blank";
 import { MemoryListPage, type ProjectInfo } from "./MemoryList";
 import { MemoryPage } from "./MemoryPage";
+import { SettingsMemoriesPage } from "./SettingsMemories";
+import { SettingsTagsPage } from "./SettingsTags";
+import type { SessionHarness } from "./BrainSwitches";
 import { ProjectLogPage } from "./ProjectLog";
 import { dayOf, daysLeft, deletedBy, deletedWhy, hashOf, raiseRestored, refusalOf, restoreTip, useLive, useMemoriesView, type MemoriesView } from "./memoriesView";
 import { Tip } from "./components/Tip";
@@ -39,8 +42,11 @@ interface Props {
   review?: ReviewApi;
   /** The memories offered to one member (#1405). */
   offers?: OffersApi;
-  /** The person's machines and their brain switches, which say whether the brain is on anywhere (#1673). */
-  brainAccess?: Pick<BrainSwitchesApi, "access">;
+  /** The person's machines and their brain switches: whether the brain is on anywhere (#1673), and Settings > Memories (#1689). */
+  brainAccess?: BrainSwitchesApi;
+  /** The stream's `brain-access` counter, and the sessions the wall holds, which say what harness each machine runs (#1689). */
+  brainAccessRev?: number;
+  sessions?: ReadonlyArray<SessionHarness>;
   access: Pick<AccessNoticesApi, "record">;
   /** The stream's `brain` counter and `access-notices` counter. */
   rev: number;
@@ -55,31 +61,35 @@ export function MyMemoriesPage(props: Props) {
   const person = me?.signedIn === true && me.name !== null && me.name.toLowerCase() !== ADMIN.toLowerCase();
   const [overview, setOverview] = useState<MemoryOverview | null>(null);
   const [err, setErr] = useState("");
+  // Settings > Memories is drawn while the Admin has the brain off too, with every switch locked (the board's "Admin off"), so it needs the menu.
+  const open = brainOn || view.view === "settingsMemories";
   const loadOverview = useCallback(async () => {
-    if (!person || !brainOn) return;
+    if (!person || !open) return;
     try {
       setOverview(await api.overview());
       setErr("");
     } catch (e) {
       setErr(refusalOf(e));
     }
-  }, [api, person, brainOn]);
+  }, [api, person, open]);
   // The Admin's flag arrives with the stream a moment after the page opens: the page reads again when it does, and not only when the counter next moves.
-  useLive(props.rev, loadOverview, `${person}|${brainOn}`);
+  useLive(props.rev, loadOverview, `${person}|${brainOn}|${open}`);
   const sync = props.sync ?? syncApi;
   const waiting = useSyncCounts(sync, props.rev, person && brainOn);
   const reviewCount = useReviewCount(props.review ?? reviewApi, props.rev, person && brainOn);
   const inboxCount = useInboxCount(props.offers ?? offersApi, props.rev, person && brainOn);
   const off = useBrainOff(props.brainAccess ?? brainSwitchesApi, props.rev, person && brainOn);
   // What waits on the person: the server counts the requests, and the five pages that count their own rows keep their live counts (the Overview and the menu show the same numbers).
-  const needs: Needs = { ...noNeeds, requests: overview?.needs?.requests ?? 0, offers: inboxCount, conflicts: waiting.conflicts, imports: waiting.imports, paused: waiting.paused, review: reviewCount };
+  // With the Admin's flag off the pages that count their own rows are not read, so the server's counts stand (the board's "Admin off" keeps them).
+  const counted = brainOn ? { requests: overview?.needs?.requests ?? 0, offers: inboxCount, conflicts: waiting.conflicts, imports: waiting.imports, paused: waiting.paused, review: reviewCount } : overview?.needs;
+  const needs: Needs = { ...noNeeds, ...counted };
   needs.total = totalOf(needs);
 
   let body;
   if (!me) body = <p className="hint">Loading…</p>;
   else if (!me.signedIn) body = <Blank title="Sign in to see your memories">Use Sign in at the top right, with your username and token.</Blank>;
   else if (!person) body = <Blank title="The admin secret has no memories">It belongs to no one, so there is nothing of its own to show. Sign out, then sign in with your own name and token.</Blank>;
-  else if (!brainOn) body = <Blank title="The brain is off">An Admin has turned the brain off for this server, so nothing is saved or shown here.</Blank>;
+  else if (!open) body = <Blank title="The brain is off">An Admin has turned the brain off for this server, so nothing is saved or shown here.</Blank>;
   else if (err && !overview) body = <div className="errbox" role="alert">Could not load your memories: {err}</div>;
   else if (!overview) body = <p className="hint">Loading…</p>;
   else body = <Body {...props} view={view} overview={overview} needs={needs} off={off} admin={me.admin} meId={me.id} meName={me.name ?? ""} refresh={loadOverview} />;
@@ -91,7 +101,7 @@ export function MyMemoriesPage(props: Props) {
           <div>{props.notice}</div>
         </div>
       )}
-      {person && brainOn && overview ? (
+      {person && open && overview ? (
         <div className="shell">
           <Nav view={view} overview={overview} needs={needs} />
           <div className="apage">
@@ -209,7 +219,7 @@ function Nav({ view, overview, needs }: { view: MemoriesView; overview: MemoryOv
           "gear",
           <>
             {link({ view: "settingsMemories" }, "Memories", undefined, view.view === "settingsMemories")}
-            {link({ view: "settingsTags" }, "Tags", undefined, view.view === "settingsTags")}
+            {link({ view: "settingsTags" }, "Tags", overview.tags, view.view === "settingsTags")}
             {link({ view: "reviewer" }, "Reviewer", undefined, view.view === "reviewer")}
           </>,
         )}
@@ -231,26 +241,6 @@ function useBrainOff(api: Pick<BrainSwitchesApi, "access">, rev: number, active:
   }, [api, active]);
   useLive(rev, load, String(active));
   return off;
-}
-
-/** Settings > Memories and Settings > Tags are drawn in the board; their pages come with #1689 (SPEC 13.8 "Not yet"). Until then each says so. */
-function SettingsLater({ title, lead }: { title: string; lead: string }) {
-  return (
-    <>
-      <PageHeader title={title} lead={lead} />
-      <Panel>
-        <div className="mm-pad mm-intro" data-testid="settings-later">
-          <h2>This page is not built yet</h2>
-          <p>It arrives with issue 1689. Until then, the brain&apos;s switches for each machine are in My reporters, in its Memories window.</p>
-          <div className="row2">
-            <a className="btn" href="#/me/reporters">
-              Open My reporters
-            </a>
-          </div>
-        </div>
-      </Panel>
-    </>
-  );
 }
 
 function Body(props: Props & { view: MemoriesView; overview: MemoryOverview; needs: Needs; off: boolean | null; admin: boolean; meId: number | null; meName: string; refresh: () => Promise<void> }) {
@@ -313,9 +303,18 @@ function Body(props: Props & { view: MemoriesView; overview: MemoryOverview; nee
     case "inbox":
       return <InboxPage api={props.offers ?? offersApi} rev={props.rev} now={props.now} selected={view.id ?? null} sent={view.sent === true} />;
     case "settingsMemories":
-      return <SettingsLater title="Memories" lead="Which of your machines save and find memories, and what each may do." />;
+      return (
+        <SettingsMemoriesPage
+          api={props.brainAccess ?? brainSwitchesApi}
+          sync={props.sync ?? syncApi}
+          brainOn={props.brainOn}
+          rev={props.rev + (props.brainAccessRev ?? 0)}
+          sessions={props.sessions ?? []}
+          now={props.now}
+        />
+      );
     case "settingsTags":
-      return <SettingsLater title="Tags" lead="The tags on your memories, and what they hold." />;
+      return <SettingsTagsPage api={api} rev={props.rev} projects={projects} />;
     case "reviewer":
       return <ReviewerSettingsPage api={props.review ?? reviewApi} rev={props.rev} />;
     case "log":

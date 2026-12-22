@@ -1,6 +1,6 @@
 // The brain's switches on My reporters (#1395, SPEC 13.1 and 13.8, mockup/podium-my-reporters-brain.html): a Brain column in the table of the person's reporters, a Memories button on each row, and the window it opens.
 // The mockup is the specification and its words are used as they are wherever they are true today. A tab or a row with nothing behind it says why in one sentence and draws no rows of its own (the window's Status, Folders
-// and Harness memory tabs, and the sync of memory folders, wait for the issues that build them; Read and Read and write are #1401). The mode is `off` until the person turns it on, the choice is kept while it is off,
+// and Harness memory tabs, and the sync of memory folders, wait for the issues that build them; Read and Read and write are #1401). The mode is `off` until the person turns it on, turning it off puts the mode back to Sync and the folder sync to Off (#1689),
 // and the machine has the last word: a session does the lowest of the Admin's switch, the machine's own `brain` option and this mode. It is the person's own data; the Admin sees none of it.
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { lowerBrainMode, MEMORY_MODE_LIMITS, type BrainMode } from "../../../plugin/core/protocol";
@@ -102,7 +102,7 @@ export function useBrainAccess(api: BrainSwitchesApi | undefined, on: boolean, b
     said,
     setMode: (r, mode) => change(`Mode on ${r.machine}: ${WORD[mode]}.`, edit(r, derive(r, { mode, on: true })), () => api!.setMode(r.key, mode), { r, text: `Mode: ${WORD[mode]}. ${NEXT_SESSION}` }),
     setOn: (r, to) =>
-      change(`Brain on ${r.machine}: ${to ? "On" : "Off"}.`, edit(r, derive(r, { on: to })), () => api!.setOn(r.key, to), { r, text: to ? `Brain: on. ${NEXT_SESSION}` : "Its agents no longer use the brain, and its folders stop syncing." }),
+      change(`Brain on ${r.machine}: ${to ? "On" : "Off"}.`, edit(r, derive(r, to ? { on: to } : { on: to, mode: "sync", syncDirection: "off" })), () => api!.setOn(r.key, to), { r, text: to ? `Brain: on. ${NEXT_SESSION}` : "Its agents no longer use the brain, and its folders stop syncing." }),
     setAccess: (r, access) =>
       change(`Brain on ${r.machine}: ${access === "readwrite" ? "Read and write" : "Read"}.`, edit(r, derive(r, { access, on: true })), () => api!.setAccess(r.key, access, !r.on), { r, text: `Brain: ${access === "readwrite" ? "read and write" : "read"}. ${NEXT_SESSION}` }),
     setSyncDirection: (r, direction) =>
@@ -366,7 +366,7 @@ export function BrainReporters({
 }
 
 /** A group of buttons where one is pressed (mockup, `seg`). */
-function Seg<T extends string>({
+export function Seg<T extends string>({
   label,
   options,
   value,
@@ -376,13 +376,14 @@ function Seg<T extends string>({
   label: string;
   options: readonly { id: T; label: string; off?: boolean }[];
   value: T | "";
-  onChange: (v: T) => void;
+  /** Told the choice and the button pressed, so a caller that asks first can give it the focus back. */
+  onChange: (v: T, el: HTMLButtonElement) => void;
   disabled?: boolean;
 }) {
   return (
     <span className="seg mm-segw" role="group" aria-label={label}>
       {options.map((o) => (
-        <button key={o.id} type="button" aria-pressed={value === o.id} disabled={disabled || o.off} onClick={() => value !== o.id && onChange(o.id)}>
+        <button key={o.id} type="button" aria-pressed={value === o.id} disabled={disabled || o.off} onClick={(e) => value !== o.id && onChange(o.id, e.currentTarget)}>
           {o.label}
         </button>
       ))}
@@ -462,7 +463,7 @@ export function memoryModeWords(harnesses: readonly string[]): string {
 }
 
 /** What turning the sync of memory folders on says first (mockup, `SWITCH_WORDS`): what is written, that the harness may load it into every session, and what waits for the person. */
-const SYNC_ASK: Record<Exclude<SyncDirection, "off">, readonly [string, string]> = {
+export const SYNC_ASK: Record<Exclude<SyncDirection, "off">, readonly [string, string]> = {
   pull: [
     "Sync {m}'s memory folders from the brain?",
     "The machine writes your memories into its memory folders, where the harness may load them into every session. It never uploads a file. The first sync of each folder waits for you in Import.",
