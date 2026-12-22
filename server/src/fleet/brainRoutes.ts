@@ -677,7 +677,7 @@ export function mountBrainBrowserRoutes(browser: Router, d: PeerDeps, h: Browser
     const me = await viewer(req, res);
     const key = me && (await mine(req, res, me));
     if (!me || key === null || key === undefined) return;
-    // `on` turns the brain on (back to the mode they chose) or off; `mode` sets the mode, and `off` there is the same as `on: false`. `access` (`read` or `readwrite`, #1401) is what the reporter's agents may do, and may be sent alone.
+    // `on` turns the brain on or off; off resets the mode to `sync` and the sync direction to `off` (#1689), so on again starts from those. `mode` sets the mode, and `off` there is the same as `on: false`. `access` (`read` or `readwrite`, #1401) is what the reporter's agents may do, and may be sent alone.
     const body = (req.body ?? {}) as { mode?: unknown; on?: unknown; access?: unknown; syncDirection?: unknown };
     const was = await store.modeOf(key);
     if (body.access !== undefined && !(BRAIN_ACCESS as readonly unknown[]).includes(body.access)) return void res.status(400).json({ ok: false, error: 'access must be read or readwrite', path: '$.access' });
@@ -691,6 +691,8 @@ export function mountBrainBrowserRoutes(browser: Router, d: PeerDeps, h: Browser
       mode = body.on ? was.chosen : 'off';
     } else if (typeof body.mode === 'string' && (BRAIN_MODES as readonly string[]).includes(body.mode)) mode = brainModeOf(body.mode);
     else return void res.status(400).json({ ok: false, error: 'mode must be off, sync or memory', path: '$.mode' });
+    // A machine whose brain is off keeps no folder sync (#1689): one chosen now would start the moment the brain is turned on. Checked before anything is written.
+    if (direction !== undefined && direction !== 'off' && !(mode === null ? was.on : mode !== 'off')) return void res.status(400).json({ ok: false, error: 'syncDirection must be off while the brain is off on this machine', path: '$.syncDirection' });
     if (mode !== null) await store.setMode(me.id, key, mode, now());
     if (access !== undefined) await store.setAccess(me.id, key, access, now());
     const directionWas = (await store.syncDirectionOf(key)).direction;

@@ -58,7 +58,7 @@ async function setup() {
   const g = await make(ed.person.id, 'g habit', {}, null, NOW + 2);
   const shared = await make(null, 'shared deploy', {}, shop.id, NOW + 3);
   const danas = await make(dana.person.id, 'danas own', {}, shop.id, NOW + 4);
-  return { app, storage, fleet, as, ed, dana, rita, root, shop, a, g, shared, danas };
+  return { app, storage, fleet, as, ed, dana, rita, root, shop, crew, a, g, shared, danas };
 }
 
 describe('the overview', () => {
@@ -665,5 +665,100 @@ describe('the live event', () => {
     expect(edit.status).toBe(200);
     await w.storage.brain.saveMemory(w.a.id, { version: w.a.versionId!, content: text('a tabs', 'feedback', { body: 'changed' }), author: AGENT }, NOW + 9);
     expect(seen.length).toBeGreaterThanOrEqual(5);
+  });
+});
+
+describe('Settings > Tags (#1689)', () => {
+  /** Ed maintains shop; a second project that Ed is in and does not maintain holds a memory Ed wrote. */
+  async function tagged() {
+    const w = await setup();
+    const byEd = { kind: 'person', id: String(w.ed.person.id), name: 'Ed' } as const;
+    const other = await w.storage.projects.create('other', NOW);
+    await w.storage.projects.assignGroup(other.id, w.crew.id, NOW);
+    const mine = await w.storage.brain.createMemory({ kind: 'personal', ownerId: w.ed.person.id, projectId: null, content: text('mine', 'feedback', { tags: ['lint', 'workflow'] }), author: AGENT }, NOW + 10);
+    const wrote = await w.storage.brain.createMemory({ kind: 'project', projectId: w.shop.id, content: text('wrote', 'project', { tags: ['lint'] }), author: byEd }, NOW + 11);
+    const theirs = await w.storage.brain.createMemory({ kind: 'project', projectId: w.shop.id, content: text('theirs', 'project', { tags: ['lint', 'ci'] }), author: AGENT }, NOW + 12);
+    const unkept = await w.storage.brain.createMemory({ kind: 'project', projectId: other.id, content: text('unkept', 'project', { tags: ['lint'] }), author: byEd }, NOW + 13);
+    const tags = async (of: ReturnType<typeof request.agent> = w.as.ed) => (await of.get(`${BRAIN}/tags`)).body.tags;
+    const now = async (id: string) => (await w.storage.brain.memoryView(id))!;
+    return { ...w, other, mine, wrote, theirs, unkept, tags, now };
+  }
+  const post = (w: Awaited<ReturnType<typeof tagged>>, what: string, body: unknown, of = w.as.ed) => of.post(`${BRAIN}/tags/${what}`).set(H).send(body as object);
+
+  it('lists each tag with what the person may change, what they may not and its projects, and counts the tags on the menu', async () => {
+    const w = await tagged();
+    const shop = { id: w.shop.id, name: 'shop' };
+    const other = { id: w.other.id, name: 'other' };
+    expect(await w.tags()).toEqual([
+      { tag: 'lint', yours: 2, others: 2, projects: [other, shop, { id: null, name: 'Global' }] },
+      { tag: 'ci', yours: 0, others: 1, projects: [shop] },
+      { tag: 'style', yours: 1, others: 0, projects: [shop] },
+      { tag: 'workflow', yours: 1, others: 0, projects: [{ id: null, name: 'Global' }] },
+    ]);
+    expect((await w.as.ed.get(`${BRAIN}/overview`)).body.tags).toBe(4);
+    // Dana is not the owner of Ed's memories, and a project memory another wrote is not theirs.
+    expect((await w.tags(w.as.dana)).map((t: { tag: string; yours: number }) => [t.tag, t.yours])).toEqual([['lint', 0], ['ci', 0]]);
+    expect((await w.as.secret.get(`${BRAIN}/tags`)).status).toBe(403);
+  });
+
+  it('puts an Admin member\'s read of a project memory\'s tags on the Admin log', async () => {
+    const w = await tagged();
+    const note = vi.spyOn(w.fleet.projectReads, 'note');
+    await w.tags(w.as.rita);
+    expect(note.mock.calls.map((c) => c[1]).sort()).toEqual([w.shop.id, w.other.id].sort());
+  });
+
+  it('renames a tag on the person\'s own memories only, a new version and a log line each, and merges into one in use', async () => {
+    const w = await tagged();
+    const res = await post(w, 'rename', { from: 'lint', to: 'workflow' });
+    expect(res.body).toEqual({ ok: true, changed: 2, failed: 0 });
+    expect((await w.now(w.mine.id)).current!.content.tags).toEqual(['workflow']);
+    expect((await w.now(w.wrote.id)).current!.content.tags).toEqual(['workflow']);
+    expect((await w.now(w.wrote.id)).versionId).not.toBe(w.wrote.versionId);
+    expect((await w.now(w.theirs.id)).versionId).toBe(w.theirs.versionId);
+    expect((await w.now(w.unkept.id)).versionId).toBe(w.unkept.versionId);
+    await vi.waitFor(async () => expect((await w.storage.brain.memoryLog(w.mine.id)).rows.filter((r) => r.act === 'change')).toHaveLength(1));
+    // Asking again changes nothing more.
+    expect((await post(w, 'rename', { from: 'lint', to: 'workflow' })).body).toEqual({ ok: true, changed: 0, failed: 0 });
+  });
+
+  it('takes a tag off the person\'s own memories and leaves the others\'', async () => {
+    const w = await tagged();
+    expect((await post(w, 'delete', { tag: 'lint' })).body).toEqual({ ok: true, changed: 2, failed: 0 });
+    expect((await w.now(w.mine.id)).current!.content.tags).toEqual(['workflow']);
+    expect((await w.now(w.wrote.id)).current!.content.tags).toEqual([]);
+    expect((await w.now(w.theirs.id)).current!.content.tags).toEqual(['ci', 'lint']);
+    expect((await w.tags()).find((t: { tag: string }) => t.tag === 'lint')).toMatchObject({ yours: 0, others: 2 });
+  });
+
+  it('counts what cannot be changed and goes on with the rest', async () => {
+    const w = await tagged();
+    const own = w.storage.brain.ownTagged.bind(w.storage.brain);
+    vi.spyOn(w.storage.brain, 'ownTagged').mockImplementation(async (reader, tag) => [
+      ...(await own(reader, tag)).map((m) => (m.kind === 'project' ? { ...m, versionId: 'old' } : m)),
+      { id: '00000000-0000-0000-0000-000000000000', kind: 'personal' as const, projectId: null, versionId: 'x', tags: ['lint'] },
+    ]);
+    expect((await post(w, 'delete', { tag: 'lint' })).body).toEqual({ ok: true, changed: 1, failed: 2 });
+    expect((await w.now(w.mine.id)).current!.content.tags).toEqual(['workflow']);
+    expect((await w.now(w.wrote.id)).current!.content.tags).toEqual(['lint']);
+  });
+
+  it('does not count a failure that is not the memory\'s: the request fails', async () => {
+    const w = await tagged();
+    vi.spyOn(w.storage.brain, 'saveMemory').mockRejectedValue(new Error('the database is gone'));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect((await post(w, 'delete', { tag: 'workflow' })).status).toBe(500);
+  });
+
+  it('refuses a name that is not a tag, the same name, the admin secret and a request without the console\'s header', async () => {
+    const w = await tagged();
+    for (const body of [{ from: 'lint', to: 'Bad Tag' }, { from: 'lint', to: 'a'.repeat(41) }, { to: 'x' }, { from: 'lint', to: 'lint' }]) expect((await post(w, 'rename', body)).status).toBe(400);
+    expect((await w.as.ed.post(`${BRAIN}/tags/rename`).set(H).send('[]').set('Content-Type', 'application/json')).status).toBe(400);
+    expect((await post(w, 'delete', {})).status).toBe(400);
+    expect((await w.as.ed.post(`${BRAIN}/tags/delete`).set(H).send('[]').set('Content-Type', 'application/json')).status).toBe(400);
+    expect((await post(w, 'delete', { tag: 'lint' }, w.as.secret)).status).toBe(403);
+    expect((await post(w, 'rename', { from: 'lint', to: 'x' }, w.as.secret)).status).toBe(403);
+    expect((await w.as.ed.post(`${BRAIN}/tags/delete`).send({ tag: 'lint' })).status).toBe(403);
+    expect((await w.now(w.mine.id)).versionId).toBe(w.mine.versionId);
   });
 });

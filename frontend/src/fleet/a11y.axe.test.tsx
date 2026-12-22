@@ -29,6 +29,8 @@ import { makeSession } from "./fixtures";
 import { MyReportersPage } from "./MyReporters";
 import { MemoryPane } from "./components/MemoryPane";
 import { FolderList } from "./BrainFolders";
+import { SettingsMemoriesPage } from "./SettingsMemories";
+import { SettingsTagsPage } from "./SettingsTags";
 import { MemoryPage } from "./MemoryPage";
 import { MemoryListPage } from "./MemoryList";
 import { ImportPage } from "./ImportPage";
@@ -87,6 +89,57 @@ const sessions = [makeSession({ id: "s1", name: "api-refactor" }), makeSession({
 const state = () => stateFrom({ sessions });
 
 describe("axe on the console's pages (#636)", () => {
+  it("Settings > Memories, a question a switch asks, and Re-link (#1689)", async () => {
+    const reporters = [
+      { key: "k1", machine: "dev-laptop", os: "macOS", version: "1.8.0", option: "memory", mode: "sync", on: true, access: "readwrite", syncDirection: "both", importAsked: false, effective: "sync", canWrite: true },
+      { key: "k2", machine: "build-pi", os: "Linux", version: "1.8.0", option: "off", mode: "sync", on: false, access: "read", syncDirection: "off", importAsked: false, effective: "off", canWrite: false },
+    ];
+    const folder = { reporterKey: "k1", machine: "dev-laptop", harness: "claude-code", folderId: "f1", label: "A folder that moved", files: 3, state: "moved", projectId: 3, projectName: "podium", named: false, includeGlobal: false, pinnedOnly: false, lastSynced: null, index: { all: { files: 1, bytes: 1 }, pinned: { files: 0, bytes: 0 } }, relinkTo: [{ folderId: "f2", label: "The podium-old folder", files: 14 }] };
+    const api = { access: async () => ({ on: true, reporters, projects: [], agents: [], others: [] }) } as never;
+    const sync = { folders: async () => ({ ok: true, folders: [folder], projects: [{ id: 3, name: "podium" }] }) } as never;
+    const { container } = render(
+      <div className="podium adminv">
+        <main>
+          <SettingsMemoriesPage api={api} sync={sync} brainOn rev={0} sessions={[]} now={Date.now()} />
+        </main>
+      </div>,
+    );
+    await screen.findByTestId("settings-folders");
+    expect(await violations(container, [])).toEqual([]);
+    fireEvent.click(within(screen.getByRole("group", { name: "Mode on dev-laptop" })).getByRole("button", { name: "Memory" }));
+    expect(await violations(document.body, ["region"])).toEqual([]);
+    fireEvent.keyDown(document, { key: "Escape" });
+    fireEvent.click(screen.getByRole("button", { name: "Re-link…" }));
+    expect(await violations(document.body, ["region"])).toEqual([]);
+  });
+
+  it("Settings > Tags, a tag being renamed, the merge question and the delete question (#1689)", async () => {
+    const rows = [
+      { tag: "lint", yours: 2, others: 1, projects: [{ id: 3, name: "podium" }, { id: null, name: "Global" }] },
+      { tag: "workflow", yours: 0, others: 1, projects: [{ id: 3, name: "podium" }] },
+    ];
+    const api = { tags: async () => ({ ok: true, tags: rows }) } as never;
+    const { container } = render(
+      <div className="podium adminv">
+        <main>
+          <SettingsTagsPage api={api} rev={0} projects={[{ id: 3 }]} />
+        </main>
+      </div>,
+    );
+    await screen.findByTestId("tags-list");
+    expect(await violations(container, [])).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Rename lint" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "New name for lint" }), { target: { value: "Bad Tag" } });
+    fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+    expect(await violations(container, [])).toEqual([]);
+    fireEvent.change(screen.getByRole("textbox", { name: "New name for lint" }), { target: { value: "workflow" } });
+    fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+    expect(await violations(document.body, ["region"])).toEqual([]);
+    fireEvent.keyDown(document, { key: "Escape" });
+    fireEvent.click(screen.getByRole("button", { name: "Delete lint" }));
+    expect(await violations(document.body, ["region"])).toEqual([]);
+  });
+
   it("the wall", async () => {
     const { container } = render(<FleetView state={state()} />);
     expect(await violations(container, [SEPARATORS, CARD_COPY])).toEqual([]);

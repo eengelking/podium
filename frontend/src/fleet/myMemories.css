@@ -91,6 +91,7 @@
 .adminv table.mm-fixed col.mm-w110 { width: 110px; }
 .adminv table.mm-fixed col.mm-w120 { width: 120px; }
 .adminv table.mm-fixed col.mm-w130 { width: 130px; }
+.adminv table.mm-fixed col.mm-w180 { width: 180px; }
 .adminv table.mm-fixed col.mm-w190 { width: 190px; }
 .adminv textarea.field.mm-tall { min-height: 320px; font-family: var(--font-mono); font-size: 12px; }
 .adminv .modal.sm.mm-wide { width: min(820px, 100%); }
@@ -265,6 +266,13 @@
 .adminv .mm-step-n { font-size: 12px; font-weight: 500; color: var(--ink2); margin-left: 8px; }
 .adminv .mm-changes { display: grid; gap: 16px; }
 .adminv .mm-change .mm-hunk { border-top: 0; }
+/* Settings > Memories (#1689): the columns of its two tables. */
+.adminv table.mm-fixed col.mm-p13 { width: 13%; }
+.adminv table.mm-fixed col.mm-p14 { width: 14%; }
+.adminv table.mm-fixed col.mm-p18 { width: 18%; }
+.adminv table.mm-fixed col.mm-p22 { width: 22%; }
+.adminv table.mm-fixed col.mm-p24 { width: 24%; }
+.adminv table.mm-fixed col.mm-p28 { width: 28%; }
 .adminv table.mm-fixed col.mm-p25 { width: 25%; }
 .adminv table.mm-fixed col.mm-p50 { width: 50%; }
 @media (max-width: 720px) {
@@ -332,6 +340,8 @@ mark.mm-hit { background: color-mix(in srgb, var(--warn) 30%, transparent); colo
 .adminv .mm-sn { color: var(--muted); font-size: 11.5px; white-space: nowrap; }
 .adminv .mm-taghelp { margin-top: 4px; max-width: none; }
 .adminv .mm-tagacts { margin-top: 6px; }
+/* A tag being renamed in its row (#1689, Settings > Tags). */
+.adminv .mm-ren { display: grid; gap: 6px; max-width: 360px; }
 .adminv .mm-tagerr { display: flex; gap: 6px; align-items: flex-start; margin: 4px 0 0; color: var(--crit-text); font-size: 12px; }
 .adminv .mm-notags { font-size: 12px; }
 /* The list's table: its own column widths, and a badge on one line with its shape and word centred on each other (F17, F18). */

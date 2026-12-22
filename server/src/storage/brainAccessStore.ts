@@ -1,7 +1,7 @@
 // What a person decides about the brain for each of their own reporters (#1395, SPEC 13.1 and 13.3): the mode, and which projects the reporter's agents may act as a maintainer in.
 // The logic is once, here, for every adapter. An adapter writes `BrainAccessDb`, one plain query for each method below, and `brainAccessStoreOver` builds the store from it.
-// Nothing here names a database. Both settings are off until the person turns them on, and an absent row is `off`: turning a mode off deletes its row, which keeps nothing else the
-// person set (the mirror state of #1400 is kept in its own table).
+// Nothing here names a database. Both settings are off until the person turns them on, and an absent row is `off`: turning a mode off keeps the row and the access, and resets the mode to `sync` and the sync
+// direction to `off` (#1689), so that turning it on again brings back neither.
 import { BRAIN_MODES, brainModeOf } from '../../../plugin/core/protocol.js';
 import { BRAIN_ACCESS, SYNC_DIRECTIONS, type BrainAccess, type BrainAccessApi, type BrainSetting, type SyncDirection } from './types.js';
 
@@ -19,7 +19,7 @@ export interface BrainAccessDb {
   modes(personId: number): Promise<DbBrainMode[]>;
   /** Sets the mode of a reporter and turns it on: a new row, or the mode, the person and the time of the one it has. */
   upsertMode(personId: number, reporterKey: string, mode: string, now: number): Promise<void>;
-  /** Turns a reporter off and keeps its mode; nothing for a reporter with no row. */
+  /** Turns a reporter off and puts its mode back to `sync` and its sync direction to `off`, keeping the access; nothing for a reporter with no row. */
   disableMode(reporterKey: string, now: number): Promise<void>;
   /** Sets what a reporter's agents may do and keeps the rest of its row; a reporter with no row gets one that is off, with mode `sync`. */
   setAccess(personId: number, reporterKey: string, access: string, now: number): Promise<void>;

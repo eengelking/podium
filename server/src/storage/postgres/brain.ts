@@ -56,6 +56,17 @@ function scopeWhere(s: DbScope): { sql: string; args: Arg[] } {
   };
 }
 
+/** True for a memory that is the person's to retag (`tagTable`): their own personal one, or a project memory of a project they maintain that they wrote first, directly or through their approved request. */
+function mineWhere(s: DbScope): { sql: string; args: Arg[] } {
+  const own = "(m.kind = 'personal' AND m.owner_id = ?)";
+  if (s.maintainer_of.length === 0) return { sql: own, args: [s.person_id] };
+  const me = `person:${s.person_id}`;
+  return {
+    sql: `(${own} OR (m.kind = 'project' AND m.project_id IN (${marks(s.maintainer_of.length)}) AND (m.written_by = ? OR EXISTS (SELECT 1 FROM brain_versions v WHERE v.memory_id = m.id AND v.author_kind = 'request' AND v.asked_by = ? AND m.written_by = 'request:' || v.author_id))))`,
+    args: [s.person_id, ...s.maintainer_of, me, me],
+  };
+}
+
 /** The WHERE of a console list (#1402): the memories the scope may read, with the list's states and filters, on `brain_memories` as `m`, and the values it binds. */
 function listWhere(q: DbList): { sql: string; args: Arg[] } {
   const s = scopeWhere(q.scope);
@@ -220,6 +231,16 @@ export function pgBrainDb(db: PgDb): BrainCoreDb {
         `SELECT t.tag AS tag, COUNT(*) AS n FROM brain_memories m JOIN brain_version_tags t ON t.version_id = m.version_id WHERE m.state IN ('active', 'flagged') AND ${s.sql} GROUP BY t.tag ORDER BY t.tag`,
         s.args,
       );
+    },
+    tagUseRows: (scope) => {
+      const s = scopeWhere(scope);
+      const mine = mineWhere(scope);
+      return db.all<{ tag: string; project_id: number | null; kind: string; mine: number; n: number }>(`SELECT t.tag AS tag, m.project_id AS project_id, m.kind AS kind, CASE WHEN ${mine.sql} THEN 1 ELSE 0 END AS mine, COUNT(*) AS n FROM brain_memories m JOIN brain_version_tags t ON t.version_id = m.version_id WHERE m.state IN ('active', 'flagged') AND ${s.sql} GROUP BY t.tag, m.project_id, m.kind, mine ORDER BY t.tag, m.kind, COALESCE(m.project_id, 0), mine`, [...mine.args, ...s.args]);
+    },
+    ownTaggedRows: (scope, tag) => {
+      const s = scopeWhere(scope);
+      const mine = mineWhere(scope);
+      return db.all<{ id: string; kind: string; project_id: number | null; version_id: string }>(`SELECT m.id AS id, m.kind AS kind, m.project_id AS project_id, m.version_id AS version_id FROM brain_memories m JOIN brain_version_tags t ON t.version_id = m.version_id WHERE m.state IN ('active', 'flagged') AND ${s.sql} AND t.tag = ? AND ${mine.sql} ORDER BY m.id`, [...s.args, tag, ...mine.args]);
     },
     insertLogRow: async (e) =>
       void (await run(`INSERT INTO brain_log (${LOG_COLUMNS}) VALUES (${marks(14)})`, [e.t, e.act, e.memory_id, e.owner_id, e.project_id, e.person_id, e.agent_id, e.agent_name, e.session_id, e.loaded, e.query_text, e.memory_name, e.request_id, e.detail_json])),

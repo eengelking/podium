@@ -20,7 +20,7 @@ import { MaintainerProposals } from "./ReviewPages";
 import { useOpenConflicts } from "./SyncPages";
 import { AlertLines, type AlertLine } from "./recordLines";
 import { toldPhrase } from "./requestParts";
-import { codeOf, hashOf, plural, raiseSaid, refusalOf, useLive, Weight, type ListPreset } from "./memoriesView";
+import { codeOf, focusIfAsked, hashOf, plural, raiseSaid, refusalOf, useLive, Weight, type ListPreset } from "./memoriesView";
 import { holdMarks } from "./searchMarks";
 import { ClearFlagDialog, FlagDialog } from "./RequestForms";
 import { syncApi, type AccessNoticesApi, type MemoriesApi, type MemoryListRow, type OffersApi, type RequestsApi, type ReviewApi, type SyncApi } from "./respondApi";
@@ -310,7 +310,7 @@ export function MemoryListPage({ api, access, requests, review, offers, sync = s
         <div className="tool">
           <div className="f grow mm-search">
             <label htmlFor="mm-q">Search</label>
-            <input id="mm-q" className="field" type="search" value={q} disabled={indexing} onChange={(e) => reset(setQ)(e.target.value)} placeholder="Words, or #tag for one tag" aria-describedby="mm-q-help" />
+            <input id="mm-q" ref={focusIfAsked} className="field" type="search" value={q} disabled={indexing} onChange={(e) => reset(setQ)(e.target.value)} placeholder="Words, or #tag for one tag" aria-describedby="mm-q-help" />
           </div>
           <PickBox
             id="mm-tag"

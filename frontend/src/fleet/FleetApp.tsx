@@ -610,7 +610,7 @@ function FleetViewBody({ state, updateEvery = 2, onUpdateEvery, board = false, m
             ) : myUsage ? (
               <MyUsagePage key={signInTurn} me={signedIn ?? null} on={state.phase === "loading" ? null : state.features["my-usage"] === true} client={usageClientProp} />
             ) : myMemories ? (
-              <MyMemoriesPage key={signInTurn} me={signedIn ?? null} brainOn={state.features.brain === true} api={memoriesApiProp ?? memoriesApi} access={accessApiProp ?? accessNoticesApi} rev={state.brainRev} accessRev={state.accessNoticesRev} now={now} notice={notice ?? noticeFailed} />
+              <MyMemoriesPage key={signInTurn} me={signedIn ?? null} brainOn={state.features.brain === true} api={memoriesApiProp ?? memoriesApi} access={accessApiProp ?? accessNoticesApi} rev={state.brainRev} accessRev={state.accessNoticesRev} brainAccess={switchesProp} brainAccessRev={state.brainAccessRev} sessions={all} now={now} notice={notice ?? noticeFailed} />
             ) : myReporters ? (
               <MyReportersPage key={signInTurn} me={signedIn ?? null} peersOn={peersOn} peers={peers} refused={refused} api={peersApiProp ?? peersApi} brain={brainApiProp ?? (peersApiProp ? undefined : brainApi)} switches={switchesProp ?? (peersApiProp ? undefined : brainSwitchesApi)} brainOn={state.features.brain === true} brainAccessRev={state.brainAccessRev} credentials={credentialsProp ?? (peersApiProp ? undefined : credentialsApi)} credentialsRev={state.credentialsRev} now={now} notice={notice ?? noticeFailed} sessions={all} />
             ) : (

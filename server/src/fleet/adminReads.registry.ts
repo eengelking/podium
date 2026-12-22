@@ -348,6 +348,7 @@ export const NOT_A_READ: Record<string, string> = {
   requestsWithText: "the proposed text of the requests on the page of a list, read by the requests service (#1404) in `requests.list` only, after `scopeOf` has recorded and told for the read, as `listRequests` does; it leaves one `open` entry for each memory the page is about",
   createMemory: "a write: the agent's save route answers the writer the new memory's id and version, and no text (#1398)",
   saveMemory: "a write: the agent's save route answers the writer the id and version, and no text (#1398)",
+  ownTagged: "the person's own memories under one tag, ids and tag words, which the route that renames or deletes a tag changes one by one; it answers counts only, and the admin secret is refused (#1689)",
   changeMemory: 'a write: `saveMemory` made from the current version, whose text builds the save and is answered to no one (#1398)',
   openRequest: 'a write: answers the sender the request they just made (#1404)',
   resolveConflict: "a write: the person settles their own conflict and is answered the memory they just wrote; no route calls it yet, and the issue that adds the console's choice adds its entry (#1408)",

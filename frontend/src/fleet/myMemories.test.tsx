@@ -421,14 +421,20 @@ describe("the overview", () => {
     expect(screen.getByText("Nothing waits on you right now.")).toBeInTheDocument();
     expect(screen.queryByTestId("overview-off")).toBeNull();
   });
-  it("opens Settings > Memories and Tags with a page that says when it arrives", async () => {
-    show("#/me/memories/settings/tags", fakeApi(), ME, { overview: DASH });
+  it("opens Settings > Tags, with the count of tags on its menu item", async () => {
+    const api = fakeApi();
+    api.tags = vi.fn(async () => ({ ok: true as const, tags: [{ tag: "lint", yours: 1, others: 0, projects: [{ id: null, name: "Global" }] }] }));
+    show("#/me/memories/settings/tags", api, ME, { overview: { ...DASH, tags: 1 } });
     expect(await screen.findByRole("heading", { name: "Tags", level: 1 })).toBeInTheDocument();
-    expect(screen.getByTestId("settings-later")).toHaveTextContent("issue 1689");
-    cleanup();
-    show("#/me/memories/settings/memories", fakeApi(), ME, { overview: DASH });
-    expect(await screen.findByRole("heading", { name: "Memories", level: 1 })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Rename lint" })).toBeInTheDocument();
+    expect(within(screen.getByRole("navigation", { name: "My memories" })).getByRole("link", { name: /^Tags/ })).toHaveTextContent("Tags1");
+    // The chip opens the list with the tag in its search box, and the focus there.
+    fireEvent.click(screen.getByRole("button", { name: "Show memories tagged lint" }));
+    const search = await screen.findByRole("searchbox", { name: "Search" });
+    expect(search).toHaveValue("#lint");
+    await waitFor(() => expect(search).toHaveFocus());
   });
+
   it("opens a list with the quick filter pressed, the State on Flagged, or sorted by last use", async () => {
     show("#/me/memories/project/3?quick=since", fakeApi(), ME, { overview: DASH });
     expect(await screen.findByRole("button", { name: /Changed since your last visit/ })).toHaveAttribute("aria-pressed", "true");

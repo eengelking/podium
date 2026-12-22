@@ -1,7 +1,7 @@
 // The Folders tab of a machine's Memories window (#1411, SPEC 13.5 and 13.8, mockup/podium-my-reporters-brain.html "foldersTab"): each memory folder of the machine, the project it maps to, Include Global memories, what to write to it
 // (everything or the pinned ones, with the size of the index each makes), and where it stands: waiting for its first sync, paused, not found where it was (re-linked here, never guessed), with no project, or up to date.
 // It is the person's own: the server lists only their folders and refuses the admin secret. A folder shows once the machine has planned a sync for it, so there is none to show before the first session.
-import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Pager, PAGE_SIZES } from "./admin/Pager";
 import { CancelButton } from "./components/CancelButton";
 import { IconWarn } from "./components/Icons";
@@ -13,8 +13,8 @@ const ORDER: Record<SyncFolder["state"], number> = { moved: 0, first: 1, paused:
 const kb = (bytes: number): string => (bytes < 1024 ? `${bytes} bytes` : `${(bytes / 1024).toFixed(1)} KB`);
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
-/** The state of a folder as a badge and what to do about it. */
-function State({ f, onRelink }: { f: SyncFolder; onRelink: () => void }) {
+/** The state of a folder as a badge and what to do about it. `relink` is the caller's Re-link button, and `synced` its line under a folder that is up to date. */
+export function FolderState({ f, relink, synced }: { f: SyncFolder; relink: ReactNode; synced?: ReactNode }) {
   if (f.state === "first")
     return (
       <div className="mm-stcell">
@@ -37,9 +37,7 @@ function State({ f, onRelink }: { f: SyncFolder; onRelink: () => void }) {
     return (
       <div className="mm-stcell">
         <span className="badge bad">Not found where it was</span>
-        <button type="button" className="btn sm mm-dd" aria-haspopup="dialog" title="Tell the sync where the folder is now, so it does not treat its files as new." onClick={onRelink}>
-          Re-link…
-        </button>
+        {relink}
       </div>
     );
   if (f.state === "noproject")
@@ -52,7 +50,7 @@ function State({ f, onRelink }: { f: SyncFolder; onRelink: () => void }) {
   return (
     <div className="mm-stcell">
       <span className="badge ok">Up to date</span>
-      <span className="hint mm-dd">{f.lastSynced === null ? "Not synced yet." : `Synced ${whenOf(f.lastSynced)}.`}</span>
+      {synced}
     </div>
   );
 }
@@ -60,59 +58,83 @@ function State({ f, onRelink }: { f: SyncFolder; onRelink: () => void }) {
 /** How many folders wait for the person: one not found where it was, or one whose first sync waits (the count on the Folders tab, mockup `folderNeeds`). */
 export const foldersNeedingYou = (rows: readonly Pick<SyncFolder, "state">[]): number => rows.filter((f) => f.state === "moved" || f.state === "first").length;
 
-/** The folders of one machine. `escape` is where the window asks whether Esc closed a question here first. `onRows` is told each list read, so the window's tab count follows it. */
-export function FolderList({ r, api, rev, escape, onRows }: { r: BrainReporter; api: SyncApi; rev: unknown; escape: { current: (() => boolean) | null }; onRows?: (rows: SyncFolder[]) => void }) {
+/** The folders in the order every list draws them: the ones that need the person first. */
+export const sortedFolders = (rows: readonly SyncFolder[]): SyncFolder[] => [...rows].sort((a, b) => ORDER[a.state] - ORDER[b.state] || a.label.localeCompare(b.label) || a.folderId.localeCompare(b.folderId));
+const folderRef = (f: SyncFolder) => ({ reporterKey: f.reporterKey, harness: f.harness, folderId: f.folderId });
+const why = (e: unknown) => refusalOf(e).replace(/\.$/, "");
+
+/** One read of the person's memory folders, read again when `rev` moves, and the changes to one. With `reporterKey` it holds that machine's folders only; `onRows` is told each list read. */
+export function useSyncFolders(api: SyncApi, rev: unknown, reporterKey?: string, onRows?: (rows: SyncFolder[]) => void) {
   const [rows, setRows] = useState<SyncFolder[] | null>(null);
   const [projects, setProjects] = useState<{ id: number; name: string }[]>([]);
   const [err, setErr] = useState("");
   const [said, setSaid] = useState("");
-  const [asking, setAsking] = useState<string | null>(null);
-  const [target, setTarget] = useState("");
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(25);
   const load = useCallback(async () => {
     try {
       const out = await api.folders();
-      const mine = out.folders.filter((f) => f.reporterKey === r.key);
+      const mine = reporterKey === undefined ? out.folders : out.folders.filter((f) => f.reporterKey === reporterKey);
       setRows(mine);
       setProjects(out.projects);
       onRows?.(mine);
     } catch (e) {
       setErr(refusalOf(e));
     }
-  }, [api, r.key, onRows]);
+  }, [api, reporterKey, onRows]);
   useEffect(() => {
     void load();
   }, [load, rev]);
+  // `card` is the lower-right card's line, for the changes the board draws one for (#1683).
+  const choose = async (f: SyncFolder, change: SyncFolderChoice, words: string, card?: string) => {
+    setErr("");
+    try {
+      await api.setFolder(folderRef(f), change);
+      setSaid(words);
+      if (card) raiseSaid({ id: `folder-${f.folderId}`, title: "Folder updated", text: card });
+    } catch (e) {
+      setErr(`Could not save the change: ${why(e)}. Nothing changed.`);
+    }
+    await load();
+  };
+  /** Re-links a folder that moved to `to`. `projectId` is a project chosen with it, saved on the folder it is now. */
+  const relink = async (f: SyncFolder, to: string, projectId?: number | null): Promise<boolean> => {
+    setErr("");
+    let now: string;
+    try {
+      now = (await api.relink(folderRef(f), to)).folderId;
+    } catch (e) {
+      setErr(`Could not re-link the folder: ${why(e)}. Nothing changed.`);
+      await load();
+      return false;
+    }
+    setSaid("Folder re-linked. Its next sync compares it with the brain as before.");
+    raiseSaid({ id: `folder-${f.folderId}`, title: "Folder re-linked", text: "Its next sync compares the folder with the brain as before." });
+    if (projectId !== undefined && projectId !== f.projectId) {
+      try {
+        await api.setFolder({ ...folderRef(f), folderId: now }, { projectId });
+      } catch (e) {
+        setErr(`The folder is re-linked, but its project could not be saved: ${why(e)}.`);
+      }
+    }
+    await load();
+    return true;
+  };
+  return { rows, projects, err, said, choose, relink };
+}
+
+/** The folders of one machine. `escape` is where the window asks whether Esc closed a question here first. `onRows` is told each list read, so the window's tab count follows it. */
+export function FolderList({ r, api, rev, escape, onRows }: { r: BrainReporter; api: SyncApi; rev: unknown; escape: { current: (() => boolean) | null }; onRows?: (rows: SyncFolder[]) => void }) {
+  const { rows, projects, err, said, choose, relink: relinkTo } = useSyncFolders(api, rev, r.key, onRows);
+  const [asking, setAsking] = useState<string | null>(null);
+  const [target, setTarget] = useState("");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
   escape.current = () => {
     if (asking === null) return false;
     setAsking(null);
     return true;
   };
-  const ref = (f: SyncFolder) => ({ reporterKey: f.reporterKey, harness: f.harness, folderId: f.folderId });
-  // `card` is the lower-right card's line, for the changes the board draws one for (#1683).
-  const choose = async (f: SyncFolder, change: SyncFolderChoice, words: string, card?: string) => {
-    setErr("");
-    try {
-      await api.setFolder(ref(f), change);
-      setSaid(words);
-      if (card) raiseSaid({ id: `folder-${f.folderId}`, title: "Folder updated", text: card });
-    } catch (e) {
-      setErr(`Could not save the change: ${refusalOf(e).replace(/\.$/, "")}. Nothing changed.`);
-    }
-    await load();
-  };
   const relink = async (f: SyncFolder) => {
-    setErr("");
-    try {
-      await api.relink(ref(f), target);
-      setAsking(null);
-      setSaid("Folder re-linked. Its next sync compares it with the brain as before.");
-      raiseSaid({ id: `folder-${f.folderId}`, title: "Folder re-linked", text: "Its next sync compares the folder with the brain as before." });
-    } catch (e) {
-      setErr(`Could not re-link the folder: ${refusalOf(e).replace(/\.$/, "")}. Nothing changed.`);
-    }
-    await load();
+    if (await relinkTo(f, target)) setAsking(null);
   };
   if (!rows) return err ? <div className="err" role="alert">{err}</div> : <p className="hint">Loading…</p>;
   if (rows.length === 0)
@@ -122,7 +144,7 @@ export function FolderList({ r, api, rev, escape, onRows }: { r: BrainReporter; 
         <p className="hint">A folder shows here after the next session on this machine.</p>
       </div>
     );
-  const sorted = [...rows].sort((a, b) => ORDER[a.state] - ORDER[b.state] || a.label.localeCompare(b.label) || a.folderId.localeCompare(b.folderId));
+  const sorted = sortedFolders(rows);
   // No pager under the smallest page, so a page left past the end by a shrinking list is read as the first.
   const paged = sorted.length > PAGE_SIZES[0]!;
   const shown = paged ? sorted.slice((page - 1) * pageSize, page * pageSize) : sorted;
@@ -225,12 +247,23 @@ export function FolderList({ r, api, rev, escape, onRows }: { r: BrainReporter; 
                       <span className="hint mm-dd">Index: {kb(f.pinnedOnly ? f.index.pinned.bytes : f.index.all.bytes)}.</span>
                     </td>
                     <td className="mm-c" data-l="State">
-                      <State
+                      <FolderState
                         f={f}
-                        onRelink={() => {
-                          setAsking(f.folderId);
-                          setTarget(f.relinkTo[0]?.folderId ?? "");
-                        }}
+                        synced={<span className="hint mm-dd">{f.lastSynced === null ? "Not synced yet." : `Synced ${whenOf(f.lastSynced)}.`}</span>}
+                        relink={
+                          <button
+                            type="button"
+                            className="btn sm mm-dd"
+                            aria-haspopup="dialog"
+                            title="Tell the sync where the folder is now, so it does not treat its files as new."
+                            onClick={() => {
+                              setAsking(f.folderId);
+                              setTarget(f.relinkTo[0]?.folderId ?? "");
+                            }}
+                          >
+                            Re-link…
+                          </button>
+                        }
                       />
                     </td>
                   </tr>

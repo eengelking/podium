@@ -1,6 +1,7 @@
 // SPEC 13.8 and 13.11, the Overview of My memories as a dashboard (#1673, mockup/podium-align-my-memories.html section 7): with the brain off on every machine it is an introduction; with it on, the six "Needs you" tiles
 // (None while nothing waits), the "Since your last visit" figures, the chart of the last 30 days whose columns open the list sorted by last use, "List them all" opening the list with its quick filter pressed, and the
-// "Might be stale or wrong" cards whose numbers open the filtered list. The menu has its groups, the Overview's total is shown only above 0, and Settings > Memories and Tags say they are not built yet.
+// "Might be stale or wrong" cards whose numbers open the filtered list. The menu has its groups, the Overview's total is shown only above 0, and the Settings pages open from it (what they do is in
+// `settingsMemories.cy.js` and `settingsTags.cy.js`).
 // Not reached here: a "What changed" row and its dialog, and the figures since a previous visit. A visit that is less than 30 minutes after the one before keeps the first "since" (VISIT_GAP_MS), and the suite has no clock
 // to move, so a spec cannot make a previous visit; the component and route tests (overviewModel.test.ts, brainConsoleRoutes.test.ts) hold them.
 // Order: the tests run in order on one server; the file resets it once, in `before`.
@@ -31,7 +32,8 @@ describe('My memories: the Overview', () => {
     cy.tid('overview-needs').should('not.exist');
     cy.contains('a.btn', 'Open Memories').click();
     cy.location('hash').should('eq', '#/me/memories/settings/memories');
-    cy.tid('settings-later').should('contain.text', 'This page is not built yet');
+    cy.get('h1').should('have.text', 'Memories');
+    cy.tid('settings-machines').should('contain.text', 'alex-laptop');
   });
 
   it('shows six tiles that say None, no total on the menu and a card for Global that needs no look, once the brain is on and nothing is saved', () => {
@@ -63,12 +65,15 @@ describe('My memories: the Overview', () => {
     cy.get(NAV).within(() => {
       cy.get('[role=group]').then(($g) => expect([...$g].map((g) => g.getAttribute('aria-label'))).to.deep.eq(['My memories', 'Projects', 'Needs you', 'Upkeep', 'Settings']));
       cy.get('[role=group][aria-label="Needs you"] a').then(($a) => expect([...$a].map((a) => a.querySelector('span').textContent)).to.deep.eq(['Requests', 'Inbox', 'Conflicts', 'Import', 'Paused syncs']));
-      cy.get('[role=group][aria-label="Settings"] a').then(($a) => expect([...$a].map((a) => a.textContent)).to.deep.eq(['Memories', 'Tags', 'Reviewer']));
+      // Each link's name, without its count: Tags carries the number of tags.
+      cy.get('[role=group][aria-label="Settings"] a').should(($a) => expect([...$a].map((a) => a.querySelector('span').textContent)).to.deep.eq(['Memories', 'Tags', 'Reviewer']));
+      cy.contains('a', 'Tags').find('.n').should('have.text', '0');
       cy.get('[role=group][aria-label="Upkeep"]').should('contain.text', 'Recently deleted').and('contain.text', 'Review').and('contain.text', 'My log');
       cy.contains('a', 'Tags').click();
     });
     cy.location('hash').should('eq', '#/me/memories/settings/tags');
-    cy.tid('settings-later').should('exist');
+    cy.get('h1').should('have.text', 'Tags');
+    cy.contains('No tags yet').should('exist');
     cy.get(NAV).contains('a', 'Reviewer').click();
     cy.get('h1').should('contain.text', 'Reviewer');
     // Requests is its own page across projects, and says so when nothing waits (#1680).

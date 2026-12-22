@@ -36,5 +36,5 @@ The log now holds words a person typed, which may say something about the memory
 <!-- nav:start -->
 ---
 
-Previous: [94. A flag can be cleared with a reason by its flagger or a maintainer, and "Not relevant" is a fourth down vote](94-a-flag-can-be-cleared-with-a-reason-by-its-flagger-or-a-maintainer-and-not-relevant-is-a-fourth-down-vote.md) · Up: [Decisions](README.md)
+Previous: [94. A flag can be cleared with a reason by its flagger or a maintainer, and "Not relevant" is a fourth down vote](94-a-flag-can-be-cleared-with-a-reason-by-its-flagger-or-a-maintainer-and-not-relevant-is-a-fourth-down-vote.md) · Up: [Decisions](README.md) · Next: [96. Settings > Tags changes only what you may change, and turning the brain off resets a machine](96-settings-tags-changes-only-what-you-may-change-and-turning-the-brain-off-resets-a-machine.md)
 <!-- nav:end -->

@@ -102,7 +102,7 @@ export function useBrainAccess(api: BrainSwitchesApi | undefined, on: boolean, b
     said,
     setMode: (r, mode) => change(`Mode on ${r.machine}: ${WORD[mode]}.`, edit(r, derive(r, { mode, on: true })), () => api!.setMode(r.key, mode), { r, text: `Mode: ${WORD[mode]}. ${NEXT_SESSION}` }),
     setOn: (r, to) =>
-      change(`Brain on ${r.machine}: ${to ? "On" : "Off"}.`, edit(r, derive(r, { on: to })), () => api!.setOn(r.key, to), { r, text: to ? `Brain: on. ${NEXT_SESSION}` : "Its agents no longer use the brain, and its folders stop syncing." }),
+      change(`Brain on ${r.machine}: ${to ? "On" : "Off"}.`, edit(r, derive(r, to ? { on: to } : { on: to, mode: "sync", syncDirection: "off" })), () => api!.setOn(r.key, to), { r, text: to ? `Brain: on. ${NEXT_SESSION}` : "Its agents no longer use the brain, and its folders stop syncing." }),
     setAccess: (r, access) =>
       change(`Brain on ${r.machine}: ${access === "readwrite" ? "Read and write" : "Read"}.`, edit(r, derive(r, { access, on: true })), () => api!.setAccess(r.key, access, !r.on), { r, text: `Brain: ${access === "readwrite" ? "read and write" : "read"}. ${NEXT_SESSION}` }),
     setSyncDirection: (r, direction) =>
@@ -366,7 +366,7 @@ export function BrainReporters({
 }
 
 /** A group of buttons where one is pressed (mockup, `seg`). */
-function Seg<T extends string>({
+export function Seg<T extends string>({
   label,
   options,
   value,
@@ -376,13 +376,14 @@ function Seg<T extends string>({
   label: string;
   options: readonly { id: T; label: string; off?: boolean }[];
   value: T | "";
-  onChange: (v: T) => void;
+  /** Told the choice and the button pressed, so a caller that asks first can give it the focus back. */
+  onChange: (v: T, el: HTMLButtonElement) => void;
   disabled?: boolean;
 }) {
   return (
     <span className="seg mm-segw" role="group" aria-label={label}>
       {options.map((o) => (
-        <button key={o.id} type="button" aria-pressed={value === o.id} disabled={disabled || o.off} onClick={() => value !== o.id && onChange(o.id)}>
+        <button key={o.id} type="button" aria-pressed={value === o.id} disabled={disabled || o.off} onClick={(e) => value !== o.id && onChange(o.id, e.currentTarget)}>
           {o.label}
         </button>
       ))}
@@ -462,7 +463,7 @@ export function memoryModeWords(harnesses: readonly string[]): string {
 }
 
 /** What turning the sync of memory folders on says first (mockup, `SWITCH_WORDS`): what is written, that the harness may load it into every session, and what waits for the person. */
-const SYNC_ASK: Record<Exclude<SyncDirection, "off">, readonly [string, string]> = {
+export const SYNC_ASK: Record<Exclude<SyncDirection, "off">, readonly [string, string]> = {
   pull: [
     "Sync {m}'s memory folders from the brain?",
     "The machine writes your memories into its memory folders, where the harness may load them into every session. It never uploads a file. The first sync of each folder waits for you in Import.",
