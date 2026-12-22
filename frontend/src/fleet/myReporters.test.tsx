@@ -5,7 +5,7 @@ import { render, screen, fireEvent, cleanup, act, within, waitFor } from "@testi
 import { FleetView } from "./FleetApp";
 import { makeEvent, makeSession } from "./fixtures";
 import { stateFrom } from "./testState";
-import { RespondError, type CredentialsApi, type PeersApi, type RespondApi } from "./respondApi";
+import { RespondError, type BrainAccess, type BrainSwitchesApi, type CredentialsApi, type PeersApi, type RespondApi } from "./respondApi";
 import { gridCellId, VIEW_KEY } from "./components/PeerRights";
 import type { PeerLevel, PeerLimitsView, PeerReporter, PeerRequestView, PeersRead, RefusedRead } from "./peers";
 import type { RespondMe } from "./types";
@@ -119,10 +119,10 @@ const flush = () =>
     for (let i = 0; i < 10; i++) await Promise.resolve();
   });
 
-function page(opts: { server?: ReturnType<typeof fakeServer>; me?: RespondMe; peersFlag?: boolean; myReporters?: boolean; sessions?: ReturnType<typeof makeSession>[]; credentialsApi?: CredentialsApi } = {}) {
+function page(opts: { server?: ReturnType<typeof fakeServer>; me?: RespondMe; peersFlag?: boolean; myReporters?: boolean; sessions?: ReturnType<typeof makeSession>[]; credentialsApi?: CredentialsApi; switches?: BrainSwitchesApi } = {}) {
   const server = opts.server ?? fakeServer();
   const state = stateFrom({ sessions: [makeSession({ id: "s-mac", lastSeenAt: T0 - 40_000, owner: "Ed", ownerId: 1 }), ...(opts.sessions ?? [])], features: { "activity-feed": true, "peer-messaging": opts.peersFlag ?? true } });
-  const view = render(<FleetView myReporters={opts.myReporters ?? true} state={state} respondApi={respondApi(opts.me)} peersApi={server.api} credentialsApi={opts.credentialsApi} />);
+  const view = render(<FleetView myReporters={opts.myReporters ?? true} state={state} respondApi={respondApi(opts.me)} peersApi={server.api} credentialsApi={opts.credentialsApi} brainSwitchesApi={opts.switches} />);
   return { server, ...view };
 }
 
@@ -671,12 +671,12 @@ describe("Revoked reporters (#684)", () => {
     expect(within(row).getByText("Revoked").closest(".badge")!.querySelector("svg")).not.toBeNull();
     expect(within(row).getByText("Stopped").closest(".badge")).toHaveClass("badge", "bad");
     // The hover note carries the mockup's two rows: what stops, and how to connect it again.
-    const [tip, brainTip] = within(row).getAllByRole("tooltip", { hidden: true });
-    expect(tip).toHaveTextContent("Nothing is sent or received.");
+    const tip = row.querySelector(`[role="dialog"][aria-label="Messaging on office-pc"]`);
+    expect(tip).toHaveTextContent("Nothing is sent or received");
+    expect(tip).toHaveTextContent("Connect it again");
     // The Brain column says Refused too: a machine Podium refuses cannot use the brain (mockup, "Revoked").
-    expect(within(row).getByText("Refused").closest(".badge")).toHaveClass("badge", "bad");
-    expect(brainTip).toHaveTextContent("cannot use the brain");
-    expect(tip).toHaveTextContent("Connect it again: see how in To connect this machine again, below the table.");
+    expect(within(row).getByRole("button", { name: "Brain on office-pc: Refused" }).closest(".badge")).toHaveClass("badge", "bad");
+    expect(row.querySelector(`[role="dialog"][aria-label="Brain on office-pc"]`)).toHaveTextContent("Needs a certificate");
     expect(row).toHaveTextContent("Refused 2 h ago");
     expect(within(row).getAllByRole("cell")).toHaveLength(9);
     // The switch cannot be turned on while nothing reaches the machine.
@@ -1205,5 +1205,48 @@ describe("cases", () => {
     page({ server: down });
     await flush();
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Could not load your reporters: the server did not answer."));
+  });
+});
+
+describe("a refused reporter the server holds (#1693)", () => {
+  const officePc: BrainAccess = {
+    on: true,
+    indexing: false,
+    serverTime: T0,
+    projects: [],
+    agents: [],
+    others: [],
+    reporters: [{ key: "old", machine: "office-pc", os: "Linux", version: "1.7.2", option: null, mode: "sync", on: false, access: "read", effective: "off", syncDirection: "off", importAsked: false, outbox: 0, canWrite: false, status: null, state: "silent", lastSeenAt: T0 - 48 * HOUR, refused: true, harness: "claude-code" }],
+  };
+
+  it("has one row, with what the reporter last reported and a Memories button that opens its read-only window", async () => {
+    page({ server: fakeServer(baseRead(), { ...REFUSED, refused: [REFUSED.refused[0]!, { ...REFUSED.refused[0]!, source: "192.0.2.78" }] }), switches: { access: vi.fn(async () => officePc) } as unknown as BrainSwitchesApi });
+    await flush();
+    const table = within(screen.getByRole("region", { name: "Table of your reporters" }));
+    const rows = table.getAllByText("office-pc").map((n) => n.closest("tr")!);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toHaveTextContent("1.7.2");
+    expect(rows[0]).toHaveTextContent("2 days ago");
+    fireEvent.click(within(rows[0]!).getByRole("button", { name: "Memories on office-pc" }));
+    expect(await screen.findByRole("dialog", { name: "Memories on office-pc" })).toHaveTextContent("Nothing here can be changed until this machine connects again.");
+  });
+
+  it("moves every refused reporter of one machine name to the Revoked row", async () => {
+    const live = baseRead().reporters[0]!;
+    const peers = { ...baseRead(), reporters: [...baseRead().reporters, { ...live, key: "old", machine: "office-pc" }, { ...live, key: "older", machine: "office-pc" }] };
+    const two = { ...officePc, reporters: [officePc.reporters[0]!, { ...officePc.reporters[0]!, key: "older", lastSeenAt: T0 - 72 * HOUR }] };
+    page({ server: fakeServer(peers, { ...REFUSED, refused: [REFUSED.refused[0]!] }), switches: { access: vi.fn(async () => two) } as unknown as BrainSwitchesApi });
+    await flush();
+    const table = within(screen.getByRole("region", { name: "Table of your reporters" }));
+    expect(table.getAllByText("office-pc").map((n) => n.closest("tr"))).toHaveLength(1);
+  });
+
+  it("gives a machine with no accepted report a window too", async () => {
+    page({ server: fakeServer(baseRead(), REFUSED), switches: { access: vi.fn(async () => ({ ...officePc, reporters: [] })) } as unknown as BrainSwitchesApi });
+    await flush();
+    fireEvent.click(screen.getByRole("button", { name: "Memories on 10.0.0.9" }));
+    const dlg = await screen.findByRole("dialog", { name: "Memories on 10.0.0.9" });
+    fireEvent.click(within(dlg).getByRole("tab", { name: "Status" }));
+    expect(dlg).toHaveTextContent("None the server accepted. First refused");
   });
 });

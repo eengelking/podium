@@ -155,7 +155,7 @@ export const ADMIN_READS: AdminReadEntry[] = [
     'fleet/peerRoutes.test.ts',
     'need the flag and a person signed in, not the admin secret',
   ]),
-  ownerOnly({ call: 'refusedTokenReporters', files: ['fleet/peerRoutes.ts'], what: "the signed-in person's own refused token reporters: a source address, a machine name and a count, never a token (#684); the admin secret has none, and no route reads another person's" }, [
+  ownerOnly({ call: 'refusedTokenReporters', files: ['fleet/peerRoutes.ts', 'fleet/brainRoutes.ts', 'fleet/refusedReporters.ts'], what: "the signed-in person's own refused token reporters: a source address, a machine name and a count, never a token (#684); the admin secret has none, and no route reads another person's" }, [
     'fleet/refusedRoute.test.ts',
     'refuses no sign-in and the admin secret, which has no reporters of its own, and shows a person only their own',
   ]),

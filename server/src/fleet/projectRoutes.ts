@@ -5,6 +5,7 @@ import { asyncHandler } from './asyncHandler.js';
 import { projectRefusal } from '../admin/adminProjects.js';
 import { RULE_SORTS } from '../storage/projectRows.js';
 import type { BrowserHelpers, PeerDeps } from './peerRoutes.js';
+import { REFUSED_WORDS, reporterRefused } from './refusedReporters.js';
 
 export function mountProjectBrowserRoutes(browser: Router, d: PeerDeps, h: BrowserHelpers): void {
   const { fleet, logger } = d;
@@ -64,6 +65,13 @@ export function mountProjectBrowserRoutes(browser: Router, d: PeerDeps, h: Brows
     return row.machineId ?? '';
   };
 
+  /** A reporter the server refuses is read-only (#1693): answers the refusal and says so. */
+  const refusedNow = async (req: Request, res: Response, personId: number): Promise<boolean> => {
+    if (!(await reporterRefused(d, personId, String(req.params.reporterKey), now()))) return false;
+    res.status(403).json({ ok: false, error: REFUSED_WORDS, code: 'reporter-refused' });
+    return true;
+  };
+
   /** The directory rules of one of the person's reporters, and the directories that still need one. */
   browser.get('/brain/projects/access/:reporterKey', asyncHandler(async (req, res) => {
     const me = await viewer(req, res);
@@ -79,7 +87,7 @@ export function mountProjectBrowserRoutes(browser: Router, d: PeerDeps, h: Brows
   browser.put('/brain/projects/access/:reporterKey', asyncHandler(async (req, res) => {
     const me = await viewer(req, res);
     const machine = me && await reporter(req, res, me);
-    if (!me || machine === null || machine === undefined) return;
+    if (!me || machine === null || machine === undefined || (await refusedNow(req, res, me.id))) return;
     try {
       const rule = await projects.setDirectoryRule(me.id, machine, typeof req.body?.directory === 'string' ? req.body.directory : '', typeof req.body?.name === 'string' ? req.body.name : '', now());
       res.json({ ok: true, ...rule });
@@ -91,7 +99,7 @@ export function mountProjectBrowserRoutes(browser: Router, d: PeerDeps, h: Brows
   browser.delete('/brain/projects/access/:reporterKey', asyncHandler(async (req, res) => {
     const me = await viewer(req, res);
     const machine = me && await reporter(req, res, me);
-    if (!me || machine === null || machine === undefined) return;
+    if (!me || machine === null || machine === undefined || (await refusedNow(req, res, me.id))) return;
     res.json({ ok: true, removed: await projects.removeDirectoryRule(me.id, machine, typeof req.query.directory === 'string' ? req.query.directory : '') });
   }));
 }

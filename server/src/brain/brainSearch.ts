@@ -108,6 +108,8 @@ const edgeKey = (e: { fromId: string; toId: string }): string => `${e.fromId}\n$
 
 export class BrainSearch {
   private state: IndexState = 'idle';
+  /** Called when a build starts and when it ends, so that an open console can say so (#1693). */
+  onState: () => void = () => {};
   private unsubscribe: (() => void) | null = null;
   private unsubscribeWeight: (() => void) | null = null;
   private timer: NodeJS.Timeout | null = null;
@@ -166,6 +168,7 @@ export class BrainSearch {
   private async build(): Promise<void> {
     const began = Date.now();
     this.state = 'building';
+    this.onState();
     this.index.clear();
     let sliceStart = Date.now();
     const yielding = async (): Promise<void> => {
@@ -201,6 +204,7 @@ export class BrainSearch {
       throw err;
     }
     this.state = 'ready';
+    this.onState();
     this.lastBuildMs = Date.now() - began;
     const { memories, postings, capped, trimmed } = this.index.stats();
     this.logger.info('brain.index_built', `podium: the brain's search index holds ${memories} memories`, { memories, postings, capped, trimmed, ms: this.lastBuildMs });

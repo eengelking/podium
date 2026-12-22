@@ -40,8 +40,10 @@ These stay when messaging is switched off, for the reads made while it was on. *
 ## A machine Podium revoked
 
 A reporter that tries to connect with a token over plain HTTP is always refused: a token is not a way to report, and no setting allows it.
-Podium remembers that refusal for you, and the machine appears in **Your reporters** as a **Revoked** row, with or without messaging on:
-the name of the machine (or its address), **Stopped**, and when it was last refused. Under the list, a note reads "<machine> is revoked, so nothing is sent or received on its links."
+Podium remembers that refusal for you, and the machine appears in **Your reporters** as one **Revoked** row, with or without messaging on:
+the name of the machine (or its address), **Stopped** under Messaging and **Refused** under Brain, each opening a note that says why. A machine
+Podium had accepted before keeps that row, with the system, version and last report it had then. One it never accepted shows **Unknown** and when it
+was last refused. Under the list, a note reads "<machine> is revoked, so nothing is sent or received on its links."
 and **To connect this machine again** ("these machines" for several) gives the steps:
 
 1. **Update the podium-reporter.** In Claude Code, run `claude plugin marketplace update eengelking-marketplace && claude plugin update podium-reporter@eengelking-marketplace`, or use `/plugin`, the Installed tab and Update now. In OpenCode, run `opencode plugin update` and restart its service; if you installed the zip, unzip the newer one over the same folder, then restart the service. See [Updating the mod](../09-updating-the-mod.md).
@@ -52,7 +54,11 @@ and **To connect this machine again** ("these machines" for several) gives the s
 The callout ends "If any instructions are unclear, ask your Administrator or read the User Guide in the Podium documentation."
 
 The row goes when that machine connects with a certificate, and 30 days after its last refusal. Only you see it; an Admin cannot read it. A revoked machine has no
-live sessions, so the Admin may respond switch on its row stays off.
+live sessions, so the Admin may respond switch on its row cannot be turned on. One you had left on can be turned off.
+
+The row's **Memories** button opens the same window as any machine's (see [Brain](#brain)), read-only. **Settings** says how to connect the machine
+again, the other tabs say why there is nothing to do there, and until it connects with a certificate the server refuses a change to it, its directory rules
+included. Turning **Admin may respond** off is the one change it takes. A machine that signs in with a certificate is never shown as revoked.
 
 ## Waiting for you
 
@@ -147,24 +153,36 @@ Previous: [Session recording](13-session-recording.md) · Up: [Reading the conso
 The brain is memories that follow your work. It is set for each machine in your table of reporters.
 
 - **A banner** says when your Admin has turned the brain off for the server: no agent can save or find memories, and your choices and memories are kept. **An introduction** says the brain is off on all your machines until you turn it on for one.
-- **The Brain column** is one word, what sessions on that machine do now: **Off**, **Sync** or **Memory**, with a check for Sync and Memory and an empty circle for Off. The word's note names the level, read only or read and write. When there is something to know, the word opens a note: a heading, a badged item for each thing, and a button
-  that opens the machine's window on the tab that explains it. The things are that your Admin turned the brain off, that the machine has not allowed it, that it has not said what it allows yet (its reporter may be older than the brain, which needs 1.8 or later), and that
-  Memory is not allowed there. A machine Podium refuses shows **Refused**. Narrow, each machine is a block with its name first and a label on each value, so the Brain word and the **Memories** button are in view.
-- **The Memories button** opens a window for that machine with six tabs, always all there: **Settings**, **Status**, **Folders**, **No git remote**, **Harness memory** and **Maintainer**. A line at the foot says that changes save as you make them and take effect at the next session, and **Close** ends it.
+- **The Brain column** is one word, what sessions on that machine do now: **Off**, **Sync** or **Memory**, with a check for Sync and Memory and an empty circle for Off. The word opens a note where there is something to say: a heading (for a machine that uses the brain, the mode and level, such as "Sync mode, read and write"), a badged item for each thing, and, on most items, a button
+  that opens the machine's window on the tab that explains it. The things are that your Admin turned the brain off, that the machine has not allowed it, that Memory is not allowed there, that the machine is offline, not heard from since the server restarted, or its offline copy expired,
+  that the search index is being rebuilt, that changes wait to be sent, and, where it syncs folders and can be heard, that folders moved, a first sync waits or a folder has no project. A folder item opens **Folders** with that row marked.
+  With nothing to report it says **Live** or **Idle** and "Nothing needs you". The word itself is **Refused** for a machine Podium refuses, **Needs update** for a reporter older than 1.8 and **Not said** for one that has not said what it allows since the server started. Narrow, each machine is a block with its name first and a label on each value, so the Brain word and the **Memories** button are in view.
+- **The Memories button** opens a window for that machine with six tabs, always all there: **Settings**, **Status**, **Folders**, **No git remote**, **Harness memory** and **Maintainer**. A line at the foot says that changes save as you make them and take effect at the next session, and **Close** ends it. A warning above the tabs says why what that machine's sessions use is not live, when that is so. The **Status** tab shows how many changes wait to be sent, and **Folders** how many folders need you. The open window reads again every 10 seconds.
   - **Settings** has **Brain** (**Off**, **Read** or **Read and write**) and **Mode** (**Sync** or **Memory**). It is off until you turn it on, and turning it on starts in Sync. **Read** lets agents on that machine search and open your memories and the project's, and they cannot save, change, delete, check, vote or flag. **Read and write** also lets them save, change, delete, check, vote and flag, on your own memories. Choosing Read or Read and write turns the brain on, and Read is the choice until you make one. Turning it off sets the mode back to Sync and the folder sync to Off and keeps the level you chose, and the mode stays shown and greyed with "Turn Brain on first."; turning it on again starts in Sync with no folder sync. **Sync** lets
     agents there ask for memories with a tool while the harness keeps its own memory. **Memory** lets the brain take the place of the harness's own memory. Only you can set it: an Admin cannot, and nobody sees another person's machines here. A bar at the top says what is in the way: the Admin's switch,
     the machine's own option (with the command to set it, in Claude Code or OpenCode), or that the machine allows only Sync.
   - **Sync its memory folders** is a row of **Settings** too: **Off**, **Pull** or **Both ways**. Choosing Pull or Both ways asks first, and says what the machine will write into its memory folders and that the harness may load it into every session. It waits until the brain is on and the mode is Sync, and it is not offered where the harness has no memory folder (OpenCode).
   - **Folders** lists each memory folder on the machine once a session has used it: the project it maps to, **Include Global memories**, **Everything** or **Pinned only** with how large the index would be, and where it stands. A folder that moved shows "Not found where it was", and **Re-link** asks which folder it is now. Until the machine has said what it allows, or while sync is off, it says why it has nothing to show instead.
   - **Harness memory** shows how to turn the harness's own memory off. In Memory mode on a machine with Claude Code it also offers **Import once…**, which asks first and then has the machine list its memory files at its next session, for you to approve in My memories. [Get your projects' memories](../13-get-your-projects-memories.md) says what each does.
-  - **Status** says in one sentence why it has nothing to show on this machine yet. **No git remote** says what a directory with no remote is, and the directories are named under **Directories with no git remote** on this page.
+  - **Status** shows what the machine last reported, and only you see it. See [The Status tab](#the-status-tab) below. **No git remote** says what a directory with no remote is, and the directories are named under **Directories with no git remote** on this page.
   - **Maintainer** works only for **Read and write**. It appears with a switch for each project you maintain: **Agent may act as maintainer**. It is off until you turn it on, for one machine and one project. With it on, that agent can list and decide the project's requests (see [Project memory requests](19-project-memory-requests.md)). An agent never decides a request from a session of its own person. Leaving the project ends the role and the permission.
     The switches wait until the brain is on with Read and write for the machine, and keep what you chose.
 - **Sessions do the lowest of three switches:** the Admin's **Brain** flag in Admin > Settings, the machine's own `brain` option and your mode (Off, then Sync, then Memory). A browser alone can never turn on more than the machine allows, so a machine set to `sync` runs Sync even when you chose Memory, and the window says so.
   Set the machine's option in Claude Code with `/plugin configure podium-reporter@eengelking-marketplace`, or for OpenCode with `PODIUM_BRAIN=sync` or `PODIUM_BRAIN=memory` in `~/.podium/config.env`. A session with no person behind it never has the brain.
 - **It follows changes at once.** When a machine states a different option, or you save a mode in another window, the column updates without a reload.
 - **When messaging is off** the table has the Brain column and the Memories button without the messaging columns.
-- **Not here yet:** what the Status tab shows (the connection, the offline copy and what waits to be sent) comes with the issue that builds it.
+
+### The Status tab
+
+The tab holds up to four things, from the machine's last report. A machine that cannot reach Podium cannot say what has happened since.
+
+- **Connection:** **Live** or **Idle** with the time of the last report, **Offline** or **Not since restart** as in the table's state. While Podium rebuilds its search index, a live or idle machine reads **Re-indexing** instead.
+- **Offline copy:** in Memory mode, the copy's date and, when the machine is not live, when it expires or expired (3 days after its last contact). In Sync mode a live machine says it keeps no copy.
+- **Outbox:** each change waiting to be sent, by memory name, what it is (a new memory, a change to your memory, or a change request, with its project when known) and when it was saved. Only Memory mode sends what waits, so another mode lists none. The list names at most 100, and the count is the whole number. The text of a change is never sent here.
+- **The session's status line:** the line a session on that machine shows, marked "at the last report" when the machine is not reporting now. It is left out when the status line is turned off.
+
+A machine whose brain is off, or that has not reported it yet, says so instead. A revoked machine says it is revoked, when Podium last accepted a report, how it signs in and what that stops.
+When changes wait on a machine, turning its brain off or leaving Memory mode in [Settings > Memories](../13-get-your-projects-memories.md#settings-in-my-memories) warns you first.
 
 ## Replaced credentials
 

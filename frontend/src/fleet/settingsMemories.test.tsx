@@ -9,7 +9,7 @@ import { RespondError, type BrainAccess, type BrainReporter, type BrainSwitchesA
 
 const NOW = 1_800_000_000_000;
 const rep = (machine: string, over: Partial<BrainReporter> = {}): BrainReporter => ({
-  key: `key-${machine}`, machine, os: "macOS", version: "1.8.0", option: "memory", mode: "sync", on: true, access: "readwrite", syncDirection: "both", importAsked: false, effective: "sync", canWrite: true, ...over,
+  key: `key-${machine}`, machine, os: "macOS", version: "1.8.0", option: "memory", mode: "sync", on: true, access: "readwrite", syncDirection: "both", importAsked: false, effective: "sync", canWrite: true, outbox: 0, status: null, state: "reporting", lastSeenAt: NOW, ...over,
 });
 const MACHINES = [rep("dev-laptop"), rep("build-box"), rep("build-pi", { option: "sync", access: "read", syncDirection: "off" })];
 const folder = (folderId: string, machine: string, over: Partial<SyncFolder> = {}): SyncFolder => ({
@@ -26,7 +26,7 @@ const PROJECTS = [{ id: 3, name: "podium" }, { id: 5, name: "garden-api" }];
 const SESSIONS = [{ harness: "claude-code", machine: { id: "key-dev-laptop" } }, { harness: "opencode", machine: { id: "key-build-pi" } }];
 
 function fakes({ machines = MACHINES, folders = FOLDERS, on = true, sync: syncOver = {}, api: apiOver = {} }: { machines?: BrainReporter[]; folders?: SyncFolder[]; on?: boolean; sync?: Record<string, unknown>; api?: Record<string, unknown> } = {}) {
-  let data: BrainAccess = { on, reporters: machines.map((m) => ({ ...m })), projects: [], agents: [], others: [] };
+  let data: BrainAccess = { on, indexing: false, serverTime: NOW, reporters: machines.map((m) => ({ ...m })), projects: [], agents: [], others: [] };
   const patch = (key: string, to: Partial<BrainReporter>) => {
     data = { ...data, reporters: data.reporters.map((r) => (r.key === key ? { ...r, ...to } : r)) };
   };

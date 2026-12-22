@@ -74,7 +74,7 @@ import { activityText, cap, explainPrompt } from '../../core/failures.ts';
 import { activityEntry, finishedCall, type BashResult } from './activityDetail.ts';
 import { nameArg, pickIdentity, worthHolding, type Identity } from './identity.ts';
 import { pinnedMachineName, readOsName, type HostIO } from '../../core/machineHost.ts';
-import { OfflineSessions } from '../../core/brainOffline.ts';
+import { OfflineSessions, statusLine } from '../../core/brainOffline.ts';
 import { hostOfflineFs } from './offlineFs.ts';
 import { MemoryMode, type MemoryHost } from './memoryMode.ts';
 import { findMemoryFolder } from './memoryFolder.ts';
@@ -573,12 +573,15 @@ function metaOf(r: Runtime, now: number) {
   };
 }
 
+/** What the status line is made of: the connection, and for a session whose memory is the brain whether it reads the live brain or an offline copy and its date (#1430, SPEC 13.12). */
+function statusParts(r: Runtime): { base: string; words: string | null | undefined } {
+  return { base: r.transport.statusText(link?.problem()?.status, linkContext.problem ? 'context unusable' : linkContext.name), words: memoryMode?.status() };
+}
+
 function showStatus($: Engine, r: Runtime): void {
   if (!opts.showStatus) return;
-  const base = r.transport.statusText(link?.problem()?.status, linkContext.problem ? 'context unusable' : linkContext.name);
-  // A session whose memory is the brain says whether it reads the live brain or an offline copy and its date (#1430, SPEC 13.12).
-  const brain = memoryMode?.status();
-  const text = brain ? `${base} · ${brain}` : base;
+  const { base, words } = statusParts(r);
+  const text = statusLine(base, words);
   if (text === r.lastStatus) return;
   r.lastStatus = text;
   try {
@@ -639,11 +642,14 @@ async function flushOnce($: Engine, r: Runtime, now: number, force: boolean): Pr
   const snapshot = r.state;
   r.state = { ...r.state, dirty: false };
   let sentTexts: SentTexts = {};
-  const outcome = await r.transport.send((evs) => {
-    const report = buildReport(snapshot, evs, metaOf(r, now));
+  const build = (evs: Parameters<typeof buildReport>[1], brainState?: Parameters<typeof buildReport>[2]['brainState']) => {
+    const report = buildReport(snapshot, evs, { ...metaOf(r, now), ...(brainState ? { brainState } : {}) });
     sentTexts = Object.fromEntries(report.agents.map((a) => [a.id, { promptText: a.promptText, answerText: a.answerText }]));
     return report;
-  }, now, force);
+  };
+  // With the brain on, the report says what this machine keeps of it (#1693), read from the reporter's own files first.
+  const offline = opts.brain === 'off' ? null : r.offline;
+  const outcome = await r.transport.send(offline ? async (evs) => build(evs, await offline.report(opts.showStatus ? statusParts(r) : null)) : (evs) => build(evs), now, force);
   if (outcome === 'failed') {
     r.state = { ...r.state, dirty: true };
     toastOnce($, r, false);

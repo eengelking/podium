@@ -281,6 +281,7 @@ export class Fleet {
     });
     this.brain = new BrainSwitches(storage.brainAccess, () => this.features.featureOn(BRAIN), () => this.brainAccessChanged());
     this.brainSearch = new BrainSearch(storage.brain, this.logger, now);
+    this.brainSearch.onState = () => this.brainAccessChanged();
     this.memoryLog = new MemoryLog(storage.brain, this.logger, now);
     // A memory changed (a write, a vote, a flag): open consoles are told that something did, never what (#1402).
     this.offBrainEvents = [storage.brain.onChange((ids) => this.brainChanged(ids).catch(() => undefined)), storage.brain.onWeight((c) => this.brainChanged(c.ids).catch(() => undefined))];

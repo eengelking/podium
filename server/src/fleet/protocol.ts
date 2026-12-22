@@ -7,10 +7,11 @@ import { parseBuild } from './parseBuild.js';
 import { parseNightly } from '../../../plugin/core/versionLabel.js';
 import { isBrainCall } from '../../../plugin/core/brainName.js';
 import { stripFormat } from '../storage/peerText.js';
+import { BRAIN_OUTBOX_KINDS } from '../storage/brainStatus.js';
 import { repoNameOf } from '../../../plugin/core/repoName.js';
 import { resumeWindowDays } from '../../../plugin/core/resumeWindow.js';
 import { CLAUDE_REPORTER_NAME, KNOWN_REPORTER_NAMES, LEGACY_REPORTER_NAME, OPENCODE_REPORTER_NAME, canonicalReporterName } from './reporterNames.js';
-import { CAPABILITY_KEYS, ToolStat, TIME_BUCKETS, KnownEffort, ReportVersion, Capabilities, HarnessInfo, ActivityEntry, ActivityEvent, ActivityKind, AgentReport, AgentStatus, Ask, AskKind, BackgroundItem, BackgroundWait, ContextFill, CostSource, Delivery, DeliveryResult, EventKind, Failure, FailureClass, FILE_DIFF_STATUSES, FileDiffReply, FilesReport, FileStatus, GitInfo, LEVEL_KINDS, LoopReport, MachineInfo, ModelUsage, PEER_LIMITS, Plan, PlanStep, RECORDING_LIMITS, RecordingBatch, RecordingEntry, RecordingKind, RecordingStartRequest, RecordingView, Report, ReporterName, RESPOND_KINDS, RESPOND_LEVELS, RESPOND_LIMIT_NAMES, RESPOND_LIMITS, RespondInfo, SessionReport, TokenCounts, brainModeOf } from '../../../plugin/core/protocol.js';
+import { CAPABILITY_KEYS, ToolStat, TIME_BUCKETS, KnownEffort, ReportVersion, Capabilities, HarnessInfo, ActivityEntry, ActivityEvent, ActivityKind, AgentReport, AgentStatus, Ask, AskKind, BackgroundItem, BackgroundWait, ContextFill, CostSource, Delivery, DeliveryResult, EventKind, Failure, FailureClass, FILE_DIFF_STATUSES, FileDiffReply, FilesReport, FileStatus, GitInfo, LEVEL_KINDS, LoopReport, MachineInfo, ModelUsage, PEER_LIMITS, Plan, PlanStep, RECORDING_LIMITS, RecordingBatch, RecordingEntry, RecordingKind, RecordingStartRequest, RecordingView, BRAIN_REPORT_OUTBOX_MAX, BRAIN_REPORT_TEXT_MAX, BrainStateReport, Report, ReporterName, RESPOND_KINDS, RESPOND_LEVELS, RESPOND_LIMIT_NAMES, RESPOND_LIMITS, RespondInfo, SessionReport, TokenCounts, brainModeOf } from '../../../plugin/core/protocol.js';
 export * from '../../../plugin/core/protocol.js';
 
 /** A plan step as the server stores and serves it. `doneSeq` is added by the server (#454), never sent by a reporter: 1 for the first step seen to finish, 2 for the next. Absent on a step not done, or done when the plan was first seen. */
@@ -444,7 +445,7 @@ export const LIMITS = {
 /** Room past a respond limit for the reporter's "[cut off at N characters]" marker. */
 const CUT_MARKER_ROOM = 60;
 
-export type ValidateResult = { ok: true; report: Report } | { ok: false; error: string; path: string };
+export type ValidateResult = { ok: true; report: Report; brainState?: BrainStateReport } | { ok: false; error: string; path: string };
 
 class Invalid extends Error {
   constructor(
@@ -1023,6 +1024,25 @@ function session(v: unknown, path: string, version: ReportVersion, harnessId: st
   };
 }
 
+/** Report.session.brainState. It is read beside the report and never made part of it: it names memories, so nothing that holds or sends a session on may carry it. */
+function brainState(v: unknown, path: string): BrainStateReport | undefined {
+  if (v === undefined || v === null) return undefined;
+  const o = obj(v, path);
+  const line = strOrNull(o.line, `${path}.line`, BRAIN_REPORT_TEXT_MAX);
+  const copy = o.copy === undefined || o.copy === null ? null : obj(o.copy, `${path}.copy`);
+  return {
+    ...(line === null ? {} : { line }),
+    copy: copy === null ? null : { at: count(copy.at, `${path}.copy.at`), memories: count(copy.memories, `${path}.copy.memories`) },
+    waiting: count(o.waiting, `${path}.waiting`),
+    outbox: arr(o.outbox, `${path}.outbox`, BRAIN_REPORT_OUTBOX_MAX).map((e, i) => {
+      const p = `${path}.outbox[${i}]`;
+      const eo = obj(e, p);
+      const project = strOrNull(eo.project, `${p}.project`, BRAIN_REPORT_TEXT_MAX);
+      return { name: str(eo.name, `${p}.name`, BRAIN_REPORT_TEXT_MAX), kind: oneOf(eo.kind, `${p}.kind`, BRAIN_OUTBOX_KINDS), at: count(eo.at, `${p}.at`), ...(project === null ? {} : { project }) };
+    }),
+  };
+}
+
 /** Report.session.respond. `accepts` is kept only where the level allows it, so a reporter cannot claim more than its level. */
 function respondInfo(v: unknown, path: string): { respond?: RespondInfo } {
   if (v === undefined || v === null) return {};
@@ -1359,7 +1379,8 @@ export function validateReport(body: unknown): ValidateResult {
     if (signals !== undefined) report.signals = signals;
     withinActivityBudget(report);
     withinBackgroundBudget(report);
-    return { ok: true, report };
+    const brain = brainState(obj(o.session, '$.session').brainState, '$.session.brainState');
+    return { ok: true, report, ...(brain ? { brainState: brain } : {}) };
   } catch (err) {
     if (err instanceof Invalid) return { ok: false, error: err.message, path: err.path };
     return { ok: false, error: 'invalid report', path: '$' };

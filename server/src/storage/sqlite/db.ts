@@ -1861,6 +1861,16 @@ UPDATE brain_memories SET requested_by = COALESCE(
 ) WHERE written_by LIKE 'request:%';
 `,
   },
+  {
+    version: 99,
+    // What each person's reporter last said of its brain, for that person's own Status tab (#1693): one row for a reporter, the values as one JSON text that no query looks inside. It holds memory names, so only its owner reads it. A new table, so no row is rewritten. The same step is PostgreSQL step 74 and MariaDB step 74.
+    sql: `
+CREATE TABLE brain_reporter_status (
+  reporter_key TEXT PRIMARY KEY, person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE, status TEXT NOT NULL, reported_at INTEGER NOT NULL
+);
+CREATE INDEX brain_reporter_status_person ON brain_reporter_status(person_id, reporter_key);
+`,
+  },
 ];
 const storedCost: CostOf = (r) => r.cost_usd;
 

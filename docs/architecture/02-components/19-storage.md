@@ -290,11 +290,13 @@ memory's current version); `resolveConflict` makes a version whose parents are t
 
 ## The brain's switches (#1395)
 
-`Storage.brainAccess` (`BrainAccessApi`) keeps two tables ([SPEC 7.2](../../spec/07-server/07-02-database.md), SQLite migration 67, PostgreSQL and MariaDB step 42): `brain_reporters`, the mode a person chose for one of
+`Storage.brainAccess` (`BrainAccessApi`) keeps three tables ([SPEC 7.2](../../spec/07-server/07-02-database.md), SQLite migration 67, PostgreSQL and MariaDB step 42): `brain_reporters`, the mode a person chose for one of
 their reporters (`sync` or `memory`) with whether the brain is on for it (`enabled`; no row is off, and turning it off sets the mode back to `sync` and the folder sync to `off`, keeping the access, so turning it on never brings Memory mode or a folder sync back by itself, DECISIONS 96), and `brain_agent_maintainers`, the permission for a reporter's agents to act as maintainer in one project. The rules live once, in
 `brainAccessStoreOver` (`brainAccessStore.ts`), over a `BrainAccessDb` each adapter writes as one plain query for each method. A reporter key is not a foreign key to `reporters`, so a reporter taken off the list keeps
 what its person set; a person's delete and a project's delete take their rows with them. Whether a session has the brain is not stored: `BrainSwitches` (`server/src/brain/switches.ts`) holds, in memory, what the last
 report of each session said (its reporter, its person and the machine's option) and reads the Admin's flag and the person's mode at every call, so a switch turned off stops the next call. `contractBrainAccess.ts` holds the cases.
+
+The third table, `brain_reporter_status` (#1693; SQLite migration 99, PostgreSQL and MariaDB step 74), keeps what each person's reporter last said of its offline copy, outbox and status line, as one JSON text for each reporter key. `setStatus` writes only when that text or its person differs, and answers whether anything but the copy's time changed, which is what consoles are told of. `clearStatus` drops it when the reporter states its `brain` option `off`, and `statusesOf` answers one person's rows only, because they name memories. The report parser reads `session.brainState` beside the report and never makes it part of it, so the wall, recordings and logs do not carry it (the types are in `plugin/core/protocol.ts`, re-exported by `storage/brainStatus.ts`).
 
 ## The reviewer (#1407)
 

@@ -149,7 +149,7 @@ You can give a personal memory to one other member of the same project. On the m
 
 ## Settings in My memories
 
-- **Settings > Memories** has the same switches as My reporters for all your machines in one table (**Brain**, **Mode** and **Sync its memory folders**), and a table of the memory folders that sync. Turning **Brain** off sets that machine's mode back to Sync and its folder sync to Off.
+- **Settings > Memories** has the same switches as My reporters for all your machines in one table (**Brain**, **Mode** and **Sync its memory folders**), and a table of the memory folders that sync. Turning **Brain** off sets that machine's mode back to Sync and its folder sync to Off. When changes still wait in that machine's outbox, turning the brain off or leaving Memory mode says so first.
 - **Settings > Tags** lists your tags. **Rename** and **Delete…** change your own memories that carry the tag, and the project memories you wrote in projects you maintain, each as a new version. Renaming a tag to one already in use merges the two, which cannot be undone.
 
 ## Check that it worked

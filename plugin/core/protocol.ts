@@ -484,6 +484,8 @@ export interface SessionReport {
   sessionRecording?: boolean;
   /** The reporter's `brain` option (#1395, SPEC 13.1): what this machine allows the brain to do for the session. Sent in every report; absent from a reporter older than the release that adds it, which has the brain off. */
   brain?: BrainMode;
+  /** The offline copy, outbox and status line of this reporter (#1693), sent while its `brain` option is not `off`. It names memories, so the server keeps it apart from the session. */
+  brainState?: BrainStateReport;
 }
 
 /** The names a reporter sends in `reporter.name` (#967): `podium-reporter` is the Claude Code reporter before it had a name of its own, and still accepted. */
@@ -558,6 +560,32 @@ export function brainModeOf(v: unknown): BrainMode {
 export function lowerBrainMode(a: BrainMode, b: BrainMode): BrainMode {
   return BRAIN_MODES.indexOf(a) <= BRAIN_MODES.indexOf(b) ? a : b;
 }
+
+// ---- What a reporter says of its brain (#1693) ---------------------------------------------------
+
+/** What a change waiting in a reporter's outbox does. */
+export const BRAIN_OUTBOX_KINDS = ['create', 'save', 'request'] as const;
+
+/** The most entries of an outbox a report may name (the server rejects a longer list whole, so a reporter cuts it), and the most characters of a memory's name and of the status line. */
+export const BRAIN_REPORT_OUTBOX_MAX = 100;
+export const BRAIN_REPORT_TEXT_MAX = 200;
+
+/** A change waiting in the outbox: the memory's name, what it does, when it was saved and, for a change request, the project it asks in when that is known. Never its text or a path. */
+interface BrainOutboxEntry { name: string; kind: (typeof BRAIN_OUTBOX_KINDS)[number]; at: number; project?: string }
+
+/**
+ * What a reporter last said of its brain: the status line its session shows, the offline copy it keeps and what waits in its outbox. The outbox holds memory names, so this is read only by the person whose
+ * reporter it is: no Admin route, wall, recording or log carries it.
+ */
+export interface BrainReporterStatus {
+  line: string | null;
+  copy: { at: number; memories: number } | null;
+  waiting: number;
+  outbox: BrainOutboxEntry[];
+}
+
+/** What `session.brainState` says in a report: the status line is left out when the session shows none. */
+export type BrainStateReport = Omit<BrainReporterStatus, 'line'> & { line?: string };
 
 // ---- The brain's reporter routes: read and save (#1398, SPEC 13.11) ------------------------------
 

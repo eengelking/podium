@@ -1113,3 +1113,46 @@ describe('a fractional time or token count (#1007)', () => {
     expect(validateReport(f)).toMatchObject({ ok: true });
   });
 });
+
+describe('session.brainState is read beside the report (#1693)', () => {
+  const withState = (brainState: unknown) => {
+    const base = loadFixture() as { session: Record<string, unknown> };
+    return validateReport({ ...base, session: { ...base.session, brainState } });
+  };
+  const good = { line: 'x'.repeat(300), copy: { at: 5, memories: 2 }, waiting: 1, outbox: [{ name: `a\u0007${'n'.repeat(300)}`, kind: 'request', at: 3, project: `p${'q'.repeat(300)}`, text: 'never' }], path: '/never' };
+
+  it('keeps the known fields, clips the line and the names, and is never part of the report', () => {
+    const r = withState(good);
+    if (!r.ok) throw new Error(r.error);
+    expect(r.report.session).not.toHaveProperty('brainState');
+    expect(r.brainState).toEqual({ line: expect.any(String), copy: { at: 5, memories: 2 }, waiting: 1, outbox: [{ name: expect.any(String), kind: 'request', at: 3, project: expect.any(String) }] });
+    expect(r.brainState!.outbox[0]!.project!.length).toBeLessThanOrEqual(200);
+    expect(r.brainState!.line!.length).toBeLessThanOrEqual(200);
+    expect(r.brainState!.outbox[0]!.name.length).toBeLessThanOrEqual(200);
+    expect(r.brainState!.outbox[0]!.name).not.toContain('\u0007');
+  });
+
+  it('may have no line and no copy, and may be absent', () => {
+    for (const copy of [null, undefined]) expect(withState({ copy, waiting: 0, outbox: [] })).toMatchObject({ ok: true, brainState: { copy: null, waiting: 0, outbox: [] } });
+    for (const none of [null, undefined]) {
+      const r = withState(none);
+      expect(r.ok && 'brainState' in r).toBe(false);
+    }
+  });
+
+  it('refuses a malformed value, naming the path', () => {
+    const entry = { name: 'a', kind: 'save', at: 1 };
+    const bad: [unknown, string][] = [
+      ['x', '$.session.brainState'],
+      [{ ...good, line: 1 }, '$.session.brainState.line'],
+      [{ ...good, copy: 'x' }, '$.session.brainState.copy'],
+      [{ ...good, copy: { at: -1, memories: 0 } }, '$.session.brainState.copy.at'],
+      [{ ...good, copy: { at: 1 } }, '$.session.brainState.copy.memories'],
+      [{ ...good, waiting: 1.5 }, '$.session.brainState.waiting'],
+      [{ ...good, outbox: undefined }, '$.session.brainState.outbox'],
+      [{ ...good, outbox: Array(101).fill(entry) }, '$.session.brainState.outbox'],
+      [{ ...good, outbox: [{ ...entry, kind: 'vote' }] }, '$.session.brainState.outbox[0].kind'],
+    ];
+    for (const [v, path] of bad) expect(withState(v)).toMatchObject({ ok: false, path });
+  });
+});

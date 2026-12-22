@@ -401,6 +401,102 @@ describe('the stream tells every console that the brain changed, with a counter 
   });
 });
 
+describe('what a reporter says of its offline copy and outbox reaches its person alone (#1693)', () => {
+  const NAME = 'Secret memory name 1693';
+  const state = { line: 'brain offline copy, Nov 25', copy: { at: NOW - 1000, memories: 4 }, waiting: 1, outbox: [{ name: NAME, kind: 'save' as const, at: NOW - 500 }] };
+  /** A report that says `brainState`. */
+  const saying = (sid: string, brainState: unknown): Report => {
+    const r = report(sid, 'memory');
+    r.session = { ...r.session, ...(brainState === undefined ? {} : { brainState: brainState as Report['session']['brainState'] }) };
+    return r;
+  };
+  const access = async (a: ReturnType<typeof request.agent>) => (await a.get('/api/fleet/respond/brain/access')).body;
+
+  it('is answered to the owner, keeps the last value when a report says nothing, and wakes a console only when it changed', async () => {
+    const w = await setup();
+    await post(w, w.ed.token, report('s1', 'memory'));
+    expect((await access(w.edA)).reporters[0]).toMatchObject({ status: null, outbox: 0, state: 'reporting', lastSeenAt: NOW });
+    const sent: unknown[] = [];
+    vi.spyOn((w.fleet as unknown as { hub: { broadcast: (e: string, d: unknown) => void } }).hub, 'broadcast').mockImplementation((e, d) => void sent.push([e, d]));
+    const woke = async () => {
+      await new Promise((r) => setTimeout(r, 20));
+      return sent.splice(0).filter((x) => (x as [string])[0] === 'brain-access').length;
+    };
+    expect((await post(w, w.ed.token, saying('s1', state))).status).toBe(200);
+    expect(await woke()).toBe(1);
+    await post(w, w.ed.token, saying('s1', state));
+    await post(w, w.ed.token, report('s1', 'memory'));
+    expect(await woke()).toBe(0);
+    const body = await access(w.edA);
+    expect(body).toMatchObject({ serverTime: NOW, indexing: true });
+    expect(body.reporters[0]).toMatchObject({ outbox: 1, status: { ...state, reportedAt: NOW } });
+    await post(w, w.ed.token, saying('s1', { copy: null, waiting: 0, outbox: [] }));
+    expect(await woke()).toBe(1);
+    expect((await access(w.edA)).reporters[0]).toMatchObject({ outbox: 0, status: { line: null, copy: null, waiting: 0, outbox: [] } });
+    // The index building, and then built, each wake a console too.
+    await w.fleet.brainSearch.rebuild();
+    expect(await woke()).toBe(2);
+    expect((await access(w.edA)).indexing).toBe(false);
+  });
+
+  it('is in no session record, no wall data, no stream event, no log and no other person\'s answer', async () => {
+    const w = await setup();
+    const sent: unknown[] = [];
+    vi.spyOn((w.fleet as unknown as { hub: { broadcast: (e: string, d: unknown) => void } }).hub, 'broadcast').mockImplementation((e, d) => void sent.push([e, d]));
+    await post(w, w.ed.token, saying('s1', state));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(sent.length).toBeGreaterThan(0);
+    expect(JSON.stringify(sent)).not.toContain(NAME);
+    expect(JSON.stringify(await w.fleet.db.getSession('s1'))).not.toContain(NAME);
+    expect(JSON.stringify(await w.fleet.state())).not.toContain(NAME);
+    expect(JSON.stringify(await access(await w.signIn('Dana', w.dana.token)))).not.toContain(NAME);
+    // A reporter that is now another person's is not served what the first one left.
+    const key = await keyOf(w);
+    await w.storage.brainAccess.setStatus(w.dana.person.id, key, { line: null, ...{ copy: null, waiting: 1, outbox: state.outbox } }, NOW);
+    expect(JSON.stringify(await access(w.edA))).not.toContain(NAME);
+  });
+
+  it('stores a copy whose time alone moved without waking a console (#1693)', async () => {
+    const w = await setup();
+    await post(w, w.ed.token, saying('s1', state));
+    const woke = vi.spyOn(w.fleet, 'brainAccessChanged');
+    await post(w, w.ed.token, saying('s1', { ...state, copy: { at: NOW - 10, memories: 4 } }));
+    expect(woke).not.toHaveBeenCalled();
+    expect((await access(w.edA)).reporters[0].status.copy).toEqual({ at: NOW - 10, memories: 4 });
+    await post(w, w.ed.token, saying('s1', { ...state, copy: { at: NOW - 10, memories: 5 } }));
+    expect(woke).toHaveBeenCalledTimes(1);
+  });
+
+  it('is deleted when the reporter states the brain off, on a change and on the first statement after a restart (#1693)', async () => {
+    const w = await setup();
+    await post(w, w.ed.token, saying('s1', state));
+    const key = await keyOf(w);
+    const woke = vi.spyOn(w.fleet, 'brainAccessChanged');
+    const cleared = vi.spyOn(w.storage.brainAccess, 'clearStatus');
+    await post(w, w.ed.token, report('s1', 'off'));
+    expect((await access(w.edA)).reporters[0]).toMatchObject({ status: null, outbox: 0 });
+    // Woken for the option, and again once the names are gone.
+    expect(woke).toHaveBeenCalledTimes(2);
+    await post(w, w.ed.token, report('s1', 'off'));
+    expect(cleared).toHaveBeenCalledTimes(1);
+    // A restarted server has heard no option: the first `off` deletes what was stored before it.
+    await w.storage.brainAccess.setStatus(w.ed.person.id, key, { ...state }, NOW);
+    (w.fleet.brain as unknown as { options: Map<string, string> }).options.clear();
+    await post(w, w.ed.token, report('s1', 'off'));
+    expect((await access(w.edA)).reporters[0].status).toBeNull();
+  });
+
+  it('is not kept from a hooks reporter, and the admin secret cannot report at all', async () => {
+    const w = await setup();
+    const wrote = vi.spyOn(w.storage.brainAccess, 'setStatus');
+    expect((await post(w, SECRET, saying('s1', state))).status).toBe(401);
+    const byHooks = saying('s2', state);
+    byHooks.reporter = { ...byHooks.reporter, hostSurface: 'settings-hooks' };
+    expect((await post(w, w.ed.token, byHooks)).status).toBe(200);
+    expect(wrote).not.toHaveBeenCalled();
+  });
+});
+
 describe('the brain search and tags routes (#1399)', () => {
   const search = (w: W, sid: string, body: unknown, token: string = w.ed.token) => request(w.app).post(`/api/fleet/sessions/${sid}/brain/search`).set('X-Podium-Token', token).send(body as object);
   const tags = (w: W, sid: string, token: string = w.ed.token) => request(w.app).get(`/api/fleet/sessions/${sid}/brain/tags`).set('X-Podium-Token', token);
@@ -539,5 +635,58 @@ describe('an agent reads only the project its session is in (SPEC 13.3, #1399)',
     const reader = { personId: w.ed.person.id, projectId: alpha, memberOf: [alpha] };
     expect((await w.storage.brain.readableSummaries(reader, [inAlpha.id, inBeta.id, mineBeta.id])).map((s) => s.name)).toEqual(['alpha fact']);
     w.fleet.brainSearch.stop();
+  });
+});
+
+describe('the Brain column\'s facts and a refused reporter (#1693)', () => {
+  const access = async (a: ReturnType<typeof request.agent>) => (await a.get('/api/fleet/respond/brain/access')).body;
+
+  /** Ed's laptop, then refused from the address it reported from, as a token reporter is after the server is updated. */
+  async function refused(kind: 'certificate' | null = null) {
+    const w = await setup();
+    await post(w, w.ed.token, report('s1', undefined));
+    // The harness reports with a certificate. A reporter from before the update has none on record.
+    const lookup = w.fleet.peers.reporters;
+    const real = lookup.ofOwnerSeen.bind(lookup);
+    if (kind === null) vi.spyOn(lookup, 'ofOwnerSeen').mockImplementation(async (id, at) => (await real(id, at)).map((r) => ({ ...r, credentialKind: null })));
+    for (const source of ['::ffff:127.0.0.1', '127.0.0.1', '::1']) await w.storage.reporters.noteRefusedToken({ personId: w.ed.person.id, source, reason: 'refused over HTTP' }, NOW + 1000);
+    const key = (await access(w.edA)).reporters[0].key as string;
+    return { ...w, key };
+  }
+
+  it('says which reporter is refused, and refuses every change to it', async () => {
+    const w = await refused();
+    expect((await access(w.edA)).reporters[0]).toMatchObject({ refused: true, harness: 'claude-code', folders: { moved: [], first: [], noproject: [] } });
+    const url = (path: string) => `/api/fleet/respond${path}`;
+    const k = encodeURIComponent(w.key);
+    const tries = [
+      w.edA.put(url(`/brain/access/${k}`)).set(H).send({ on: true }),
+      w.edA.put(url(`/brain/access/${k}/agents/1`)).set(H).send({ allow: true }),
+      w.edA.put(url('/brain/sync/import-ask')).set(H).send({ reporterKey: w.key, ask: true }),
+      w.edA.put(url('/brain/sync/folders')).set(H).send({ reporterKey: w.key, harness: 'claude-code', folderId: 'f1', pinnedOnly: true }),
+      w.edA.post(url('/brain/sync/folders/relink')).set(H).send({ reporterKey: w.key, harness: 'claude-code', folderId: 'f1', to: 'f2' }),
+      w.edA.put(url(`/brain/projects/access/${k}`)).set(H).send({ directory: 'd', name: 'n' }),
+      w.edA.delete(url(`/brain/projects/access/${k}?directory=d`)).set(H),
+    ];
+    for (const res of await Promise.all(tries)) expect([res.status, res.body.code]).toEqual([403, 'reporter-refused']);
+    expect((await access(w.edA)).reporters[0]).toMatchObject({ on: false, importAsked: false });
+  });
+
+  it('never calls a reporter that signs in with a certificate refused, whatever name its address was refused under (#1693)', async () => {
+    const w = await refused('certificate');
+    expect((await access(w.edA)).reporters[0]).toMatchObject({ refused: false });
+    const res = await w.edA.put(`/api/fleet/respond/brain/access/${encodeURIComponent(w.key)}`).set(H).send({ on: true });
+    expect(res.status).toBe(200);
+  });
+
+  it('names the folders that moved and those with no project, the person\'s own only', async () => {
+    const w = await setup();
+    await post(w, w.ed.token, report('s1', 'sync'));
+    const key = (await access(w.edA)).reporters[0].key as string;
+    const note = { label: 'The a memory folder', files: 1, present: true, projectId: null, missing: [] };
+    await w.storage.brain.noteSyncFolder({ reporterKey: key, harness: 'claude-code', folderId: 'a' }, w.ed.person.id, note, NOW);
+    await w.storage.brain.noteSyncFolder({ reporterKey: key, harness: 'claude-code', folderId: 'b' }, w.ed.person.id, { ...note, label: 'The b memory folder', present: false }, NOW);
+    expect((await access(w.edA)).reporters[0]).toMatchObject({ refused: false, folders: { moved: ['b'], first: [], noproject: ['a'] } });
+    expect((await access(await w.signIn('Dana', w.dana.token))).reporters).toEqual([]);
   });
 });

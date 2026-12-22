@@ -397,7 +397,7 @@ signed-in person's own reporters: the admin secret has none (`403`). `403` too w
 - `PUT /api/fleet/respond/peers/reporters/:key/admin-respond`: `{ allow: boolean }`, the owner gives or takes back an Admin's
   say to send to and answer their sessions on one of their reporters (#1251). Off by default. `200 { ok: true, adminRespond }`.
   `400` for a body that is not a boolean, `404` for a reporter that is not the caller's, `403` for the admin secret (it has
-  no reporters). Taking back what was never given is `200`. It is the owner's alone: an Admin cannot call it for someone else.
+  no reporters). Taking back what was never given is `200`. It is the owner's alone: an Admin cannot call it for someone else. Turning it on for a reporter the server refuses is `403` `reporter-refused` (#1693); turning it off is not refused.
 - `PUT /api/fleet/respond/peers/defaults`: any of `{ trust, onRequest: "ask" | "allow" | "decline", newSend: "ask" |
   "send", limits: { roundTrips?, perMinute?, maxChars? } }`. A limit above the Admin's is a `400`; `null` removes one.
 - `POST /api/fleet/respond/peers/requests/:requestId`: `{ answer }`, as the mod's route, except that the reply is `{ ok: true, outcome }` and never carries `level` or `paused`: those name the right and the link for `/podium allow` and `/podium deliver` in a session, and the page already shows both.

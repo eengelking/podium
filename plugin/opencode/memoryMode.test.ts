@@ -416,7 +416,7 @@ describe('the reporter in memory mode', () => {
     const x = rig({ PODIUM_BRAIN: 'memory' }, { offline: true });
     await x.r.tick();
     await x.r.memoryContext({ sessionID: ROOT, messages: messages() });
-    expect(x.files.size).toBe(1);
+    expect([...x.files.keys()].filter((p) => p.includes('/copy-') && !p.endsWith('.summary.json'))).toHaveLength(1);
     expect(x.r.memoryWords()).toBe('live brain');
     // Another orchestrator of the same person starts while Podium is down: the copy answers.
     x.r.handle(ev('session.created', { sessionID: 'ses_two', version: '2.2.5' }));

@@ -1571,6 +1571,17 @@ UPDATE brain_memories SET requested_by = COALESCE(
 ) WHERE written_by LIKE 'request:%';
 `),
   },
+  {
+    version: 74,
+    // What each person's reporter last said of its brain (#1693). See SQLite migration 99. A step that stopped half way runs again: the table and the index are made only if missing.
+    statements: steps(`
+CREATE TABLE IF NOT EXISTS brain_reporter_status (
+  reporter_key ${REPORTER_KEY} PRIMARY KEY, person_id INT NOT NULL, status TXT NOT NULL, reported_at INT NOT NULL,
+  CONSTRAINT fk_brain_reporter_status_person FOREIGN KEY (person_id) REFERENCES people(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS brain_reporter_status_person ON brain_reporter_status(person_id, reporter_key);
+`),
+  },
 ];
 
 export const ACTIVITY_STEPS: Step[] = [

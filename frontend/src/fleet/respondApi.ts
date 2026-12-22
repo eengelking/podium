@@ -230,10 +230,34 @@ export interface BrainReporter {
   syncDirection: SyncDirection;
   /** The person asked this machine to list its memory files once, and it has not yet (memory mode's first import, #1411). */
   importAsked: boolean;
-  /** Saved changes still waiting in its outbox. No route sends it yet, so the warning that names them (#1689) is silent until one does. */
-  outbox?: number;
+  /** How many saved changes waited in its outbox at its last report, which the warning before the brain is turned off names (#1689). */
+  outbox: number;
   /** The brain works for it and the person chose Read and write: what the Maintainer tab depends on. */
   canWrite: boolean;
+  /** What it last said of its offline copy, outbox and status line (#1693), or null when it never has. */
+  status: BrainReporterState | null;
+  /** Only `reporting` is live. */
+  state: "reporting" | "idle" | "silent" | "restart";
+  lastSeenAt: number;
+  /** The server refuses it now (#684), so nothing about it can be changed until it connects again. */
+  refused?: boolean;
+  /** The harness whose reporter it is, when the server knows one. */
+  harness?: "claude-code" | "opencode" | null;
+  /** The ids of its memory folders that need the person, for the Brain cell (#1693): the person's own only. */
+  folders?: { moved: string[]; first: string[]; noproject: string[] };
+}
+
+export type BrainOutboxKind = "create" | "save" | "request";
+
+/** A reporter's own last word on its brain (#1693). The names are memory names, read by its person only. */
+export interface BrainReporterState {
+  /** The status line its sessions show, or null when the person turned the line off or none was sent. */
+  line: string | null;
+  copy: { at: number; memories: number } | null;
+  waiting: number;
+  /** The first of the waiting changes, at most 100. */
+  outbox: { name: string; kind: BrainOutboxKind; at: number; project?: string }[];
+  reportedAt: number;
 }
 
 /** How a reporter syncs its memory folders: not at all, only from the brain to the files, or both ways (#1408). */
@@ -246,6 +270,10 @@ export type BrainAccessLevel = "read" | "readwrite";
 export interface BrainAccess {
   on: boolean;
   reporters: BrainReporter[];
+  /** The search index is being built, so memory tools answer that search is back shortly (#1693). */
+  indexing: boolean;
+  /** The server's clock, which times each reporter's `lastSeenAt`. */
+  serverTime: number;
   /** The projects the person is a maintainer of, by name. */
   projects: { id: number; name: string }[];
   /** The reporter and project pairs whose agents the person allowed to act as maintainer. */

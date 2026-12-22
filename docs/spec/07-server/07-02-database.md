@@ -414,6 +414,10 @@ CREATE INDEX peer_messages_thread ON peer_messages(thread_of, sent_at, seq);
 -- 26 (#890): open requests are listed oldest first, with an insertion number as peer messages have (migration 25)
 ALTER TABLE peer_requests ADD COLUMN seq INTEGER;              -- existing rows numbered by time, then id
 CREATE INDEX peer_requests_seq ON peer_requests(created_at, seq);
+-- 99 (#1693, PostgreSQL and MariaDB step 74): what each person's reporter last said of its brain (SPEC 13.11): the status line, the offline copy's date and size, and the name, kind and time of the changes waiting. One row for a reporter,
+-- the values as one JSON text that no query looks inside. It holds memory names, so only its owner reads it. It is written only when it differs, deleted when the reporter states its brain option off, and goes with the person. A new table, so no row is rewritten
+CREATE TABLE brain_reporter_status (reporter_key TEXT PRIMARY KEY, person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE, status TEXT NOT NULL, reported_at INTEGER NOT NULL);
+CREATE INDEX brain_reporter_status_person ON brain_reporter_status(person_id, reporter_key);
 ```
 
 Migration 28 (#851; PostgreSQL and MariaDB main step 4) records the harness a session runs under and who worked out its cost (6.5):

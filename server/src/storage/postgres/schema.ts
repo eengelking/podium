@@ -1481,6 +1481,16 @@ UPDATE brain_memories SET requested_by = COALESCE(
 ) WHERE written_by LIKE 'request:%';
 `),
   },
+  {
+    version: 74,
+    // What each person's reporter last said of its brain (#1693). See SQLite migration 99.
+    sql: typed(`
+CREATE TABLE brain_reporter_status (
+  reporter_key TXT PRIMARY KEY, person_id INT NOT NULL REFERENCES people(id) ON DELETE CASCADE, status TXT NOT NULL, reported_at INT NOT NULL
+);
+CREATE INDEX brain_reporter_status_person ON brain_reporter_status(person_id, reporter_key);
+`),
+  },
 ];
 
 export const ACTIVITY_STEPS: Step[] = [

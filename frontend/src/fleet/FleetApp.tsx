@@ -209,6 +209,7 @@ export const FleetView = memo(function FleetView(props: FleetViewProps) {
             myUsage={props.myUsage}
             usageClient={props.usageClient}
             peersApi={props.peersApi}
+            brainSwitchesApi={props.brainSwitchesApi}
             credentialsApi={props.credentialsApi}
             traffic={props.traffic}
             trafficApi={props.trafficApi}
@@ -612,7 +613,7 @@ function FleetViewBody({ state, updateEvery = 2, onUpdateEvery, board = false, m
             ) : myMemories ? (
               <MyMemoriesPage key={signInTurn} me={signedIn ?? null} brainOn={state.features.brain === true} api={memoriesApiProp ?? memoriesApi} access={accessApiProp ?? accessNoticesApi} rev={state.brainRev} accessRev={state.accessNoticesRev} brainAccess={switchesProp} brainAccessRev={state.brainAccessRev} sessions={all} now={now} notice={notice ?? noticeFailed} />
             ) : myReporters ? (
-              <MyReportersPage key={signInTurn} me={signedIn ?? null} peersOn={peersOn} peers={peers} refused={refused} api={peersApiProp ?? peersApi} brain={brainApiProp ?? (peersApiProp ? undefined : brainApi)} switches={switchesProp ?? (peersApiProp ? undefined : brainSwitchesApi)} brainOn={state.features.brain === true} brainAccessRev={state.brainAccessRev} credentials={credentialsProp ?? (peersApiProp ? undefined : credentialsApi)} credentialsRev={state.credentialsRev} now={now} notice={notice ?? noticeFailed} sessions={all} />
+              <MyReportersPage key={signInTurn} me={signedIn ?? null} peersOn={peersOn} peers={peers} refused={refused} api={peersApiProp ?? peersApi} brain={brainApiProp ?? (peersApiProp ? undefined : brainApi)} switches={switchesProp ?? (peersApiProp ? undefined : brainSwitchesApi)} brainOn={state.features.brain === true} brainAccessRev={state.brainAccessRev} brainRev={state.brainRev} credentials={credentialsProp ?? (peersApiProp ? undefined : credentialsApi)} credentialsRev={state.credentialsRev} now={now} notice={notice ?? noticeFailed} sessions={all} />
             ) : (
               <main className="main" id="podium-main">
                 {/* An open orchestrator and a replay carry their own h1; the wall and the board get one a screen reader can find (#636). */}

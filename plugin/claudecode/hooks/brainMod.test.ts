@@ -352,8 +352,48 @@ describe('the offline copy (#1432, SPEC 13.12)', () => {
     await started($, w)
     await callTool($, w, 'podium_brain_get', { id: 'm1' })
     await settle(w)
-    expect([...w.files.keys()].filter((p) => p.includes('/.podium/brain/'))).toEqual([])
+    expect([...w.files.keys()].filter((p) => p.includes('/.podium/brain/') && !p.includes('/line-'))).toEqual([])
     w.server.down = true
     expect(await callTool($, w, 'podium_brain_get', { id: 'm1' })).toContain('cannot be reached')
+  })
+})
+
+describe('what the report says of the brain (#1693)', () => {
+  const OUTBOX = '/Users/dev/.podium/brain/outbox-ed_podium.lan-4318.json'
+  const lastState = (w: World) => w.posts.at(-1)?.session.brainState
+  async function reported($: Engine, w: World) {
+    await started($, w)
+    for (let i = 0; i < 2; i++) {
+      await w.clock.advance(6000)
+      await settle(w)
+    }
+  }
+
+  test('leaves the field out with the brain off', async ($, on) => {
+    const w = world(on)
+    await reported($, w)
+    expect(w.posts.length).toBeGreaterThan(0)
+    expect(lastState(w)).toBeUndefined()
+  })
+
+  test('names what waits from an earlier session in memory mode, never its text', { options: { brain: 'memory', userName: 'Ed' } }, async ($, on) => {
+    const w = world(on)
+    w.files.set(OUTBOX, JSON.stringify({ v: 1, queued: [{ id: 'q1', at: 5, kind: 'request', projectName: 'podium', body: { name: 'deploys', body: 'SECRET' } }], conflicts: [], shown: [] }))
+    await reported($, w)
+    const state = lastState(w)!
+    expect(state.copy).toBeNull()
+    expect(state.waiting).toBe(1)
+    expect(state.outbox).toEqual([{ name: 'deploys', kind: 'request', at: 5, project: 'podium' }])
+    expect(JSON.stringify(state)).not.toContain('SECRET')
+  })
+
+  test('says the status line in the words shown, and in sync mode that nothing waits, whatever is left on disk', ON, async ($, on) => {
+    const w = world(on)
+    w.files.set(OUTBOX, JSON.stringify({ v: 1, queued: [{ id: 'q1', at: 5, kind: 'request', projectName: 'podium', body: { name: 'deploys', body: 'SECRET' } }], conflicts: [], shown: [] }))
+    await reported($, w)
+    const state = lastState(w)!
+    expect(state.waiting).toBe(0)
+    expect(state.outbox).toEqual([])
+    expect(state.line).toMatch(/^podium v.+ ● 1 live/)
   })
 })
