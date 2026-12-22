@@ -121,8 +121,10 @@ footer { margin-top: 16px; color: var(--ink2); font-size: 12.5px; display: flex;
 .ln .tx { overflow-wrap: anywhere; }
 .ln code { display: block; margin-top: 4px; font-family: var(--mono); font-size: 11.5px; color: var(--ink2); white-space: pre-wrap; overflow-wrap: anywhere; }
 /* you: a person, a circle with an initial */
-.ln.you .av { border-radius: 50%; background: var(--p-ed); color: var(--surface); }
-.ln.you .tx { display: inline-block; padding: 7px 12px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); font-weight: 500; }
+.ln.you { grid-template-columns: minmax(0, 1fr) 30px; }
+.ln.you .av { grid-column: 2; grid-row: 1; border-radius: 50%; background: var(--p-ed); color: var(--surface); }
+.ln.you .bx { grid-column: 1; grid-row: 1; text-align: right; }
+.ln.you .tx { display: inline-block; max-width: 85%; text-align: left; padding: 7px 12px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); font-weight: 500; }
 .ln.you .tx.mono { font-family: var(--mono); font-size: 13px; }
 /* agent: a rounded square, the largest and brightest line, because it is what the memory changes */
 .ln.agent .av { border-radius: 8px; background: var(--accent); color: var(--accent-ink); }
@@ -381,13 +383,13 @@ footer { margin-top: 16px; color: var(--ink2); font-size: 12.5px; display: flex;
      hook, out, ok and alert are Podium, why lists the notes an answer came from ("a|b"), sep is a divider */
   var LOGO = '<svg width="22" height="22" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="10" cy="4" r="2"/><circle cx="4" cy="15" r="2"/><circle cx="10" cy="15" r="2"/><circle cx="16" cy="15" r="2"/><path d="M10 6v3M10 9H4v4M10 9h6v4M10 9v4"/></svg>';
   var KIND = { cmd: "you", prompt: "you", agent: "agent", hook: "pod", out: "pod", ok: "pod ok", alert: "pod alert", tool: "tool", why: "why", sep: "sep" };
-  var WHO = { cmd: "You start your agent", prompt: "You ask", agent: "Agent", tool: "Agent asks Podium" };
+  var WHO = { cmd: "User starts the agent", prompt: "User", agent: "Agent", tool: "Agent asks Podium" };
   function ln(cls, text, plain) {
     var p = document.createElement("div"); p.className = "ln " + KIND[cls];
     if (cls === "sep") p.textContent = text;
     else if (cls === "why") p.innerHTML = '<span></span><div class="bx">The agent used:' + text.split("|").map(function (n) { return '<span class="nt">' + TICK + esc(n) + "</span>"; }).join("") + "</div>";
     else {
-      var av = (cls === "cmd" || cls === "prompt") ? "Y" : (cls === "agent" || cls === "tool") ? "A" : LOGO;
+      var av = (cls === "cmd" || cls === "prompt") ? "U" : (cls === "agent" || cls === "tool") ? "A" : LOGO;
       p.innerHTML = '<span class="av" aria-hidden="true">' + av + '</span><div class="bx"><span class="who">' + (WHO[cls] || "Podium") + '</span><div class="tx' + (cls === "cmd" ? " mono" : "") + '">' +
         (cls === "tool" ? esc(plain) + "<code>" + esc(text) + "</code>" : esc(text)) + "</div></div>";
     }
@@ -553,7 +555,7 @@ footer { margin-top: 16px; color: var(--ink2); font-size: 12.5px; display: flex;
         ln("ok", "The status line now says live brain, so you can see it is working."); await W(1800);
         clearMarks();
         ln("prompt", "add retries to the orders client"); await W(1200);
-        ln("out", "Podium also searches your question for matching notes. Both matches are already in the agent's instructions, so it adds nothing."); mark("rate", "matches your question"); mark("retry", "matches your question", true); await W(2600);
+        ln("out", "Podium also searches the user's question for matching notes. Both matches are already in the agent's instructions, so it adds nothing."); mark("rate", "matches the question"); mark("retry", "matches the question", true); await W(2600);
         ctxUse("rate"); ctxUse("retry");
         ln("agent", "I will retry up to 5 times with jittered backoff, and stay under 120 requests a minute per key."); await W(1000);
         ln("why", "Rate limit is 120 a minute per key|Retry client backs off with jitter"); await W(2600);
@@ -570,7 +572,7 @@ footer { margin-top: 16px; color: var(--ink2); font-size: 12.5px; display: flex;
         ln("prompt", "run the staging migration"); await W(1200);
         ln("agent", "Running the migration on staging now."); await W(1200);
         ln("sep", "Nothing told the agent that a real run on staging once held the lock table for 20 minutes."); await W(2800);
-        phase(true); ln("sep", "Run 2: with the brain on. You can search it yourself:"); await W(600);
+        phase(true); ln("sep", "Run 2: with the brain on. A person can search it in the console:"); await W(600);
         await typeQuery("migrat", W); await W(1500);
         kb.tag = "staging"; renderScopes(); render(); await W(1600);
         ln("sep", "An agent can search it too."); await W(500);
@@ -593,10 +595,10 @@ footer { margin-top: 16px; color: var(--ink2); font-size: 12.5px; display: flex;
         reset(); setMachine("laptop"); setIds(["deploy", "mig", "rate", "commit"]);
         await W(700); phase(false); ln("sep", "Run 1: with no brain, the whole runbook has to ride along"); await W(500);
         ln("prompt", "deploy the orders API to staging"); await W(1100);
-        ln("agent", "I need the deploy steps. Please paste the runbook, or keep all 12.5 KB of it in my instructions for every session, even when you only ask something small."); await W(3400);
+        ln("agent", "I need the deploy steps. Please paste the runbook, or keep all 12.5 KB of it in my instructions for every session, even when the user only asks something small."); await W(3400);
         phase(true); ln("sep", "Run 2: with the brain on, the agent takes only what it needs"); await W(800);
         ln("prompt", "deploy the orders API to staging"); await W(1100);
-        ln("out", "Podium searches your question and adds one matching note to the agent's instructions: a title and one line."); mark("deploy", "matches your question"); ctxAdd("deploy"); setCtx("0.3 KB"); await W(2800);
+        ln("out", "Podium searches the user's question and adds one matching note to the agent's instructions: a title and one line."); mark("deploy", "matches the question"); ctxAdd("deploy"); setCtx("0.3 KB"); await W(2800);
         ln("tool", 'podium_brain_get  id: "m_41d7"', "The agent opens the note to read it."); mark("deploy", "opened"); kb.res.deploy = { loaded: {}, sized: true }; render(); setCtx("0.9 KB"); await W(2200);
         ln("out", "The note comes with 3 attached files. Podium lists their names and sizes, but sends none of their contents yet."); await W(3000);
         ln("agent", "I need the rollback steps before I start."); await W(1500);
@@ -619,7 +621,7 @@ footer { margin-top: 16px; color: var(--ink2); font-size: 12.5px; display: flex;
         await W(800);
         ln("agent", "runner-04 ran out of disk and build-linux sat queued. Pruning old images fixed it."); await W(2400);
         ln("tool", 'podium_brain_save  type: "project"  name: "runner-04 fills its disk about monthly"  description: "If build-linux sits queued, check runner-04\'s disk first and prune old images."  body: "…"  tags: ["ci", "runners"]', "The agent saves what it just learned as a new note."); await W(1800);
-        ln("ok", "Saved. The note belongs to you and this project, not to this laptop."); addId("disk"); mark("disk", "new"); await pulse("disk", W, 2200);
+        ln("ok", "Saved. The note belongs to the user and this project, not to this laptop."); addId("disk"); mark("disk", "new"); await pulse("disk", W, 2200);
         ln("sep", "Later, on a different machine, with a different agent"); await W(900);
         setMachine("build"); kb.marks = {}; render(); phase(false); await W(700);
         ln("sep", "Run 1: with no brain, this agent knows nothing of the laptop's fix"); await W(500);
@@ -629,7 +631,7 @@ footer { margin-top: 16px; color: var(--ink2); font-size: 12.5px; display: flex;
         ln("hook", "The session starts. Podium puts a short version of each note into this agent's instructions, including the one the laptop just saved."); mark("disk", "loaded"); ctxSet(["mig", "rate", "retry", "ledger", "mig2", "commit", "disk"]); setCtx("7 notes"); await W(3000);
         ln("ok", "The status line says live brain."); await W(1400);
         ln("prompt", "build-linux is stuck in the queue"); await W(1400);
-        ln("out", "Podium searches your question. The matching note is already in the agent's instructions, so it adds nothing."); await pulse("disk", W, 1800);
+        ln("out", "Podium searches the user's question. The matching note is already in the agent's instructions, so it adds nothing."); await pulse("disk", W, 1800);
         ctxUse("disk");
         ln("agent", "runner-04's disk is the usual cause. I will check it before anything else."); await W(1000);
         ln("why", "runner-04 fills its disk about monthly"); await W(2400);
@@ -689,7 +691,7 @@ footer { margin-top: 16px; color: var(--ink2); font-size: 12.5px; display: flex;
         ln("ok", "Saved."); await W(1500);
         ln("sep", "The same check runs wherever text could carry a secret. On a machine in memory mode:");
         ln("prompt", "deploy with the key AKIA················"); await W(1500);
-        ln("out", "Your question matches a secret pattern, so Podium does not search with it. Nothing is sent."); guard("prompt"); await W(3600);
+        ln("out", "The user's question matches a secret pattern, so Podium does not search with it. Nothing is sent."); guard("prompt"); await W(3600);
         ln("sep", "On a machine in sync mode:");
         ln("out", "Held back here and not uploaded, because it looks like a secret (the check ran on this machine, and no text of it is sent): aws.md (AWS access key ID)."); guard("sync"); await W(3600);
         ln("sep", "If one gets through anyway");
