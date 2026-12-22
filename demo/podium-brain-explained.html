@@ -256,6 +256,10 @@ footer { margin-top: 16px; color: var(--ink2); font-size: 12.5px; display: flex;
 :root[data-theme="dark"] #brainpane { --lift: 4%; --lift2: 8%; --edge: var(--bg); }
 :where(#brainpane) .entry, :where(#brainpane) .guard { border: 2px solid var(--edge, var(--line)); }
 :where(#brainpane) .vote { border-right: 2px solid var(--edge, var(--line)); }
+/* the chat's frame takes the same outline as the brain's notes; what is inside it is unchanged */
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) #agentpane { --edge: var(--bg); } }
+:root[data-theme="dark"] #agentpane { --edge: var(--bg); }
+#agentpane { border: 2px solid var(--edge, var(--line)); }
 :where(#brainpane) .pane-h, :where(#brainpane) .kb-top, :where(#brainpane) .entry, :where(#brainpane) .guard { background: color-mix(in srgb, var(--ink) var(--lift2), var(--surface)); }
 :where(#brainpane) .search { background: color-mix(in srgb, var(--ink) var(--lift), var(--bg)); }
 </style>
@@ -280,7 +284,7 @@ footer { margin-top: 16px; color: var(--ink2); font-size: 12.5px; display: flex;
   <div class="machines" id="machines"></div>
 
   <div class="main">
-    <section class="pane" aria-label="Agent session">
+    <section class="pane" id="agentpane" aria-label="Agent session">
       <div class="pane-h"><h2 id="termtitle">Session</h2><span class="phase" aria-live="polite"><span id="ph0">Without the brain</span><span id="ph1" class="on">With the brain</span></span><span class="sub" id="termsub"></span></div>
       <div class="term" id="term" role="log" aria-live="polite"></div>
       <div class="ctxbox" id="ctxbox"><div class="ctxh"><b>What Podium has given the agent</b><span id="ctxsz"></span></div><div class="ctxl" id="ctxl"></div></div>
