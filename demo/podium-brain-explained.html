@@ -381,6 +381,9 @@ footer { margin-top: 16px; color: var(--ink2); font-size: 12.5px; display: flex;
   }
   /* one line of the harness pane. cls says who acts: cmd and prompt are you, agent is the agent, tool is the agent calling Podium (text is the call, plain says it in words),
      hook, out, ok and alert are Podium, why lists the notes an answer came from ("a|b"), sep is a divider */
+  var readNeed = 0;
+  /* the length of a wait: what the scene asks for, or the reading time of the lines shown since the last wait, whichever is longer */
+  function pace(ms) { var m = Math.max(ms, readNeed); readNeed = 0; return m; }
   var LOGO = '<svg width="22" height="22" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="10" cy="4" r="2"/><circle cx="4" cy="15" r="2"/><circle cx="10" cy="15" r="2"/><circle cx="16" cy="15" r="2"/><path d="M10 6v3M10 9H4v4M10 9h6v4M10 9v4"/></svg>';
   var KIND = { cmd: "you", prompt: "you", agent: "agent", hook: "pod", out: "pod", ok: "pod ok", alert: "pod alert", tool: "tool", why: "why", sep: "sep" };
   var WHO = { cmd: "User starts the agent", prompt: "User", agent: "Agent", tool: "Agent asks Podium" };
@@ -394,6 +397,9 @@ footer { margin-top: 16px; color: var(--ink2); font-size: 12.5px; display: flex;
         (cls === "tool" ? esc(plain) + "<code>" + esc(text) + "</code>" : esc(text)) + "</div></div>";
     }
     if (cls !== "sep" && cls !== "why") { kb.flash = {}; kb.fres = ""; render(); }
+    /* time to read it: the next wait is never shorter than this, so a long line is never gone before it can be read */
+    var chars = cls === "why" ? 12 : cls === "tool" ? plain.length + text.length * 0.25 : text.length;
+    readNeed = Math.max(readNeed, 700 + (cls === "sep" ? 50 : 70) * chars);
     term.appendChild(p); term.scrollTop = term.scrollHeight; return p;
   }
   /* what the agent has from Podium right now: a chip for each note, lit when the agent uses it */
@@ -485,7 +491,7 @@ footer { margin-top: 16px; color: var(--ink2); font-size: 12.5px; display: flex;
   }
   function reset(scopes) {
     $("#list").innerHTML = ""; rows = {};
-    kb.ids = []; kb.q = ""; kb.tag = ""; kb.scope = "All"; kb.marks = {}; kb.flash = {}; kb.open = null; kb.extra = {}; kb.old = {}; kb.res = {}; kb.fres = ""; kb.delta = {}; guards = {}; setCtx(null); ctx = []; ctxRender(); phase(true); $("#legend").hidden = true; $("#kbtop").hidden = false; $("#kbsub").textContent = "orders-api";
+    kb.ids = []; kb.q = ""; kb.tag = ""; kb.scope = "All"; kb.marks = {}; kb.flash = {}; kb.open = null; kb.extra = {}; kb.old = {}; kb.res = {}; kb.fres = ""; kb.delta = {}; guards = {}; setCtx(null); ctx = []; ctxRender(); phase(true); readNeed = 0; $("#legend").hidden = true; $("#kbtop").hidden = false; $("#kbsub").textContent = "orders-api";
     kb.scopes = scopes || ["All", "feedback", "project", "reference"]; $("#q").value = "";
     stats = { week: "", mem: 0, uses: 0 }; renderScopes();
   }
@@ -735,14 +741,15 @@ footer { margin-top: 16px; color: var(--ink2); font-size: 12.5px; display: flex;
   var cur = 0, auto = !REDUCED, tabsEl = $("#tabs");
   /* a scene's length is the sum of its waits, found by running it once with no delay, so the tab's bar is exact */
   async function measure(sc) {
-    var total = 0, W = function (ms) { total += REDUCED ? 0 : ms; return Promise.resolve(); };
+    var total = 0, W = function (ms) { total += REDUCED ? 0 : pace(ms); return Promise.resolve(); };
     await sc.run(W); return Math.max(1, total);
   }
   async function play(idx) {
     prog = null; token++; var tok = token; cur = idx; var sc = SC[idx];
     document.querySelectorAll(".tab").forEach(function (t, i) { t.setAttribute("aria-selected", i === idx ? "true" : "false"); t.querySelector(".bar").style.width = "0"; });
     $("#caption").innerHTML = sc.caption;
-    var W = function (ms) { return wait(ms, tok); }; W.tok = tok;
+    readNeed = 0;
+    var W = function (ms) { return wait(pace(ms), tok); }; W.tok = tok;
     $("#outcomebox").innerHTML = "";
     var bar = document.querySelector('.tab[aria-selected="true"] .bar');
     try {
@@ -754,7 +761,8 @@ footer { margin-top: 16px; color: var(--ink2); font-size: 12.5px; display: flex;
       $("#outcomebox").appendChild(el);
       /* the list is now shorter: keep what just changed in view, and never scroll past its title */
       if (Object.keys(guards).length) $("#list").scrollTop = $("#list").scrollHeight; else { var fk = Object.keys(kb.flash)[0]; if (fk) reveal(fk); }
-      if (auto) { await wait(5000, tok); if (auto) play((idx + 1) % SC.length); }
+      /* the finished scene stays up long enough to read its outcome, and to look at the final picture, before the next one starts */
+      if (auto) { await wait(6000 + 60 * (sc.outcome[0].length + sc.outcome[1].length), tok); if (auto) play((idx + 1) % SC.length); }
     } catch (e) { if (e !== CANCEL) throw e; }
   }
   SC.forEach(function (sc, i) {
