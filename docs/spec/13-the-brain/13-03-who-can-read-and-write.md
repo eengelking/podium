@@ -66,7 +66,8 @@ a memory the reader may not read answers `404`, as one that does not exist.
   deleted ([13.2](13-02-the-memory.md)), and no tool restores or purges one. In a directory with no project only a Global memory
   can be saved.
 - **A change to a project memory by anyone but a maintainer is a request:** add, update, remove or link. A request names the
-  version it was made from. A maintainer approves or rejects it with a diff. **A request whose version is no longer current
+  version it was made from. A maintainer approves or rejects it with a diff. An approved removal keeps the sender's reason
+  with the removed memory ([13.2](13-02-the-memory.md), #1697). **A request whose version is no longer current
   cannot be approved.**
 - **Submitting a personal memory sends a copy** into the request. The personal memory stays.
 - **A maintainer's agent acts only with permission,** off by default, set per reporter and project in My reporters. It never

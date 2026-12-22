@@ -92,6 +92,29 @@ async function setup() {
 }
 
 type World = Awaited<ReturnType<typeof setup>>;
+
+describe("a requester's reason (#1697)", () => {
+  it('is in no Admin answer, a member Admin’s included, while the project’s maintainer reads it', async () => {
+    const w = await setup();
+    const words = 'ED-TYPED-REASON';
+    const sent = await w.storage.brain.openRequest({ action: 'remove', memoryId: w.shared.id, projectId: w.shop.id, requesterId: w.ed.person.id, requesterName: 'Ed', requestReason: words }, NOW + 10);
+    await w.storage.brain.decideRequest(sent.id, 'approved', { kind: 'person', id: String(w.kim.person.id), name: 'Kim' }, NOW + 11);
+    expect((await w.as.kim.get(`${RESPOND}/brain/memories/${w.shared.id}`).set(H)).body.memory).toMatchObject({ state: 'trashed', trashReason: words });
+    // Rita is an Admin and a member of shop, whose read is told to nobody; Dana is not a member.
+    for (const admin of [w.admin.rita, w.admin.dana]) {
+      const page = await admin.get(`${A}/memories/${w.shared.id}?confirm=1`);
+      expect(page.body.memory).toMatchObject({ state: 'trashed', trashedByName: 'Kim' });
+      const list = await admin.get(`${A}/projects/${w.shop.id}/memories?confirm=1`);
+      expect(list.status).toBe(200);
+      expect(JSON.stringify([page.body, list.body])).not.toContain(words);
+    }
+    const purged = await w.admin.dana.post(`${A}/purge/${w.shared.id}`).set(HA).send({ reason: 'A key was pasted' });
+    expect(purged.status).toBe(200);
+    const tombstone = await w.admin.dana.get(`${A}/memories/${w.shared.id}`);
+    expect(tombstone.body.memory).toMatchObject({ state: 'deleted', reason: 'A key was pasted' });
+    expect(JSON.stringify([purged.body, tombstone.body])).not.toContain(words);
+  });
+});
 const feed = async (w: World, who: keyof World['as']) => (await w.as[who].get(`${RESPOND}/brain/admin-reads`)).body as {
   live: { admin: string; text: string; severity: string; thread: string; startedAt: number }[];
   ended: { admin: string; text: string; severity: string; thread: string; startedAt: number }[];

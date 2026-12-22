@@ -55,7 +55,7 @@ function inMemoryRequest(server, { method, path: target, body }) {
     };
     server.emit('connection', serverSide);
     // No `agent` option: with one, http ignores createConnection and opens a real connection. The reporter sends one header, Content-Type, so the
-    // helper sets it and takes none from the file.
+    // helper sets it and takes none from the file. A body is sent chunked: Node frames none for a DELETE unless told to (#1697).
     const req = http.request({ method, path: target, headers: { 'content-type': 'application/json', host: 'podium' }, createConnection: () => clientSide }, (res) => {
       const chunks = [];
       let size = 0;
@@ -75,6 +75,7 @@ function inMemoryRequest(server, { method, path: target, body }) {
       });
     });
     req.on('error', (err) => (done(), reject(err)));
+    if (body) req.useChunkedEncodingByDefault = true;
     req.end(body);
   });
 }

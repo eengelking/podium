@@ -333,7 +333,11 @@ export function brainProjectCases(o: Openers): void {
     expect(linked).toMatchObject({ memory: null, changed: true, edge: { kind: 'supersedes', fromId: rule.id, toId: other.id, createdBy: `person:${ed.id}` } });
     expect(await s.brain.actProject({ action: 'link', memoryId: rule.id, targetMemory: other.id, linkKind: 'supersedes' }, by, T0 + 5)).toMatchObject({ changed: false });
     const removed = await s.brain.actProject({ action: 'remove', memoryId: other.id }, by, T0 + 6);
-    expect(removed).toMatchObject({ changed: true, memory: { state: 'trashed', trashedBy: `person:${ed.id}` } });
+    expect(removed).toMatchObject({ changed: true, memory: { state: 'trashed', trashedBy: `person:${ed.id}`, trashReason: null } });
+    // A remove that names why keeps it, checked as any trash reason is (#1697).
+    const doomed = (await s.brain.actProject({ action: 'add', projectId: beta.id, content: text({ name: 'Doomed' }) }, by, T0 + 6)).memory!;
+    await refused(s.brain.actProject({ action: 'remove', memoryId: doomed.id, reason: 'r'.repeat(301) }, by, T0 + 6), 'invalid');
+    expect(await s.brain.actProject({ action: 'remove', memoryId: doomed.id, reason: 'Replaced by the new rule' }, by, T0 + 6)).toMatchObject({ memory: { state: 'trashed', trashReason: 'Replaced by the new rule' } });
     // A personal memory is not a project's, the other end of a link is in the same project, and a link is between two memories.
     const mine = await personal(s, ed.id);
     const elsewhere = await project(s, beta.id);
@@ -344,6 +348,36 @@ export function brainProjectCases(o: Openers): void {
     await refused(s.brain.actProject({ action: 'link', memoryId: rule.id, targetMemory: rule.id, linkKind: 'related' }, by, T0 + 7), 'invalid');
     await refused(s.brain.actProject({ action: 'add', projectId: 0, content: text() }, by, T0 + 7), 'invalid');
     expect(await s.brain.projectMemoryCount(alpha.id)).toBe(2);
+  });
+
+  onEachAdapter(o, "an approved removal keeps the requester's reason on the trashed memory and drops it at a purge or an expiry: a tombstone keeps only the words an Admin typed for their own delete (#1697)", async (s) => {
+    const sam = await person(s, 'sam');
+    const alpha = await s.projects.create('alpha', T0);
+    const removedByRequest = async (name: string, requestReason?: string): Promise<string> => {
+      const m = await project(s, alpha.id, { content: text({ name }) });
+      const sent = await s.brain.openRequest({ action: 'remove', memoryId: m.id, projectId: alpha.id, requesterId: sam.id, requesterName: 'sam', ...(requestReason === undefined ? {} : { requestReason }) }, T0 + 1);
+      // The one who decides is a person, an Admin who maintains the project included: the words are still the requester's.
+      const done = await s.brain.decideRequest(sent.id, 'approved', ADMIN, T0 + 2);
+      expect(done.applied).toMatchObject({ state: 'trashed', trashedByName: 'Root', trashReason: requestReason ?? null });
+      return m.id;
+    };
+    const purged = await removedByRequest('Purged', 'sam says it is wrong');
+    await s.brain.purgeExposedSecret(purged, ADMIN, T0 + 3);
+    expect(await s.brain.memoryHeader(purged)).toMatchObject({ state: 'deleted', trashReason: null });
+    const typed = await removedByRequest('Typed', 'sam says it is wrong');
+    await s.brain.purgeExposedSecret(typed, ADMIN, T0 + 3, 'A key was pasted');
+    expect(await s.brain.memoryHeader(typed)).toMatchObject({ trashReason: 'A key was pasted' });
+    await removedByRequest('Bare');
+    // A review's words, approved by a person, are the reviewing model's.
+    const reviewed = await project(s, alpha.id, { content: text({ name: 'Reviewed' }) });
+    await s.brain.trashMemory(reviewed.id, { kind: 'review', id: 'run-1', name: 'a review' }, T0 + 2, undefined, 'the model says it is stale');
+    // An Admin's own delete keeps their reason through the window.
+    const admins = await project(s, alpha.id, { content: text({ name: 'Admins' }) });
+    await s.brain.trashMemory(admins.id, ADMIN, T0 + 2, undefined, 'Against policy');
+    const expired = await removedByRequest('Expired', 'sam says it is old');
+    await s.brain.sweepBrain(T0 + 40 * DAY_MS);
+    for (const id of [expired, reviewed.id]) expect(await s.brain.memoryHeader(id)).toMatchObject({ state: 'deleted', deleteReason: 'expired', trashReason: null });
+    expect(await s.brain.memoryHeader(admins.id)).toMatchObject({ state: 'deleted', deleteReason: 'expired', trashReason: 'Against policy' });
   });
 
   onEachAdapter(o, 'a requester sees how a request ended once: the unseen outcomes are theirs alone, newest decided first, and marking one seen removes it from them (#1404)', async (s) => {

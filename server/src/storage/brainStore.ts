@@ -5,7 +5,7 @@ import { referencesOf } from './brainReferences.js';
 import { chunksByWeight, slicer, turn } from './batches.js';
 import { pageIn } from './projectRows.js';
 import {
-  BRAIN_LIMIT_RANGES, CONFLICT_KEEP_DAYS, SYNC_ENTRIES_MAX, SYNC_FOLDER_MAX, SYNC_HARNESS_MAX, SYNC_UPLOAD_KEEP_DAYS, TRASH_REASON_MAX, DECISION_REASON_MAX, DECISION_REASON_MIN, PROJECT_NOTICE_OWED_MAX, PROJECT_NOTICE_SHOWN_MS, REQUEST_REASON_MAX, brainLimitError, BrainError, DAY_MS, LOG_LOADED_MAX, LOG_QUERY_MAX, FLAG_REASON_MAX, MEMORY_ACTS, QUERY_KEEP_DAYS, byCodeUnit, QUERY_TEXT_MAX, REQUEST_KEEP_DAYS, VERSIONS_KEEP_RECENT, VERSION_KEEP_DAYS, actorRef, checkedContent, cleanText, contentHash, limitsOf, mayRead, randomId, trashEndsAt, uploadStub, uploadHash, type SyncFirst, type SyncOrigin,
+  BRAIN_LIMIT_RANGES, CONFLICT_KEEP_DAYS, SYNC_ENTRIES_MAX, SYNC_FOLDER_MAX, SYNC_HARNESS_MAX, SYNC_UPLOAD_KEEP_DAYS, TRASH_REASON_MAX, DECISION_REASON_MAX, DECISION_REASON_MIN, PROJECT_NOTICE_OWED_MAX, PROJECT_NOTICE_SHOWN_MS, REQUEST_REASON_MAX, brainLimitError, BrainError, DAY_MS, LOG_LOADED_MAX, LOG_QUERY_MAX, FLAG_REASON_MAX, MEMORY_ACTS, QUERY_KEEP_DAYS, byCodeUnit, QUERY_TEXT_MAX, REQUEST_KEEP_DAYS, VERSIONS_KEEP_RECENT, VERSION_KEEP_DAYS, actorRef, checkedContent, cleanLine, cleanText, contentHash, limitsOf, mayRead, randomId, trashEndsAt, uploadStub, uploadHash, type SyncFirst, type SyncOrigin,
   type BrainActor, type BrainActorKind, type ChatSource, type BrainContent, type BrainDeleteReason, type BrainEdge, type BrainKind, type BrainLimits, type BrainReferenceKind,
   type BrainLimitsResult, type ConflictResolution, type ConflictRow, type MirrorFolder, type MirrorRow, type BrainRequest, type BrainRequestAction, type BrainRequestState, type BrainState, type BrainSweep, type BrainType, type IndexedMemory, type ListedMemory, type LogEntry, type MemoryAct, type MemoryFilter, type MemoryRow, type MemorySummary, type MemoryView, type NewLogEntry, type NewMemory,
   type SaveMemory, type SyncSetItem, type SyncUpload, type SyncFolderRow, type SyncIndexSize, type MergeNotice, type SweepOptions, type VersionRow, type BrainContentIn, type BrainReader, type DecidedRequest, type FlagResult, type NewRequest, type ProjectAct, type ProjectNoticeIn, type RequestQuery,
@@ -566,7 +566,7 @@ export function brainStoreOver(db: BrainDb): BrainStore {
   };
   /** The limits a write is checked against: the defaults, over them the Admin's, over them what the caller passes. */
   const limitsFor = async (o?: Partial<BrainLimits>): Promise<BrainLimits> => limitsOf({ ...(await savedLimits()), ...o });
-  /** A reason an Admin typed, checked: none, or one to `TRASH_REASON_MAX` characters. It is free text the route has already refused a secret in, never a memory's text. */
+  /** A reason for a trash or a purge, checked: none, or one to `TRASH_REASON_MAX` characters. It is free text the route has already refused a secret in, never a memory's text. */
   const checkedTrashReason = (reason: string | undefined): string | undefined => {
     if (reason === undefined) return undefined;
     if (typeof reason !== 'string' || reason.length === 0 || reason.length > TRASH_REASON_MAX) throw new BrainError('invalid', `A reason is 1 to ${TRASH_REASON_MAX} characters`);
@@ -705,8 +705,11 @@ export function brainStoreOver(db: BrainDb): BrainStore {
     row.deleted_by = by ? actorRef(by) : null;
     row.deleted_by_name = by ? by.name : null;
     row.delete_reason = reason;
-    // The Admin's typed reason (#1584) is kept beside the store's code, which is what the rest of the server reads; a tombstone with no typed reason keeps the one its trash had.
+    // The Admin's typed reason (#1584) is kept beside the store's code, which is what the rest of the server reads; a tombstone with no typed reason keeps the one its trash had only when the person who trashed it typed it
+    // (`trashed_by` is `person:<id>` and nothing more). An agent's, a review's and a requester's words hold what their work held, and a tombstone holds no such free text (SPEC 13.2, #1697): an Admin opens one with no
+    // notice to anybody. Only an Admin's delete gives a person's trash a reason.
     if (typed !== undefined) row.trash_reason = typed;
+    else if (!/^person:[^:]+$/.test(row.trashed_by ?? '')) row.trash_reason = null;
     // A tombstone keeps only what 13.2 lists, so who last checked the text goes with the text.
     row.checked_at = null;
     row.checked_by = null;
@@ -938,8 +941,8 @@ export function brainStoreOver(db: BrainDb): BrainStore {
     return { memory: await viewOf(row), changed: true };
   }
 
-  /** Moves a memory to the trash, inside the transaction the caller holds. */
-  async function trashIn(id: string, by: BrainActor, now: number, version: string | undefined, typed: string | undefined): Promise<MemoryRow> {
+  /** Moves a memory to the trash, inside the transaction the caller holds. `asked` says that the reason is a requester's and not the words of `by`, who approved it: `trashed_by` then ends `:request`, so a tombstone drops it. */
+  async function trashIn(id: string, by: BrainActor, now: number, version: string | undefined, typed: string | undefined, asked = false): Promise<MemoryRow> {
     const row = await livingRow(id);
     // In the transaction that trashes, so a save between the check and the delete cannot slip by.
     if (version !== undefined && version !== row.version_id) throw new BrainError('version-mismatch', 'The memory has a newer version');
@@ -950,7 +953,7 @@ export function brainStoreOver(db: BrainDb): BrainStore {
     row.state = 'trashed';
     row.trash_reason = typed ?? null;
     row.trashed_at = now;
-    row.trashed_by = actorRef(by);
+    row.trashed_by = asked && typed !== undefined ? `${actorRef(by)}:request` : actorRef(by);
     row.trashed_by_name = by.name;
     await change(row, 'trash', now);
     return memoryRow(row);
@@ -2042,7 +2045,8 @@ export function brainStoreOver(db: BrainDb): BrainStore {
               applied = saved.memory;
               if (saved.changed) touched.push(applied.id);
             } else if (row.action === 'remove') {
-              await trashIn(row.memory_id!, by, now, row.base_version!, undefined);
+              // The requester's reason stays with the memory it trashes (#1697). One stored before it was cleaned is cleaned here.
+              await trashIn(row.memory_id!, by, now, row.base_version!, cleanLine(row.request_reason ?? '') || undefined, true);
               applied = await viewOf((await db.memoryRow(row.memory_id!))!);
               touched.push(row.memory_id!);
             } else {
@@ -2115,7 +2119,7 @@ export function brainStoreOver(db: BrainDb): BrainStore {
           if (saved.changed) touched.push(row.id);
         } else if (act.action === 'remove') {
           const row = await projectRow(act.memoryId);
-          await trashIn(row.id, by, now, act.version, undefined);
+          await trashIn(row.id, by, now, act.version, checkedTrashReason(act.reason));
           memory = await viewOf((await db.memoryRow(row.id))!);
           touched.push(row.id);
         } else {

@@ -192,8 +192,9 @@ describe('a brain tool call', () => {
     x.answer = { status: 200, text: '{"ok":true,"id":"m1","version":"v2","changed":true}' };
     await x.r.brainTool('podium_brain_save', ROOT, { id: 'm1', version: 'v1', body: 'new' });
     x.answer = { status: 200, text: '{"ok":true,"id":"m1","trashedAt":5}' };
-    await x.r.brainTool('podium_brain_delete', ROOT, { id: 'm1', version: 'v2' });
+    await x.r.brainTool('podium_brain_delete', ROOT, { id: 'm1', version: 'v2', reason: 'No longer true' });
     expect(x.calls.map((c) => `${c.method} ${c.path.replace(`/api/fleet/sessions/${ROOT}`, '')}`)).toEqual(['PUT /brain/memories/m1', 'DELETE /brain/memories/m1?version=v2']);
+    expect(x.calls[1]!.body).toEqual({ reason: 'No longer true' });
   });
 
   it('makes the reviewer\'s calls (#1407): the queue by GET, a proposal by POST, a subagent refused with no call, and no-run shown in the server\'s words', async () => {
@@ -304,7 +305,7 @@ describe('the offline copy (#1432, SPEC 13.12)', () => {
 
   it('answers every tool that has nothing to serve or queue in the same words whether the failed connection throws or is a 502', async () => {
     const calls: [string, Record<string, unknown>][] = [
-      ['podium_brain_delete', { id: 'm1', version: 'v1' }],
+      ['podium_brain_delete', { id: 'm1', version: 'v1', reason: 'out of date' }],
       ['podium_brain_flag', { id: 'm1', reason: 'out of date' }],
       ['podium_brain_vote', { id: 'm1', reason: 'up' }],
       ['podium_brain_checked', { id: 'm1' }],

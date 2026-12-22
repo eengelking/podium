@@ -8,7 +8,7 @@
 // The reviewer's two tools (#1407) are here too. Out of scope here: `podium_brain_sync`.
 import { isBrainTool } from './brainName.ts';
 import { oneLine, refusalAnswer, errorOf } from './peers.ts';
-import type { BrainMemory, BrainResourceAnswer, BrainSaveAnswer, BrainSimilar } from './protocol.ts';
+import { DELETE_REASON_NEEDED, TRASH_REASON_MAX, type BrainMemory, type BrainResourceAnswer, type BrainSaveAnswer, type BrainSimilar } from './protocol.ts';
 import { sessionPath } from './respond.ts';
 import { UNANSWERED, UNREACHABLE, unreachableOnFailure, type PeerCallOutcome } from './peerTools.ts';
 
@@ -499,18 +499,20 @@ export const BRAIN_TOOLS = {
     },
   },
   podium_brain_delete: {
-    description: `Deletes a memory of your person's own that is wrong or no longer true. It goes to Recently deleted, where your person can restore it from the console for 30 days; there is no tool to restore it. Give the version podium_brain_get showed. A project memory is never deleted here: removing one is a request to its maintainers.${NOTE}`,
+    description: `Deletes a memory of your person's own that is wrong or no longer true. It goes to Recently deleted, where your person can restore it from the console for 30 days; there is no tool to restore it. Give the version podium_brain_get showed, and say why in "reason": one line of at most ${TRASH_REASON_MAX} characters with no secrets, which your person reads beside the memory in Recently deleted. A project memory is never deleted here: removing one is a request to its maintainers.${NOTE}`,
     inputSchema: {
       type: 'object',
-      properties: { id: { type: 'string', description: ID_DESCRIPTION }, version: { type: 'string', description: 'The version podium_brain_get showed' } },
-      required: ['id', 'version'],
+      properties: { id: { type: 'string', description: ID_DESCRIPTION }, version: { type: 'string', description: 'The version podium_brain_get showed' }, reason: { type: 'string', description: `Why you delete it, at most ${TRASH_REASON_MAX} characters. Leave out secrets` } },
+      required: ['id', 'version', 'reason'],
     },
     refused: NOT_DELETED,
     run: async (input, io) => {
       const id = str(input.id);
       const version = str(input.version);
       if (!id || !version) return 'Not deleted. Name the memory and the version it was read at: open it with podium_brain_get first.';
-      const out = await io.call('DELETE', `${memoryPath(io, id)}?version=${encodeURIComponent(version)}`);
+      const reason = str(input.reason);
+      if (!reason) return `${NOT_DELETED} ${DELETE_REASON_NEEDED}`;
+      const out = await io.call('DELETE', `${memoryPath(io, id)}?version=${encodeURIComponent(version)}`, { reason });
       return answered(NOT_DELETED, out, (b) => `Deleted: memory ${oneLine(b.id, 80) || oneLine(id, 80)} is in Recently deleted, and your person can restore it from the console within 30 days.`);
     },
   },
@@ -566,7 +568,7 @@ export const BRAIN_TOOLS = {
     },
   },
   podium_brain_request: {
-    description: `Asks the maintainers of this session's project to add, update, remove or link a project memory, or takes your own request back (action "withdraw", with its requestId). A change to a project memory is always a request: never edit one directly, and podium_brain_save and podium_brain_delete never touch one. Open the memory with podium_brain_get first, and send the version you read: if the memory changed after that, Podium refuses the request as out of date and you read it again. Give a short "reason" (at most 300 characters, no secrets) that tells the maintainers why. To add a copy of one of your person's own memories, give "sourceMemory" instead of the text. "links" is for your person's own memories (podium_brain_save) only: a project memory is never given "links", Podium refuses a request that has them, and it is linked with action "link" (id, targetMemory and linkKind). A request waits for a maintainer to approve or reject it, and your person is told when it is decided; the memory stays as it is until then. The maintainer permission is off by default: only a maintainer's agent that its person allowed to act as one in My reporters has its request applied at once (Podium then says Applied), as a maintainer's act that names you and your person. This tool is offered whenever the brain is on, and Podium refuses a call that is not allowed, in words you can read.${NOTE}`,
+    description: `Asks the maintainers of this session's project to add, update, remove or link a project memory, or takes your own request back (action "withdraw", with its requestId). A change to a project memory is always a request: never edit one directly, and podium_brain_save and podium_brain_delete never touch one. Open the memory with podium_brain_get first, and send the version you read: if the memory changed after that, Podium refuses the request as out of date and you read it again. Give a short "reason" (at most 300 characters, no secrets) that tells the maintainers why; a "remove" that applies at once is refused without one, and the words are kept with the removed memory. To add a copy of one of your person's own memories, give "sourceMemory" instead of the text. "links" is for your person's own memories (podium_brain_save) only: a project memory is never given "links", Podium refuses a request that has them, and it is linked with action "link" (id, targetMemory and linkKind). A request waits for a maintainer to approve or reject it, and your person is told when it is decided; the memory stays as it is until then. The maintainer permission is off by default: only a maintainer's agent that its person allowed to act as one in My reporters has its request applied at once (Podium then says Applied), as a maintainer's act that names you and your person. This tool is offered whenever the brain is on, and Podium refuses a call that is not allowed, in words you can read.${NOTE}`,
     inputSchema: {
       type: 'object',
       properties: {
@@ -582,7 +584,7 @@ export const BRAIN_TOOLS = {
         sourceMemory: { type: 'string', description: "add: the id of one of your person's own memories to copy into the project, instead of the text" },
         targetMemory: { type: 'string', description: 'link: the memory to link to' },
         linkKind: { type: 'string', enum: ['related', 'supersedes'], description: 'link: related, or supersedes (the memory in id replaces the target)' },
-        reason: { type: 'string', description: 'Why you ask, at most 300 characters. Leave out secrets' },
+        reason: { type: 'string', description: 'Why you ask, at most 300 characters. Leave out secrets. Required for a remove that applies at once' },
         requestId: { type: 'string', description: 'withdraw: the id of your own open request' },
       },
       required: ['action'],

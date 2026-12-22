@@ -763,6 +763,21 @@ describe('helper.mjs: the mailbox mode, used where there is no Unix socket (#834
     expect(fs.readdirSync(b.dir)).toEqual([]);
   });
 
+  // A delete of a memory carries its reason in the body (#1697). Node frames no body for a DELETE unless its length is named.
+  it('delivers the body of a DELETE', async () => {
+    const p = await pki();
+    const url = await upstream(p, (req, res) => {
+      let b = '';
+      req.on('data', (c) => (b += c));
+      req.on('end', () => res.end(JSON.stringify({ method: req.method, echoed: b })));
+    });
+    const b = await runBox(p, url);
+    fs.writeFileSync(path.join(b.dir, 'req-7.json'), request('7', { method: 'DELETE', path: '/api/fleet/sessions/s1/brain/memories/m1?version=v1', body: '{"reason":"é is wrong"}' }));
+    const a = await answer(b, '7');
+    expect(a?.status).toBe(200);
+    expect(JSON.parse(a!.body)).toEqual({ method: 'DELETE', echoed: '{"reason":"é is wrong"}' });
+  });
+
   it('refuses a route the helper does not forward, as the socket mode does', async () => {
     const p = await pki();
     const url = await upstream(p, (_req, res) => res.end('{}'));

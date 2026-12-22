@@ -835,7 +835,7 @@ describe('a connection that failed is down, in every form the call path reports 
 describe('a failed connection with nothing to serve or queue answers as unreachable does (#1432)', () => {
   const helperDown = json(502, { error: 'ECONNREFUSED', message: 'connect ECONNREFUSED 127.0.0.1:4380' });
   const CASES: [string, Record<string, unknown>][] = [
-    ['podium_brain_delete', { id: 'm1', version: 'v1' }],
+    ['podium_brain_delete', { id: 'm1', version: 'v1', reason: 'out of date' }],
     ['podium_brain_flag', { id: 'm1', reason: 'out of date' }],
     ['podium_brain_flag', { id: 'm1', clear: true }],
     ['podium_brain_vote', { id: 'm1', reason: 'up' }],

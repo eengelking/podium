@@ -684,6 +684,28 @@ export function brainCases(o: Openers): void {
     expect(rows.map((r) => `${r.deleteReason}:${r.trashReason}`).sort((a, b) => a.localeCompare(b))).toEqual(['expired:kept through expiry', 'expired:null', 'secret:A key was pasted', 'secret:first']);
   });
 
+  onEachAdapter(o, 'an agent\'s reason is kept on the trashed memory, cleared by a restore, and goes with the text at a purge or an expiry: a tombstone holds no words an agent wrote (#1697)', async (s) => {
+    const ed = await person(s, 'ed');
+    const trashedByAgent = async (): Promise<string> => {
+      const m = await personal(s, ed.id);
+      expect(await s.brain.trashMemory(m.id, AGENT,T0 + 1, undefined, 'The team moved to tabs')).toMatchObject({ state: 'trashed', trashReason: 'The team moved to tabs' });
+      return m.id;
+    };
+    const restored = await trashedByAgent();
+    expect((await s.brain.listMemories({ kind: 'personal', ownerId: ed.id, states: ['trashed'] })).rows[0]).toMatchObject({ trashReason: 'The team moved to tabs' });
+    expect(await s.brain.restoreMemory(restored, T0 + 2)).toMatchObject({ state: 'active', trashReason: null });
+    const purged = await trashedByAgent();
+    await s.brain.purgeExposedSecret(purged, ADMIN, T0 + 3);
+    expect(await s.brain.memoryHeader(purged)).toMatchObject({ state: 'deleted', deleteReason: 'secret', trashReason: null });
+    // An Admin's own words for the purge are the Admin's, and stay (#1584).
+    const typed = await trashedByAgent();
+    await s.brain.purgeExposedSecret(typed, ADMIN, T0 + 3, 'A key was pasted');
+    expect(await s.brain.memoryHeader(typed)).toMatchObject({ trashReason: 'A key was pasted' });
+    const expired = await trashedByAgent();
+    await s.brain.sweepBrain(T0 + 40 * DAY_MS);
+    expect(await s.brain.memoryHeader(expired)).toMatchObject({ state: 'deleted', deleteReason: 'expired', trashReason: null });
+  });
+
   onEachAdapter(o, 'the counts of the personal memories of a list of people come from one call: live, in the trash, none for a tombstone or a project memory, a zero row for nobody (#1584)', async (s) => {
     const ed = await person(s, 'ed');
     const dana = await person(s, 'dana');

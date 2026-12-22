@@ -533,11 +533,11 @@ With the machine's `brain` option on (`sync` or `memory`), the orchestrator gets
 | `podium_brain_get` | Opens one memory: its text, version, linked memories and resource list. Counts as a use | Read |
 | `podium_brain_resource` | Reads one resource of a memory. Not a use | Read |
 | `podium_brain_save` | Makes or changes one of your own memories. A new one lists similar memories first and creates nothing until the agent says to go on | Read and write |
-| `podium_brain_delete` | Moves one of your own memories to the trash | Read and write |
+| `podium_brain_delete` | Moves one of your own memories to the trash, with the agent's reason (required, at most 300 characters), which Recently deleted shows | Read and write |
 | `podium_brain_checked` | Records that one of your memories is still true | Read and write |
 | `podium_brain_vote` | Votes on a memory | Read and write |
 | `podium_brain_flag` | Marks a memory for review, with an optional reason. A maintainer's agent with the permission clears a memory's flags with `clear` | Read and write |
-| `podium_brain_request` | Asks the maintainers of the session's project to add, update, remove or link a project memory, bound to the version the agent read, or takes a request back. A maintainer's agent that its person allowed to act as one has it applied at once | Read and write, and a member of the project |
+| `podium_brain_request` | Asks the maintainers of the session's project to add, update, remove or link a project memory, bound to the version the agent read, or takes a request back. A maintainer's agent that its person allowed to act as one has it applied at once, and then a removal needs a reason, which Recently deleted shows | Read and write, and a member of the project |
 | `podium_brain_requests` | Lists the project's requests, or opens one. Only a maintainer's agent with the permission; the server refuses anyone else | Read and write, and the permission |
 | `podium_brain_approve` | Approves or rejects a request (a rejection needs a reason of 10 to 200 characters). Never a request from the agent's own person; an out-of-date request can only be rejected | Read and write, and the permission |
 | `podium_brain_review_queue` | The reviewer's list: the next memories of the run's project, oldest unreviewed first, each with why it is queued (#1407). Works only in the one session a person started a review run for in the console; any other session is refused `no-run` | Read and write, a run for this session, and the person's Reviewer switch |

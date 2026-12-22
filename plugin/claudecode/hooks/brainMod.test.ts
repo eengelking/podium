@@ -161,8 +161,10 @@ describe('a brain tool call', () => {
     expect(out, 'GET answer in the frame').toContain('written by: agent "build-pi"')
 
     expect(await callTool($, w, 'podium_brain_save', { id: 'm1', version: 'v1', body: 'new' }), 'a change is a PUT').toContain('now version v2')
-    expect(await callTool($, w, 'podium_brain_delete', { id: 'm1', version: 'v2' }), 'a delete is a DELETE').toContain('Recently deleted')
-    expect(since().map((c) => `${c.method} ${c.path}${c.search}`), 'PUT then DELETE with the version in the query').toEqual([`PUT ${BASE}/memories/m1`, `DELETE ${BASE}/memories/m1?version=v2`])
+    expect(await callTool($, w, 'podium_brain_delete', { id: 'm1', version: 'v2', reason: 'No longer true' }), 'a delete is a DELETE').toContain('Recently deleted')
+    const made = since()
+    expect(made.map((c) => `${c.method} ${c.path}${c.search}`), 'PUT then DELETE with the version in the query').toEqual([`PUT ${BASE}/memories/m1`, `DELETE ${BASE}/memories/m1?version=v2`])
+    expect(made[1]!.body, 'the reason travels in the body').toEqual({ reason: 'No longer true' })
 
     expect(await callTool($, w, 'podium_brain_search', { query: 'a', agentId: 'a-sub' }), 'a subagent\'s call is refused').toContain('Only an orchestrator')
     expect(since(), 'nothing leaves the machine for a subagent').toEqual([])
@@ -327,7 +329,7 @@ describe('the offline copy (#1432, SPEC 13.12)', () => {
     await started($, w)
     w.server.down = 'helper'
     const calls: [string, Record<string, unknown>][] = [
-      ['podium_brain_delete', { id: 'm1', version: 'v1' }],
+      ['podium_brain_delete', { id: 'm1', version: 'v1', reason: 'out of date' }],
       ['podium_brain_flag', { id: 'm1', reason: 'out of date' }],
       ['podium_brain_vote', { id: 'm1', reason: 'up' }],
       ['podium_brain_checked', { id: 'm1' }],

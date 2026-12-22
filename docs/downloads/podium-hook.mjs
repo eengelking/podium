@@ -522,6 +522,7 @@ function createTlsClient({ configPath, serverUrl, log = () => {
     const out = {};
     for (const [k, v] of Object.entries(headers ?? {})) if (!HOP_HEADERS.has(k.toLowerCase()) && v !== void 0) out[k] = v;
     const up = https2.request({ agent, ...where(target), method: route.method, path: route.path, headers: out, rejectUnauthorized: true, timeout: UPSTREAM_TIMEOUT_MS }, onResponse);
+    if (headers?.["transfer-encoding"]) up.useChunkedEncodingByDefault = true;
     let handshook = false;
     up.on("socket", (s) => {
       if (up.reusedSocket) return;

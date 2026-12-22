@@ -459,7 +459,7 @@ code. A function's line number is on the page, not here, because it moves.
 | Storage | `markChecked` | Records that a memory was confirmed still true, with no new version. In `server/src/storage/types.ts`. |
 | Storage | `recordShown` | Writes which project memories a session was shown, as ids and a time and never text, in one transaction. In `server/src/storage/types.ts`. |
 | Storage | `dropMissingShown` | Removes the record of every session the main database no longer holds, once its newest entry is a day old. In `server/src/storage/types.ts`. |
-| Storage | `trashMemory` | Moves a memory to the trash, refused when the version named is no longer current; an Admin's typed reason is kept on the memory. In `server/src/storage/types.ts`. |
+| Storage | `trashMemory` | Moves a memory to the trash, refused when the version named is no longer current; an Admin's or an agent's reason is kept on the memory. In `server/src/storage/types.ts`. |
 | Storage | `brainLimits` | The memory limits now, the defaults with the Admin's saved changes over them. In `server/src/storage/types.ts`. |
 | Storage | `setBrainLimits` | Checks each named limit against BRAIN_LIMIT_RANGES and saves the changes as the brain_limits row of settings. In `server/src/storage/types.ts`. |
 | Storage | `personMemoryCounts` | The live and trashed personal memories of a page of people in one call. In `server/src/storage/types.ts`. |

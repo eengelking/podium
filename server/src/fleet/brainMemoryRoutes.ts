@@ -4,6 +4,7 @@
 // through `fleet.brainFor`, which writes the memory log. A memory the reader may not read is answered exactly as one that is not there, and its header is checked before its text is read, so a refusal leaves no `open`.
 // Saving, deleting and checking are for the person's own memories only: a change to a project memory is a request (#1404). A delete trashes (SPEC 13.2); no tool purges or restores.
 import type { Request, Response, Router } from 'express';
+import { DELETE_REASON_NEEDED } from '../../../plugin/core/protocol.js';
 import type { BrainAbout, BrainCheckedAnswer, BrainDeleteAnswer, BrainLinkInput, BrainMemory, BrainResourceAnswer, BrainResourceInput, BrainSaveAnswer, BrainSaveRequest, BrainSimilar } from '../../../plugin/core/protocol.js';
 import { asyncHandler, type NamedParams } from './asyncHandler.js';
 import { jsonBody } from '../jsonBody.js';
@@ -15,7 +16,7 @@ import { IndexingError } from '../brain/brainSearch.js';
 import { tokenize } from '../brain/memoryIndex.js';
 import type { AuditedBrain, Toucher } from '../brain/memoryLog.js';
 import {
-  BrainError, checkedContent, cleanText, mayRead,
+  BrainError, TRASH_REASON_MAX, checkedContent, cleanLine, cleanText, mayRead,
   type BrainActor, type BrainContent, type BrainContentIn, type BrainLimits, type BrainReader, type MemoryView,
 } from '../storage/brainRows.js';
 import type { PeerDeps } from './peerRoutes.js';
@@ -145,6 +146,30 @@ export function checkContent(input: BrainContentIn, limits: BrainLimits, current
   const found = [...new Set(texts.flatMap((t) => secretPatternNames(t)))];
   if (found.length > 0) throw new Refused(422, 'secret-found', `Nothing was saved: the text looks like it holds a secret (${found.join(', ')}). Remove it and save again.`);
 }
+
+/**
+ * A reason as it will be stored: cleaned to one line first, and only then measured and scanned, so a control character cannot split a key past the scan (#1697). `''` is no reason. A refusal names a secret's pattern and
+ * never the text.
+ */
+export function cleanReason(given: unknown, max: number, tooLong: string, secret: (patterns: string) => string): string {
+  const reason = typeof given === 'string' ? cleanLine(given) : '';
+  if (reason.length > max) throw invalid(tooLong);
+  const found = secretPatternNames(reason);
+  if (found.length > 0) throw new Refused(422, 'secret-found', secret(found.join(', ')));
+  return reason;
+}
+
+/** Why an agent removes a memory (#1697), which it has to say: its delete, and a maintainer agent's `remove` that applies at once. */
+export function removalReason(given: unknown, needed: string = DELETE_REASON_NEEDED): string {
+  const reason = cleanReason(given, TRASH_REASON_MAX,
+    `Nothing was deleted: the reason is at most ${TRASH_REASON_MAX} characters. Say it in fewer words and delete again.`,
+    (patterns) => `Nothing was deleted: the reason looks like it holds a secret (${patterns}). Remove it and delete again.`);
+  if (reason === '') throw invalid(needed);
+  return reason;
+}
+
+/** The delete route's reason. An older reporter sends none and is refused. */
+const deleteReason = (body: unknown): string => removalReason(isObject(body) ? body.reason : undefined, `${DELETE_REASON_NEEDED} A reporter that sends none needs updating.`);
 
 /** The words that say what a memory is about: those of its name of 3 characters or more, or every word when there is none. */
 function topicWords(name: string): string[] {
@@ -366,8 +391,8 @@ export function mountBrainMemoryRoutes(router: Router, d: PeerDeps, gate: Gate, 
     return header;
   };
 
-  // A delete moves the memory to the trash for 30 days (SPEC 13.2); its person restores it in the console once that is built (#1402). The version is in the query, as an id and never text.
-  router.delete('/sessions/:id/brain/memories/:memoryId', toolCall(logger, 'podium_brain_delete'), d.requireCertificate, handle(async (req, res, who) => {
+  // A delete moves the memory to the trash for 30 days (SPEC 13.2); its person restores it in the console (#1402). The version is in the query, as an id and never text; why it is deleted is in the body (#1697).
+  router.delete('/sessions/:id/brain/memories/:memoryId', toolCall(logger, 'podium_brain_delete'), d.requireCertificate, jsonBody(), handle(async (req, res, who) => {
     if (!maySave(req, res, who)) return;
     const header = await deletable(who, req.params.memoryId!);
     const version = req.query.version;
@@ -375,11 +400,11 @@ export function mountBrainMemoryRoutes(router: Router, d: PeerDeps, gate: Gate, 
     if (header.kind !== 'personal') {
       // A project memory: a maintainer's agent with the permission removes it at once, to Recently deleted, logged with the agent and the person; anyone else is refused.
       const a = await maintainerAct(who, res, header.projectId);
-      await requests.apply(a, header.projectId!, { action: 'remove', memoryId: header.id, version });
+      await requests.apply(a, header.projectId!, { action: 'remove', memoryId: header.id, version, reason: deleteReason(req.body) });
       return void res.json({ ok: true, id: header.id, trashedAt: fleet.now() } satisfies BrainDeleteAnswer);
     }
     // The store checks the version in the transaction that trashes, and changes nothing for a memory already there.
-    const row = await who.brain.trashMemory(header.id, who.author, fleet.now(), version);
+    const row = await who.brain.trashMemory(header.id, who.author, fleet.now(), version, deleteReason(req.body));
     res.json({ ok: true, id: row.id, trashedAt: row.trashedAt! } satisfies BrainDeleteAnswer);
   }, true));
 
