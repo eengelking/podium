@@ -1,0 +1,1 @@
+The brain explainer page (`demo/podium-brain-explained.html`) now matches the product: the tool calls take ids, the status line says "live brain", an already loaded memory is not attached again, a weight can go below zero, the secret checks all read Built, and the sync secret message uses the real wording.
