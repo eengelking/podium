@@ -251,11 +251,13 @@ footer { margin-top: 16px; color: var(--ink2); font-size: 12.5px; display: flex;
 }
 @media (max-width: 440px) { .tabs { grid-template-columns: minmax(0, 1fr); } }
 /* the brain pane is lifted toward the text color in dark mode, so it stays readable on video; light mode is unchanged. Last, so it wins over the plain rules above, and a lit row (.flash) still wins over it */
-#brainpane { --lift: 0%; --lift2: 0%; background: color-mix(in srgb, var(--ink) var(--lift), var(--sunk)); }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) #brainpane { --lift: 4%; --lift2: 8%; --edge: var(--bg); } }
-:root[data-theme="dark"] #brainpane { --lift: 4%; --lift2: 8%; --edge: var(--bg); }
+#brainpane, #agentpane { --lift: 0%; --lift2: 0%; background: color-mix(in srgb, var(--ink) var(--lift), var(--sunk)); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) #brainpane, :root:not([data-theme="light"]) #agentpane { --lift: 4%; --lift2: 8%; --edge: var(--bg); } }
+:root[data-theme="dark"] #brainpane, :root[data-theme="dark"] #agentpane { --lift: 4%; --lift2: 8%; --edge: var(--bg); }
 :where(#brainpane) .entry, :where(#brainpane) .guard { border: 2px solid var(--edge, var(--line)); }
-:where(#brainpane) .vote { border-right: 2px solid var(--edge, var(--line)); }:where(#brainpane) .pane-h, :where(#brainpane) .kb-top, :where(#brainpane) .entry, :where(#brainpane) .guard { background: color-mix(in srgb, var(--ink) var(--lift2), var(--surface)); }
+:where(#brainpane) .vote { border-right: 2px solid var(--edge, var(--line)); }
+/* the chat pane's frame (its background, header and the box at its foot) is lifted to match; the bubbles inside are untouched */
+:where(#brainpane) .pane-h, :where(#brainpane) .kb-top, :where(#brainpane) .entry, :where(#brainpane) .guard, :where(#agentpane) .pane-h, :where(#agentpane) .ctxbox { background: color-mix(in srgb, var(--ink) var(--lift2), var(--surface)); }
 :where(#brainpane) .search { background: color-mix(in srgb, var(--ink) var(--lift), var(--bg)); }
 </style>
 </head>
