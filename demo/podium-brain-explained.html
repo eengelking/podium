@@ -676,6 +676,7 @@ footer { margin-top: 16px; color: var(--ink2); font-size: 12.5px; display: flex;
       run: async function (W) {
         reset(); setMachine("laptop"); setIds(["mig", "rate", "retry", "ledger", "mig2", "commit"]);
         await W(800);
+        statusOn(); await W(1600);
         ln("agent", "runner-04 ran out of disk and build-linux sat queued. Pruning old images fixed it."); await W(2400);
         ln("tool", 'podium_brain_save  type: "project"  name: "runner-04 fills its disk about monthly"  description: "If build-linux sits queued, check runner-04\'s disk first and prune old images."  body: "…"  tags: ["ci", "runners"]', "The agent saves what it just learned as a new note."); await W(1800);
         ln("ok", "Saved. The note belongs to the user and this project, not to this laptop."); addId("disk"); mark("disk", "new"); await pulse("disk", W, 3000);
