@@ -237,6 +237,30 @@ export function brainSearchStoreCases(o: Openers): void {
     expect(new Map((await s.brain.tagCounts(reader)).map((t) => [t.tag, t.count]))).toEqual(counted);
   });
 
+  onEachAdapter(o, 'a project memory made from a person\'s request is still theirs to retag after its first version and the request are swept away (#1738)', async (s) => {
+    const DAY = 86_400_000;
+    const ed = await person(s, 'ed');
+    const dana = await person(s, 'dana');
+    const alpha = await s.projects.create('alpha', T0);
+    const byDana: BrainActor = { kind: 'person', id: String(dana.id), name: 'dana' };
+    const request = await s.brain.openRequest({ action: 'add', memoryId: null, projectId: alpha.id, requesterId: ed.id, requesterName: 'ed', content: named('asked', ['lint'], { type: 'project' }) }, T0 + 1);
+    const made = (await s.brain.decideRequest(request.id, 'approved', ADMIN, T0 + 2)).applied!;
+    let version = made.versionId!;
+    for (let i = 1; i <= 21; i++) {
+      const content = named('asked', ['lint'], { type: 'project', body: `Use tabs, take ${i}.` });
+      version = (await s.brain.saveMemory(made.id, { version, content, author: byDana }, T0 + 31 * DAY + i)).memory.versionId!;
+    }
+    await s.brain.sweepBrain(T0 + 120 * DAY);
+    // Neither the request's version nor the request is left to say who asked.
+    expect((await s.brain.memoryVersions(made.id)).some((v) => v.authorKind === 'request')).toBe(false);
+    expect(await s.brain.getRequest(request.id)).toBeUndefined();
+    const reader: BrainReader = { personId: ed.id, projectId: null, memberOf: [alpha.id], maintainerOf: [alpha.id], console: true };
+    expect((await s.brain.ownTagged(reader, 'lint')).map((m) => m.id)).toEqual([made.id]);
+    expect((await s.brain.tagTable(reader))[0]).toMatchObject({ tag: 'lint', yours: 1, others: 0 });
+    // A maintainer who did not ask does not get it, though they wrote its later versions.
+    expect(await s.brain.ownTagged({ ...reader, personId: dana.id }, 'lint')).toEqual([]);
+  });
+
   onEachAdapter(o, 'the tags of Settings > Tags count what a reader may change apart from what they only read, with the projects of each (#1689)', async (s) => {
     const ed = await person(s, 'ed');
     const dana = await person(s, 'dana');

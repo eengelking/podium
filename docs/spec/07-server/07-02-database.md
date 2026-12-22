@@ -398,6 +398,8 @@ ALTER TABLE brain_memories ADD COLUMN source_removed_at INTEGER;
 ALTER TABLE brain_memories ADD COLUMN pin_message TEXT;
 ALTER TABLE brain_memories ADD COLUMN share_thread TEXT;
 CREATE INDEX brain_memories_share ON brain_memories(share_thread);
+-- 98 (#1738, PostgreSQL and MariaDB step 73): who asked for a memory made from a request, as `person:<id>`, because its first version is trimmed and a decided request is swept. NULL for every other memory. The upgrade fills it from the first version or the request where either is left
+ALTER TABLE brain_memories ADD COLUMN requested_by TEXT;
 -- 91 (#1608, PostgreSQL and MariaDB step 66): threads. `thread_of` is the id of the root message a reply belongs to, in each of the five message tables; it is NULL for every row that exists, which is a message of the main chat, so no row is rewritten. It is not `reply_to`, which quotes another message. See "Threads (#1608)" below
 ALTER TABLE public_messages ADD COLUMN thread_of TEXT;
 CREATE INDEX public_messages_thread ON public_messages(thread_of, created_at, seq);
