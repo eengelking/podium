@@ -718,9 +718,10 @@ describe("Sent", () => {
       withdraw: vi.fn().mockRejectedValueOnce(refused("It was answered.", "already-decided")).mockResolvedValue({ ok: true }),
     });
     inbox(offers, { sent: true });
+    expect(await screen.findByTestId("sent-withdraw")).toHaveAccessibleDescription("Dana no longer sees it. Your memory does not change.");
     fireEvent.click(await screen.findByTestId("sent-withdraw"));
     let dlg = await screen.findByRole("alertdialog");
-    expect(within(dlg).getByText(/Dana no longer sees it/)).toBeTruthy();
+    expect(within(dlg).getByText(/Dana no longer sees .+ in their Inbox/)).toBeTruthy();
     fireEvent.click(within(dlg).getByTestId("offer-ask-yes"));
     expect((await screen.findByTestId("offer-ask-err")).textContent).toBe("It was answered.");
     fireEvent.click(screen.getByTestId("offer-ask-yes"));

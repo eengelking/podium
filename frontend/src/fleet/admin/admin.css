@@ -117,6 +117,13 @@
 .adminv .modal.mm-rm .warnbar { margin: 0 -18px 4px; padding: 10px 18px; flex-wrap: nowrap; }
 .adminv .modal.mm-rm .warnbar .tx { flex: 1 1 0; overflow-wrap: anywhere; }
 .adminv .modal.mm-rm .sbody > .warnbar:first-child { margin-top: -14px; }
+/* Add a project at a narrow width: the button keeps its own height beside the named field and does not stretch over the label too. */
+.adminv .tool.mm-addproj { align-items: flex-end; }
+/* A tab that is only a sentence, under a warning: the same gap above it as a setting row has. */
+.adminv .modal.mm-rm .warnbar + .mm-what { margin-top: 10px; }
+/* A question or a notice in the Memories window keeps clear of what is above and below it, and its buttons of its words (mockup/podium-my-reporters-brain.html). */
+.adminv .modal.mm-rm .callout.mm-ask { margin: 8px 0 12px; }
+.adminv .modal.mm-rm .callout p.row2 { margin-top: 4px; }
 /* A row that is only a name and a switch keeps them on one line. */
 .adminv .modal.mm-rm .srow .setname:has(> b:only-child) { flex: 1 1 0; overflow-wrap: anywhere; }
 @media (max-width: 480px) {

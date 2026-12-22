@@ -70,7 +70,7 @@ export function ProjectsTab(props: ProjectPaging & { api: AdminApi; onPaging: (p
       <PageHeader title="Memory projects" lead={PROJECTS_LEAD} />
       <Section id="project-new-h" title="Add a project" help="A project appears on its own when a session reports its repository. Add one here for a directory with no git remote, or to set it up first.">
         <Panel>
-          <form className="tool alone" onSubmit={(e) => void create(e)} autoComplete="off">
+          <form className="tool alone mm-addproj" onSubmit={(e) => void create(e)} autoComplete="off">
             <div className="f grow">
               <label htmlFor="project-new">Repository name</label>
               <input id="project-new" className="field" maxLength={60} placeholder="For example shop-web" aria-describedby={err ? "project-new-e" : "project-new-h2"} aria-invalid={err ? true : undefined} value={name} onChange={(e) => setName(e.target.value)} />

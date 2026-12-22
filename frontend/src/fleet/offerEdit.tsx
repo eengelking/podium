@@ -14,19 +14,8 @@ const TAG_RULE = "Lowercase letters, digits and -, at most 40 characters";
 
 const n = (v: number): string => v.toLocaleString("en-US");
 
-/** The count under a field: a bar and "n of max characters", with "Near the limit" from 90 percent and "Over the limit" past it. */
-export function Count({ len, max }: { len: number; max: number }) {
-  const pct = Math.min(100, (len / max) * 100);
-  const over = len > max;
-  const near = !over && pct >= 90;
-  return (
-    <span className={`of-count${over ? " of-over" : near ? " of-near" : ""}`}>
-      <i style={{ width: `${pct}%` }} aria-hidden="true" />
-      {n(len)} of {n(max)} characters
-      {over ? ". Over the limit" : near ? ". Near the limit" : ""}
-    </span>
-  );
-}
+/** The count under a field is the one every memory form draws. */
+export { Count } from "./MemorySections";
 
 /** A button with its tip: the note opens on hover and on focus, and the button names it. */
 export function TipButton({ tip, children }: { tip: string; children: (describedBy: string) => ReactNode }) {

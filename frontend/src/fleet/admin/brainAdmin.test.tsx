@@ -241,6 +241,8 @@ describe("People's memories", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Read Sam's memories" }));
     expect(await screen.findByRole("alertdialog", { name: "Read Sam's memories?" })).toBeInTheDocument();
     expect(screen.getByTestId("read-confirm-yes")).toBeInTheDocument();
+    // The Admin board draws the answer first, and Cancel after it.
+    expect(within(screen.getByRole("alertdialog")).getAllByRole("button").map((b) => b.textContent).filter((t) => t !== "✕" && t !== "").slice(-1)).toEqual(["Cancel"]);
   });
 
   it("draws no red 'is told' banner on an Admin's own list, where no one is told", async () => {

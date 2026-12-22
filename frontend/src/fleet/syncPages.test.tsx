@@ -360,18 +360,20 @@ describe("Paused syncs", () => {
     // Deleting is the dangerous answer, drawn as the design system draws it (btn bad, never an undefined class), on the page and in the question.
     expect(screen.getByRole("button", { name: "Yes, delete the 2 memories…" })).toHaveClass("btn", "bad");
     expect(screen.getByRole("button", { name: "No, keep the 2 memories…" })).not.toHaveClass("bad");
+    expect(screen.getByRole("button", { name: "Yes, delete the 2 memories…" })).toHaveAccessibleDescription("They go to Recently deleted, where you can restore them for 30 days. Your other machines remove their copies at their next sync.");
+    expect(screen.getByRole("button", { name: "No, keep the 2 memories…" })).toHaveAccessibleDescription("Nothing is deleted. dev-laptop writes the files back at its next sync. Choose this if the folder was moved, cleared or is a fresh checkout.");
     fireEvent.click(screen.getByRole("button", { name: "Yes, delete the 2 memories…" }));
-    expect(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Delete them" })).toHaveClass("btn", "bad");
-    expect(screen.getByRole("alertdialog")).toHaveTextContent("restore them for 30 days");
+    expect(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Delete the 2 memories" })).toHaveClass("btn", "bad");
+    expect(screen.getByRole("alertdialog")).toHaveTextContent("They wait in Recently deleted, where you can restore them, until ");
     fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Cancel" }));
     expect(a.approve).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Yes, delete the 2 memories…" }));
-    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Delete them" }));
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Delete the 2 memories" }));
     await waitFor(() => expect(a.approve).toHaveBeenCalledWith(ID1, { all: true }));
     await waitFor(() => expect(cardsSaid()).toEqual([expect.stringMatching(/^2 memories deleted\. They are in Recently deleted until .+\. \+action$/)]));
     fireEvent.click(screen.getByRole("button", { name: "No, keep the 2 memories…" }));
-    expect(screen.getByRole("alertdialog")).toHaveTextContent("dev-laptop writes the files back at its next sync");
-    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Keep them" }));
+    expect(screen.getByRole("alertdialog")).toHaveTextContent("dev-laptop writes the 2 files back at its next sync.");
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Keep the 2 memories" }));
     await waitFor(() => expect(a.discard).toHaveBeenCalledWith(ID1));
     await waitFor(() => expect(cardsSaid()).toContain("Kept. dev-laptop writes the files back at its next sync."));
   });
@@ -391,7 +393,7 @@ describe("Paused syncs", () => {
     expect(within(card).getByRole("heading")).toHaveTextContent("1 memory file is missing");
     expect(within(card).getByText("Only one")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Yes, delete the 1 memory…" }));
-    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Delete them" }));
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Delete the 1 memory" }));
     expect(await within(screen.getByRole("alertdialog")).findByRole("alert")).toHaveTextContent("no");
   });
 });

@@ -325,7 +325,10 @@ describe("the proposals", () => {
     expect(det.textContent).toContain("Proposed by reviewer for Ed's run");
     await waitFor(() => expect(within(det).getByTestId("request-diff")).toBeTruthy());
     expect(within(det).getByTestId("request-diff").textContent).toContain("Use tabs.");
-    expect(within(det).getByTestId("review-state").textContent).toBe("Waiting for you");
+    // One that waits has no badge of its own (the board's head), and each button says on its tip what it does.
+    expect(within(det).queryByTestId("review-state")).toBeNull();
+    expect(within(det).getByTestId("review-approve")).toHaveAccessibleDescription("The text changes as shown, as a new version made by the review and approved by you.");
+    expect(within(det).getByTestId("review-reject")).toHaveAccessibleDescription("The memory stays as it is.");
     expect(screen.getByTestId("review-warning").textContent).toContain("plain text");
   });
   it("draws the agent's words as text, never as markup", async () => {
@@ -432,7 +435,7 @@ describe("what each kind of proposal shows", () => {
     const det2 = await show(proposal({ change: "merge" }), { target: null });
     await waitFor(() => expect(within(det2).getByTestId("review-merge").textContent).toContain("a memory that is gone"));
   });
-  it("a delete shows the memory's text, as text, and a red Delete it", async () => {
+  it("a delete shows the memory's text, as text, and a red Approve delete", async () => {
     const det = await show(proposal({ change: "delete" }), { current: { version: "v", content: { type: "feedback", name: "n", description: "d", body: "<i>old</i> text", tags: [] } } });
     await waitFor(() => expect(within(det).getByRole("region", { name: "The memory's text" }).textContent).toBe("<i>old</i> text"));
     expect(within(det).getByTestId("review-approve").textContent).toBe("Approve delete…");
@@ -501,7 +504,11 @@ describe("deciding a proposal", () => {
       const p = proposal({ change });
       const { unmount } = render(<ReviewPage api={fakeReview({ proposals: vi.fn(async () => list([p])), proposal: vi.fn(async () => detail(p)) })} rev={0} now={NOW} projects={PROJECTS} selected={null} />);
       fireEvent.click(await screen.findByTestId("review-approve"));
-      expect((await screen.findByRole("alertdialog")).textContent).toContain(words);
+      const dlg = await screen.findByRole("alertdialog");
+      expect(dlg.textContent).toContain(words);
+      expect(dlg).toHaveAccessibleName({ flag: "Flag prefer-tabs?", merge: "Approve this merge?", delete: "Delete prefer-tabs?" }[change]);
+      // The answer is drawn first and Cancel after it, as every dialog of the board does.
+      expect([...dlg.querySelectorAll(".sfoot button")].slice(-1).map((b) => b.textContent)).toEqual(["Cancel"]);
       unmount();
     }
   });

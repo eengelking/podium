@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MyMemoriesPage } from "./MyMemories";
 import { clearMarks, holdMarks, marksOf } from "./searchMarks";
-import { hashOf, viewOf, agoOf, daysLeft } from "./memoriesView";
+import { hashOf, viewOf, daysLeft } from "./memoriesView";
 import { resetNoticeBoard, useNotices, useStatusLine } from "./components/noticeStore";
 import { NoticeCorner } from "./components/NoticeCorner";
 import { RespondError, type MemoriesApi, type MemoryDetail, type MemoryListRow, type MemoryOverview, type ProjectRecordLine } from "./respondApi";
@@ -111,11 +111,7 @@ describe("the address of each view", () => {
     expect(viewOf("#/me/memories/memory/%3Cscript%3E")).toEqual({ view: "overview" });
     expect(viewOf("#/board")).toEqual({ view: "overview" });
   });
-  it("says how long ago and how long is left", () => {
-    expect(agoOf(null, NOW)).toBe("never");
-    expect(agoOf(NOW, NOW)).toBe("today");
-    expect(agoOf(NOW - DAY, NOW)).toBe("yesterday");
-    expect(agoOf(NOW - 3 * DAY, NOW)).toBe("3 days ago");
+  it("says how long is left", () => {
     expect(daysLeft(NOW + DAY, NOW)).toBe("1 day");
     expect(daysLeft(NOW + 29 * DAY - 1, NOW)).toBe("29 days");
   });
@@ -1157,6 +1153,9 @@ describe("a memory's page", () => {
     expect(within(details).getByText("Pinned").nextSibling).toHaveTextContent("NoA pinned memory leads your lists, and is also written to folders that sync pinned only.");
     expect(within(details).getByText("Last checked").nextSibling).toHaveTextContent("NeverMark as checked when you confirm it is still true.");
     expect(within(details).getByText("Weight").nextSibling).toHaveTextContent("Higher comes first in searches. Votes and use raise it.");
+    // The quiet words of the lists (the board): a date without its year, and "Never" with its capital.
+    expect(within(details).getByText("Changed").nextSibling!.textContent).toMatch(/^[A-Z][a-z]{2} \d{1,2}$/);
+    expect(within(details).getByText("Last used").nextSibling!.textContent).toMatch(/^(Never|.+ ago|yesterday|last week|last month)$/);
     expect(screen.getByRole("link", { name: "Other" })).toHaveAttribute("href", "#/me/memories/memory/22222222-2222-2222-2222-222222222222");
     expect(screen.getByText("Related")).toBeInTheDocument();
   });

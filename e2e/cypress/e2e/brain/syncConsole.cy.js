@@ -117,11 +117,11 @@ describe('Sync in the console', () => {
     cy.tid('paused-card').should('contain.text', 'alex-laptop: 1 memory file is missing').and('contain.text', 'Nothing has changed yet, here or on any machine.');
     cy.tid('paused-card').contains('a', 'old-habit').should('exist');
     cy.contains('button', 'Yes, delete the 1 memory…').click();
-    cy.get('[role=alertdialog]').should('contain.text', 'restore them for 30 days');
+    cy.get('[role=alertdialog]').should('contain.text', 'Delete the 1 memory?').and('contain.text', 'It waits in Recently deleted, where you can restore it, until ');
     cy.get('[role=alertdialog]').contains('button', 'Cancel').click();
     cy.request(`${SYNC}/imports`).its('body.uploads').then((u) => expect(u.filter((x) => x.kind === 'pause').every((x) => x.items.every((i) => !i.approved))).to.eq(true));
     cy.contains('button', 'No, keep the 1 memory…').click();
-    cy.get('[role=alertdialog]').contains('button', 'Keep them').click();
+    cy.get('[role=alertdialog]').contains('button', 'Keep the 1 memory').click();
     cy.contains('No paused syncs').should('exist');
     cy.get('[data-testid=paused-card]').should('not.exist');
   });

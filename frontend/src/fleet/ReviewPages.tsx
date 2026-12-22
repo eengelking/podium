@@ -6,6 +6,8 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { Pager } from "./admin/Pager";
 import { PageHeader, Panel, Section } from "./admin/Page";
 import { Blank } from "./components/Blank";
+import { Tip } from "./components/Tip";
+import { untilWord } from "./MemoryListDialogs";
 import { IconCheck, IconClock, IconInfo, IconOff, IconWarn, IconX } from "./components/Icons";
 import { Modal } from "./components/Modal";
 import { hashOf, plural, raiseRestored, raiseSaid, refusalOf, useLive } from "./memoriesView";
@@ -482,11 +484,17 @@ function ProposalDetail({ api, row, maintainer, projectName, onDecided }: { api:
               </a>
             ) : (
               <span className="mono">{memory}</span>
-            )}{" "}
-            <span className={`badge ${state.tone}`} data-testid="review-state">
-              {state.icon}
-              {state.label}
-            </span>
+            )}
+            {/* A proposal that waits says so by being under Waiting: the board's head has no badge for it. */}
+            {(row.state !== "open" || row.stale) && (
+              <>
+                {" "}
+                <span className={`badge ${state.tone}`} data-testid="review-state">
+                  {state.icon}
+                  {state.label}
+                </span>
+              </>
+            )}
           </h2>
           <Who row={row} />
         </div>
@@ -563,9 +571,13 @@ function ProposalDetail({ api, row, maintainer, projectName, onDecided }: { api:
         <div className="mm-decide">
           <div className="row2">
             {mayApprove && (
-              <button type="button" className={`btn${row.change === "delete" ? " bad" : ""}`} aria-haspopup="dialog" data-testid="review-approve" onClick={(e) => open("approve", e.currentTarget)}>
-                {row.change === "edit" ? "Approve edit…" : row.change === "flag" ? "Flag it…" : row.change === "merge" ? "Approve merge…" : "Approve delete…"}
-              </button>
+              <Tip bare className="mm-tipw" text={APPROVE_TIP[row.change] + (row.change === "edit" && row.kind === "project" ? " Members see it at once." : "")}>
+                {(tip) => (
+                  <button type="button" className={`btn${row.change === "delete" ? " bad" : ""}`} aria-haspopup="dialog" aria-describedby={tip} data-testid="review-approve" onClick={(e) => open("approve", e.currentTarget)}>
+                    {row.change === "edit" ? "Approve edit…" : row.change === "flag" ? "Flag it…" : row.change === "merge" ? "Approve merge…" : "Approve delete…"}
+                  </button>
+                )}
+              </Tip>
             )}
             {!mayApprove && row.state === "open" && row.stale && (
               <span className="hint" data-testid="review-approve-off">
@@ -573,9 +585,13 @@ function ProposalDetail({ api, row, maintainer, projectName, onDecided }: { api:
               </span>
             )}
             {mayReject && (
-              <button type="button" className="btn" aria-haspopup="dialog" data-testid="review-reject" onClick={(e) => open("reject", e.currentTarget)}>
-                Reject…
-              </button>
+              <Tip bare className="mm-tipw" text={row.change === "flag" ? "Nothing is marked." : "The memory stays as it is."}>
+                {(tip) => (
+                  <button type="button" className="btn" aria-haspopup="dialog" aria-describedby={tip} data-testid="review-reject" onClick={(e) => open("reject", e.currentTarget)}>
+                    Reject…
+                  </button>
+                )}
+              </Tip>
             )}
           </div>
         </div>
@@ -608,18 +624,29 @@ function ProposalDetail({ api, row, maintainer, projectName, onDecided }: { api:
   );
 }
 
-const APPROVE_WORDS: Record<ReviewChange, { title: string; text: string; yes: string }> = {
-  edit: { title: "Approve this edit?", text: "The text changes as shown, as a new version made by the review and approved by you.", yes: "Approve edit" },
-  flag: { title: "Flag this memory?", text: "It is marked as flagged. Agents still get it, marked as flagged. Nothing is deleted.", yes: "Flag it" },
-  merge: { title: "Approve this merge?", text: "The other memory replaces this one. Nothing is deleted.", yes: "Approve merge" },
-  delete: { title: "Approve this delete?", text: "The memory goes to Recently deleted, where you can restore it for 30 days. Agents stop getting it.", yes: "Delete it" },
+/** What the approve button does, on its tip (the board's section 26). */
+const APPROVE_TIP: Record<ReviewChange, string> = {
+  edit: "The text changes as shown, as a new version made by the review and approved by you.",
+  // Not the board's "possible duplicate": a flag proposal carries any reason, so the words must not name one.
+  flag: "It is marked as flagged. Agents still get it, marked as flagged. Nothing is deleted.",
+  merge: "The other memory replaces this one. Nothing is deleted.",
+  delete: "The memory goes to Recently deleted, where you can restore it for 30 days. Agents stop getting it.",
 };
+
+/** The question before an approval, in the words of the board's section 27. */
+const approveWords = (change: ReviewChange, name: string): { title: string; text: string; yes: string } =>
+  ({
+    edit: { title: "Approve this edit?", text: APPROVE_TIP.edit, yes: "Approve edit" },
+    flag: { title: `Flag ${name}?`, text: APPROVE_TIP.flag, yes: "Flag it" },
+    merge: { title: "Approve this merge?", text: APPROVE_TIP.merge, yes: "Approve merge" },
+    delete: { title: `Delete ${name}?`, text: `It waits in Recently deleted, where you can restore it, until ${untilWord(Date.now())}.`, yes: "Approve delete" },
+  })[change];
 
 function ApproveDialog({ api, row, onClose, onDone }: { api: ReviewApi; row: ReviewProposal; onClose: () => void; onDone: () => void }) {
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const no = useRef<HTMLButtonElement>(null);
-  const w = APPROVE_WORDS[row.change];
+  const w = approveWords(row.change, row.name ?? "this memory");
   const go = async () => {
     if (busy) return;
     setBusy(true);
@@ -633,11 +660,12 @@ function ApproveDialog({ api, row, onClose, onDone }: { api: ReviewApi; row: Rev
     }
   };
   return (
-    <Modal titleId="rv-ap-h" title={w.title} sub={row.name ?? undefined} onClose={onClose} className="sm mm-form" wrapClass="adminv" role="alertdialog" describedBy="rv-ap-d" initialFocus={no}>
+    <Modal titleId="rv-ap-h" title={w.title} onClose={onClose} className="sm mm-form" wrapClass="adminv" role="alertdialog" describedBy="rv-ap-d" initialFocus={no}>
       <div className="sbody">
-        <p id="rv-ap-d" className="mm-nomargin">
-          {w.text}
-        </p>
+        <div className="callout mm-ask" id="rv-ap-d">
+          <IconWarn className="wicon" />
+          <p>{w.text}</p>
+        </div>
         {err && (
           <div className="mm-ferr" role="alert" data-testid="review-approve-err">
             <IconX />
@@ -646,11 +674,11 @@ function ApproveDialog({ api, row, onClose, onDone }: { api: ReviewApi; row: Rev
         )}
       </div>
       <div className="sfoot">
-        <button ref={no} type="button" className="btn" onClick={onClose}>
-          Cancel
-        </button>
         <button type="button" className={row.change === "delete" ? "btn bad" : "btn pri"} disabled={busy} data-testid="review-approve-yes" onClick={() => void go()}>
           {w.yes}
+        </button>
+        <button ref={no} type="button" className="btn" onClick={onClose}>
+          Cancel
         </button>
       </div>
     </Modal>

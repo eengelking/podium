@@ -162,7 +162,7 @@ describe('My memories', () => {
     alexReads();
     cy.contains('a.mm-open', 'feedback_prefer-tabs').click();
     cy.contains('button', 'Mark as checked').click();
-    cy.contains('dt', 'Last checked').next().should('contain.text', 'today').and('contain.text', 'Alex');
+    cy.contains('dt', 'Last checked').next().should('contain.text', 'minute').and('contain.text', 'ago, by Alex');
     cy.contains('button', 'Pin').click();
     cy.contains('dt', 'Pinned').next().should('contain.text', 'Yes');
     cy.contains('button', 'Unpin').should('exist');

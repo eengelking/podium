@@ -1,43 +1,4 @@
 /* The Inbox and what it edits before a copy is saved (#1676, mockup/podium-align-my-memories.html sections 19 and 20). The mockup's rules, with its tokens; every colour is a token. */
-.adminv .of-count {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 12px;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-}
-.adminv .of-count i {
-  display: block;
-  width: 56px;
-  height: 6px;
-  border-radius: 3px;
-  background: var(--grid);
-  overflow: hidden;
-  flex: none;
-  position: relative;
-}
-.adminv .of-count i::after {
-  content: "";
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: inherit;
-  background: var(--ink2);
-  border-radius: 0 3px 3px 0;
-}
-.adminv .of-count.of-near {
-  color: var(--warn-text);
-}
-.adminv .of-count.of-near i::after {
-  background: var(--warn);
-}
-.adminv .of-count.of-over {
-  color: var(--crit-text);
-  font-weight: 600;
-}
-.adminv .of-count.of-over i::after {
-  background: var(--crit);
-}
 .adminv .tip.mm-tipw {
   display: inline-flex;
 }
@@ -190,10 +151,9 @@
 .adminv .mm-idet .warnbar {
   margin: 0;
 }
+/* A line under the table's panel, not a row of it: no rule of its own, or it reads as a stray row. */
 .adminv .of-sentlimit {
-  margin: 0;
-  padding: 10px 16px;
-  border-top: 1px solid var(--grid);
+  margin: 8px 0 0;
 }
 /* The list pane (F31): wide enough for a row's name and meta on two lines, and for the pager. The narrow layout stacks it as the Review page's does. */
 .adminv .mm-inbox.of-inbox { grid-template-columns: minmax(280px, 400px) minmax(0, 1fr); }

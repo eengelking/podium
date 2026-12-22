@@ -11,7 +11,7 @@ import { ChEye } from "./components/ChatIcons";
 import { IconBack, IconCritical, IconDown, IconInfo, IconPin, IconUp, IconWarn } from "./components/Icons";
 import { Modal } from "./components/Modal";
 import { Tip } from "./components/Tip";
-import { agoOf, ChatRemovedBadge, codeOf, dayOf, daysLeft, deletedBy, deletedWhy, FlagReasons, hashOf, plural, raiseDeleted, raiseRestored, raiseSaid, refusalOf, restoreTip, StateBadge, useLive, Weight } from "./memoriesView";
+import { ChatRemovedBadge, codeOf, dayOf, daysLeft, deletedBy, deletedWhy, FlagReasons, hashOf, plural, raiseDeleted, raiseRestored, raiseSaid, refusalOf, restoreTip, StateBadge, useLive, Weight } from "./memoriesView";
 import { chatThreadHash } from "../route";
 import { ShareDialog, VoteDownDialog } from "./MemoryListDialogs";
 import { ListScopeBadge, TagField } from "./MemoryListParts";
@@ -19,8 +19,9 @@ import { DeleteMemoryDialog, MoveDialog, RestoreVersionDialog } from "./MemoryPa
 import { Count, checkEdit, EditForm, HistorySection, LIMIT, LinkedSection, LogSection, ResourcesSection, Row, votesWords, type EditState } from "./MemorySections";
 import { Md, targetsOf, toIds, toNames, Marked } from "./MemoryText";
 import { VersionDialog } from "./MemoryVersions";
+import { agoWord } from "./memoryListModel";
 import { whenOf } from "./recordLines";
-import { diffLines, TextDiff, decidePhrase, toldPhrase, type DiffLine } from "./requestParts";
+import { dayWords, diffLines, TextDiff, decidePhrase, toldPhrase, type DiffLine } from "./requestParts";
 import { offersApi, syncApi, type MemoriesApi, type MemoryDetail, type MemoryListRow, type MemoryLogPage, type OffersApi, type RequestsApi, type SyncApi } from "./respondApi";
 import { useOpenConflicts } from "./SyncPages";
 import type { ProjectInfo } from "./MemoryList";
@@ -505,7 +506,7 @@ export function MemoryPage({ api, requests, offers = offersApi, sync = syncApi, 
                   projectName={m.project.name}
                   memory={memoryForRequest}
                   versionNumber={versionNumber}
-                  latest={currentVersion ? { by: currentVersion.authorName, ago: agoOf(currentVersion.t, now) } : undefined}
+                  latest={currentVersion ? { by: currentVersion.authorName, ago: agoWord(currentVersion.t, now) } : undefined}
                   decides={decides}
                   onSent={(said) => done(sayWords(said))}
                 />
@@ -577,7 +578,7 @@ export function MemoryPage({ api, requests, offers = offersApi, sync = syncApi, 
                   </div>
                   <div className="mm-acts mm-meta">
                     <Count len={m.body.length} max={LIMIT.body} />
-                    <span className="hint">Changed {dayOf(m.updatedAt)}</span>
+                    <span className="hint">Changed {dayWords(m.updatedAt)}</span>
                   </div>
                 </>
               )}
@@ -620,10 +621,10 @@ export function MemoryPage({ api, requests, offers = offersApi, sync = syncApi, 
                 <Row k="Type">{m.type}</Row>
                 <Row k="Who reads it">{global ? "You and your agents, in every project" : m.kind === "project" ? `Every member of ${where} and their agents` : m.mine === false ? "The members of the conversation it came from" : "You and your agents"}</Row>
                 <Row k="Written by">{own ? `Your agent ${m.writtenByName}` : m.writtenByName}</Row>
-                {m.kind === "project" && <Row k="Added by">{m.writtenByName}, {dayOf(m.createdAt)}</Row>}
+                {m.kind === "project" && <Row k="Added by">{m.writtenByName}, {dayWords(m.createdAt)}</Row>}
                 {m.kind === "project" && <Row k="Members see">The current version</Row>}
                 <Row k="Changed">
-                  <time dateTime={new Date(m.updatedAt).toISOString()}>{dayOf(m.updatedAt)}</time>
+                  <time dateTime={new Date(m.updatedAt).toISOString()}>{dayWords(m.updatedAt)}</time>
                 </Row>
                 <Row k="Weight">
                   <Weight w={m.weight} />
@@ -631,14 +632,14 @@ export function MemoryPage({ api, requests, offers = offersApi, sync = syncApi, 
                 </Row>
                 <Row k="Votes">{votesWords(data.votes)}</Row>
                 <Row k="Last checked">
-                  {m.checkedAt === null ? "Never" : `${agoOf(m.checkedAt, now)}, by ${m.checkedByName ?? "someone"}`}
+                  {m.checkedAt === null ? "Never" : `${agoWord(m.checkedAt, now)}, by ${m.checkedByName ?? "someone"}`}
                   {own && (
                     <span className="hint mm-dd" id="d-checked">
                       Mark as checked when you confirm it is still true.
                     </span>
                   )}
                 </Row>
-                <Row k="Last used">{agoOf(m.lastUsed, now)}</Row>
+                <Row k="Last used">{agoWord(m.lastUsed, now)}</Row>
                 <Row k="Pinned">
                   {m.pinned ? "Yes" : "No"}
                   {own && (

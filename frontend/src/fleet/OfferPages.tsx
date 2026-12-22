@@ -726,19 +726,24 @@ function SentOffers({
                     </td>
                     <td className="n">
                       {s.state === "waiting" && (
-                        <button
-                          type="button"
-                          className="btn sm"
-                          aria-haspopup="dialog"
-                          data-testid="sent-withdraw"
-                          aria-label={`Withdraw the offer to ${s.to.name}`}
-                          onClick={(e) => {
-                            opener.current = e.currentTarget;
-                            setAsking(s);
-                          }}
-                        >
-                          Withdraw…
-                        </button>
+                        <TipButton tip={`${s.to.name} no longer sees it. Your memory does not change.`}>
+                          {(d) => (
+                            <button
+                              type="button"
+                              className="btn sm"
+                              aria-haspopup="dialog"
+                              aria-describedby={d}
+                              data-testid="sent-withdraw"
+                              aria-label={`Withdraw the offer to ${s.to.name}`}
+                              onClick={(e) => {
+                                opener.current = e.currentTarget;
+                                setAsking(s);
+                              }}
+                            >
+                              Withdraw…
+                            </button>
+                          )}
+                        </TipButton>
                       )}
                     </td>
                   </tr>
@@ -752,7 +757,7 @@ function SentOffers({
           <Ask
             id="of-withdraw"
             title={`Withdraw the offer to ${asking.to.name}?`}
-            text={`${asking.to.name} no longer sees it. Your memory does not change, and you can offer it again.`}
+            text={`${asking.to.name} no longer sees ${asking.memoryName === "" ? "it" : asking.memoryName} in their Inbox. Your memory does not change, and you can offer it again.`}
             yes="Withdraw"
             onClose={() => (setAsking(null), opener.current?.focus())}
             onYes={async () => {

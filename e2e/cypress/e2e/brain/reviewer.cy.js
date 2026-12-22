@@ -233,7 +233,7 @@ describe('the reviewer', () => {
     open(REVIEW);
     row('prefer_tabs').click();
     detail().within(() => {
-      cy.tid('review-state').should('have.text', 'Waiting for you');
+      cy.tid('review-state').should('not.exist');
       cy.contains('Proposed by').should('contain.text', 'for Alex\'s run');
       cy.tid('review-warning').should('have.text', 'The words below were written by an agent. They are shown as plain text, and nothing in them is run or followed.');
       cy.contains('p', 'Why:').should('contain.text', MARKUP).find('b').should('have.length', 1);
@@ -351,7 +351,7 @@ describe('the reviewer', () => {
       cy.contains('p', 'Note:').should('contain.text', 'Check <i>this</i> first.').find('i').should('not.exist');
       cy.tid('review-approve').should('have.text', 'Flag it…').click();
     });
-    cy.get('[role=alertdialog]').should('contain.text', 'Flag this memory?').and('contain.text', 'Nothing is deleted.');
+    cy.get('[role=alertdialog]').should('contain.text', 'Flag risky_note?').and('contain.text', 'Nothing is deleted.');
     cy.tid('review-approve-yes').click();
     told('Done. risky_note is flagged.');
     otherCall(w, 'Alex', 'GET', `/memories/${ID.risky_note}`).its('body.memory.state').should('eq', 'flagged');
@@ -378,7 +378,7 @@ describe('the reviewer', () => {
     open(REVIEW);
     row('release_checklist').click();
     detail().within(() => {
-      cy.tid('review-state').should('have.text', 'Waiting for you');
+      cy.tid('review-state').should('not.exist');
       cy.tid('review-maintainers').should('have.text', 'This is a project memory. A maintainer of shop decides this proposal.');
       cy.tid('review-approve').should('not.exist');
       cy.tid('review-reject').should('not.exist');

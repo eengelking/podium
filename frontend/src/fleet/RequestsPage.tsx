@@ -471,6 +471,7 @@ function ConfirmRead({ words, meName, project, onYes, onClose }: { words: string
   return (
     <ConfirmReadDialog
       id="rq-confirm"
+      cancelFirst
       title={`Read ${project}'s requests?`}
       text={words.replace(/ Send the request again with confirm=1 once you have said yes\.$/, "")}
       confirm={{ who: { names: [], more: 0 }, console: line, reporter: line, sessions: 0, empty: false, noSession: false }}
