@@ -147,6 +147,11 @@ You can give a personal memory to one other member of the same project. On the m
 - You can **Withdraw** an offer while it waits. You can have 20 waiting at a time.
 - An Admin cannot read an offer's text.
 
+## Settings in My memories
+
+- **Settings > Memories** has the same switches as My reporters for all your machines in one table (**Brain**, **Mode** and **Sync its memory folders**), and a table of the memory folders that sync. Turning **Brain** off sets that machine's mode back to Sync and its folder sync to Off.
+- **Settings > Tags** lists your tags. **Rename** and **Delete…** change your own memories that carry the tag, and the project memories you wrote in projects you maintain, each as a new version. Renaming a tag to one already in use merges the two, which cannot be undone.
+
 ## Check that it worked
 
 1. The status line says `live brain` once Podium has answered the session-start load or a prompt's search. It says
