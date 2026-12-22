@@ -494,6 +494,7 @@ describe('the reviewer\'s tools (#1407)', () => {
     const out = await run('podium_brain_review_queue', {}, io(json(200, { ok: true, items: [queued], done: true, left: { memories: 0, proposals: 5 } })).io);
     for (const w of ['1. id: m1', 'These are the last of this run', '5 proposals', 'Do not call this tool again']) expect(out).toContain(w);
     expect(out).not.toContain('The queue is empty');
+    expect(out).not.toContain('memories to look at');
   });
 
   test('a proposal is posted with only the fields its kind takes', async () => {
