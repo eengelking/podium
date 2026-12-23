@@ -15,7 +15,7 @@ Podium is a live console that shows every agentic coding session on your machine
 
 [Documentation site](https://podium.engelking.dev) · [Discord](https://discord.gg/3EMEUMEucY) · [User guide](docs/user-guide/README.md)
 
-![Podium showing a busy wall of simulated sessions: running, stale and failing orchestrators, context blowouts, subagents, cost and context meters, and the activity feed](docs/images/podium-chaos.png)
+![The Fleet page of the Podium console, with a card for each agent session showing its model, context, cost and git branch](docs/images/podium-fleet.png)
 
 ## Why it exists
 
