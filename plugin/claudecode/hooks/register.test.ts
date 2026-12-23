@@ -1304,6 +1304,43 @@ describe('podium-reporter end to end', () => {
       expect(mainItems(w)![0]).toMatchObject({ state: 'exited', exitCode: 2 })
     })
 
+    // Claude Code 2.1.357 (#1157): the scratchpad moved under `s/<hash>/`, and the output files stayed in `<cwd slug>/<session>/tasks`, which only the
+    // background Bash call's own result names.
+    test('reads the output files in the folder a background Bash result names, when the scratchpad has moved away from it, for a monitor too', FULL, async ($, on) => {
+      const w = await begun($, on, [MAIN_LOOP, 'a-sub'], [MAIN_LOOP])
+      const named = (id: string) => `Command running in background with ID: ${id}. Output is being written to: ${TASKS}/${id}.output. You will be notified when it completes.`
+      w.bash.results['make'] = { result: { stdout: '', stderr: '', interrupted: false, backgroundTaskId: 'bg1' }, text: named('bg1') }
+      await $.tool.call({ tool: 'Bash', command: 'make', run_in_background: true } as never)
+      await $.tool.call({ tool: 'Monitor', command: 'tail -f log' } as never)
+      w.files.text[`${TASKS}/bg1.output`] = 'building\n[exited with code 3]\n'
+      w.mtimes[`${TASKS}/bg1.output`] = 1_800_000_000_500
+      w.files.text[`${TASKS}/mon1.output`] = 'event 1\n'
+      w.mtimes[`${TASKS}/mon1.output`] = 1_800_000_000_600
+      // The Stop that follows names the new scratchpad, which has no `tasks` folder beside it: the folder the result named stays.
+      await stop($, [{ id: 'bg1', type: 'shell', status: 'running', description: 'make' }, { id: 'mon1', type: 'monitor', status: 'running', description: 'tail' }], { scratchpad_dir: '/tmp/claude/s/123/scratchpad' })
+      await w.clock.advance(1000)
+      await w.clock.advance(3000)
+      await w.clock.advance(1000)
+      expect(mainItems(w)![0]).toMatchObject({ id: 'bg1', state: 'exited', exitCode: 3, lastOutputAt: 1_800_000_000_500, output: 'building\n' })
+      expect(mainItems(w)![1]).toMatchObject({ id: 'mon1', state: 'running', lastOutputAt: 1_800_000_000_600, output: 'event 1\n' })
+    })
+
+    test('a result that names a folder that is not a plain `tasks` folder for that task is not taken, and the scratchpad\'s folder is read', FULL, async ($, on) => {
+      const w = await begun($, on, [MAIN_LOOP], [MAIN_LOOP])
+      const bad = ['/tmp/x/tasks/bg9.output', 'tmp/claude/tasks/bg1.output', '/tmp/claude/../etc/tasks/bg1.output', '/tmp/claude/proj/sess/other/bg1.output', '/tmp/claude/proj/sess/tasks/bg1.outputs']
+      for (const [n, path] of bad.entries()) {
+        w.bash.results[`make ${n}`] = { result: { stdout: '', stderr: '', interrupted: false, backgroundTaskId: 'bg1' }, text: `Command running in background with ID: bg1. Output is being written to: ${path}. Done.` }
+        await $.tool.call({ tool: 'Bash', command: `make ${n}`, run_in_background: true } as never)
+      }
+      w.files.text[`${TASKS}/bg1.output`] = 'built'
+      await stop($, [{ id: 'bg1', type: 'shell', status: 'running', description: 'make' }], { scratchpad_dir: SCRATCH })
+      await w.clock.advance(1000)
+      await w.clock.advance(3000)
+      await w.clock.advance(1000)
+      expect(mainItems(w)![0]).toHaveProperty('output', 'built')
+      expect(w.reads.filter((p) => p.includes('.output')).every((p) => p === `${TASKS}/bg1.output`)).toBe(true)
+    })
+
     test('without the option, or for a loop the server did not list in watchBackground, the output is read for its exit and its time but never sent', FEED, async ($, on) => {
       const w = await begun($, on, [MAIN_LOOP], [MAIN_LOOP])
       w.bash.results['make'] = { result: { stdout: '', stderr: '', interrupted: false, backgroundTaskId: 'bg1' }, text: 'Command running in background with ID: bg1' }

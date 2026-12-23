@@ -239,8 +239,13 @@ export interface SessionState {
   watchedBackground: string[];
   /** The background shells and monitors this session's loops started (#897), at most 200, oldest first. */
   bg: BgTask[];
-  /** The folder Claude Code writes task output files in, from a hook payload's `scratchpad_dir`; null until one carried it (the output is then unavailable). */
+  /**
+   * The folder Claude Code writes task output files in: the one a background Bash call's result named (#1157), else the one beside a hook payload's
+   * `scratchpad_dir`; null until either is known (the output is then unavailable).
+   */
   tasksDir: string | null;
+  /** `tasksDir` came from a call's result, so a `scratchpad_dir` does not replace it. */
+  tasksDirNamed: boolean;
 }
 
 function emptyLoop(model: string | null = null): LoopStats {
@@ -307,6 +312,7 @@ export function newSession(i: { id: string; cwd: string; startedAt: number; mode
     watchedBackground: [],
     bg: [],
     tasksDir: null,
+    tasksDirNamed: false,
   };
 }
 
