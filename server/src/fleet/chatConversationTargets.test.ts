@@ -102,6 +102,15 @@ describe('resolving the @ of a Direct Message', () => {
     });
   });
 
+  it('does not name a spaced member when the machine typed only starts with the machine of the member (#1157)', () => {
+    const one: TargetMember = { kind: 'agent', ref: 'sess-one', name: 'One word n1', machine: 'Eds-MacBook-Pro-14', agentId: 9 };
+    const members = [ED, one, TESTER];
+    // The word-by-word reading sees only a plain @One, which names nobody, so the message names no member.
+    expect(ask('@One word n1@Eds-MacBook-Pro-14-2 hi', members)).toEqual({ ok: true, targets: null });
+    expect(ask('@One word n1@Eds-MacBook-Pro-14.local hi', members)).toEqual({ ok: true, targets: null });
+    expect(ask('@One word n1@Eds-MacBook-Pro-14. hi', members)).toEqual({ ok: true, targets: [{ kind: 'agent', ref: 'sess-one', name: 'One word n1', named: true }] });
+  });
+
   it('does not read half of a spaced name as a member, or inside a longer word or an email', () => {
     const maya: TargetMember = { kind: 'person', ref: '2', name: 'Maya Kim', machine: null, agentId: null };
     expect(ask('mail x@Maya Kim@console please', [ED, maya])).toEqual({ ok: true, targets: null });

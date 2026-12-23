@@ -312,6 +312,16 @@ describe('@ in a group channel (#1489)', () => {
     expect(sent.body.message.mentions).toEqual([expect.objectContaining({ typed: 'Say ready one word@dev-box', sessionId: 'sess-spaced', state: 'waiting' })]);
   });
 
+  it('does not deliver a mention of a spaced name to its agent when the machine typed only starts with the machine of that agent (#1157)', async () => {
+    const w = await world();
+    expect((await post(w, w.ed.token, report('Ed', 'sess-spaced', 'Say ready one word', MAC))).status).toBe(200);
+    expect((await join(w.b.ed, w, 'sess-spaced')).status).toBe(201);
+    for (const text of ['@Say ready one word@dev-box-2 reply with one word', '@Say ready one word@dev-box.local reply with one word']) {
+      const sent = await say(w.b.ed, w, text);
+      expect(sent.body.message?.mentions ?? []).not.toContainEqual(expect.objectContaining({ sessionId: 'sess-spaced' }));
+    }
+  });
+
   it('refuses a name that a member and a joined agent share, and asks which', async () => {
     const w = await world();
     await post(w, w.ed.token, report('Ed', 'sess-sam', 'Sam', LINUX));
