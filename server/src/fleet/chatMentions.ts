@@ -11,8 +11,15 @@ export type ParsedMention =
   | { kind: 'everyone'; typed: 'everyone' };
 
 const WORD = '[A-Za-z0-9._-]+';
-/** An @ that does not follow a word character or another @: the start of a mention. */
-const MENTION = new RegExp(`(?<![\\w.@-])@(${WORD})(?:@(${WORD})(?:#([A-Za-z0-9_-]+))?)?(?![\\w@])`, 'g');
+/**
+ * The end of a mention: nothing of a word, an @ or a # follows it, and neither does a run of full stops or dashes that one of those follows. So a sentence may end on `.`
+ * or `--` after a mention, but `@a@mac-2` or `@a@mac.local` is never read as `@a@mac` (#1157), and an id with more after it is never dropped or cut short.
+ */
+const END = String.raw`(?![\w@#]|[.-]+[\w@#])`;
+/** `#id` after the location, its run taken whole by a lookahead (which is never backtracked into), so it cannot give back a dash to end on early. `n` is its group. */
+const ID = (n: number): string => `(?:#(?=([A-Za-z0-9_-]+))\\${n})?`;
+/** An @ that does not follow a word character or another @: the start of a mention. Each run is taken whole, the same way as the id, and the reading stays linear. */
+const MENTION = new RegExp(String.raw`(?<![\w.@-])@(?=(${WORD}))\1(?:@(?=(${WORD}))\2${ID(3)})?${END}`, 'g');
 /** An address the word-by-word reading takes as it is, so it needs no reading whole. */
 const PLAIN_ADDRESS = new RegExp(`^${WORD}@${WORD}$`);
 
@@ -36,7 +43,7 @@ function wholeAddresses(text: string, known: readonly string[]): { hits: { at: n
   const spaced = [...new Set(known.map((k) => k.trim()))].filter((k) => k.lastIndexOf('@') > 0 && !PLAIN_ADDRESS.test(k)).sort((a, b) => b.length - a.length);
   for (const address of spaced) {
     const at = address.lastIndexOf('@');
-    const found = new RegExp(String.raw`(?<![\w.@-])@(${literal(address.slice(0, at))})@(${literal(address.slice(at + 1))})(?:#([A-Za-z0-9_-]+))?(?![\w@])`, 'gi');
+    const found = new RegExp(String.raw`(?<![\w.@-])@(${literal(address.slice(0, at))})@(${literal(address.slice(at + 1))})${ID(3)}${END}`, 'gi');
     for (const hit of rest.matchAll(found)) {
       const name = hit[1]!;
       const location = hit[2]!;

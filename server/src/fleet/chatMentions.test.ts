@@ -45,6 +45,23 @@ describe('parseMentions (#1034)', () => {
     parseMentions('@a@' + '-.'.repeat(25_000) + '!');
     expect(Date.now() - t0).toBeLessThan(500);
   });
+
+  it('does not end a mention early on a dash or full stop that more of a word follows (#1157)', () => {
+    expect(parseMentions('@a@b-2@c and @a@b.c@d')).toEqual([]);
+    expect(parseMentions('@Tester@box#ab.cd and @Tester@box#!x and @Tester@box#12#3')).toEqual([]);
+    expect(parseMentions('@Tester@box#ab12-. go')[0]).toMatchObject({ kind: 'address', id: 'ab12' });
+    expect(parseMentions('@Tester@ci-runner-01.local')[0]).toMatchObject({ kind: 'address', location: 'ci-runner-01.local' });
+  });
+
+  it('stays linear on a long run of dashes and full stops that an @ ends (#1157)', () => {
+    const t0 = Date.now();
+    parseMentions('@a@' + '-.'.repeat(25_000) + '@');
+    parseMentions('@' + '-.'.repeat(25_000) + '@@');
+    parseMentions('@a@b#1' + '-'.repeat(25_000) + '.@');
+    parseMentions('@x y@h' + '-.'.repeat(25_000) + '@', ['x y@h']);
+    parseMentions('@x y@h#1' + '-'.repeat(25_000) + '.@', ['x y@h']);
+    expect(Date.now() - t0).toBeLessThan(500);
+  });
 });
 
 // #1157: a session named with a space (a title the harness set, `/podium name`, or "Tester 2" for a second agent of one name) is offered by the @ list as `@Say ready one word@mac`,
@@ -74,6 +91,24 @@ describe('parseMentions with the addresses a place knows (#1157)', () => {
 
   it('finds nothing in an @ whose name or location is only the stops a sentence ends on, and skips a known entry that is no address', () => {
     expect(parseMentions('@. and @dev@-- ok', ['group', '@x', 'Say ready@ed-mbp'])).toEqual([]);
+  });
+
+  // Found live: `@One word n1@Eds-MacBook-Pro-14-2`, a machine that does not exist, reached the agent on `Eds-MacBook-Pro-14`, because a `-` or `.` let the machine end early.
+  it('does not read a known address whose machine the typed one only starts with, and still stops at the end of a sentence', () => {
+    const known = ['One word n1@Eds-MacBook-Pro-14'];
+    const address = { kind: 'address', name: 'One word n1', location: 'Eds-MacBook-Pro-14', id: null, typed: 'One word n1@Eds-MacBook-Pro-14' };
+    expect(parseMentions('@One word n1@Eds-MacBook-Pro-14-2 hi', known)).toEqual([{ kind: 'plain', name: 'One', typed: 'One' }]);
+    expect(parseMentions('@One word n1@Eds-MacBook-Pro-14.local hi', known)).toEqual([{ kind: 'plain', name: 'One', typed: 'One' }]);
+    expect(parseMentions('@One word n1@Eds-MacBook-Pro-14--@x', known)).toEqual([{ kind: 'plain', name: 'One', typed: 'One' }]);
+    expect(parseMentions('thanks @One word n1@Eds-MacBook-Pro-14. Next', known)).toEqual([address]);
+    expect(parseMentions('@One word n1@Eds-MacBook-Pro-14...', known)).toEqual([address]);
+    expect(parseMentions('@One word n1@Eds-MacBook-Pro-14-- ok', known)).toEqual([address]);
+  });
+
+  it('does not drop or shorten an id that more of a word follows, and still takes one at the end of a sentence', () => {
+    expect(parseMentions('@Say ready one word@ed-mbp#12.x go', KNOWN)).toEqual([{ kind: 'plain', name: 'Say', typed: 'Say' }]);
+    expect(parseMentions('@Say ready one word@ed-mbp#!x go', KNOWN)).toEqual([{ kind: 'plain', name: 'Say', typed: 'Say' }]);
+    expect(parseMentions('@Say ready one word@ed-mbp#12. Next', KNOWN)[0]).toMatchObject({ kind: 'address', id: '12' });
   });
 
   it('takes the longer of two known names that start the same way', () => {
