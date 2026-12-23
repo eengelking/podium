@@ -979,14 +979,17 @@ export class Reporter {
     });
     const flush = async (): Promise<void> => {
       await Promise.all([...this.gitPending, ...this.diffPending]);
-      const sends: Promise<void>[] = [];
-      for (const root of this.store.roots.values()) {
+      const last = async (root: Root): Promise<void> => {
         this.queue(root);
         const t = this.transportOf(root);
+        // A first report held for its place read, or a report on its way, goes first (#1157): the transport takes one at a time, so a last report sent
+        // beside it would be refused as busy and the session would never end, and one sent past a held first report would reach the server with no origin.
+        await this.firstSends.get(root.id);
+        await t.idle();
         // The last report of a closing plugin is never held back (#752).
-        if (root.dirty && now >= t.nextAttemptAt) sends.push(this.send(root, t, now, true));
-      }
-      await Promise.all(sends);
+        if (root.dirty && now >= t.nextAttemptAt) await this.send(root, t, now, true);
+      };
+      await Promise.all([...this.store.roots.values()].map(last));
       await Promise.all([...this.store.roots.values()].map((root) => this.sendRecording(root, now)));
     };
     try {
