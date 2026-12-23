@@ -103,14 +103,14 @@ describe('resolving the @ of a Direct Message', () => {
   });
 
   it('does not name a spaced member when the machine typed only starts with the machine of the member (#1157)', () => {
-    const one: TargetMember = { kind: 'agent', ref: 'sess-one', name: 'One word n1', machine: 'Eds-MacBook-Pro-14', agentId: 9 };
-    const first: TargetMember = { kind: 'agent', ref: 'sess-first', name: 'One', machine: 'Eds-MacBook-Pro-14', agentId: 10 };
+    const one: TargetMember = { kind: 'agent', ref: 'sess-one', name: 'One word n1', machine: 'Lab-MacBook-Pro-14', agentId: 9 };
+    const first: TargetMember = { kind: 'agent', ref: 'sess-first', name: 'One', machine: 'Lab-MacBook-Pro-14', agentId: 10 };
     const members = [ED, one, first, TESTER];
     // An address that names no one is refused (SPEC 7.1), never handed to every member, and never read as a plain @One of its first word.
-    for (const text of ['@One word n1@Eds-MacBook-Pro-14-2 hi', '@One word n1@Eds-MacBook-Pro-14.local hi', '@One word n1@other-box hi']) {
+    for (const text of ['@One word n1@Lab-MacBook-Pro-14-2 hi', '@One word n1@Lab-MacBook-Pro-14.local hi', '@One word n1@other-box hi']) {
       expect(ask(text, members), text).toEqual({ ok: false, error: `${text.slice(1, -3)} is not in this conversation, so nothing was sent. Add it from Members, or remove the @.` });
     }
-    expect(ask('@One word n1@Eds-MacBook-Pro-14. hi', members)).toEqual({ ok: true, targets: [{ kind: 'agent', ref: 'sess-one', name: 'One word n1', named: true }] });
+    expect(ask('@One word n1@Lab-MacBook-Pro-14. hi', members)).toEqual({ ok: true, targets: [{ kind: 'agent', ref: 'sess-one', name: 'One word n1', named: true }] });
   });
 
   it('reads a mention typed right after a bare # that follows a spaced address, so the message is not for everyone (#1157)', () => {

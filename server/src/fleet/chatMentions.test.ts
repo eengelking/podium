@@ -110,26 +110,26 @@ describe('parseMentions with the addresses a place knows (#1157)', () => {
     expect(parseMentions('@. and @dev@-- ok', ['group', '@x', 'Say ready@ed-mbp'])).toEqual([]);
   });
 
-  // Found live: `@One word n1@Eds-MacBook-Pro-14-2`, a machine that does not exist, reached the agent on `Eds-MacBook-Pro-14`, because a `-` or `.` let the machine end early.
+  // Found live: `@One word n1@Lab-MacBook-Pro-14-2`, a machine that does not exist, reached the agent on `Lab-MacBook-Pro-14`, because a `-` or `.` let the machine end early.
   it('reads a known spaced name whole with the machine typed after it, so a machine that goes on names no one and is never read as its first word', () => {
-    const known = ['One word n1@Eds-MacBook-Pro-14', 'One@Eds-MacBook-Pro-14'];
+    const known = ['One word n1@Lab-MacBook-Pro-14', 'One@Lab-MacBook-Pro-14'];
     const addr = (location: string, id: string | null = null) => ({ kind: 'address', name: 'One word n1', location, id, typed: `One word n1@${location}${id ? `#${id}` : ''}` });
-    expect(parseMentions('@One word n1@Eds-MacBook-Pro-14-2 hi', known)).toEqual([addr('Eds-MacBook-Pro-14-2')]);
-    expect(parseMentions('@One word n1@Eds-MacBook-Pro-14.local hi', known)).toEqual([addr('Eds-MacBook-Pro-14.local')]);
+    expect(parseMentions('@One word n1@Lab-MacBook-Pro-14-2 hi', known)).toEqual([addr('Lab-MacBook-Pro-14-2')]);
+    expect(parseMentions('@One word n1@Lab-MacBook-Pro-14.local hi', known)).toEqual([addr('Lab-MacBook-Pro-14.local')]);
     expect(parseMentions('@One word n1@other-box hi', known)).toEqual([addr('other-box')]);
-    expect(parseMentions('@One word n1@Eds-MacBook-Pro-14.Then go', known)).toEqual([addr('Eds-MacBook-Pro-14.Then')]);
-    expect(parseMentions('thanks @One word n1@Eds-MacBook-Pro-14. Next', known)).toEqual([addr('Eds-MacBook-Pro-14')]);
-    expect(parseMentions('@One word n1@Eds-MacBook-Pro-14...', known)).toEqual([addr('Eds-MacBook-Pro-14')]);
-    expect(parseMentions('@One word n1@Eds-MacBook-Pro-14-- ok', known)).toEqual([addr('Eds-MacBook-Pro-14')]);
-    expect(parseMentions('@One word n1@Eds-MacBook-Pro-14--@x', known)).toEqual([addr('Eds-MacBook-Pro-14')]);
-    expect(parseMentions('@One word n1@Eds-MacBook-Pro-14#12.x go', known)).toEqual([addr('Eds-MacBook-Pro-14', '12.x')]);
-    expect(parseMentions('@One word n1@Eds-MacBook-Pro-14#!x go', known)).toEqual([addr('Eds-MacBook-Pro-14')]);
-    expect(parseMentions('@One word n1@Eds-MacBook-Pro-14#12. Next', known)).toEqual([addr('Eds-MacBook-Pro-14', '12')]);
+    expect(parseMentions('@One word n1@Lab-MacBook-Pro-14.Then go', known)).toEqual([addr('Lab-MacBook-Pro-14.Then')]);
+    expect(parseMentions('thanks @One word n1@Lab-MacBook-Pro-14. Next', known)).toEqual([addr('Lab-MacBook-Pro-14')]);
+    expect(parseMentions('@One word n1@Lab-MacBook-Pro-14...', known)).toEqual([addr('Lab-MacBook-Pro-14')]);
+    expect(parseMentions('@One word n1@Lab-MacBook-Pro-14-- ok', known)).toEqual([addr('Lab-MacBook-Pro-14')]);
+    expect(parseMentions('@One word n1@Lab-MacBook-Pro-14--@x', known)).toEqual([addr('Lab-MacBook-Pro-14')]);
+    expect(parseMentions('@One word n1@Lab-MacBook-Pro-14#12.x go', known)).toEqual([addr('Lab-MacBook-Pro-14', '12.x')]);
+    expect(parseMentions('@One word n1@Lab-MacBook-Pro-14#!x go', known)).toEqual([addr('Lab-MacBook-Pro-14')]);
+    expect(parseMentions('@One word n1@Lab-MacBook-Pro-14#12. Next', known)).toEqual([addr('Lab-MacBook-Pro-14', '12')]);
     // A bare `#` is no id and stays in the text, so a mention typed right after it is still read.
     const tester = { kind: 'address', name: 'Tester', location: 'box', id: null, typed: 'Tester@box' };
-    expect(parseMentions('@One word n1@Eds-MacBook-Pro-14#@Tester@box hi', known)).toEqual([addr('Eds-MacBook-Pro-14'), tester]);
-    expect(parseMentions('@One word n1@Eds-MacBook-Pro-14#@group hi', known)).toEqual([addr('Eds-MacBook-Pro-14'), { kind: 'group', typed: 'group' }]);
-    expect(parseMentions('@One word n1@Eds-MacBook-Pro-14#--@Tester@box hi', known)).toEqual([addr('Eds-MacBook-Pro-14')]);
+    expect(parseMentions('@One word n1@Lab-MacBook-Pro-14#@Tester@box hi', known)).toEqual([addr('Lab-MacBook-Pro-14'), tester]);
+    expect(parseMentions('@One word n1@Lab-MacBook-Pro-14#@group hi', known)).toEqual([addr('Lab-MacBook-Pro-14'), { kind: 'group', typed: 'group' }]);
+    expect(parseMentions('@One word n1@Lab-MacBook-Pro-14#--@Tester@box hi', known)).toEqual([addr('Lab-MacBook-Pro-14')]);
     // With nothing after the @ it is not an address, and the word-by-word reading has it as before.
     expect(parseMentions('@One word n1@ hi', known)).toEqual([{ kind: 'plain', name: 'One', typed: 'One' }]);
   });
