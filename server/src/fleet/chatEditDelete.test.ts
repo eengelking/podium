@@ -175,6 +175,18 @@ describe('a person edits their own channel message (#1269)', () => {
     expect(ok.body.message.mentions[0]).toMatchObject({ typed: 'Tester@ci-runner-01', state: 'held' });
   });
 
+  it('reads a mention of a name with spaces whole in an edit, so keeping it is no change and dropping it is refused (#1157)', async () => {
+    const w = await world();
+    expect((await post(w, w.ed.token, report('Ed', 'sess-spaced', 'Say ready one word', MAC))).status).toBe(200);
+    expect((await w.edB.put(`${CH}/channels/group/pause`).set(H).send({ paused: true })).status).toBe(200);
+    const sent = await say(w.edB, 'group', '@Say ready one word@ed-mbp please run it');
+    expect(sent.body.message.mentions).toEqual([expect.objectContaining({ typed: 'Say ready one word@ed-mbp', state: 'held' })]);
+    const id = sent.body.message.id as string;
+    expect((await edit(w.edB, 'group', id, 'Could you run it, @SAY READY ONE WORD@ED-MBP?')).status).toBe(200);
+    // Only the first word left: the word-by-word reading would see a plain @Say, which names nobody; the mention is gone, so it is refused.
+    expect((await edit(w.edB, 'group', id, '@Say please run it')).status).toBe(422);
+  });
+
   it('lets a person edit a message that mentions a person, and refuses a change of who', async () => {
     const w = await world();
     const sent = await say(w.edB, 'general', 'hello @Alex@console');

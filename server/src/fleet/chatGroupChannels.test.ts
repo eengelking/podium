@@ -303,6 +303,15 @@ describe('@ in a group channel (#1489)', () => {
     expect((await w.b.sam.get(`${CH}/group-channels`)).body.channels[0]).toMatchObject({ unread: 1, mentions: 1 });
   });
 
+  it('delivers a mention of a joined agent whose name has spaces in it, typed whole (#1157)', async () => {
+    const w = await world();
+    expect((await post(w, w.ed.token, report('Ed', 'sess-spaced', 'Say ready one word', MAC))).status).toBe(200);
+    expect((await join(w.b.ed, w, 'sess-spaced')).status).toBe(201);
+    const sent = await say(w.b.ed, w, '@Say ready one word@dev-box reply with one word');
+    expect(sent.status).toBe(201);
+    expect(sent.body.message.mentions).toEqual([expect.objectContaining({ typed: 'Say ready one word@dev-box', sessionId: 'sess-spaced', state: 'waiting' })]);
+  });
+
   it('refuses a name that a member and a joined agent share, and asks which', async () => {
     const w = await world();
     await post(w, w.ed.token, report('Ed', 'sess-sam', 'Sam', LINUX));
