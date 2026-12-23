@@ -158,6 +158,18 @@ describe('podium-seed-history: the history', () => {
     db.close();
   });
 
+  it('writes nothing when one of its writes fails', () => {
+    const f = path.join(tmp(), 'h.db');
+    const db = openDb(f);
+    // The Admin log is written last, so everything before it has to be taken back.
+    db.exec("CREATE TRIGGER refuse BEFORE INSERT ON admin_log BEGIN SELECT RAISE(ABORT, 'refused'); END");
+    db.close();
+    expect(() => seedHistory(f, { days: 20, seed: 1, today: TODAY })).toThrow('refused');
+    const after = openDb(f);
+    expect(after.prepare('SELECT (SELECT COUNT(*) FROM people) AS p, (SELECT COUNT(*) FROM usage_daily) AS u').get()).toEqual({ p: 0, u: 0 });
+    after.close();
+  });
+
   it('keeps the people and groups that are already there', () => {
     const f = path.join(tmp(), 'h.db');
     const db = openDb(f);

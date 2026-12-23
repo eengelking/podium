@@ -4,7 +4,7 @@
 // writes their usage history (scripts/podium-seed-history.ts), seeds the live fleet (scripts/podium-demo-seed.mjs), then either keeps
 // the sessions reporting until stopped or, with --shots, saves one picture of each of the eight views (scripts/page-shot.mjs) and exits.
 // It takes no --url on purpose: it can only fill the server it started itself, never one somebody uses.
-import { spawn } from 'node:child_process';
+import { spawn as nodeSpawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { client } from './e2e-seed.mjs';
-import { findChrome, run as shoot } from './page-shot.mjs';
+import { findChrome, run as shootPage } from './page-shot.mjs';
 import { CHANNEL, ME, RENAMES, seedFleet, seedPeople } from './podium-demo-seed.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -98,7 +98,7 @@ export const VIEWS = [
   { id: '8-my-reporters', hash: '#/me/reporters', ready: "has('studio-mac') && has('ci-runner') && has('build-box')" },
 ];
 
-const freePort = () =>
+export const freePort = () =>
   new Promise((resolve, reject) => {
     const s = createServer();
     s.on('error', reject);
@@ -121,7 +121,7 @@ export function portFree(port) {
 }
 
 /** The cookies a browser would hold after unlocking Admin and signing in as `person`. */
-async function browserCookies(origin, secret, person) {
+export async function browserCookies(origin, secret, person) {
   const cookies = [];
   for (const [url, header, body] of [
     ['/api/admin/unlock', 'X-Podium-Admin', { name: 'Admin', token: secret }],
@@ -138,27 +138,48 @@ async function browserCookies(origin, secret, person) {
   return cookies;
 }
 
-async function takeShots(origin, cookies, folder, chromePath) {
+export async function takeShots(origin, cookies, folder, chromePath, { shoot = shootPage, log = console.log } = {}) {
   mkdirSync(folder, { recursive: true });
   for (const v of VIEWS) {
     const out = path.resolve(folder, `${v.id}.png`);
     await shoot({ url: `${origin}/${v.hash}`, width: 1440, height: 900, wait: 1500, evalJs: readyScript(v.ready, v.before), out, cookies, viewportOnly: true }, chromePath);
-    console.log(`shot ${out}`);
+    log(`shot ${out}`);
   }
 }
 
 /** Runs `file` with node and waits for it; its output is shown. */
-const step = (args, env) =>
+export const step = (args, env, { spawn = nodeSpawn, root = ROOT } = {}) =>
   new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, args, { cwd: ROOT, env, stdio: ['ignore', 'inherit', 'inherit'] });
+    const child = spawn(process.execPath, args, { cwd: root, env, stdio: ['ignore', 'inherit', 'inherit'] });
     child.on('error', reject);
     child.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(`${args.join(' ')} exited ${code}`))));
   });
 
-async function main(o) {
-  const serverJs = path.join(ROOT, 'server', 'dist', 'index.js');
-  if (!existsSync(serverJs) || !existsSync(path.join(ROOT, 'frontend', 'dist', 'index.html'))) throw new Error('build first: npm run build');
-  const chromePath = o.shots ? findChrome(process.platform, existsSync, o.chrome) : '';
+/** What the run reaches outside itself, so a test can stand in for the built server, Chrome, the clock and the signals. */
+const DEPS = {
+  root: ROOT,
+  spawn: nodeSpawn,
+  exists: existsSync,
+  findChrome,
+  shoot: shootPage,
+  client,
+  sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+  every: (fn, ms) => {
+    const timer = setInterval(fn, ms);
+    return () => clearInterval(timer);
+  },
+  onSignal: (sig, fn) => process.on(sig, fn),
+  exit: (code) => process.exit(code),
+  killAfterMs: 5000,
+  log: console.log,
+  error: console.error,
+};
+
+export async function main(o, deps = {}) {
+  const { root, spawn, exists, findChrome: chromeAt, shoot, client: clientOf, sleep, every, onSignal, exit, killAfterMs, log: say, error } = { ...DEPS, ...deps };
+  const serverJs = path.join(root, 'server', 'dist', 'index.js');
+  if (!exists(serverJs) || !exists(path.join(root, 'frontend', 'dist', 'index.html'))) throw new Error('build first: npm run build');
+  const chromePath = o.shots ? chromeAt(process.platform, exists, o.chrome) : '';
   if (o.shots && !chromePath) throw new Error('Chrome or Chromium was not found; give its path with --chrome');
 
   if (o.port) await portFree(o.port);
@@ -168,72 +189,81 @@ async function main(o) {
   const env = serverEnv(process.env, { port, tlsPort: await freePort(), dir, secret });
   const origin = `http://127.0.0.1:${port}`;
   let server;
-  let timer;
+  let stopBeating;
   let stopping;
   // Every caller waits for the one clean-up: a second Ctrl-C, or a failure it causes, must not exit before the data is removed.
   const stop = () => (stopping ??= cleanUp());
   const cleanUp = async () => {
-    clearInterval(timer);
+    stopBeating?.();
     if (server && server.exitCode === null && server.signalCode === null) {
       const gone = new Promise((r) => server.once('exit', r));
       server.kill('SIGTERM');
-      const kill = setTimeout(() => server.kill('SIGKILL'), 5000);
+      const kill = setTimeout(() => server.kill('SIGKILL'), killAfterMs);
       await gone;
       clearTimeout(kill);
     }
     rmSync(dir, { recursive: true, force: true });
   };
-  for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => void stop().finally(() => process.exit(0)));
+  for (const sig of ['SIGINT', 'SIGTERM']) onSignal(sig, () => void stop().finally(() => exit(0)));
 
   try {
-    let log = '';
-    server = spawn(process.execPath, [serverJs], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
-    const keep = (chunk) => (log = (log + chunk).slice(-4000));
+    let output = '';
+    server = spawn(process.execPath, [serverJs], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    const keep = (chunk) => (output = (output + chunk).slice(-4000));
     server.stdout.on('data', keep);
     server.stderr.on('data', keep);
     for (let i = 0; ; i++) {
-      if (server.exitCode !== null || i > 120) throw new Error(`the server did not start:\n${log}`);
+      if (server.exitCode !== null || i > 120) throw new Error(`the server did not start:\n${output}`);
       if (await fetch(`${origin}/api/health`).then((r) => r.ok, () => false)) break;
-      await new Promise((r) => setTimeout(r, 250));
+      await sleep(250);
     }
 
-    const admin = client(origin);
+    const admin = clientOf(origin);
     const { people, groups } = await seedPeople(admin, secret);
     const renames = Object.entries(RENAMES).flatMap(([from, to]) => ['--rename', `${from}=${to}`]);
-    await step([path.join(ROOT, 'node_modules', 'tsx', 'dist', 'cli.mjs'), path.join(ROOT, 'scripts', 'podium-seed-history.ts'), '--db', env.PODIUM_DB, '--days', String(HISTORY_DAYS), '--no-reporters', '--no-harness-findings', ...renames], process.env);
+    await step([path.join(root, 'node_modules', 'tsx', 'dist', 'cli.mjs'), path.join(root, 'scripts', 'podium-seed-history.ts'), '--db', env.PODIUM_DB, '--days', String(HISTORY_DAYS), '--no-reporters', '--no-harness-findings', ...renames], process.env, { spawn, root });
     const fleet = await seedFleet({ origin, admin, people, groups });
     let beats = 0;
-    timer = setInterval(() => void fleet.beat(++beats).catch((err) => console.error(`report failed: ${err.message}`)), BEAT_MS);
+    stopBeating = every(() => void fleet.beat(++beats).catch((err) => error(`report failed: ${err.message}`)), BEAT_MS);
 
     if (o.shots) {
       // A few signs of life first, so the figures that need two reports (tokens a minute, the sparklines) are drawn.
       for (let i = 0; i < 6; i++) {
-        await new Promise((r) => setTimeout(r, 2000));
+        await sleep(2000);
         await fleet.beat(++beats);
       }
-      await takeShots(origin, await browserCookies(origin, secret, { name: ME, token: people[ME].token }), o.shots, chromePath);
+      await takeShots(origin, await browserCookies(origin, secret, { name: ME, token: people[ME].token }), o.shots, chromePath, { shoot, log: say });
       await stop();
       return;
     }
-    console.log(`\nConsole:      ${origin}/\nSign in as:   ${ME}\nTheir token:  ${people[ME].token}\nAdmin secret: ${secret}   (name: Admin)\n\nThe sessions report every ${BEAT_MS / 1000} seconds. Stop with Ctrl-C.`);
+    say(`\nConsole:      ${origin}/\nSign in as:   ${ME}\nTheir token:  ${people[ME].token}\nAdmin secret: ${secret}   (name: Admin)\n\nThe sessions report every ${BEAT_MS / 1000} seconds. Stop with Ctrl-C.`);
   } catch (err) {
     await stop();
     throw err;
   }
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const o = parseArgs(process.argv.slice(2));
+/** Runs the command line. Returns the exit code of a refusal or a failure, 0 for the help, and nothing once the demo has run or is running. */
+export async function cli(argv, deps = {}) {
+  const { log, error } = { ...DEPS, ...deps };
+  const o = parseArgs(argv);
   if (o.error) {
-    console.error(`podium-demo: ${o.error}\n\n${HELP}`);
-    process.exit(2);
+    error(`podium-demo: ${o.error}\n\n${HELP}`);
+    return 2;
   }
   if (o.help) {
-    console.log(HELP);
-    process.exit(0);
+    log(HELP);
+    return 0;
   }
-  main(o).catch((err) => {
-    console.error(`podium-demo: ${String(err instanceof Error ? err.message : err)}`);
-    process.exit(1);
-  });
+  try {
+    await main(o, deps);
+  } catch (err) {
+    error(`podium-demo: ${String(err instanceof Error ? err.message : err)}`);
+    return 1;
+  }
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const code = await cli(process.argv.slice(2));
+  if (code !== undefined) process.exit(code);
 }
