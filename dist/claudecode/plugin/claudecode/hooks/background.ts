@@ -109,10 +109,63 @@ export function tasksDirOf(scratchpadDir: unknown): string | null {
   return cut <= 0 ? null : `${trimmed.slice(0, cut)}${trimmed[cut]}tasks`;
 }
 
-/** Remembers the output folder; a changed one is taken, so a session that moves reads from where Claude Code writes now. */
-export function setTasksDir(s: SessionState, dir: string | null): SessionState {
-  if (!dir || dir === s.tasksDir) return s;
-  return { ...s, tasksDir: dir };
+/** The words a background Bash call's result puts before its output file (seen on Claude Code 2.1.357, #1157). */
+const WRITTEN_TO = 'Output is being written to: ';
+
+/** An absolute folder with no empty, `.` or `..` part and no control character: `/a/b` or `C:\a\b`. */
+function plainAbsolute(dir: string): boolean {
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001f]/.test(dir)) return false;
+  const root = dir.startsWith('/') ? 1 : /^[A-Za-z]:[\\/]/.test(dir) ? 3 : 0;
+  if (root === 0) return false;
+  return dir.slice(root).split(/[\\/]/).every((part) => part !== '' && part !== '.' && part !== '..');
+}
+
+/** The `tasks` folder of `file` when it is exactly `<plain absolute folder>/tasks/<id>.output`, never one under the root; otherwise null. */
+function tasksDirOfFile(file: string, id: string): string | null {
+  for (const sep of ['/', '\\']) {
+    const tail = `${sep}tasks${sep}${id}.output`;
+    if (!file.endsWith(tail)) continue;
+    const parent = file.slice(0, file.length - tail.length);
+    if (plainAbsolute(parent)) return `${parent}${sep}tasks`;
+  }
+  return null;
+}
+
+/**
+ * The folder a background Bash call's result names its output file in (#1157). On Claude Code 2.1.357 the scratchpad is no longer beside that folder; the
+ * tool's record carries the file as `backgroundOutputPath` (typed `@internal`, so it may go), and the text the model reads says "Output is being written to:
+ * `<folder>/tasks/<id>.output`". Taken only for the call's own id, a folder named `tasks`, and a plain absolute path; anything else is null, and the folder
+ * beside the scratchpad is used as before.
+ */
+export function tasksDirOfResult(record: Record<string, unknown>, text: unknown, id: string): string | null {
+  if (!TASK_ID.test(id)) return null;
+  const own = typeof record.backgroundOutputPath === 'string' ? tasksDirOfFile(record.backgroundOutputPath, id) : null;
+  if (own || typeof text !== 'string') return own;
+  const at = text.indexOf(WRITTEN_TO);
+  if (at < 0) return null;
+  const rest = text.slice(at + WRITTEN_TO.length);
+  for (const sep of ['/', '\\']) {
+    const tail = `${sep}tasks${sep}${id}.output`;
+    const end = rest.indexOf(tail);
+    // The file name ends the path: the sentence's full stop, a space or the end of the text follows it.
+    const after = rest.charAt(end + tail.length);
+    if (end < 0 || (after !== '' && after !== '.' && !/\s/.test(after))) continue;
+    const dir = tasksDirOfFile(rest.slice(0, end + tail.length), id);
+    if (dir) return dir;
+  }
+  return null;
+}
+
+/**
+ * Remembers the output folder; a changed one is taken, so a session that moves reads from where Claude Code writes now. A folder a call's result `named`
+ * wins over one worked out from a `scratchpad_dir`, which on Claude Code 2.1.357 is no longer beside the output files (#1157). A new folder reads each task
+ * again: one settled while the folder was another was looked for in the wrong place.
+ */
+export function setTasksDir(s: SessionState, dir: string | null, named = false): SessionState {
+  if (!dir || (s.tasksDirNamed && !named)) return s;
+  if (dir === s.tasksDir) return named === s.tasksDirNamed ? s : { ...s, tasksDirNamed: named };
+  return { ...s, tasksDir: dir, tasksDirNamed: named, bg: s.bg.some((t) => t.settled) ? s.bg.map((t) => (t.settled ? { ...t, settled: false } : t)) : s.bg };
 }
 
 /**
@@ -149,15 +202,19 @@ export function bgItems(s: SessionState, loop: string, detail: boolean): Backgro
 /** A background task's id as Claude Code names it: a short token, never a path. */
 const TASK_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
-/** The task a Bash call with `run_in_background` or a Monitor call started, from what its result carries; null for any other call. */
-export function backgroundStartOf(tool: string, input: Record<string, unknown>, call: Record<string, unknown>): { id: string; kind: 'shell' | 'monitor'; command: string } | null {
+/**
+ * The task a Bash call with `run_in_background` or a Monitor call started, from what its result carries; null for any other call. A Bash call's result
+ * (its record or its text) may also name the folder of the output files (`tasksDir`, #1157); a Monitor's does not.
+ */
+export function backgroundStartOf(tool: string, input: Record<string, unknown>, call: Record<string, unknown>): { id: string; kind: 'shell' | 'monitor'; command: string; tasksDir: string | null } | null {
   // The tool's own result record is under `result`, as the Bash output is for `finishedCall`.
   const res = typeof call.result === 'object' && call.result !== null ? (call.result as Record<string, unknown>) : call;
+  const command = typeof input.command === 'string' ? input.command : '';
   if (tool === 'Bash' && input.run_in_background === true && typeof res.backgroundTaskId === 'string' && TASK_ID.test(res.backgroundTaskId)) {
-    return { id: res.backgroundTaskId, kind: 'shell', command: typeof input.command === 'string' ? input.command : '' };
+    return { id: res.backgroundTaskId, kind: 'shell', command, tasksDir: tasksDirOfResult(res, call.text, res.backgroundTaskId) };
   }
   if (tool === 'Monitor' && typeof res.taskId === 'string' && TASK_ID.test(res.taskId)) {
-    return { id: res.taskId, kind: 'monitor', command: typeof input.command === 'string' ? input.command : '' };
+    return { id: res.taskId, kind: 'monitor', command, tasksDir: null };
   }
   return null;
 }

@@ -9,7 +9,7 @@ import { DEFAULT_RESUME_WINDOW_DAYS } from '../core/resumeWindow.ts';
 import { reportStats } from '../core/toolStats.ts';
 import { reportSignals } from '../core/signals.ts';
 import { toPlan } from '../core/plan.ts';
-import type { ActivityEvent, AgentReport, AgentStatus, Ask, Capabilities, ContextFill, MachineInfo, ModelUsage, Report, RespondInfo } from '../core/protocol.ts';
+import type { ActivityEvent, AgentReport, AgentStatus, Ask, BrainMode, BrainStateReport, Capabilities, ContextFill, MachineInfo, ModelUsage, Report, RespondInfo } from '../core/protocol.ts';
 import { loopChain, loopKey, type Root, type Sess } from './state.ts';
 
 const HARNESS_ID = 'opencode';
@@ -24,6 +24,8 @@ export interface ReportMeta {
   engineVersion: string | null;
   hostSurface: string | null;
   build?: string | null;
+  /** The day (YYYYMMDD) of the nightly a dev build is (#1394). */
+  nightly?: string | null;
   userName?: string | null;
   /** The `sessionName` option: names a session OpenCode has not named (SPEC 6.6). */
   optionName?: string | null;
@@ -50,6 +52,10 @@ export interface ReportMeta {
   sessionRecording?: boolean;
   /** The `PODIUM_PEERS` consent: this orchestrator may message the person's others (#347). Always stated: `false` when off, so the server reads a session with messaging off as "messaging off", not as one that cannot message (SPEC 6.2). */
   peers?: boolean;
+  /** The `PODIUM_BRAIN` option, `off`, `sync` or `memory` (#1395). Always stated, so the server reads a session that sent it as a decision of the machine. */
+  brain?: BrainMode;
+  /** The offline copy, outbox and status line (#1693); absent with the brain off. */
+  brainState?: BrainStateReport;
 }
 
 function contextOf(s: Sess, meta: ReportMeta): ContextFill {
@@ -182,7 +188,7 @@ export function buildReport(root: Root, events: readonly ActivityEvent[], meta: 
     sentAt: meta.now,
     harness: { id: HARNESS_ID, name: 'OpenCode', version: meta.engineVersion ?? 'unknown', surface: meta.hostSurface },
     capabilities: capabilities(meta.respond?.info ?? null),
-    reporter: { name: 'podium-reporter-opencode', version: meta.version, engineVersion: meta.engineVersion, hostSurface: meta.hostSurface, ...(meta.build ? { build: meta.build } : {}) },
+    reporter: { name: 'podium-reporter-opencode', version: meta.version, engineVersion: meta.engineVersion, hostSurface: meta.hostSurface, ...(meta.build ? { build: meta.build } : {}), ...(meta.build && meta.nightly ? { nightly: meta.nightly } : {}) },
     ...(meta.userName && meta.userName.trim() ? { userName: clip(meta.userName.trim(), 80), ...(meta.machine ? { machine: { ...meta.machine } } : {}) } : {}),
     signals: reportSignals(root.signals, (k) => cap(k, 120)),
     session: {
@@ -198,6 +204,7 @@ export function buildReport(root: Root, events: readonly ActivityEvent[], meta: 
       cwd,
       projectRoot: root.place?.projectRoot ?? (cwd || null),
       repoName: root.place?.repoName ?? (cwd ? lastSegment(cwd) : null),
+      originRepo: root.place?.originRepo ?? null,
       git: root.git,
       model: main.model,
       modelProvider: main.provider,
@@ -221,6 +228,8 @@ export function buildReport(root: Root, events: readonly ActivityEvent[], meta: 
       backgroundOutput: meta.backgroundOutput === true,
       sessionRecording: meta.sessionRecording === true,
       peers: meta.peers === true,
+      brain: meta.brain ?? 'off',
+      ...(meta.brainState ? { brainState: meta.brainState } : {}),
       ...(meta.activity && main.activity.length ? { activity: feedOf(main.activity, meta.activityOutput === true) } : {}),
       ...backgroundOf(root, main, meta),
       ...(st.status === 'waiting' && root.background ? { background: root.background } : {}),

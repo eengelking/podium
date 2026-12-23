@@ -12,9 +12,12 @@ export const CLAUDE_FIELDS: Readonly<Record<string, readonly string[]>> = {
   'skill.prompt': ['skill'],
   'classic.PermissionRequest': ['agent_id', 'tool_input', 'tool_name'],
   'classic.Notification': ['message', 'notification_type'],
-  'classic.SessionStart': ['cwd'],
+  'classic.SessionStart': ['cwd', 'source'],
   'classic.UserPromptSubmit': ['cwd'],
   'classic.Stop': ['background_tasks', 'scratchpad_dir', 'session_crons'],
   'classic.SubagentStop': ['agent_id', 'background_tasks', 'scratchpad_dir'],
   'command.run': ['args'],
+  'prompt.section': ['name', 'text'],
+  'prompt.context': ['blocks', 'instructionFiles'],
+  'prompt.submit': ['command', 'isMeta', 'origin', 'text'],
 };

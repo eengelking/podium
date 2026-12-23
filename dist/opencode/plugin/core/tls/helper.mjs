@@ -12,7 +12,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HOP_HEADERS, createTlsClient } from './client.mjs';
 import { StartError } from './config.mjs';
-import { classifyError } from './errors.mjs';
+import { HELPER_NODE_MIN, classifyError } from './errors.mjs';
 import { reporterTarget } from './routes.mjs';
 
 const PARENT_POLL_MS = 1000;
@@ -55,7 +55,7 @@ function inMemoryRequest(server, { method, path: target, body }) {
     };
     server.emit('connection', serverSide);
     // No `agent` option: with one, http ignores createConnection and opens a real connection. The reporter sends one header, Content-Type, so the
-    // helper sets it and takes none from the file.
+    // helper sets it and takes none from the file. A body is sent chunked: Node frames none for a DELETE unless told to (#1697).
     const req = http.request({ method, path: target, headers: { 'content-type': 'application/json', host: 'podium' }, createConnection: () => clientSide }, (res) => {
       const chunks = [];
       let size = 0;
@@ -75,6 +75,7 @@ function inMemoryRequest(server, { method, path: target, body }) {
       });
     });
     req.on('error', (err) => (done(), reject(err)));
+    if (body) req.useChunkedEncodingByDefault = true;
     req.end(body);
   });
 }
@@ -99,7 +100,7 @@ const refusal = (code, status, message) => ({ status, headers: { 'content-type':
  * Files left by an earlier helper are removed unanswered.
  */
 function serveMailbox(server, dir) {
-  if (typeof duplexPair !== 'function') return fail('MAILBOX_UNSUPPORTED', 'the mailbox needs Node 20.17 or later');
+  if (typeof duplexPair !== 'function') return fail('MAILBOX_UNSUPPORTED', `the mailbox needs Node ${HELPER_NODE_MIN} or later`);
   try {
     fs.mkdirSync(dir, { recursive: true });
     for (const name of fs.readdirSync(dir)) if (name.startsWith('req-')) fs.rmSync(path.join(dir, name), { force: true });
@@ -220,12 +221,16 @@ function main(configPath, socketPath, serverUrl) {
   });
 
   const box = isMailbox(socketPath);
-  let owned = false;
+  // The socket file this helper made, by device and inode. A newer helper on the same path replaces the file with its own, and an
+  // exit that removed the path by name would take that one away while it still listens (#1157). So only this file is removed.
+  let owned = null;
   const cleanup = () => {
     if (!owned) return;
-    owned = false;
+    const mine = owned;
+    owned = null;
     try {
-      fs.unlinkSync(socketPath);
+      const st = fs.lstatSync(socketPath);
+      if (st.dev === mine.dev && st.ino === mine.ino) fs.unlinkSync(socketPath);
     } catch {
       // already gone
     }
@@ -253,7 +258,8 @@ function main(configPath, socketPath, serverUrl) {
     const umask = process.umask(0o177);
     server.listen(socketPath, () => {
       process.umask(umask);
-      owned = true;
+      const st = fs.lstatSync(socketPath);
+      owned = { dev: st.dev, ino: st.ino };
       fs.chmodSync(socketPath, 0o600);
       process.stdout.write('ready\n');
     });

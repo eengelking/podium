@@ -15,36 +15,40 @@ export function withheldPath(path: string): boolean {
 
 interface Count {
   n: number
+  /** Filled with the name of each rule that found something, when the caller wants names (secretPatternNames). */
+  names?: Set<string>
+  /** The check's second reading, of the text with Markdown taken off. Set only by secretPatternNames. */
+  strict?: boolean
 }
 const mark = (c: Count): string => {
   c.n++
   return MARK
 }
 
-// Token shapes. Each match is replaced whole.
-const SHAPES: RegExp[] = [
-  /sk-ant-[A-Za-z0-9_-]{10,}/g,
-  /(?<![A-Za-z0-9])sk-(?:proj-|svcacct-|admin-)?[A-Za-z0-9_-]{20,}/g,
-  /\bgh[pousr]_[A-Za-z0-9]{20,}/g,
-  /\bgithub_pat_[A-Za-z0-9_]{20,}/g,
-  /\bglpat-[A-Za-z0-9_-]{16,}/g,
-  /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g,
-  /\bAIza[0-9A-Za-z_-]{30,}/g,
-  /\bxox[abprs]-[A-Za-z0-9-]{10,}/g,
-  /\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}/g,
-  /\bpk_live_[A-Za-z0-9]{16,}/g,
-  /\bwhsec_[A-Za-z0-9]{16,}/g,
-  /\bnpm_[A-Za-z0-9]{30,}/g,
-  /\bSG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}/g,
-  /\bSK[0-9a-f]{32}\b/g,
-  /\beyJ[A-Za-z0-9_-]{6,}\.eyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{3,}/g,
+// Token shapes. Each match is replaced whole. The first of each pair is the name a refusal shows a person.
+const SHAPES: [string, RegExp][] = [
+  ['Anthropic API key', /sk-ant-[A-Za-z0-9_-]{10,}/g],
+  ['OpenAI-style API key', /(?<![A-Za-z0-9])sk-(?:proj-|svcacct-|admin-)?[A-Za-z0-9_-]{20,}/g],
+  ['GitHub token', /\bgh[pousr]_[A-Za-z0-9]{20,}/g],
+  ['GitHub fine-grained token', /\bgithub_pat_[A-Za-z0-9_]{20,}/g],
+  ['GitLab token', /\bglpat-[A-Za-z0-9_-]{16,}/g],
+  ['AWS access key ID', /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g],
+  ['Google API key', /\bAIza[0-9A-Za-z_-]{30,}/g],
+  ['Slack token', /\bxox[abprs]-[A-Za-z0-9-]{10,}/g],
+  ['Stripe secret key', /\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}/g],
+  ['Stripe live publishable key', /\bpk_live_[A-Za-z0-9]{16,}/g],
+  ['webhook signing secret', /\bwhsec_[A-Za-z0-9]{16,}/g],
+  ['npm token', /\bnpm_[A-Za-z0-9]{30,}/g],
+  ['SendGrid API key', /\bSG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}/g],
+  ['Twilio API key', /\bSK[0-9a-f]{32}\b/g],
+  ['JSON Web Token', /\beyJ[A-Za-z0-9_-]{6,}\.eyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{3,}/g],
 ]
 // A shape that keeps its label: `Bearer abc...`, `Basic dXNl...`, `AccountKey=...`.
-const LABELLED: RegExp[] = [
-  /(\bBearer\s+)[A-Za-z0-9._~+/=-]{16,}/g,
-  /(\bBasic\s+)(?=[A-Za-z+/]*[0-9+/=])[A-Za-z0-9+/]{8,}={0,2}/g,
-  /(AccountKey=)[A-Za-z0-9+/=]{20,}/g,
-  /(SharedAccessKey=)[^;\s"']+/g,
+const LABELLED: [string, RegExp][] = [
+  ['Bearer token', /(\bBearer\s+)[A-Za-z0-9._~+/=-]{16,}/g],
+  ['Basic authentication credential', /(\bBasic\s+)(?=[A-Za-z+/]*[0-9+/=])[A-Za-z0-9+/]{8,}={0,2}/g],
+  ['Azure storage account key', /(AccountKey=)[A-Za-z0-9+/=]{20,}/g],
+  ['Azure shared access key', /(SharedAccessKey=)[^;\s"']+/g],
 ]
 
 const URL_CREDENTIALS = /\b([a-z][a-z0-9+.-]*:\/\/[^\s/:@"'`]*:)([^\s/"'`]+)(@)/gi
@@ -57,8 +61,10 @@ const PEM_INLINE_ONCE = new RegExp(PEM_INLINE.source)
 const PEM_END = /-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----/
 
 const KEYWORD = 'password|passwd|pwd|pw|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|credential|salt|auth(?:[_-]?token)?'
-// prefix, keyword, suffix, then an optional `?`/`!`, an optional quote, the operator, and the value (quoted or bare).
-const KEYED = new RegExp(`([A-Za-z0-9_.-]*?)(${KEYWORD})([A-Za-z0-9_.-]*)([?!]?["'\\]]?\\s*(?::=|=|:)\\s*)("[^"]*"|'[^']*'|\`[^\`]*\`|[^\\s"'\`,;&)}\\]]+)`, 'gi')
+// keyword, suffix, then an optional `?`/`!`, an optional quote, the operator, and the value (quoted or bare). What comes before
+// the keyword in the same name (`DB_` in `DB_PASSWORD`) is not part of the match: matching it made the cost grow with the cube of
+// a long run of name characters.
+const KEYED = new RegExp(`(${KEYWORD})([A-Za-z0-9_.-]*)([?!]?["'\\]]?\\s*(?::=|=|:)\\s*)("[^"]*"|'[^']*'|\`[^\`]*\`|[^\\s"'\`,;&)}\\]]+)`, 'gi')
 const FLAG = /(--(?:password|passwd|pass|passphrase|passin|passout|(?:http|ftp|proxy)-password|token|secret|api-?key|auth(?:-token)?|access-key|secret-access-key|session-token|client-secret)(?:=|\s+))([^\s$<-]\S*)/gi
 const MYSQL = /\b(mysql|mysqldump|mariadb)\b([^\n]*?\s-p)([^\s]+)/g
 const SSHPASS = /(\bsshpass\b[^\n]*?\s-p\s*)(\S+)/g
@@ -95,7 +101,7 @@ function looksLikeReference(value: string, quoted: boolean): boolean {
 }
 
 function keyed(text: string, c: Count): string {
-  return text.replaceAll(KEYED, (whole, _prefix: string, _kw: string, suffix: string, op: string, value: string) => {
+  return text.replaceAll(KEYED, (whole, _kw: string, suffix: string, op: string, value: string) => {
     // `author`, `authority`, `tokens`, `passwords`: the keyword is only the start of a longer, ordinary word.
     if (suffix && /^[a-z0-9]/.test(suffix)) return whole
     const quoted = /^["'`]/.test(value)
@@ -104,6 +110,25 @@ function keyed(text: string, c: Count): string {
     const q = quoted ? value[0]! : ''
     return `${whole.slice(0, whole.length - value.length)}${q}${mark(c)}${q}`
   })
+}
+
+// A header whose value is a variable or a template holds no secret.
+const REFERENCE = /\$|\{\{|\[redacted\]/
+const SCHEME = /^(?:bearer|basic|token|digest|apikey)\s+/i
+
+/**
+ * For the check's second reading. The credential is the first word after any scheme, and it has to be the reference. A later
+ * `name=value` of 8 characters or more (a second cookie) has to be a reference too.
+ */
+function headerIsReference(value: string): boolean {
+  return value.split(';').every((part, i) => {
+    const word = part.trim().replace(SCHEME, '').split(/\s/, 1)[0]!
+    return REFERENCE.test(word) || (i > 0 && !/=[^=]{8}/.test(word))
+  })
+}
+
+function header(text: string, c: Count): string {
+  return text.replaceAll(HEADER, (whole, name: string, sep: string, value: string) => ((c.strict ? headerIsReference(value) : REFERENCE.test(value)) ? whole : `${name}${sep}${mark(c)}`))
 }
 
 function entropy(s: string): number {
@@ -131,33 +156,53 @@ function randomLooking(t: string): boolean {
   return t.length >= 40 && h >= 4.3
 }
 
+// An integrity hash (`sha512-...`, which randomLooking passes over) is not a secret. The check's second reading passes over it
+// also when it is written `integrity=sha512-...`.
 function longValues(text: string, c: Count): string {
-  if (/integrity/i.test(text)) return text
-  return text.replaceAll(LONG_VALUE, (t) => (randomLooking(t) ? mark(c) : t))
+  if (!c.strict && /integrity/i.test(text)) return text
+  return text.replaceAll(LONG_VALUE, (t) => (randomLooking(c.strict ? t.replace(/^integrity=/i, '') : t) ? mark(c) : t))
 }
+
+type Rule = [name: string, apply: (s: string, c: Count) => string]
+
+const PEM_NAME = 'private key block'
+
+// A rule that keeps what comes before the value (the first capture group) and replaces the rest of the match.
+const afterLabel = (re: RegExp) => (s: string, c: Count): string => s.replaceAll(re, (_m, head: string) => `${head}${mark(c)}`)
+
+// Every rule, in the order they run. This is the one list of secret patterns: redaction applies it, and secretPatternNames
+// reports which of it found something, so there is no second list. A rule added here needs a case in diffRedact.test.ts.
+const RULES: Rule[] = [
+  [PEM_NAME, (s, c) => s.replaceAll(PEM_INLINE, () => mark(c))],
+  ['password in a URL', (s, c) => s.replaceAll(URL_CREDENTIALS, (_m, head: string, pass: string, at: string) => (pass === MARK ? _m : `${head}${mark(c)}${at}`))],
+  ['token in a URL', (s, c) => s.replaceAll(URL_TOKEN_USER, (_m, head: string, user: string, at: string) => (user === MARK ? _m : `${head}${mark(c)}${at}`))],
+  ['authorization or cookie header', header],
+  ...SHAPES.map(([name, re]): Rule => [name, (s, c) => s.replaceAll(re, () => mark(c))]),
+  ...LABELLED.map(([name, re]): Rule => [name, afterLabel(re)]),
+  ['password or token command-line option', afterLabel(FLAG)],
+  ['MySQL -p password', (s, c) => s.replaceAll(MYSQL, (_m, cmd: string, mid: string) => `${cmd}${mid}${mark(c)}`)],
+  ['sshpass password', afterLabel(SSHPASS)],
+  ['short password option of a login command', afterLabel(SHORT_PASSWORD_FLAG)],
+  ['user:password command argument', afterLabel(USER_PASS)],
+  ['OpenSSL pass: value', afterLabel(OPENSSL_PASS)],
+  ['cookie command argument', afterLabel(COOKIE_FLAG)],
+  ['smbclient user%password', afterLabel(PERCENT_PASSWORD)],
+  ['htpasswd password', afterLabel(HTPASSWD)],
+  ['npm auth setting', (s, c) => s.replaceAll(NPM_AUTH, (whole, key: string, op: string, value: string) => (value.includes(MARK) || value.includes('${') ? whole : `${key}${op}${mark(c)}`))],
+  ['secret set by a config command', afterLabel(CONFIG_SET)],
+  ['value of a name that means a secret', keyed],
+  ['long random-looking value', longValues],
+]
 
 /** One line's content, without the diff prefix. */
 function redactContent(content: string, c: Count): string {
   let s = content
-  s = s.replaceAll(PEM_INLINE, () => mark(c))
-  s = s.replaceAll(URL_CREDENTIALS, (_m, head: string, pass: string, at: string) => (pass === MARK ? _m : `${head}${mark(c)}${at}`))
-  s = s.replaceAll(URL_TOKEN_USER, (_m, head: string, user: string, at: string) => (user === MARK ? _m : `${head}${mark(c)}${at}`))
-  s = s.replaceAll(HEADER, (whole, name: string, sep: string, value: string) => (/\$|\{\{|\[redacted\]/.test(value) ? whole : `${name}${sep}${mark(c)}`))
-  for (const re of SHAPES) s = s.replaceAll(re, () => mark(c))
-  for (const re of LABELLED) s = s.replaceAll(re, (_m, label: string) => `${label}${mark(c)}`)
-  s = s.replaceAll(FLAG, (_m, head: string) => `${head}${mark(c)}`)
-  s = s.replaceAll(MYSQL, (_m, cmd: string, mid: string) => `${cmd}${mid}${mark(c)}`)
-  s = s.replaceAll(SSHPASS, (_m, head: string) => `${head}${mark(c)}`)
-  s = s.replaceAll(SHORT_PASSWORD_FLAG, (_m, head: string) => `${head}${mark(c)}`)
-  s = s.replaceAll(USER_PASS, (_m, head: string) => `${head}${mark(c)}`)
-  s = s.replaceAll(OPENSSL_PASS, (_m, head: string) => `${head}${mark(c)}`)
-  s = s.replaceAll(COOKIE_FLAG, (_m, head: string) => `${head}${mark(c)}`)
-  s = s.replaceAll(PERCENT_PASSWORD, (_m, head: string) => `${head}${mark(c)}`)
-  s = s.replaceAll(HTPASSWD, (_m, head: string) => `${head}${mark(c)}`)
-  s = s.replaceAll(NPM_AUTH, (whole, key: string, op: string, value: string) => (value.includes(MARK) || value.includes('${') ? whole : `${key}${op}${mark(c)}`))
-  s = s.replaceAll(CONFIG_SET, (_m, head: string) => `${head}${mark(c)}`)
-  s = keyed(s, c)
-  return longValues(s, c)
+  for (const [name, apply] of RULES) {
+    const before = c.n
+    s = apply(s, c)
+    if (c.n > before) c.names?.add(name)
+  }
+  return s
 }
 
 export interface Redacted {
@@ -234,4 +279,68 @@ export function redactBounded(text: string, redact: (t: string) => Redacted = re
   let i = 0
   const lines = counts.map((n) => out.slice(i, (i += n)).join(''))
   return { text: lines.join('\n'), redactions: r.redactions }
+}
+
+/** Every name secretPatternNames can return, in the order it returns them. */
+export const SECRET_PATTERN_NAMES: readonly string[] = RULES.map(([name]) => name)
+
+// The check reads a long line in windows that overlap, so its time grows with the length of the line and not with its square.
+// Any stretch of CHECK_OVERLAP characters or fewer lies whole inside one window. A window starts and ends between tokens when
+// there is such a place within CHECK_SNAP characters, so that a cut does not make a piece of a token or path look like a value.
+const CHECK_WINDOW = 2000
+const CHECK_OVERLAP = 1000
+const CHECK_SNAP = 200
+/** A character that LONG_VALUE reads as part of one value. */
+const TOKEN_CHAR = /[A-Za-z0-9+/_=~-]/
+
+function tokenStart(line: string, at: number): number {
+  for (let i = at; i > at - CHECK_SNAP; i--) if (!TOKEN_CHAR.test(line.charAt(i - 1))) return i
+  return at
+}
+
+function windows(line: string): string[] {
+  const out: string[] = []
+  let start = 0
+  while (start + CHECK_WINDOW < line.length) {
+    const end = tokenStart(line, start + CHECK_WINDOW)
+    out.push(line.slice(start, end))
+    start = tokenStart(line, end - CHECK_OVERLAP)
+  }
+  out.push(line.slice(start))
+  return out
+}
+
+// Markdown around a label or a value (`**Password:** x`, `` `token`: x ``): a run of `*`, `_` or a backtick that is not
+// inside a word. `DB_PASSWORD` keeps its underscore, and `_auth` the one it starts with.
+function withoutMarkdown(text: string): string {
+  const inWord = (at: number): boolean => /[A-Za-z0-9]/.test(text.charAt(at))
+  return text.replaceAll(/[*_`]+/g, (run: string, at: number) => (inWord(at + run.length) && (run === '_' || inWord(at - 1)) ? run : ''))
+}
+
+/**
+ * The names of the secret patterns that match `text`, for a caller that refuses the text rather than redacting it (SPEC 13.2).
+ * Each name is a fixed string from this file; no part of `text` is ever returned. An empty list means nothing matched.
+ *
+ * The rules are the ones in RULES, and each piece of the text is read twice, the second time with Markdown taken off. A line
+ * longer than CHECK_WINDOW is read in overlapping windows. A private key block is named by its BEGIN line. No line is skipped,
+ * so the lines inside a block may be named as long values too.
+ *
+ * Limits. It is best effort, as redaction is: a secret can take any shape. A value broken over two lines is not seen. On a line
+ * longer than CHECK_WINDOW, a match that needs more than CHECK_OVERLAP characters may be missed: a command name far from its
+ * password option, or a quoted value longer than that. A window can also match what the whole line would not, which errs
+ * toward refusing. Prose after a label or a header name that means a secret ("Password: must be...") matches too.
+ * Strip control characters before the call: one inside a token hides it.
+ */
+export function secretPatternNames(text: string): string[] {
+  const names = new Set<string>()
+  const asRedaction: Count = { n: 0, names }
+  const strict: Count = { n: 0, names, strict: true }
+  for (const line of text.split('\n')) {
+    if (PEM_BEGIN.test(line)) names.add(PEM_NAME)
+    for (const piece of windows(line)) {
+      redactContent(piece, asRedaction)
+      redactContent(withoutMarkdown(piece), strict)
+    }
+  }
+  return SECRET_PATTERN_NAMES.filter((name) => names.has(name))
 }
