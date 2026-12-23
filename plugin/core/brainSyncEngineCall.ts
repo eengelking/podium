@@ -2,7 +2,8 @@
 // collects to confirm. A call that cannot go on (the brain is off, the server cannot be reached) is `Fatal` and ends the sync quietly; `version-mismatch` is `Mismatch` and plans again; any other refusal is the
 // refusal of one file and the sync goes on with the rest. Words for a person are `syncReport` in `brainSyncEngine.ts`.
 import type { SyncRecordIn, SyncPlanAnswer, SyncVersionAnswer } from './brainSync.ts';
-import { connectFailed, type PeerCallOutcome } from './peerTools.ts';
+import type { PeerCallOutcome } from './peerTools.ts';
+import { connectFailed } from './transport.ts';
 import type { LocalEnv, LocalMemory, LocalRead } from './brainSyncEngineLocal.ts';
 import type { MemoryFormat, SyncCall, SyncCount, SyncEntryState, SyncFs, SyncIndexChange, SyncReleased, SyncStateStore, SyncSummary } from './brainSyncEngineTypes.ts';
 import type { SyncRecord } from './brainSync.ts';

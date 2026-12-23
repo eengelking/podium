@@ -324,12 +324,17 @@ function podium(opts: { respond?: boolean; deliveries?: Delivery[]; recording?: 
   const bodies: Record<string, unknown> = {};
   /** Every delivery result in the order sent, as `<id> <result>`: `bodies` keeps only the last one per path. */
   const results: string[] = [];
-  const held = new Map<string, (r: { status: number; text: string }) => void>();
+  /** A held request's end: a reply, or null when the server went away under it (OpenCode's link then throws, tls.ts). */
+  const held = new Map<string, (r: { status: number; text: string } | null) => void>();
   const queued = new Map<string, Delivery>();
   let respond = opts.respond ?? true;
   let handOver = opts.deliveries ?? [];
+  /** The asks announced since the last restart; null until a restart, when every ask is known (#1157). */
+  let known: Set<string> | null = null;
   const fetch: FetchLike = async (url, init) => {
     const path = url.replace('http://podium.test', '');
+    const put = init.method === 'PUT' ? /\/asks\/([^/]+)$/.exec(path) : null;
+    if (put) known?.add(decodeURIComponent(put[1]!));
     if (path === '/api/fleet/report') {
       reports.push(JSON.parse(init.body!) as Report);
       const body = { respond, deliveries: handOver, ...(opts.recording ? { recording: opts.recording } : {}) };
@@ -342,12 +347,13 @@ function podium(opts: { respond?: boolean; deliveries?: Delivery[]; recording?: 
     const m = /\/asks\/([^/]+)\/answer/.exec(path);
     if (init.method === 'GET' && m) {
       const id = decodeURIComponent(m[1]!);
+      if (known && !known.has(id)) return { status: 404, ok: false, text: JSON.stringify({ ok: false, error: 'unknown ask' }) };
       const q = queued.get(id);
       if (q) {
         queued.delete(id);
         return { status: 200, ok: true, text: JSON.stringify({ delivery: q }) };
       }
-      return new Promise((resolve) => held.set(id, (r) => resolve({ ...r, ok: r.status < 300 })));
+      return new Promise((resolve, reject) => held.set(id, (r) => (r ? resolve({ ...r, ok: r.status < 300 }) : reject(new Error('socket hang up')))));
     }
     // A recording batch's reply carries the grant again, as the server's does.
     if (path.endsWith('/recording')) return { status: 200, ok: true, text: JSON.stringify({ recording: opts.recording }) };
@@ -366,6 +372,11 @@ function podium(opts: { respond?: boolean; deliveries?: Delivery[]; recording?: 
     /** The ask closed: the held request ends with nothing for it. */
     releaseAll() {
       for (const [id, h] of [...held]) { held.delete(id); h({ status: 204, text: '' }); }
+    },
+    /** The server restarts (#1157): each held request fails under it, and the server comes back having forgotten every ask. */
+    restart() {
+      for (const [id, h] of [...held]) { held.delete(id); h(null); }
+      known = new Set();
     },
     setRespond: (v: boolean) => { respond = v; },
     handOver: (d: Delivery[]) => { handOver = d; },
@@ -550,6 +561,23 @@ describe('Reporter answering (#858)', () => {
     await vi.waitFor(() => expect(calls).toEqual(['permission ses_root per_1 once']));
     await r.tick();
     expect(server.bodies['POST /api/fleet/sessions/ses_root/deliveries/dp/result']).toMatchObject({ result: 'took' });
+  });
+
+  // #1157: what Claude Code got wrong, held here for OpenCode, whose link throws where Claude Code's helper answers a 502.
+  it('waits out a server restart while a permission is up: the ask is announced again, stays listed and is still answerable (#1157)', async () => {
+    const { host, calls } = fakeHost();
+    const { r, t, server } = rig(host);
+    const put = 'PUT /api/fleet/sessions/ses_root/asks/per_1';
+    r.handle(permission());
+    await r.tick();
+    await vi.waitFor(() => expect(server.calls).toContain('GET /api/fleet/sessions/ses_root/asks/per_1/answer?wait=20'));
+    server.restart();
+    await vi.waitFor(() => expect(server.calls.filter((c) => c === put)).toHaveLength(2));
+    t.now += 6000;
+    await r.tick();
+    expect(last(server).session.asks!.map((a) => a.id)).toEqual(['per_1']);
+    server.answer('per_1', { id: 'dp', kind: 'allow-once' });
+    await vi.waitFor(() => expect(calls).toEqual(['permission ses_root per_1 once']));
   });
 
   it('denies a permission from Podium as a rejection, never as always', async () => {

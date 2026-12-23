@@ -86,7 +86,7 @@ import { SYNC_TOOL, syncToolDefinition } from './syncTool.ts';
 import { claudeSettingsPath, resumeWindowFromSettings } from '../../core/resumeWindow.ts';
 import { chooseMachineId, sharedPodiumDir, sharedMachineIdPath, isMachineId, MACHINE_ID_KEY, machineIdPath, machineNamePath, machineInfo, newMachineId, platformRandom, type RandomSource, parseMachineIdFile, trimTrailingSlashes } from '../../core/machine.ts';
 import { brainModeOf, MAIN_LOOP, RECORDING_LIMITS, type ActivityEntry, type BrainMode, type Ask, type Delivery, type DeliveryResult, type MachineInfo, type PeerDelivery, type PeerRequest, type PeerResult, type RecordingGrant, type RespondInfo, type RespondKind, type RespondLevel } from '../../core/protocol.ts';
-import { isRecordingGrant } from '../../core/transport.ts';
+import { connectFailed, isRecordingGrant } from '../../core/transport.ts';
 import { forSession, makeHeld, withHeldContext } from './midTurn.ts';
 import { limitLine, Recorder, refusedLine, startLine, stoppedLine, unframeSent } from './recording.ts';
 import {
@@ -106,7 +106,7 @@ import {
   withChatHint,
   shortId,
 } from '../../core/peers.ts';
-import { connectFailed, peerPath, peerToolDefinitions, RequestBook, runPeerTool, type PeerCallOutcome, type PeerToolName } from '../../core/peerTools.ts';
+import { peerPath, peerToolDefinitions, RequestBook, runPeerTool, type PeerCallOutcome, type PeerToolName } from '../../core/peerTools.ts';
 import { BRAIN_TOOL_NAMES, brainToolDefinitions, isBrainTool, runBrainTool, type BrainToolName } from '../../core/brainTools.ts';
 import { ADMIN_NOTICE_TOAST_MS, AdminNoticeSeen, adminNoticeLine, adminNoticeToast } from '../../core/adminNotice.ts';
 import { connectionLine, messagingLine, optionProblem, messagingOffReason, nonBooleanOptions, type MessagingFacts } from './messagingStatus.ts';
