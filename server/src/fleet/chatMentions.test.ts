@@ -46,11 +46,29 @@ describe('parseMentions (#1034)', () => {
     expect(Date.now() - t0).toBeLessThan(500);
   });
 
-  it('does not end a mention early on a dash or full stop that more of a word follows (#1157)', () => {
-    expect(parseMentions('@a@b-2@c and @a@b.c@d')).toEqual([]);
-    expect(parseMentions('@Tester@box#ab.cd and @Tester@box#!x and @Tester@box#12#3')).toEqual([]);
-    expect(parseMentions('@Tester@box#ab12-. go')[0]).toMatchObject({ kind: 'address', id: 'ab12' });
-    expect(parseMentions('@Tester@ci-runner-01.local')[0]).toMatchObject({ kind: 'address', location: 'ci-runner-01.local' });
+  // #1157: a machine or an id that goes on after a dash or full stop is that whole machine or id, which names no one, never the shorter one it starts with.
+  it('reads the whole machine and id typed, so one that goes on names no one, and drops only the stops a sentence ends on (#1157)', () => {
+    const addr = (name: string, location: string, id: string | null = null) => ({ kind: 'address', name, location, id, typed: `${name}@${location}${id ? `#${id}` : ''}` });
+    expect(parseMentions('@a@b-2@c and @a@b.c@d')).toEqual([addr('a', 'b-2'), addr('a', 'b.c')]);
+    expect(parseMentions('@Tester@ci-runner-01.local hi')).toEqual([addr('Tester', 'ci-runner-01.local')]);
+    expect(parseMentions('see @Tester@box.Then go')).toEqual([addr('Tester', 'box.Then')]);
+    expect(parseMentions('@Tester@box#ab.cd hi')).toEqual([addr('Tester', 'box', 'ab.cd')]);
+    expect(parseMentions('@Tester@box#12.x hi')).toEqual([addr('Tester', 'box', '12.x')]);
+    expect(parseMentions('@Tester@box#ab12-. go')).toEqual([addr('Tester', 'box', 'ab12')]);
+    expect(parseMentions('@Tester@box#12. Next')).toEqual([addr('Tester', 'box', '12')]);
+  });
+
+  // #1157: nothing that was a mention stops being one; it resolves as it did or names no one.
+  it('keeps every mention it read before, with the machine and id it read then (#1157)', () => {
+    const addr = (location: string, id: string | null = null) => ({ kind: 'address', name: 'Tester', location, id, typed: `Tester@${location}${id ? `#${id}` : ''}` });
+    expect(parseMentions('@Tester@box# hi')).toEqual([addr('box')]);
+    expect(parseMentions('@Tester@box#!x hi')).toEqual([addr('box')]);
+    expect(parseMentions('@Tester@box#3#4 hi')).toEqual([addr('box', '3')]);
+    expect(parseMentions('@Tester@box-@c hi')).toEqual([addr('box')]);
+    expect(parseMentions('@Tester# hi')).toEqual([{ kind: 'plain', name: 'Tester', typed: 'Tester' }]);
+    expect(parseMentions('@Tester#3 hi')).toEqual([{ kind: 'plain', name: 'Tester', typed: 'Tester' }]);
+    expect(parseMentions('@group# hi')).toEqual([{ kind: 'group', typed: 'group' }]);
+    expect(parseMentions('@Tester@box@c and @Tester@@c')).toEqual([]);
   });
 
   it('stays linear on a long run of dashes and full stops that an @ ends (#1157)', () => {
@@ -85,7 +103,6 @@ describe('parseMentions with the addresses a place knows (#1157)', () => {
 
   it('does not read a known address inside a word or an email, or half of one, and reads text it does not know as before', () => {
     expect(parseMentions('mail x@Maya Kim@console please', KNOWN)).toEqual([]);
-    expect(parseMentions('@Say ready one word@ed-mbpx', KNOWN)).toEqual([{ kind: 'plain', name: 'Say', typed: 'Say' }]);
     expect(parseMentions('@Say ready one word@ed-mbp go')).toEqual([{ kind: 'plain', name: 'Say', typed: 'Say' }]);
   });
 
@@ -94,21 +111,29 @@ describe('parseMentions with the addresses a place knows (#1157)', () => {
   });
 
   // Found live: `@One word n1@Eds-MacBook-Pro-14-2`, a machine that does not exist, reached the agent on `Eds-MacBook-Pro-14`, because a `-` or `.` let the machine end early.
-  it('does not read a known address whose machine the typed one only starts with, and still stops at the end of a sentence', () => {
-    const known = ['One word n1@Eds-MacBook-Pro-14'];
-    const address = { kind: 'address', name: 'One word n1', location: 'Eds-MacBook-Pro-14', id: null, typed: 'One word n1@Eds-MacBook-Pro-14' };
-    expect(parseMentions('@One word n1@Eds-MacBook-Pro-14-2 hi', known)).toEqual([{ kind: 'plain', name: 'One', typed: 'One' }]);
-    expect(parseMentions('@One word n1@Eds-MacBook-Pro-14.local hi', known)).toEqual([{ kind: 'plain', name: 'One', typed: 'One' }]);
-    expect(parseMentions('@One word n1@Eds-MacBook-Pro-14--@x', known)).toEqual([{ kind: 'plain', name: 'One', typed: 'One' }]);
-    expect(parseMentions('thanks @One word n1@Eds-MacBook-Pro-14. Next', known)).toEqual([address]);
-    expect(parseMentions('@One word n1@Eds-MacBook-Pro-14...', known)).toEqual([address]);
-    expect(parseMentions('@One word n1@Eds-MacBook-Pro-14-- ok', known)).toEqual([address]);
+  it('reads a known spaced name whole with the machine typed after it, so a machine that goes on names no one and is never read as its first word', () => {
+    const known = ['One word n1@Eds-MacBook-Pro-14', 'One@Eds-MacBook-Pro-14'];
+    const addr = (location: string, id: string | null = null) => ({ kind: 'address', name: 'One word n1', location, id, typed: `One word n1@${location}${id ? `#${id}` : ''}` });
+    expect(parseMentions('@One word n1@Eds-MacBook-Pro-14-2 hi', known)).toEqual([addr('Eds-MacBook-Pro-14-2')]);
+    expect(parseMentions('@One word n1@Eds-MacBook-Pro-14.local hi', known)).toEqual([addr('Eds-MacBook-Pro-14.local')]);
+    expect(parseMentions('@One word n1@other-box hi', known)).toEqual([addr('other-box')]);
+    expect(parseMentions('@One word n1@Eds-MacBook-Pro-14.Then go', known)).toEqual([addr('Eds-MacBook-Pro-14.Then')]);
+    expect(parseMentions('thanks @One word n1@Eds-MacBook-Pro-14. Next', known)).toEqual([addr('Eds-MacBook-Pro-14')]);
+    expect(parseMentions('@One word n1@Eds-MacBook-Pro-14...', known)).toEqual([addr('Eds-MacBook-Pro-14')]);
+    expect(parseMentions('@One word n1@Eds-MacBook-Pro-14-- ok', known)).toEqual([addr('Eds-MacBook-Pro-14')]);
+    expect(parseMentions('@One word n1@Eds-MacBook-Pro-14--@x', known)).toEqual([addr('Eds-MacBook-Pro-14')]);
+    expect(parseMentions('@One word n1@Eds-MacBook-Pro-14#12.x go', known)).toEqual([addr('Eds-MacBook-Pro-14', '12.x')]);
+    expect(parseMentions('@One word n1@Eds-MacBook-Pro-14#!x go', known)).toEqual([addr('Eds-MacBook-Pro-14')]);
+    expect(parseMentions('@One word n1@Eds-MacBook-Pro-14#12. Next', known)).toEqual([addr('Eds-MacBook-Pro-14', '12')]);
+    // With nothing after the @ it is not an address, and the word-by-word reading has it as before.
+    expect(parseMentions('@One word n1@ hi', known)).toEqual([{ kind: 'plain', name: 'One', typed: 'One' }]);
   });
 
-  it('does not drop or shorten an id that more of a word follows, and still takes one at the end of a sentence', () => {
-    expect(parseMentions('@Say ready one word@ed-mbp#12.x go', KNOWN)).toEqual([{ kind: 'plain', name: 'Say', typed: 'Say' }]);
-    expect(parseMentions('@Say ready one word@ed-mbp#!x go', KNOWN)).toEqual([{ kind: 'plain', name: 'Say', typed: 'Say' }]);
-    expect(parseMentions('@Say ready one word@ed-mbp#12. Next', KNOWN)[0]).toMatchObject({ kind: 'address', id: '12' });
+  it('reads a known machine that is not one run of name characters as it is, and the longer of two machines that start the same way', () => {
+    const known = ['Maya Kim@my mac', 'Maya Kim@my mac 2', 'Maya Kim@my'];
+    expect(parseMentions('@Maya Kim@my mac 2 hi', known)[0]).toMatchObject({ location: 'my mac 2' });
+    expect(parseMentions('@maya kim@MY MAC. hi', known)[0]).toMatchObject({ location: 'MY MAC' });
+    expect(parseMentions('@Maya Kim@my-2 hi', known)[0]).toMatchObject({ location: 'my-2' });
   });
 
   it('takes the longer of two known names that start the same way', () => {
