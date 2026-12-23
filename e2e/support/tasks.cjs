@@ -62,12 +62,14 @@ function registerTasks(on, config) {
       return null;
     },
     /** Reports one seeded session again with `over` merged into its `session` and `agents` merged into its agents, as the reporter's next report would. */
-    async 'fleet:report'({ key, over, who, agents, steps, v2, reporter }) {
+    async 'fleet:report'({ key, over, who, agents, steps, v2, reporter, machine }) {
       const seed = await seedModule();
       const m = manifest ?? readManifest();
       const r = seed.fleetReports({}, { rich: true, reporters: true }).find((x) => x.key === key);
       if (!r) throw new Error(`no seeded session "${key}"`);
       const body = { ...r.body, sentAt: Date.now(), session: { ...r.body.session, ...over } };
+      // `machine` reports it from another machine than the seeded session's, so it is that machine's own reporter (#1740).
+      if (machine) body.machine = { ...body.machine, ...machine };
       // `v2` sends it as a report v2, which accepts any text as `effort` (#936).
       // `v2` may also be { harness: { id, name, version, surface }, capabilities } to report as another harness (#853).
       if (v2) Object.assign(body, { v: 2, harness: { id: 'claude-code', name: 'Claude Code', version: '0', surface: null }, capabilities: {}, ...(typeof v2 === 'object' ? v2 : {}) });

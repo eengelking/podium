@@ -110,6 +110,22 @@ describe("Settings > Memories", () => {
     expect(screen.queryByText("The brain is off on all your machines")).toBeNull();
   });
 
+  it.each([
+    ["no session is known", []],
+    ["only a Claude Code session is live", [{ harness: "claude-code", machine: { id: "key-oc-box" } }]],
+  ])("takes the harness from the reporter itself when %s, so an OpenCode machine has no folder sync (#1740)", async (_when, sessions) => {
+    show(fakes({ machines: [rep("oc-box", { harness: "opencode", syncDirection: "off" })] }), sessions);
+    expect(await row("oc-box")).toHaveTextContent("OpenCode has no memory folder.");
+    expect(within(await sw("oc-box", SYNC)).getByRole("button", { name: "Pull" })).toBeDisabled();
+    expect(within(await sw("oc-box", SYNC)).getByRole("button", { name: "Both ways" })).toBeDisabled();
+  });
+
+  it("offers folder sync to a Claude Code reporter although an OpenCode session is live on its machine (#1740)", async () => {
+    show(fakes({ machines: [rep("cc-box", { harness: "claude-code" })] }), [{ harness: "opencode", machine: { id: "key-cc-box" } }]);
+    expect(within(await sw("cc-box", SYNC)).getByRole("button", { name: "Pull" })).toBeEnabled();
+    expect(await row("cc-box")).not.toHaveTextContent("OpenCode has no memory folder.");
+  });
+
   it("says why a switch is locked: the machine does not allow it, has not said, is off, or has synced nothing yet", async () => {
     show(fakes({ machines: [rep("a", { option: "off" }), rep("b", { on: false }), rep("c", { option: null }), rep("d")], folders: [] }));
     expect(await row("a")).toHaveTextContent("This machine does not allow the brain. Its brain option is off.");

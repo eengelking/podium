@@ -450,6 +450,24 @@ describe("the Memories window", () => {
     expect((within(row).getByRole("button", { name: "Pull" }) as HTMLButtonElement).disabled).toBe(true);
     expect(dlg).toHaveTextContent("OpenCode has no memory folder.");
   });
+  it.each([
+    ["no session is known", []],
+    ["only a Claude Code session is live", [{ harness: "claude-code", machine: { id: "m1" } }]],
+  ])("takes the harness from the reporter itself in the window when %s: no folder sync, no folders read, OpenCode in the subtitle (#1740)", async (_when, sessions) => {
+    const sync = syncApiOf([{}]);
+    const oc = api({ ...base, reporters: [{ ...laptop, on: true, syncDirection: "both", effective: "sync", harness: "opencode" }] });
+    render(<Page a={oc.a} sessions={sessions} sync={sync} />);
+    const dlg = await openWindow();
+    const row = within(dlg).getByRole("group", { name: "Sync its memory folders, on laptop" });
+    expect(within(row).getByRole("button", { name: "Pull" })).toBeDisabled();
+    expect(within(row).getByRole("button", { name: "Both ways" })).toBeDisabled();
+    expect(dlg).toHaveTextContent("OpenCode has no memory folder.");
+    expect(dlg).toHaveTextContent("macOS, OpenCode");
+    expect(dlg).not.toHaveTextContent("Claude Code");
+    fireEvent.click(within(dlg).getByRole("tab", { name: "Folders" }));
+    expect(dlg.querySelector("#brain-panel")).toHaveTextContent("OpenCode has no memory folder, so there is nothing to sync on this machine.");
+    expect(sync.folders).not.toHaveBeenCalled();
+  });
   const syncApiOf = (rows: Partial<SyncFolder>[]) =>
     ({
       folders: vi.fn(async () => ({ ok: true as const, projects: [{ id: 3, name: "podium" }], folders: rows.map((o, i) => ({ reporterKey: "m1", machine: "laptop", harness: "claude-code", folderId: `f${i}`, label: `The folder ${i}`, files: 3, state: "ok", projectId: 3, projectName: "podium", named: false, includeGlobal: false, pinnedOnly: false, lastSynced: null, index: { all: { files: 3, bytes: 900 }, pinned: { files: 0, bytes: 0 } }, relinkTo: [], ...o })) })),

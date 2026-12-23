@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DESKTOP_OPTIONS, harnessesOnMachine, harnessesToShow, OPTION_CMD, optionVariable, setupHarnessNames, turnOnText, turnOnTexts } from "./pluginOptions";
+import { DESKTOP_OPTIONS, harnessesOfReporter, harnessesOnMachine, harnessesToShow, OPTION_CMD, optionVariable, setupHarnessNames, turnOnText, turnOnTexts } from "./pluginOptions";
 
 describe("pluginOptions (#857)", () => {
   it("names the variable that turns each consent option on, the way the reporters read it", () => {
@@ -31,6 +31,14 @@ describe("pluginOptions (#857)", () => {
     expect(harnessesOnMachine(sessions, "m2@opencode")).toEqual(["opencode"]);
     expect(harnessesOnMachine(sessions, "m3")).toEqual([]);
     expect(harnessesOnMachine(sessions, "none")).toEqual([]);
+  });
+
+  it("takes a reporter's own harness over the sessions on its machine, and the sessions' only when it has none (#1740)", () => {
+    const sessions = [{ harness: "claude-code", machine: { id: "m1" } }];
+    expect(harnessesOfReporter({ key: "m1@podium-reporter-opencode", harness: "opencode" }, sessions)).toEqual(["opencode"]);
+    expect(harnessesOfReporter({ key: "m9", harness: "opencode" }, [])).toEqual(["opencode"]);
+    expect(harnessesOfReporter({ key: "m1", harness: null }, sessions)).toEqual(["claude-code"]);
+    expect(harnessesOfReporter({ key: "m1" }, sessions)).toEqual(["claude-code"]);
   });
 
   it("explains every harness when none is known, and only the known ones otherwise", () => {
