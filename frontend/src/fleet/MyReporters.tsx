@@ -5,7 +5,8 @@
 // message waiting for approval) is drawn as text nodes.
 import { useCallback, useState } from "react";
 import "./admin/admin.css";
-import { Panel, Section } from "./admin/Page";
+import { PageHeader, Panel, Section } from "./admin/Page";
+import { PAGE_HEADER } from "./pageInfo";
 import { ago, StateBadge, Version } from "./admin/ReportersTab";
 import { AnswerBack, LayoutSwitch, QuotedText, RightsBoard, RightsGrid, Segmented, SystemTag, useRightsLayout } from "./components/PeerRights";
 import { PEER_LIMIT_FIELDS, PeerLimits, type PeerLimitAction, type PeerLimitField, type PeerLimitKey } from "./components/PeerLimits";
@@ -93,8 +94,14 @@ export function MyReportersPage(props: { me: RespondMe | null; peersOn: boolean;
   const refusedRows = refusedRead && refusedRead.refused.length > 0 ? refusedRead : null;
   // An Admin's reads of these requests' words (#1389), above everything else, with messaging on or off.
   const reads = useRequestReads()?.records ?? [];
+  // The page header's description (DECISIONS 97): the second sentence only where the person's own reporters are listed.
+  const head = PAGE_HEADER.myReporters;
+  const messagingOff = !props.peersOn || me?.enabled === false;
+  // With messaging off the list is the brain's table and the refused machines; with it on, the reporters read and the refused ones.
+  const brainListed = !!props.switches && !!brainState.data?.reporters.some((r) => !r.refused);
+  const listed = person && (!!refusedRows || (messagingOff ? brainListed : !!peers.data?.reporters.length));
   let body: React.ReactNode;
-  if (!props.peersOn || me?.enabled === false) {
+  if (messagingOff) {
     body = (
       <>
         <Blank title="Orchestrator messaging is off">An Admin turns it on in Admin &gt; Settings &gt; Feature flags. Until then there is nothing to set here.</Blank>
@@ -141,7 +148,7 @@ export function MyReportersPage(props: { me: RespondMe | null; peersOn: boolean;
               <div>{props.notice}</div>
             </div>
           )}
-          <h1 className="vh">My reporters</h1>
+          <PageHeader title="My reporters" lead={listed ? `${head.lead} ${head.more}` : head.lead} />
           <RequestReadNotes records={reads} />
           {person && props.switches && <BrainIndexing data={brainState.data} />}
           {person && props.switches && <BrainAdminOff data={brainState.data} />}

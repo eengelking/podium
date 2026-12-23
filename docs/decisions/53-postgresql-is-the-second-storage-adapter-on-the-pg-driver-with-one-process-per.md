@@ -59,3 +59,9 @@ order: 53
 - **Maintenance.** No `OPTIMIZE TABLE`, which rebuilds and locks a table; InnoDB reuses the space of removed rows.
 
 Why: MariaDB is the other database #314 asked about, and the PostgreSQL work had already made the adapter one folder and one registration. Alternatives: `mysql2`, which reaches MySQL as well, but the SQL would still be MariaDB's, so the wider driver would only suggest support that is not there; testing MariaDB 10.5 as well as 11.4, which would add a CI job for a version that is out of support; the database's default collation, which compares case-insensitively and would merge names the other adapters keep apart. Cost: a third adapter to keep in step, one more CI job and a third run of the end-to-end suite on a release; keys and indexed text have length limits SQLite and PostgreSQL do not have; a fraction sent straight to an integer column is rounded by MariaDB, where SQLite keeps it and PostgreSQL throws (in MariaDB's `known` list under #823, and refused by the routes before any store is called).
+
+<!-- nav:start -->
+---
+
+Previous: [52. A machine takes part in messaging while any live session does (#838)](52-a-machine-takes-part-in-messaging-while-any-live-session-does.md) · Up: [Decisions](README.md) · Next: [54. Podium is harness-neutral, and the non-goals are restated for any harness (#854)](54-podium-is-harness-neutral-and-the-non-goals-are-restated-for-any.md)
+<!-- nav:end -->

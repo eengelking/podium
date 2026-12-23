@@ -7,7 +7,7 @@ order: 2
 
 # Getting around
 
-Admin has twenty-two pages, listed in a menu down the left side:
+Admin has twenty-four pages, listed in a menu down the left side:
 
 | Menu group | Pages |
 |---|---|

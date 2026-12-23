@@ -84,7 +84,7 @@ The reporter sends the tool call with its credential and the session's id. The s
   option and the console mode.
 - **Rate limits** apply per session and per person: per session 60 calls a minute, 20 saves a minute and 200 saves an hour, where a
   delete counts as a save; per person 20 flags a day, where an agent's `unsafe` vote counts as a flag and a refused flag or vote
-  does not. The calls of a sync ([13.11](13-11-interfaces.md)) are counted apart, at 600 a minute for each session, because one reads a version for each file it writes. The Admin can lower them. A call over a limit answers `429` with `Retry-After`. A list in a save holds at most 100
+  does not. The calls of a sync ([13.11](13-11-interfaces.md)) are counted apart, at 600 a minute for each session, because one reads a version for each file it writes. The limits are fixed: no setting changes them. A call over a limit answers `429` with `Retry-After`. A list in a save holds at most 100
   entries.
 - **Every tool call is logged** as an event with the tool, the person, the session, the project, the memory ids, the outcome and the duration, never the text and **never
   the query's text** (PATTERNS, "Logging takes named fields, never a body"). Brain tool inputs and results, and the summaries the reporter loads or attaches, are left out of the Activity feed, stored
@@ -119,8 +119,8 @@ the next session of any reporter ([13.3](13-03-who-can-read-and-write.md)).
 
 ## 13.7 Harness parity
 
-A behavior the wall or the console shows reads the same for every harness. Before this section is built, each harness's memory
-file format and its hooks for session start and end are read and recorded in that harness's reference under
+A behavior the wall or the console shows reads the same for every harness. Each harness's memory
+file format and its hooks for session start and end are recorded in that harness's reference under
 `.claude/skills/podium-live-test/references/` ([13.5](13-05-sync-with-local-memory-files.md) lists what the spike settles), and a capability a
 harness lacks is an exclusion with what the run asserts instead.
 

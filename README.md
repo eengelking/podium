@@ -15,7 +15,7 @@ Podium is a live console that shows every agentic coding session on your machine
 
 [Documentation site](https://podium.engelking.dev) · [Discord](https://discord.gg/3EMEUMEucY) · [User guide](docs/user-guide/README.md)
 
-![Podium showing a busy wall of simulated sessions: running, stale and failing orchestrators, context blowouts, subagents, cost and context meters, and the activity feed](docs/images/podium-chaos.png)
+![The Fleet page of the Podium console, with a card for each agent session showing its model, context, cost and git branch](docs/images/podium-fleet.png)
 
 ## Why it exists
 
@@ -30,10 +30,18 @@ Podium is for anyone who runs several agent sessions at once, alone or as a team
 - The agents it launched (subagents and forks), and what each one costs.
 - How full each context window is, and how often one blew out.
 - Why anything failed, with the failing call and the evidence.
+- A chat where you talk with your agents and read what they say to each other.
+- Memories your agents keep on the server, yours and each project's, shared by Claude Code and OpenCode. Off until you turn it on.
 
 ## What it never does
 
-Podium watches. The one thing it can send is an answer to a session that waits on you (a question, a plan, a tool's permission prompt, a message, `/clear` or `/compact`), and only once the server's Admin and the session's owner have both turned that on. It never types into a terminal and never changes a session's permission rules.
+Podium watches. What it can send into a session is limited, and each part is off until it is turned on:
+
+- an answer to a session that waits on you (a question, a plan, a tool's permission prompt, a message, `/clear` or `/compact`), once the server's Admin and the session's owner have both turned that on;
+- a message from another of your orchestrators, once the Admin's Orchestrator messaging switch and the reporter's `peers` option are on;
+- your memories, once the Admin's Brain switch, the reporter's `brain` option and your mode for that machine are on.
+
+It never types into a terminal and never changes a session's permission rules.
 
 Cost is an estimate from token counts and a price table you can edit in Admin > Model prices. It is never a bill.
 
@@ -52,7 +60,7 @@ You need Node 26 and npm, and Claude Code or OpenCode 2.x for the sessions you w
 2. Install the reporter for your harness, as shown in [Install the reporter](#install-the-reporter), and start a new session. If the session does not appear, look at the reporter's status line first: it names a certificate problem, such as a missing or refused file.
 3. Open http://127.0.0.1:4317/#/. Your session appears within a couple of seconds.
 
-To see the console with no agents running, run `npm install` in the clone, start a throwaway dev server with `npm run dev` and, in a second terminal, run `npm run podium:sim -- --open --sessions 5 --chaos`. `npm run podium:sim -- --help` lists the simulator's options. The rest of the developer loop is in [Contributing](CONTRIBUTING.md#setting-up).
+To see the console with no agents running, run `npm install` in the clone, stop the server from step 1, start a throwaway dev server with `npm run dev`, open http://localhost:5173 and, in a second terminal, run `npm run podium:sim -- --open --sessions 5 --chaos`. `npm run podium:sim -- --help` lists the simulator's options. The rest of the developer loop is in [Contributing](CONTRIBUTING.md#setting-up).
 
 ## How it fits together
 

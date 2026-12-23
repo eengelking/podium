@@ -33,11 +33,11 @@ Read the options via the `options` argument of `register`. A config change reloa
 
 A boolean option holds `true` or `false`. A value of another type, such as the text `"true"`, is not read as true: the mod uses the option's default, so a consent option is never turned on by a stray value, and `/podium` prints an `Option problem:` line that names the option and what it got, with any text other than `true` or `false` shown only as "a text" (#825).
 
-## Notes on seven options
+## Notes on eight options
 
 **`userName`**
 - Sent as `Report.userName`, with `Report.machine`. The server accepts a report made with a person's certificate
-  only when the name matches. Empty sends neither.
+  only when the name matches. Empty, the mod sends the name in its reporter config file (with no config file it sends nothing at all).
 - Claude Code keeps it in `~/.claude/settings.json` under
   `pluginConfigs["podium-reporter@eengelking-marketplace"].options` (the key is `podium-reporter` for a
   `--plugin-dir` load).
@@ -135,7 +135,7 @@ per-session login or a way to tell which session a sign-in came from, the mod sh
 
 ## The reporter config file (#577)
 
-TLS is on by default ([7.7](../07-server/07-07-hardening.md), *Built-in TLS*, DECISIONS 86), and a reporter authenticates with a certificate instead of a token:
+TLS is always on ([7.7](../07-server/07-07-hardening.md), *Built-in TLS*, DECISIONS 86 and 87), and a reporter authenticates with a certificate instead of a token:
 this is the standard connection, and from 1.8 the only one. Everything it needs is in one file the Admin gives the person once. Designed in DECISIONS 42.
 A person has one live certificate, so a person with several machines copies the same file to each, and a reissue revokes the earlier certificate on all of them.
 

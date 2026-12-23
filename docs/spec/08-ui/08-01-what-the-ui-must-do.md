@@ -51,16 +51,23 @@ pages, responding, the orchestrator page and the right panel.
   the full description"; a click opens a modal, under the (i) and not in the middle of the page, titled "About" and
   the page's name, with the full description. The modal closes with its X, Esc or a click on the dimmed area and
   gives focus back to the (i). It is as wide as its text needs, with the same padding on all four sides.
-- The page body does not say the name or the description again where the pill and the row already say them: Chat,
-  My reporters, My usage and Traffic start at their content, with a visually hidden `h1`. A page whose body has a
-  title and description of its own that differ from the pill and the row (each Admin page) keeps them. My usage's
-  Export is a row at the top of its body.
+- The page body does not say the name or the description again where the pill and the row already say them: Chat and
+  Traffic start at their content, with a visually hidden `h1`. A page whose body has a title and description of its
+  own that differ from the pill and the row (each Admin page) keeps them.
+- **My usage and My reporters have a page header** (DECISIONS 97), the Admin pages' one: the page's name as its one
+  visible `h1`, and one description under it.
+  - My usage (`mockup/podium-my-usage.html`): "What your own sessions cost, how they ended and what failed. Only you can
+    see this page.", with Export beside the title. Signed out it says the first sentence only, with no Export. While it
+    loads, and before the server has said the page exists, the `h1` is visually hidden.
+  - My reporters (`mockup/podium-my-reporters.html`): "The machines that report your sessions to this server, and which
+    of them may message each other.", in every state, with "Only your own reporters are here." added where the person's
+    reporters are listed.
 - The Wall options drawer opens over the row and never makes it taller.
 
 **Wall options** (#1129, `mockup/podium-wall-options.html`)
 - The info row under the top bar ends in one drawer, Wall options (`WallOptions`), that holds the display controls:
   Refresh every, Shortcuts, Theme and Light / Dark / System, in that order. Every page that shows the row draws the
-  same drawer with all four controls: the wall, the Board, the orchestrator page, My reporters, Traffic, Chat,
+  same drawer with all four controls: the wall, the Board, the orchestrator page, My reporters, My memories, My usage, Chat,
   History ([8.5](08-05-history.md)) and Admin. No page builds the row itself.
 - Shut, the drawer is one `EdgeTab` pill (`.edge-tab-opts`) with a sliders glyph, named and tipped "Wall options",
   with `aria-expanded` and `aria-controls`. A click opens it: the same pill becomes the collapse button at the
@@ -94,7 +101,7 @@ pages, responding, the orchestrator page and the right panel.
   row, so it is absent then.
 
 **Notifications area** (#1547, `mockup/podium-notification-center.html`; it takes the place of the legend, which is gone)
-- A row under the middle column on the wall, the orchestrator page, a replay, the Board, Chat, My reporters and My
+- A row under the middle column on the wall, the orchestrator page, a replay, the Board, Chat, My reporters, My memories and My
   usage, and under the page on History and Admin. It says a bell, "N notices" and a count for each severity
   ("1 critical", "2 warnings", "3 info"), each with its shape and word, or "No notices".
 - The line is one button, and an `EdgeTab` on the row's top edge ("Show notifications" / "Hide notifications") does the
@@ -125,7 +132,7 @@ pages, responding, the orchestrator page and the right panel.
   hover, a pointer cursor and a focus ring) that opens the console's `Modal`, "Keyboard shortcuts" (#828). The modal
   lists every shortcut in two columns split by a 1px `--border` pipe, `\`, `[` and `]` on the left and `w` and `Esc`
   on the right, each key in the inline code chip, with a note where a key does nothing (`[` and `]` on Traffic, `w`
-  on Traffic or My reporters). The page switch ignores `w` on Chat and My usage too, which draw no wall, but the note names only the two pages above. Under 480 px the columns stack with a rule between them. The X, `Esc` and a press on
+  on Traffic or My reporters). The page switch ignores `w` on Chat, My memories and My usage too, which draw no wall, but the note names only the two pages above. Under 480 px the columns stack with a rule between them. The X, `Esc` and a press on
   the dimmed area close it, and focus returns to the word. While the switch is off the word is a plain label. One
   array, `SHORTCUTS`, feeds this list and the switch's hint. Mockup `mockup/podium-shortcuts-help.html`.
 - The shortcuts are ignored while typing in a field, with ctrl, meta or alt held, and on a resize handle.
@@ -423,11 +430,12 @@ Admin has a grouped side menu on the left that runs the full height and one page
 menu and the page scroll on their own.
 
 **The menu**
-- It is `<nav aria-label="Admin sections">` of buttons, the current one `aria-current="page"`, in four
+- It is `<nav aria-label="Admin sections">` of buttons, the current one `aria-current="page"`, in five
   groups:
   - People and access: People, Groups, Archived channels (#1511), Reporters.
   - Server: Settings, Model prices, Security, Certificates, Data, Stored activity (#432), About (#862).
   - Reporting (#484): Usage, Spend, People and groups, Sessions, Tools, Harness updates (#724), Failures, Admin activity.
+  - Memories (#1396, #1403): Memory projects, People's memories, Memory record, Memory settings ([13.8](../13-the-brain/13-08-the-console.md)).
   - Activity: Admin log.
 - The page that was "Reporting and security" is now **Security** (#484), so two entries do not both say
   "Reporting". Its content is unchanged.
@@ -509,6 +517,7 @@ menu and the page scroll on their own.
   created and the box is headed "Token for `<name>`" with the error, and says that a reporter config comes from Reissue
   config on this page. Its buttons are **Copy token** (the token alone), **Download reporter config** and **I have saved
   it**; none is primary, since Create user is the page's primary button. The file cannot be fetched again.
+- **Pins of people who left** (#1515): a section under the table lists people who were deleted, or can no longer read where they pinned, and gives their pins, and the memories the pins hold, to someone else. No message text is shown there. The rules are in [13.2](../13-the-brain/13-02-the-memory.md).
 
 **Groups**
 - Lead: "Arrange people into groups. The fleet wall shows a band per group."
@@ -705,7 +714,7 @@ menu and the page scroll on their own.
 
 **Rules for every Admin page**
 - Names are untrusted text and drawn as text nodes.
-- Every search is a label with its field to its right, alone in the table's toolbar. Every list ends in the
+- Every search is a label with its field to its right, alone in the table's toolbar. Every list of more than 25 rows ends in the
   pager (range, Rows per page, Back, Next).
 - Every on/off setting is a switch row: name, id when it has one, a one-line description and On/Off.
 - Buttons are 30 px tall and 26 px in a table row. A panel has at most one primary button. A confirmation is
@@ -766,12 +775,12 @@ features that can be switched off appear here."
     happens until a person turns a mode on in My reporters, and the machine's own brain option (off, sync or memory) must
     allow it too. A session does the lowest of the three. A session with no person behind it never has the brain. Turning
     this off stops every brain call at once and keeps every memory. Needs sign-in on the server. Off by default." It sits
-    before the Release check. The mockup (`mockup/podium-admin-memories.html`) asks before the switch turns the brain on or
-    off ("Turn the brain on?"); no other flag asks, so that question is not built, and the mockup's sentence that the console
+    before the Release check. As in the mockup (`mockup/podium-admin-memories.html`), the switch asks before it turns the brain on or
+    off ("Turn the brain on?" or "Turn the brain off?"); no other flag asks. The mockup's sentence that the console
     then asks everyone to sign in is not true since DECISIONS 86 and is not used.
   - **Release check** (`update-check`, #499, [6.8](../06-reporter-protocol/06-08-version-compatibility.md#the-release-check-499-mockuppodium-update-noticehtml-mockuppodium-update-check-adminhtml),
-    `mockup/podium-update-check-admin.html`): "Asks GitHub once a day for the latest Podium release and says at the
-    in the lower-right corner when a newer one is out. Off, this server makes no request to GitHub." It is the last row.
+    `mockup/podium-update-check-admin.html`): "Asks GitHub once a day for the latest Podium release and shows a notice
+    when a newer one is out. Off, this server makes no request to GitHub." It is the last row.
 - Flags default to on, except `respond`, `file-diff`, `peer-messaging`, `chat-everyone`, `session-recording`, `activity-output`, `my-usage`, `background-output` and `brain`, which are off by default.
 - They live in the server's `settings` table (`feature.<id>`), apply to every browser, survive a restart, and
   each change is written to the admin log (`feature_changed`).
@@ -936,10 +945,10 @@ among them; the old stack at the bottom of the wall is gone (#1506, rule 14 of #
 - **Announcing.** A notice that arrives in the popup is a status, a critical one an alert. One that arrives and is not shown is announced by its severity and name. Paging announces the position only.
 - **Controls (#1657).** Every card has an X in its upper right (accessible name "Close notice: `<name>`"). On a notice that needs no action from the person the X is a true dismissal. On one that still needs them (an Acknowledge card, a live Admin read) it only closes the popup: the notice stays in the list and the notifications area, comes back to the popup with the next new notice, and a live read is never silenced. A card may also have an **Acknowledge** button for an event the person is told of once, and actions of its own under the text: an in-app link on the left, directly under the note, and buttons right-aligned, with the same space under a last link as under a button. A notice that cannot be dismissed (a live Admin read) has the X, a line saying that it stays in the list, and no Acknowledge button. In the list the X follows the same rule, and closing a card that needs an action closes it for that opening of the list only. There is no Dismiss all.
 - **Where it is used today.** The wall's notices (below), the confirmation after one is closed, the notices of a replaced credential (#1434; the replacement a warning, the first use of the new
-  credential an Info notice) and an Admin's "Stopped reading" (it stays when the Admin moves to another page, until its wait ends, its X, another read, Admin locks or ten minutes pass). The group notices (#1488: a person added, removed, revoked or restored, and a group archived or unarchived) are built on it and show on every page while the person is signed in, from `GET /api/fleet/respond/group-notices` and read again on the `group-notices` stream event: each stays until dismissed (folding aside), a member's has **Acknowledge** and no X, and the notice to the person who was removed has an X only and is Critical (Info for an add or a restore, Warning for the rest). The notices of a change to who can read a project, the join, read and leave alert and an Admin's read of a group channel or of a project's memory (#1433, `AccessNotices.tsx`, from `GET /api/fleet/respond/access-notices` and `group-channel-reads`, read again on the `access-notices` stream event) are built on it too: an access notice has an X that hides it in that browser only; the alert is Critical with the line "Stays for 30 days. It cannot be dismissed." and no X; Admins who read one channel or one project at once are one Critical notice that clears about 30 seconds after the last stops, then an Info notice with an X; and a channel row in Chat carries a red **Admin reading** tag while a read is live ([13.8](../13-the-brain/13-08-the-console.md), mockup `mockup/podium-memory-notices.html`). The Admin's read notices (#1490) will be built on it too. An Admin's in-thread red notice, the record lines of an ended read,
+  credential an Info notice) and an Admin's "Stopped reading" (it stays when the Admin moves to another page, until its wait ends, its X, another read, Admin locks or ten minutes pass). The group notices (#1488: a person added, removed, revoked or restored, and a group archived or unarchived) are built on it and show on every page while the person is signed in, from `GET /api/fleet/respond/group-notices` and read again on the `group-notices` stream event: each stays until dismissed (folding aside), a member's has **Acknowledge** and no X, and the notice to the person who was removed has an X only and is Critical (Info for an add or a restore, Warning for the rest). The notices of a change to who can read a project, the join, read and leave alert and an Admin's read of a group channel or of a project's memory (#1433, `AccessNotices.tsx`, from `GET /api/fleet/respond/access-notices` and `group-channel-reads`, read again on the `access-notices` stream event) are built on it too: an access notice has an X that hides it in that browser only; the alert is Critical with the line "Stays for 30 days. It cannot be dismissed." and no X; Admins who read one channel or one project at once are one Critical notice that clears about 30 seconds after the last stops, then an Info notice with an X; and a channel row in Chat carries a red **Admin reading** tag while a read is live ([13.8](../13-the-brain/13-08-the-console.md), mockup `mockup/podium-memory-notices.html`). An Admin's in-thread red notice, the record lines of an ended read,
   the consent bands of a recording and the errors a page shows (the status message at the top of the main column) are not notices of this kind and keep their place.
 - The wall's notes keep their rules, with one change (#1657): the X of Update available and of Background sessions dismisses the note for this person only, in this browser, and tells the server nothing; their own buttons, **Skip** (the release, for everyone) and **Turn off** (the note, for everyone, with the confirmation that says where to switch it back on), act for everyone as the X did before. Each note's action stays in the note.
-- Closing a notice turns it off for everyone (`POST /api/fleet/notices/:id/close`) and shows a confirmation, an Info notice
+- **Turn off** turns a notice off for everyone (`POST /api/fleet/notices/:id/close`) and shows a confirmation, an Info notice
   in the same corner, that names the notice and links to `#/admin/settings`. The confirmation has its
   own X and, having that link, folds into the list after its wait (above). It stays when its link to Admin > Settings is followed.
 - Errors and connection problems are not notices. They keep their place and have no X, and so does the short
@@ -972,8 +981,9 @@ among them; the old stack at the bottom of the wall is gone (#1506, rule 14 of #
   `Podium 0.15.0 is available` and a **Release notes**
   button that opens the release in a new tab. The words are the notice's text; hovering it shows `You are running 0.14.3` and the running label (6.8, The label), and Admin > About shows the same on a screen with no hover. The offered release is a plain number. It shows only while `StateBody.wall.update` is set
   ([6.8](../06-reporter-protocol/06-08-version-compatibility.md#the-release-check-499-mockuppodium-update-noticehtml-mockuppodium-update-check-adminhtml)).
-  - Its X is "Close notice: Update available". It hides the release the notice names, for everyone
-    (`POST /api/fleet/update-notice/close`), not the notice: a newer release shows it again. The confirmation is titled
+  - Its X is "Close notice: Update available" and dismisses it for this person only, in this browser. Its
+    **Skip `<version>`** button hides the release the notice names, for everyone
+    (`POST /api/fleet/update-notice/close`), not the notice: a newer release shows it again. The confirmation after Skip is titled
     **Notice dismissed**, says `“Update available” will show again when a release newer than 0.15.0 comes out. You can turn the release check off in Admin > Settings.`, and
     links to Admin > Settings as the others do.
   - Its switch is the **Release check** flag under Feature flags, because turning the notice off for good means
@@ -1251,8 +1261,7 @@ Built (#415). A console page, `#/me/reporters`, for a signed-in person. The rule
     reads**, each with an X that hides it in that browser only.
   - A read is marked seen only once its line has been drawn in a visible tab. The red notice alone marks nothing.
   - The request being read carries the **Admin reading** tag on its box, and a quoted message or reason there is capped, scrolls and is a labelled region.
-  - A held message's reads also show on its Direct Message in Chat (the red notice, the tag on the row and the header, then a line among the messages) and on its
-    conversation in Traffic (the notice and the lines).
+  - A held message's reads also show on its Direct Message in Chat (the red notice, the tag on the row and the header, then a line among the messages).
 - The page mirrors Admin > Reporters for the person's own reporters only, in the Admin page layout under the top
   bar:
   - **Waiting for you**: one consent box (`.confirm`) per request, naming who asked and what changes, with a
@@ -1261,7 +1270,7 @@ Built (#415). A console page, `#/me/reporters`, for a signed-in person. The rule
     pair has today. An orchestrator's request says what allowing gives, or that it changes nothing when the pair
     already has as much, since allowing never lowers a right.
   - **Your reporters**: machine, state, system, Messaging (On, or Off on the machine, with how to turn it on
-    there in words, for both Claude Code and the Claude desktop app), version, last report, Admin may respond (#1251: a centered `.sw` switch in each row, off by default, "Admin may respond on <machine>: On" in the page's status line, a failed save put back with the page's own error), then the Memories button (#1698: the mockup's order, and no live orchestrators column; the Grid's row headings give each reporter's live count). State uses Admin > Reporters' badge, words and note
+    there in words, for each harness seen on that machine, or every harness when none is known), Brain ([13.8](../13-the-brain/13-08-the-console.md)), version, last report, Admin may respond (#1251: a centered `.sw` switch in each row, off by default, "Admin may respond on <machine>: On" in the page's status line, a failed save put back with the page's own error), then the Memories button (#1698: the mockup's order, and no live orchestrators column; the Grid's row headings give each reporter's live count). State uses Admin > Reporters' badge, words and note
     (Reporting, Idle, Silent, Not since restart) from the server's `state`, and Last report is `lastSeenAt` counted
     from the server's `serverTime`. Version is drawn as on Admin > Reporters from the server's `compat`, so an
     outdated reporter is flagged whether or not it has a live session.
@@ -1318,7 +1327,7 @@ Built (#415). A console page, `#/me/reporters`, for a signed-in person. The rule
 
 ## My usage page (#726, `mockup/podium-my-usage.html`)
 
-`#/me/usage`, a page of the fleet console like My reporters (no wall, and its side panels start shut; its pane widths are kept under
+`#/me/usage`, a page of the fleet console like My reporters (no wall, and its side panels start shut; its collapsed flags are kept under
 their own key, `podium.collapsed.usage`). Its pill reads "My usage". It needs sign-in on the server and the Admin's **My usage page**
 switch (`my-usage`, off by default, above). With the switch off there is no top bar link and the address says the page was not found
 (the route answers 404). Signed out, it says how to sign in and shows nothing.
@@ -1464,7 +1473,7 @@ are in [7.7](../07-server/07-07-hardening.md#chat-1034) and the routes in [7.1](
 - A failed action says so in place ("Could not pause General: … Nothing changed. Try again.") and changes nothing.
 - The info row has an (i) button before its text, always (#1209; it was beside the page title, #1099). It opens **About Chat**: the page's description, then **Chat privacy and controls**, the rules in short form, in a modal under the (i) that closes with its X, Esc or a click on the dimmed area and gives focus back to the (i). The rules no longer sit under the thread (#1099).
 
-**Not in this release.** Sending selected messages to an agent did not ship. An agent's `@` of another agent in a channel is stored as not delivered. Joining, leaving or muting a channel, threads (#1608) and reactions are not built. Search cannot yet move a conversation to the message it found: **Open the conversation** opens it at its newest messages.
+**Not in this release.** Sending selected messages to an agent did not ship. An agent's `@` of another agent in a channel is stored as not delivered. Joining, leaving or muting a channel and reactions are not built. Search cannot yet move a conversation to the message it found: **Open the conversation** opens it at its newest messages.
 
 ## Traffic page (#347, `mockup/podium-traffic.html`)
 

@@ -38,7 +38,7 @@ Only `major.minor` is compared, so a mod-only patch fix never warns. `checkRepor
 | `unknown` | The version is not `X.Y.Z` (the simulator's `0.1.0-sim`, for one). | Nothing. No warning is shown. |
 
 A mismatch is a warning, never an error. The server still accepts and shows every report it can read. (The one
-exception is the brain's tools, sync and memory mode, whose routes are not built yet: they accept three minor releases and refuse the rest, [13.7](../13-the-brain/13-07-the-reporters-tools.md#137-versions).)
+exception is the brain's tools, sync and memory mode, which accept three minor releases and refuse the rest, [13.7](../13-the-brain/13-07-the-reporters-tools.md#137-versions).)
 
 ## What the mod and the dashboard show
 
@@ -194,7 +194,8 @@ with a valid certificate. The console is on the HTTP port.
   options or in `PODIUM_TOKEN` is ignored, and a reporter without a config file sends nothing. The reporter routes on the HTTP port
   are refused with no loopback exception, and a token or the admin secret is no reporter credential on any route
   ([DEPRECATIONS](../../DEPRECATIONS.md#reporter-tokens-over-plain-http)). The console signs in with a name and a token as before:
-  only the reporter lost the token. A server with sign-in off takes reports with no certificate.
+  only the reporter lost the token. A server with sign-in off takes reports with no certificate, but it cannot make a
+  reporter config, so only the simulator reports to it.
 - **The server remembers a refused token reporter.** A reporter request over HTTP that carries a person's token and is refused
   is recorded for that person (the token's key id decides who, and the token is never stored): its source address, the machine name when a reporter of that person has reported from the same address,
   a count and the first and last time. The record goes when the same person's reporter next reports with a certificate from that address or machine,
@@ -227,7 +228,7 @@ with a valid certificate. The console is on the HTTP port.
 
 The reporter that reads a config file and starts the helper is a new minor version of the mod, so it ships with
 a release like any other mod change, and `max` in the reporter's entry of `REPORTER_SUPPORT` moves to that release's `MAJOR.MINOR.0`
-when its version is set. A mod without it no longer works against a server with sign-in (a reporter needs a certificate, #683), and a mod with it keeps working against a server with no sign-in by using no config file.
+when its version is set. A mod without it no longer works against a server with sign-in (a reporter needs a certificate, #683); a reporter always needs a config file, against a server with no sign-in too.
 The renewal response carries no new `reporterSupport` field.
 
 <!-- nav:start -->

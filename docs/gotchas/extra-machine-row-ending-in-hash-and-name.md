@@ -13,7 +13,7 @@ order: 9
 **You see:** A row keyed like `<machine id>#<owner>` next to the machine's first row.
 
 **Why:** Since #221 a machine gets one row for each account that reports from it, keyed `<machine id>#<owner>` for
-every account after the first. Since #226 a session keeps the name and token it started with, so a machine can carry
+every account after the first. Since #226 a session keeps the name it started with, so a machine can carry
 two people at once (two terminals, or one before and one after a change of settings) and shows two rows.
 
 **Do:** Nothing. This is by design. Whether a machine should collapse to one row across accounts would reverse part of

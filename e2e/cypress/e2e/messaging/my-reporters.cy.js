@@ -1,12 +1,23 @@
 // SPEC 8.1 My reporters (#347): requests waiting for you, your reporters, defaults and the rights grid.
 // Order: the tests below run in order on one server, and a later one reads what an earlier one left (named where it matters); the file resets the server once, in `before`.
 describe('my reporters', () => {
+  // The page header (DECISIONS 97): the page's one h1, visible, and one description, longer only where the person's own reporters are listed.
+  const LEAD = 'The machines that report your sessions to this server, and which of them may message each other.';
+  const header = (lead) => {
+    cy.get('main[aria-label="My reporters"] h1').should('have.length', 1).and('have.text', 'My reporters').and('not.have.class', 'vh').and('be.visible');
+    cy.get('main[aria-label="My reporters"] .page-h .lead').should('have.text', lead);
+  };
+
   context('signed in as Ed, with messaging on', () => {
     before(() => cy.resetServer({ seedArgs: '--talk' }));
     beforeEach(() => {
       cy.signIn('Ed');
       cy.openConsole('#/me/reporters');
       cy.get('h1').should('have.text', 'My reporters');
+    });
+
+    it('has a page header that says only your own reporters are listed', () => {
+      header(`${LEAD} Only your own reporters are here.`);
     });
 
     it('shows the link in the top bar with the number waiting, and leaves it off its own page', () => {
@@ -123,12 +134,14 @@ describe('my reporters', () => {
       cy.get('#podium-top').contains('a, button', /^My reporters/).should('not.exist');
       cy.visit('/#/me/reporters');
       cy.contains('Sign in to see your reporters');
+      header(LEAD);
     });
 
     it('says the admin secret has no reporters', () => {
       cy.signIn('Admin');
       cy.visit('/#/me/reporters');
       cy.contains('The admin secret has no reporters');
+      header(LEAD);
     });
 
     it('says a person with no machine yet has none', () => {
@@ -136,6 +149,7 @@ describe('my reporters', () => {
       cy.visit('/#/me/reporters');
       cy.contains('No reporters yet');
       cy.contains('A machine shows here once it reports with your name and token.');
+      header(LEAD);
     });
   });
 
@@ -146,6 +160,7 @@ describe('my reporters', () => {
       cy.visit('/#/me/reporters');
       cy.contains('Orchestrator messaging is off');
       cy.contains('Until then there is nothing to set here.');
+      header(LEAD);
     });
   });
 });

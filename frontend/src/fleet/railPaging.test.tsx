@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
 import { render, screen, within, fireEvent, cleanup, act } from "@testing-library/react";
 import { Rail } from "./components/Rail";
-import { makeSession } from "./fixtures";
+import { makeSession, wideWindow } from "./fixtures";
 import { buildUnits } from "./people";
 import type { SessionView } from "./types";
 
@@ -17,6 +17,9 @@ const measure = (el: HTMLElement) => {
 let height = 600;
 beforeEach(() => {
   height = 600;
+  // and a window wide enough that the panes sit side by side (jsdom's is 1024 px, below the 1040 px where they stack)
+  const real = globalThis.matchMedia;
+  vi.spyOn(globalThis, "matchMedia").mockImplementation(wideWindow(real));
   vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(function (this: HTMLElement) {
     return this.classList.contains("rail") ? height : measure(this);
   });

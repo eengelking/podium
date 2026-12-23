@@ -101,7 +101,7 @@ numbers, so they stay fixed.
     fetches `/state`.
 24. **"N reporters live"** counts live sessions that are not stale. One `ConnectionPill` component and one
     `reportersLive` helper in `store.ts` produce it for both the fleet top bar and the Admin top bar, so the two
-    cannot drift. Admin opens its own `useFleet` stream to get the number (#187).
+    cannot drift. Admin reads the number from the console's one stream (`useSharedFleet`, #187, #1547).
 25. **Activity rows of ended sessions.** A session that leaves the live set stays in the reducer's
     `gone` map, so its activity rows stay greyed and inert even after its card is gone.
 26. **Failure class order.** Read strictly, 6.4 ranks "`error` without a candidate ⇒ Model API error"

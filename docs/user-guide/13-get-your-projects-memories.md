@@ -116,8 +116,8 @@ only writes files, and it never changes a memory in Podium.
 
 - A memory that changed in Podium is written to its file, and a file you edited becomes a new version of its memory. If both
   changed, the sync keeps both, leaves your file as it is and waits for you.
-- A first sync, a file that shrank to under half, a file that looks like it holds a secret and a large delete wait for you. They are
-  never sent quietly.
+- A first sync, a file that shrank to under half and a large delete wait for you. They are never sent quietly. A file that looks
+  like it holds a secret is not uploaded.
 - You are told what a sync did, in a toast and a line in the transcript. The model is not shown either.
 - Claude Code does not load the files while its auto memory is off. The sync tells you so when that is the case.
 - `[[name]]` in a file becomes a link between memories when it names one memory of the same folder.

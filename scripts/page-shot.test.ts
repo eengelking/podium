@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { USAGE, findChrome, launchChrome, parseArgs, pickPageSocket } from "./page-shot.mjs";
+import { USAGE, clipFor, findChrome, launchChrome, parseArgs, pickPageSocket } from "./page-shot.mjs";
 
 /** A stand-in for the Chrome process: records the signals it gets and exits on the first one. */
 function fakeChild(opts: { exitOnSignal?: boolean } = {}) {
@@ -157,5 +157,13 @@ describe("page-shot launchChrome cleanup", () => {
     expect(seen).toEqual(expect.arrayContaining(["--headless=new", "--remote-debugging-port=0", "--no-first-run"]));
     expect(seen.some((a) => a.startsWith("--user-data-dir=") && a.includes("page-shot-"))).toBe(true);
     expect(existsSync(seen.find((a) => a.startsWith("--user-data-dir="))!.slice(16))).toBe(false);
+  });
+});
+
+describe("page-shot clipFor", () => {
+  it("takes the whole page, at least one screen high, or with viewportOnly the first screen", () => {
+    expect(clipFor({ width: 1440, height: 900 }, 2100.4)).toEqual({ x: 0, y: 0, width: 1440, height: 2101, scale: 1 });
+    expect(clipFor({ width: 400, height: 900 }, 300).height).toBe(900);
+    expect(clipFor({ width: 1440, height: 900, viewportOnly: true }, 2100).height).toBe(900);
   });
 });

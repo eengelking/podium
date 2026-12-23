@@ -14,9 +14,9 @@ order: 7
   publishes it on the host's `127.0.0.1` ([4.4](../04-architecture.md#44-packaging-running-and-distribution)).
 - If `PODIUM_TOKEN` is set, `POST /report` and `POST /hook` (and the other reporter routes) require a client certificate on the reporter port,
   and no token or admin secret is a reporter credential (#683); `DELETE` requires `X-Podium-Token`. Reads and the
-  `drop` route stay open on localhost, except the reads that need a sign-in as the session's owner or an Admin: a file's diff, an agent's full text and live activity, stored activity, recordings and Chat.
+  `drop` route stay open on localhost, except the reads that need a sign-in as the session's owner or an Admin: a file's diff, an agent's full text and live activity, stored activity, recordings, Chat and memories ([13.3](../13-the-brain/13-03-who-can-read-and-write.md)).
 - Over plain HTTP, tokens and the admin secret travel in a header, so a server reachable over a network needs
-  a trusted network or a TLS proxy. Built-in TLS is on by default (DECISIONS 86): the server opens a second port for reporters, which needs a
+  a trusted network or a TLS proxy. Built-in TLS is always on (DECISIONS 87): the server opens a second port for reporters, which needs a
   client certificate, and a reporter with a certificate sends no token (*Built-in TLS*, below). That is the only connection for a reporter. The console stays on
   plain HTTP; a reporter route on plain HTTP is refused, loopback included, and the token-over-HTTP path ended in 1.8 ([Deprecations](../../DEPRECATIONS.md#reporter-tokens-over-plain-http)). Podium does not serve HTTPS to browsers;
   a person who wants it puts a proxy in front (#305).
@@ -42,7 +42,7 @@ a second machine uses the same file and a reissue revokes the earlier certificat
 Containerfile exposes both. The port a reporter config names is the one people reach, `PODIUM_TLS_PUBLIC_PORT` when it
 is set and the listening port otherwise; `podiumctl` sets it in container mode to the host's `PODIUM_TLS_PORT`, since
 the server listens on 4318 inside (#649). A value that is not a port is ignored. The reporter port serves only the
-routes a reporter calls (`POST /api/fleet/report` and `/hook`, the peers, asks, diffs, deliveries, Chat channel and recording routes
+routes a reporter calls (`POST /api/fleet/report` and `/hook`, the peers, asks, diffs, deliveries, Chat channel and conversation, recording and brain routes
 under a session, and `POST /api/reporter/renew`); any other path on it is a `404` and the console is not reachable there. The Host check
 applies to both ports (DECISIONS 33).
 
@@ -86,7 +86,8 @@ whichever expires first, and never a person's certificate. A failed renewal and 
 ([Deprecations](../../DEPRECATIONS.md#reporter-tokens-over-plain-http)); `PUT /certificates` with that key answers `unknown setting`. The HTTP port (4317)
 refuses every reporter route with no exception, so reporters must use the reporter port (4318) with a reporter config, and a route
 that is answered on the reporter port needs a client certificate that is a live person's, with no token and no admin secret as a substitute.
-A server with sign-in off has no identity to prove and takes reports as before. The console stays on HTTP so an Admin can always sign in,
+A server with sign-in off has no identity to prove and takes reports as before, but a real reporter sends nothing without
+a reporter config, which such a server cannot make, so only the simulator reports to it. The console stays on HTTP so an Admin can always sign in,
 and the Administrators group always keeps a member, so a server whose certificate expired can be recovered.
 
 When the HTTP gate refuses a request that carries a live person's own token, the server notes the refusal for that person and source address (at most one write per 30 seconds for each, and never the token itself). The note is kept 30 days after the last refusal and is cleared when that reporter reports with a certificate. It is shown to that person only, in My reporters (`GET /api/fleet/respond/peers/refused`, owner-only), and no Admin route reads it (DECISIONS 86, #684). How it works is in [Built-in TLS](../../architecture/02-components/14-built-in-tls.md).
@@ -168,20 +169,14 @@ A public certificate authority and ACME are out of scope: a server with a real n
 
 ## Who a report is from (issue #36)
 
-- `PODIUM_TOKEN` is the *admin secret*. A credential is either a person's token or the admin secret.
+- `PODIUM_TOKEN` is the *admin secret*. It opens Admin and may `DELETE` a session; it is not a reporter credential (#683).
 - A person's token is `pdm_<12 hex key id>_<48 hex secret>` (192 bits of randomness). The server makes it in
   Admin, shows it once and stores only a SHA-256 of it. Random tokens of that length need no slow or keyed
-  hash.
-- The server finds a person by the key id, compares hashes in constant time, and accepts a report when the
-  token is live (not revoked, not rotated away) and `Report.userName` equals that person's name, compared
-  case-insensitively.
-- The token, not the name, decides identity. The name is visible in the console, so the match is a consistency
-  check and the token's randomness protects the account.
-- A hook has no body name, so a person's token alone identifies it.
-- The admin secret is accepted as before and puts the session under the owner `Admin`, unless the owner turned
-  that off in Admin.
-- With no `PODIUM_TOKEN` and no person token, a report is accepted with no owner ("Unassigned"). A person token
-  that is presented is still checked.
+  hash. It signs the person in to the console and is not a reporter credential either.
+- A report's sender is the person of the client certificate on the reporter port (*Built-in TLS*, above), and it is
+  accepted only when `Report.userName` equals that person's name, compared case-insensitively.
+- A hook has no body name, so the certificate alone identifies it.
+- With no `PODIUM_TOKEN`, a report with no certificate is accepted with no owner ("Unassigned").
 - A session id that already belongs to another owner is refused with `409`.
 - Any valid credential may `DELETE` a session, but a person's token only on a session that person owns (`403` for another person's).
 
@@ -364,8 +359,7 @@ A file's diff is source code. Reads are open by design, so this is one of the fe
   stored by the page in `localStorage` or `sessionStorage`.
 
 **The admin log**
-- It records unlocks, failed unlocks, lockouts, people, rotations, revocations, group changes, the reporting
-  switch, the feature flags (a flag turned on or off, kind `feature_changed`), the wall settings (a notice
+- It records unlocks, failed unlocks, lockouts, people, rotations, revocations, group changes, the feature flags (a flag turned on or off, kind `feature_changed`), the wall settings (a notice
   turned on or off, background sessions shown or hidden), the model prices (a price set, a price reset), a
   reporter taken off the list (`reporter_removed`) and the Activity history (#432: a policy saved,
   `activity_history_changed`; entries deleted by the Admin, `activity_deleted`; a purge run that removed
@@ -381,6 +375,7 @@ Paths are under `/api/admin`. Every route needs an open session except `GET /ses
 `DELETE`) needs the header above. The shapes are in [7.1](07-01-endpoints.md#admin-api). A route that writes the admin log
 names its kind; `none` means it writes none. A route whose part is off (TLS, reporters, messaging, Activity history,
 recording) answers `404`.
+The brain's Admin routes (`/brain/...`) are listed in [13.11](../13-the-brain/13-11-interfaces.md) and are not in this table.
 
 | Method and path | Purpose | Admin log kind |
 |---|---|---|
@@ -469,7 +464,7 @@ recording) answers `404`.
 - A name is 1 to 48 characters, with no control characters, unique case-insensitively. A group name
   follows the channel naming format instead: 1 to 40 lowercase letters, digits and hyphens, starting with a
   letter or digit, with `general` and `group` reserved.
-- The name `Admin` is reserved: it is the owner of a report made with the admin secret.
+- The name `Admin` is reserved for the admin secret (it signs in to Admin, and sessions reported with it before 1.8 are owned by it).
 - A person sees no one's token, including their own. Only an Admin rotates it, and there can be several.
 
 ## Which reporters the server knows (#142)
@@ -514,8 +509,8 @@ cannot reach it, and the page says so.
 **Refusals and the admin secret**
 - The server also keeps the last 200 refused reports in memory only (source address, time, one of its fixed
   reasons) and shows those from a reporter's address in its detail. They are lost on restart.
-- A reporter that reports with the admin secret (its `credential` is `admin secret`) instead of a person's
-  token is always flagged (`adminSecret`), whatever the setup. `GET reporters` returns the count of them
+- A reporter whose `credential` is `admin secret` is always flagged (`adminSecret`), whatever the setup. Only a record
+  made before 1.8 can carry it, because the admin secret is no longer a reporter credential (#683). `GET reporters` returns the count of them
   (`adminSecret`, unfiltered), takes `admin=1` to list only them and `sort=token` to put them first, and each
   row carries its `credential`. With authentication off there is no credential, so nothing is flagged.
 - A reporter's compatibility is `checkReporter` ([6.8](../06-reporter-protocol/06-08-version-compatibility.md)) on its version, and
@@ -673,7 +668,7 @@ so every rule here holds whatever else is set. The routes are in [7.1](07-01-end
 [7.2](07-02-database.md#what-orchestrator-messaging-keeps-and-where-347).
 
 **Words used here**
-- A reporter is one machine plus one person's token. Rights belong to reporters.
+- A reporter is one machine plus one person. Rights belong to reporters.
 - A link is a pair of reporters, either way round, the same reporter twice included (two orchestrators on one
   machine). Pause link, Remove link, the messages per minute and how long messages are kept go by link.
 - A conversation is the messages between two orchestrators on a link. Round trips are counted per conversation. The reporter's side is described in
@@ -684,11 +679,11 @@ so every rule here holds whatever else is set. The routes are in [7.1](07-01-end
 - It needs authentication on, the Admin's **Orchestrator messaging** flag (`peer-messaging` in Admin > Settings >
   Feature flags, off by default, a change written to the Admin log as `feature_changed`), the `peers` option on both
   machines, and a right between the two reporters.
-- The report reply says `peers: true` only with authentication on, the flag on, the report made with a person's token,
+- The report reply says `peers: true` only with authentication on, the flag on, the report made with a person's certificate,
   and its `session.peers` true. Otherwise `peerDeliveries` and `peerRequests` are empty and every messaging route
   refuses (`403`).
 - With the flag off, the report reply says `peers: false`, no tool is offered, My reporters hides its messaging
-  sections and Traffic leaves the top bar. Every message still waiting is dropped and Podium's notices are cleared.
+  sections and Chat leaves the top bar. Every message still waiting is dropped and Podium's notices are cleared.
   The rights stay.
 - A browser can sign in for My reporters with responding off, because the sign-in is open whenever authentication is on (DECISIONS 86).
 - An older reporter sends no `peers`. Its sessions are never listed, never resolved as a `to`, and never sent a
@@ -726,7 +721,7 @@ so every rule here holds whatever else is set. The routes are in [7.1](07-01-end
   closes it in the other; a second answer is a `410` that says how it closed.
 
 **Who a message is from**
-- The sender is the session and token of the request that carries it, never a name in the message. The server
+- The sender is the session and certificate of the request that carries it, never a name in the message. The server
   resolves `to` (`name@machine`, case-insensitive) only among the same owner's live orchestrators whose `peers` is on
   and that the sender's reporter can see. A name it cannot find there, another person's, and one it has no right to see
   all get the same `404`, so a refusal says nothing about who else exists. Two that match are a `409`, which names the ids that tell them apart. An inbound message carries the id the server gave the sender
@@ -789,7 +784,7 @@ out of range is refused in place, and the error says nothing was saved and which
   its reason.
 
 **Security note**
-- `.github/SECURITY.md` says what messaging exposes: anyone holding a person's token can send text into that person's
+- `.github/SECURITY.md` says what messaging exposes: anyone holding a person's reporter config file (their private key) can send text into that person's
   linked orchestrators, and the text is kept on the server.
 
 ## Chat (#1034)
@@ -802,9 +797,9 @@ that it is off by default and needs the Admin's flag, authentication, and the `p
 
 | What | Who can read it | Who can write it |
 |---|---|---|
-| **General** (`public_messages`) | Everyone signed in. It is public to the people on the server | Any signed-in person; an agent through its reporter's token, bound by the channel's flags |
-| **A public channel** (`public_messages`, keyed by channel; #1035, DECISIONS 69) | Every signed-in person, every reporter and every Admin. It is public to the server, and an Admin's read raises no notice and writes no record, as for General | Any signed-in person; any orchestrator through its reporter's token, only where an `@` called it in during the last hour, as for General (a subagent is refused by the reporter, which posts through its orchestrator); bound by the channel's flags |
-| **My group** (`group_messages`) | The person, their own agents, and an Admin | The person; their agents through their token |
+| **General** (`public_messages`) | Everyone signed in. It is public to the people on the server | Any signed-in person; an agent through its reporter's certificate, bound by the channel's flags |
+| **A public channel** (`public_messages`, keyed by channel; #1035, DECISIONS 69) | Every signed-in person, every reporter and every Admin. It is public to the server, and an Admin's read raises no notice and writes no record, as for General | Any signed-in person; any orchestrator through its reporter's certificate, only where an `@` called it in during the last hour, as for General (a subagent is refused by the reporter, which posts through its orchestrator); bound by the channel's flags |
+| **My group** (`group_messages`) | The person, their own agents, and an Admin | The person; their agents through their certificate |
 | **A group channel** (#1391; [DECISIONS 88](../../decisions/88-an-admin-group-has-a-private-channel-that-an-admin-reads-only-by-name-and-with-every-member-told.md)), one for each Admin group of two or more, and always for Administrators | Its current members (the people in the group and the agents their owners joined, an agent only under 69's call-in and one-hour rule), and nobody else. An Admin who is not a member reads it only as a named Admin, never with the admin secret, after a warning that can be cancelled, and every current member is told (see "Group channels" below) | Its members; an agent only when its owner has joined it and an `@` called it in during the last hour |
 | **A conversation of people** (`conversations`, #1278; DECISIONS 74) | Its members, and nobody else. An Admin has no read while no agent is a member; with an agent in it an Admin reads it as a Direct Message, with the notice below | Its members |
 | **A Direct Message** (`peer_messages`) | The conversation's owner, and an Admin. In a conversation across owners (a person and another person's agent), both owners and an Admin | The owner of the agents; for a message to another person's agent, the person who wrote it |
@@ -1019,14 +1014,13 @@ read the open routes.
 
 ## Guessing the admin secret through `X-Podium-Token` (#255)
 
-- The routes that check it (`POST /report`, `POST /hook`, `DELETE /sessions/:id` and the mod's respond routes)
-  throttle wrong secrets per source address, with a counter of their own, apart from the Admin and sign-in
-  lockout (which is unchanged).
+- The route that checks it (`DELETE /sessions/:id`) throttles wrong secrets per source address, with a counter of
+  its own, apart from the Admin and sign-in lockout (which is unchanged). Reporter routes take a certificate and read
+  no secret.
 - Five *different* wrong values from one address throttle it for 15 minutes. The same wrong value sent again
-  counts once, so a reporter with a stale credential, which always sends the same one, throttles nobody.
-- A person's token (`pdm_…`, 192 bits) is never counted or throttled, whether right, revoked or unknown, so
-  reporters with a person's token are not counted or throttled by this counter, whatever else the address sends.
-  The per-address limit on failed requests (below) is separate and does apply to them.
+  counts once, so a script with a stale credential, which always sends the same one, throttles nobody.
+- A person's token (`pdm_…`, 192 bits) is never counted or throttled, whether right, revoked or unknown. The
+  per-address limit on failed requests (below) is separate.
 - While an address is throttled, any other value is answered `429 { ok: false, error: "too many wrong tries", retryAfterSec }`
   with a `Retry-After` header, even the right admin secret, since answering it would confirm a guess.
 - The refusal is logged as `auth.failed` (`reason: "too many wrong secrets"`, `status: 429`) and shown in the

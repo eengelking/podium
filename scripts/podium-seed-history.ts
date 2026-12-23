@@ -33,6 +33,9 @@ Options:
                 config (~/.podium) and anything in those folders are refused.
   --days N      Days of history to write, ending yesterday (default 45, 14 to 395)
   --seed N      Random seed; the same seed gives the same rows (default 1)
+  --rename A=B  Write B where the seed has the person or project A (repeatable)
+  --no-reporters  Add no reporters, so a person's My reporters shows only what really reports
+  --no-harness-findings  Let the newest harness versions send everything, so the header warns of nothing
   --today DAY   Treat DAY (YYYY-MM-DD) as today, for a repeatable run (default: today)
   -h, --help    Show this help
 
@@ -48,6 +51,12 @@ export interface SeedOptions {
   seed: number;
   /** `YYYY-MM-DD` of today; history ends the day before. */
   today: string;
+  /** Names written in place of the seed's own, for people and projects (the demo of #1614 signs in as another name). */
+  rename?: Readonly<Record<string, string>>;
+  /** False leaves the reporters table alone, so My reporters shows only what reports for real. */
+  reporters?: boolean;
+  /** False has every harness version send everything, so no harness-update warning shows. */
+  harnessFindings?: boolean;
 }
 
 export interface SeedResult {
@@ -168,6 +177,7 @@ export function seedHistory(file: string, opt: SeedOptions): SeedResult {
   const people = new PeopleStore(db);
   const pricing = new Pricing({});
   const SRC = 'seed-history';
+  const as = (name: string): string => opt.rename?.[name] ?? name;
   const first = addDays(opt.today, -opt.days);
   const dayList = Array.from({ length: opt.days }, (_, i) => addDays(first, i));
   const startMs = (day: string) => new Date(Number(day.slice(0, 4)), Number(day.slice(5, 7)) - 1, Number(day.slice(8, 10)), 9).getTime();
@@ -182,27 +192,31 @@ export function seedHistory(file: string, opt: SeedOptions): SeedResult {
     }
     const groupOf = (name: string): string => Object.entries(GROUPS).find(([, m]) => (m as readonly string[]).includes(name))?.[0] ?? '';
     for (const name of PEOPLE) {
-      const exists = db.prepare('SELECT 1 AS x FROM people WHERE name_lower = ?').get(name.toLowerCase());
-      if (!exists) people.createPerson(name, groupIds.get(groupOf(name)) ?? null, startMs(first));
+      const exists = db.prepare('SELECT 1 AS x FROM people WHERE name_lower = ?').get(as(name).toLowerCase());
+      if (!exists) people.createPerson(as(name), groupIds.get(groupOf(name)) ?? null, startMs(first));
     }
 
+    // A person's own figures (My usage) are found by their id, not their name (#1284).
+    const ids = new Map(PEOPLE.map((name) => [name as string, people.findByName(as(name))!.id]));
+    const idOf = (name: string): number => ids.get(name)!;
+
     for (const t of ['usage_daily', 'sessions_daily', 'failures_daily', 'fleet_daily', 'tools_daily', 'tool_sessions_daily', 'harness_versions_daily', 'tool_stats_daily', 'session_time_daily', 'agents_daily', 'person_sessions_daily', 'hour_peaks_daily', 'cost_daily', 'tool_cost_daily', 'feature_versions_daily', 'skills_daily', 'person_places_daily', 'answers_daily']) db.prepare(`DELETE FROM ${t} WHERE day >= ? AND day <= ?`).run(first, addDays(opt.today, -1));
-    const putUsage = db.prepare('INSERT INTO usage_daily (day, owner, group_name, model, project, sessions, agents, cost_usd, unpriced_sessions, tok_in, tok_out, tok_cr, tok_cw) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+    const putUsage = db.prepare('INSERT INTO usage_daily (day, owner, group_name, model, project, sessions, agents, cost_usd, unpriced_sessions, tok_in, tok_out, tok_cr, tok_cw, owner_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
     const putSessions = db.prepare('INSERT INTO sessions_daily (day, outcome, model, effort, plan, sessions, duration_s, max_duration_s, agents, blowouts, max_context_pct) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
-    const putFailure = db.prepare('INSERT INTO failures_daily (day, owner, class, tool, count) VALUES (?, ?, ?, ?, ?)');
+    const putFailure = db.prepare('INSERT INTO failures_daily (day, owner, class, tool, count, owner_id) VALUES (?, ?, ?, ?, ?, ?)');
     const putTool = db.prepare('INSERT INTO tools_daily (day, harness, tool, calls) VALUES (?, ?, ?, ?)');
     const putSize = db.prepare('INSERT INTO tool_sessions_daily (day, harness, bucket, sessions) VALUES (?, ?, ?, ?)');
     const putStat = db.prepare('INSERT INTO tool_stats_daily (day, harness, tool, failed, asked, allowed, denied, podium, times_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
     const putHarnessVersion = db.prepare('INSERT INTO harness_versions_daily (day, harness, version, reporters) VALUES (?, ?, ?, ?)');
     const putTime = db.prepare('INSERT INTO session_time_daily (day, harness, sessions, duration_s, max_duration_s, tracked_sessions, tracked_s, permission_s, permission_n, question_s, question_n, plan_s, plan_n) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
     const putAgent = db.prepare('INSERT INTO agents_daily (day, harness, type, depth, agents) VALUES (?, ?, ?, ?, ?)');
-    const putPerson = db.prepare('INSERT INTO person_sessions_daily (day, owner, group_name, harness, sessions) VALUES (?, ?, ?, ?, ?)');
+    const putPerson = db.prepare('INSERT INTO person_sessions_daily (day, owner, group_name, harness, sessions, owner_id) VALUES (?, ?, ?, ?, ?, ?)');
     const putCost = db.prepare('INSERT INTO cost_daily (day, harness, model, effort, sessions, priced_sessions, calls, priced_calls, cost_usd, call_cost_usd, tok_in, tok_out, tok_cr, tok_cw, ended_low, ended_mid, ended_high, ended_unknown, compacted, cleared) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
     const putToolCost = db.prepare('INSERT INTO tool_cost_daily (day, harness, tool, sessions, priced_sessions, cost_usd, calls) VALUES (?, ?, ?, ?, ?, ?, ?)');
     const putHour = db.prepare('INSERT INTO hour_peaks_daily (day, harness, hour, peak) VALUES (?, ?, ?, ?)');
     const putFeature = db.prepare('INSERT INTO feature_versions_daily (day, harness, version, feature, sessions) VALUES (?, ?, ?, ?, ?)');
-    const putSkill = db.prepare('INSERT INTO skills_daily (day, owner, harness, skill, sessions) VALUES (?, ?, ?, ?, ?)');
-    const putPlace = db.prepare('INSERT INTO person_places_daily (day, owner, group_name, harness, project, branch, sessions) VALUES (?, ?, ?, ?, ?, ?, ?)');
+    const putSkill = db.prepare('INSERT INTO skills_daily (day, owner, harness, skill, sessions, owner_id) VALUES (?, ?, ?, ?, ?, ?)');
+    const putPlace = db.prepare('INSERT INTO person_places_daily (day, owner, group_name, harness, project, branch, sessions, owner_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
     // The tool counts draw from their own stream, so adding them moved none of the rows seeded before them. So do the session times (#722).
     const toolRng = new Rng(opt.seed + 720);
     // What each tool did (#721) draws from a stream of its own too, so it moved none of the rows seeded before it.
@@ -377,7 +391,7 @@ export function seedHistory(file: string, opt: SeedOptions): SeedResult {
         lastSeen.set(owner, startMs(day) + 3_600_000);
       }
       for (const u of usage.values()) {
-        putUsage.run(day, u.owner, groupOf(u.owner), u.model, u.project, u.sessions, u.agents, Math.round(u.cost * 1e6) / 1e6, u.unpriced, u.tokIn, u.tokOut, u.tokCr, u.tokCw);
+        putUsage.run(day, as(u.owner), groupOf(u.owner), u.model, as(u.project), u.sessions, u.agents, Math.round(u.cost * 1e6) / 1e6, u.unpriced, u.tokIn, u.tokOut, u.tokCr, u.tokCw, idOf(u.owner));
         counts.usage += 1;
       }
       for (const s of sess.values()) {
@@ -385,7 +399,7 @@ export function seedHistory(file: string, opt: SeedOptions): SeedResult {
         counts.sessions += 1;
       }
       for (const f of fail.values()) {
-        putFailure.run(day, f.owner, f.cls, f.tool, f.n);
+        putFailure.run(day, as(f.owner), f.cls, f.tool, f.n, idOf(f.owner));
         counts.failures += 1;
       }
       // Reporters: one per active person, plus Ed's second machine; versions move up as the span goes on.
@@ -447,7 +461,7 @@ export function seedHistory(file: string, opt: SeedOptions): SeedResult {
       for (const [k, n] of hv) {
         const [harness, version] = k.split('\u0000') as [string, string];
         const sessions = n * 4;
-        const newest = harness === 'claude-code' ? version === ENGINE_VERSIONS[2] : version === OPENCODE_VERSIONS[1];
+        const newest = opt.harnessFindings !== false && (harness === 'claude-code' ? version === ENGINE_VERSIONS[2] : version === OPENCODE_VERSIONS[1]);
         putFeature.run(day, harness, version, 'signals', sessions);
         putFeature.run(day, harness, version, 'tools', sessions);
         for (const f of harness === 'claude-code' ? ['hook:session.start', 'hook:tool.call', 'field:tool.call.tool_use_id', 'hook:tool.check'] : ['hook:session.created', 'hook:session.tool.called']) {
@@ -458,12 +472,12 @@ export function seedHistory(file: string, opt: SeedOptions): SeedResult {
       }
       // The skills each person used and where they worked (#724).
       [...active].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)).forEach((owner, i) => {
-        putSkill.run(day, owner, 'claude-code', 'code-review', 1 + (i % 3));
-        if (i % 2 === 0) putSkill.run(day, owner, 'claude-code', 'simplify', 1);
-        if (i % 4 === 0) putSkill.run(day, owner, 'opencode', 'code-review', 1);
+        putSkill.run(day, as(owner), 'claude-code', 'code-review', 1 + (i % 3), idOf(owner));
+        if (i % 2 === 0) putSkill.run(day, as(owner), 'claude-code', 'simplify', 1, idOf(owner));
+        if (i % 4 === 0) putSkill.run(day, as(owner), 'opencode', 'code-review', 1, idOf(owner));
         const project = PROJECTS[i % PROJECTS.length]!;
-        putPlace.run(day, owner, groupOf(owner), 'claude-code', project, di % 3 === 0 ? 'main' : `feature-${(di + i) % 5}`, 1 + (i % 2));
-        if (i % 3 === 0) putPlace.run(day, owner, groupOf(owner), 'opencode', PROJECTS[(i + 1) % PROJECTS.length]!, 'main', 1);
+        putPlace.run(day, as(owner), groupOf(owner), 'claude-code', as(project), di % 3 === 0 ? 'main' : `feature-${(di + i) % 5}`, 1 + (i % 2), idOf(owner));
+        if (i % 3 === 0) putPlace.run(day, as(owner), groupOf(owner), 'opencode', as(PROJECTS[(i + 1) % PROJECTS.length]!), 'main', 1, idOf(owner));
       });
       for (const [harness, t] of times) putTime.run(day, harness, t.sessions, t.dur, t.maxDur, t.tracked, t.trackedS, t.perm, t.permN, t.ask, t.askN, t.plan, t.planN);
       for (const [k, n] of agentRows) {
@@ -472,7 +486,7 @@ export function seedHistory(file: string, opt: SeedOptions): SeedResult {
       }
       for (const c of costRows.values()) putCost.run(day, c.harness, c.model, c.effort, c.sessions, c.priced, c.calls, c.pricedCalls, Math.round(c.usd * 1e6) / 1e6, Math.round(c.usd * 1e6) / 1e6, c.tokIn, c.tokOut, c.tokCr, c.tokCw, c.low, c.mid, c.high, c.unknown, c.compacted, c.cleared);
       for (const t of toolCostRows.values()) putToolCost.run(day, t.harness, t.tool, t.sessions, t.priced, Math.round(t.usd * 1e6) / 1e6, t.calls);
-      for (const p of personRows.values()) putPerson.run(day, p.owner, groupOf(p.owner), p.harness, p.n);
+      for (const p of personRows.values()) putPerson.run(day, as(p.owner), groupOf(p.owner), p.harness, p.n, idOf(p.owner));
       // The most sessions live at once in each hour: the day's busiest follows its sessions, the hours follow the curve, and OpenCode is a share of it.
       if (started > 0) {
         const top = Math.max(1, Math.min(9, Math.round(started / 2 + timeRng.next() * 2)));
@@ -511,10 +525,10 @@ export function seedHistory(file: string, opt: SeedOptions): SeedResult {
     const lastDay = addDays(opt.today, -1);
     db.prepare('DELETE FROM reporters WHERE key LIKE ?').run('seed-%');
     const putReporter = db.prepare("INSERT INTO reporters (key, kind, machine_id, owner, reporter_version, engine_version, first_seen_at, last_seen_at) VALUES (?, 'mod', ?, ?, ?, ?, ?, ?)");
-    [['Ed', 'mbp', '1.2.2'], ['Ed', 'studio', '1.2.0'], ['Priya', 'laptop', '1.2.2'], ['Marcus', 'dev-box', '1.2.0'], ['Tomoko', 'thinkpad', '1.1.0'], ['Sam', 'chromebook', '1.1.0']].forEach(([owner, machine, version]) => {
-      putReporter.run(`seed-${machine}`, `seed-${machine}`, owner, version, ENGINE_VERSIONS[2], startMs(first), lastSeen.get(owner!) ?? startMs(lastDay));
+    (opt.reporters === false ? [] : [['Ed', 'mbp', '1.2.2'], ['Ed', 'studio', '1.2.0'], ['Priya', 'laptop', '1.2.2'], ['Marcus', 'dev-box', '1.2.0'], ['Tomoko', 'thinkpad', '1.1.0'], ['Sam', 'chromebook', '1.1.0']]).forEach(([owner, machine, version]) => {
+      putReporter.run(`seed-${machine}`, `seed-${machine}`, as(owner!), version, ENGINE_VERSIONS[2], startMs(first), lastSeen.get(owner!) ?? startMs(lastDay));
     });
-    for (const [name, t] of lastSeen) db.prepare('UPDATE people SET last_report_at = ? WHERE name = ?').run(t, name);
+    for (const [name, t] of lastSeen) db.prepare('UPDATE people SET last_report_at = ? WHERE name = ?').run(t, as(name));
 
     // The Admin log: who did what, spread over the span, written the way Admin writes it.
     db.prepare('DELETE FROM admin_log WHERE source = ?').run(SRC);
@@ -527,7 +541,7 @@ export function seedHistory(file: string, opt: SeedOptions): SeedResult {
     ];
     entries.forEach(([kind, detail], i) => {
       const day = dayList[Math.min(dayList.length - 1, Math.floor((i / entries.length) * dayList.length))]!;
-      people.log(kind, detail, SRC, startMs(day) + i * 60_000, 'Admin');
+      people.log(kind, Object.entries(opt.rename ?? {}).reduce((d, [a, b]) => d.replaceAll(new RegExp(`\\b${a}\\b`, 'g'), b), detail), SRC, startMs(day) + i * 60_000, 'Admin');
     });
 
     db.exec('COMMIT');
@@ -545,6 +559,9 @@ export interface Args {
   days: number;
   seed: number;
   today: string;
+  rename?: Record<string, string>;
+  reporters?: boolean;
+  harnessFindings?: boolean;
 }
 
 export function parseArgs(argv: string[], now: number = Date.now()): Args | 'help' {
@@ -570,6 +587,22 @@ export function parseArgs(argv: string[], now: number = Date.now()): Args | 'hel
       case '--seed':
         a.seed = Number(v());
         if (!Number.isInteger(a.seed) || a.seed < 0) throw new Error('--seed must be a whole number');
+        break;
+      case '--rename': {
+        const [from, to, ...rest] = v().split('=');
+        if (!from || !to || rest.length) throw new Error('--rename takes OLD=NEW');
+        // A name the seed has not got would change nothing, and one it already has would merge two sets of figures.
+        const names: readonly string[] = [...PEOPLE, ...PROJECTS];
+        if (!names.includes(from)) throw new Error(`--rename: the seed has no "${from}"; it has ${names.join(', ')}`);
+        if (names.some((n) => n.toLowerCase() === to.toLowerCase()) || Object.values(a.rename ?? {}).some((n) => n.toLowerCase() === to.toLowerCase())) throw new Error(`--rename: "${to}" is already taken`);
+        a.rename = { ...a.rename, [from]: to };
+        break;
+      }
+      case '--no-reporters':
+        a.reporters = false;
+        break;
+      case '--no-harness-findings':
+        a.harnessFindings = false;
         break;
       case '--today':
         a.today = v();

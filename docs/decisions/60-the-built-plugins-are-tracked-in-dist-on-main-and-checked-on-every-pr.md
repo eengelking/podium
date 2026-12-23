@@ -72,3 +72,9 @@ edit for every release.
 to history at each release. The release PR is the only PR that changes them, so the review noise stays in one place. A commit that
 lands on `development` after release-prep makes `dist/` stale, and the check fails the release PR until release-prep is redone.
 Entry 12's rule that a plugin fix needs a version bump to reach users still holds.
+
+<!-- nav:start -->
+---
+
+Previous: [59. An OpenCode session stays open, and reachable, while a TUI is attached (#984)](59-an-opencode-session-stays-open-while-a-tui-is-attached.md) · Up: [Decisions](README.md) · Next: [61. Chat keeps each audience in its own table, and a person may write to another person's agent only with its owner's approval (#1034)](61-chat-keeps-each-audience-in-its-own-table-and-a-person-may-write-to.md)
+<!-- nav:end -->

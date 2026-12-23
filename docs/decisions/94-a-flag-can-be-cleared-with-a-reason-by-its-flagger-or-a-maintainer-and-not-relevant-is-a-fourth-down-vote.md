@@ -41,3 +41,9 @@ Both rulings came from the maintainer. A flag is a person's act, so the person c
 ## Cost
 
 A maintainer cannot read afterwards why a flag was cleared, because the reason is not kept. The flag a person makes after the unsafe vote has the same standing as before: it counts once for the person. No schema changes in any adapter: the flag and vote rows are as they were, and `reason` is already free text.
+
+<!-- nav:start -->
+---
+
+Previous: [93. The whole e2e suite runs on SQLite for each PR and on every database in the nightly and on a PR into main](93-the-whole-e2e-suite-runs-on-sqlite-for-each-pr-and-on-every-database-in-the-nightly-and-for-a-pr-into-main.md) · Up: [Decisions](README.md) · Next: [95. The reason a flag was cleared with is kept in the memory log and shown in My log and a memory's Log](95-the-reason-a-flag-was-cleared-with-is-kept-in-the-memory-log-and-shown-in-my-log-and-a-memorys-log.md)
+<!-- nav:end -->

@@ -4,7 +4,7 @@ description: "Memories live on the server, each in a project, personal or shared
 group: "Project internals"
 number: 79
 date: "2026-11-25"
-status: "proposed"
+status: "accepted"
 order: 79
 ---
 

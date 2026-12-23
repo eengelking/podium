@@ -74,3 +74,9 @@ in a report said which release it preceded.
   displays that adopt it (the console's displays are the second half of #1394).
 - Between releases the tracked `dist/` carries an older number than the source beside it.
 - A hotfix needs a second PR that must not be squashed.
+
+<!-- nav:start -->
+---
+
+Previous: [83. The brain's console, as settled with the mockups](83-the-brains-console-as-settled-with-the-mockups.md) · Up: [Decisions](README.md) · Next: [85. Settings-hook ingest uses the reporter port with a certificate, and a command that renews it (#686)](85-settings-hook-ingest-uses-the-reporter-port-with-a-certificate-and-a-command-that-renews-it.md)
+<!-- nav:end -->

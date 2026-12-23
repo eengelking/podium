@@ -142,13 +142,24 @@ describe("a signed-in person's page", () => {
     expect(screen.getByText(/Only your own sessions\./)).toBeInTheDocument();
   });
 
-  it("has no title or description of its own in the body, and keeps Export in a row of its own at the top (#1209)", async () => {
+  it("has the page header: one h1, the description, and Export beside the title", async () => {
     const { container } = render(<MyUsagePage me={ME} on client={fake().client} />);
     await screen.findByRole("table", { name: "Spend" });
-    expect(screen.getByRole("heading", { level: 1, name: "My usage" })).toHaveClass("vh");
-    expect(container.querySelector(".page-h")).toBeNull();
-    expect(screen.queryByText(/Only you can see this page/)).toBeNull();
-    expect(within(container.querySelector(".page-tools") as HTMLElement).getAllByRole("button").length).toBeGreaterThan(0);
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+    const head = container.querySelector(".page-h") as HTMLElement;
+    expect(within(head).getByRole("heading", { level: 1, name: "My usage" })).not.toHaveClass("vh");
+    expect(within(head).getByText("What your own sessions cost, how they ended and what failed. Only you can see this page.")).toBeInTheDocument();
+    expect(within(head).getByRole("group", { name: "Export spend" })).toBeInTheDocument();
+    expect(container.querySelector(".page-tools")).toBeNull();
+  });
+
+  it("has the header for a signed-out person too, with no Export", () => {
+    const { container } = render(<MyUsagePage me={OUT} on client={fake().client} />);
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+    const head = container.querySelector(".page-h") as HTMLElement;
+    expect(within(head).getByRole("heading", { level: 1, name: "My usage" })).not.toHaveClass("vh");
+    expect(within(head).getByText("What your own sessions cost, how they ended and what failed.")).toBeInTheDocument();
+    expect(within(head).queryByRole("button")).toBeNull();
   });
 
   it("asks for the period, the grouping and a breakdown and nothing that names a person, a group, a model or an id", async () => {

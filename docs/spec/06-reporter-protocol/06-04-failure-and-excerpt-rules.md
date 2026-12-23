@@ -31,6 +31,8 @@ Module: `failures.ts` (pure).
   failing calls ("same call failed 3 times"), repeated reads of one file, the permission denial text.
 - A loop with a failure candidate that later ends `done` is `done`. The candidate is discarded.
 - A report carries an agent's `failure` only when the agent ended `failed` or `aborted`. An agent that is running, queued or `done` reports `failure: null`, on every harness, even if one of its calls failed on the way (#1021). A reporter that keeps the record or the candidate internally so a later real failure is blamed on that call still sends `null`, and an agent that ended `done` is not explained.
+- A `podium_brain_*` call ([13.7](../13-the-brain/13-07-the-reporters-tools.md)), and an OpenCode `execute` call whose code names one, is never kept: not
+  as a failure candidate, not in the activity feed or stored activity, and not in a recording (#1401).
 
 ## Redaction and excerpts
 
@@ -529,13 +531,14 @@ file in the list while the owner has the session's page open.
 
 ## Who and where
 
-- A report names a person only when the user has set the `userName` option, which is empty by default. It
-  then also carries `machine` (the short host name and the mod's own random id, never a hardware id).
+- A report names the person its reporter config file was issued to, or the `userName` option where set (it
+  must be the same person, 5.9). It then also carries `machine` (the short host name and the mod's own random
+  id, never a hardware id).
 - Nothing else that identifies the person or the machine is sent. The operating system user name and
   `git config` are never read for it.
 - Everyone who can open the console sees both.
-- Without a person's token ([7.7](../07-server/07-07-hardening.md)) the name is a label anyone can claim, so the server records
-  an owner only from a token.
+- The server records an owner only from a person's certificate ([7.7](../07-server/07-07-hardening.md)); on a server with sign-in
+  off the name is a label anyone can claim.
 
 <!-- nav:start -->
 ---

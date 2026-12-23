@@ -10,6 +10,8 @@ order: 32
 
 # 32. Throttling wrong admin-secret guesses on the report routes (#255)
 
+*Amended by [87](87-tls-is-always-on-with-no-way-to-turn-it-off-and-the-server-does-not-start-without-it.md) (#683): reporter routes take a certificate and no secret, so the throttle now guards only `DELETE /sessions/:id`.*
+
 **Context.** Admin's unlock and the console sign-in lock a source after five wrong tries, but
 `X-Podium-Token` on `POST /report`, `POST /hook`, `DELETE /sessions/:id` and the mod's respond routes had no
 limit, and a secret found there opens Admin (31). Counting those in the shared lockout would let one

@@ -69,6 +69,10 @@ CA. `podiumctl` sets `PODIUM_DATA_DIR` to `/data` in the container and, standalo
 `podiumctl` keeps the CA beside its database file, and one with a PostgreSQL or MariaDB `PODIUM_DB` and no `PODIUM_DATA_DIR` stops at
 start with a message that names the variable. `podiumctl config` hides the user and the password, and its status line shows `host:port/dbname`.
 
+`podiumctl` can also run that database itself (`start --db postgres|mariadb`, saved as `PODIUMCTL_DB`, refused beside `PODIUM_DB`;
+DECISIONS 92): a container of its own beside the server, in either mode, started first, with its passwords kept in files under
+`~/.podium/db/` and read through `PODIUM_DB_PASSWORD_FILE` by the server.
+
 ## Backup and restore
 
 SPEC 13.9 (#1392); the steps are in [Back up and restore](../user-guide/12-back-up-and-restore.md).

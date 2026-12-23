@@ -1,6 +1,6 @@
 ---
 title: "86. TLS is on by default, and the Admin makes each person a certificate (#684)"
-description: "Podium starts its reporter port with TLS unless PODIUM_TLS=off, and no one is made for the person: the Admin creates the person and their certificate."
+description: "TLS on the reporter port unless PODIUM_TLS=off (amended by 87: always on). No one is made for the person: the Admin creates them and their certificate."
 group: "Project internals"
 number: 86
 date: "2026-12-01"
@@ -110,3 +110,9 @@ person whose reporter was refused when none of those was on. It is no longer tie
 text for every case ("Use your username and token to sign into Podium. If you do not have a username or token, reach out to your
 Administrator."); it does not mention podium-reporter or its options, because a person's console sign-in has nothing to do with the
 reporter, which signs in with a certificate. The dates and the decisions above are as they were made.
+
+<!-- nav:start -->
+---
+
+Previous: [85. Settings-hook ingest uses the reporter port with a certificate, and a command that renews it (#686)](85-settings-hook-ingest-uses-the-reporter-port-with-a-certificate-and-a-command-that-renews-it.md) · Up: [Decisions](README.md) · Next: [87. TLS is always on, with no way to turn it off, and the server does not start without it (#683)](87-tls-is-always-on-with-no-way-to-turn-it-off-and-the-server-does-not-start-without-it.md)
+<!-- nav:end -->

@@ -115,7 +115,7 @@ CREATE TABLE reporters (                                                  -- #14
 );
 CREATE TABLE reporter_sessions (reporter_key TEXT NOT NULL REFERENCES reporters(key) ON DELETE CASCADE, session_id TEXT NOT NULL, PRIMARY KEY (reporter_key, session_id));  -- counts a reporter's sessions and finds the recent ones that still exist
 CREATE TABLE reporter_ignores (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, pattern TEXT NOT NULL, created_at INTEGER NOT NULL, UNIQUE (kind, pattern));  -- #167, migration 13: a report from a reporter that matches a rule is refused. kind is key, address or version; pattern is text with * for "anything"
-CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);       -- `allow_admin_secret_reporting` is removed in 1.8 (the admin secret no longer reports, #683), and a row left in an old database is unread; feature.<id>: '0' once the Admin turns a feature flag off and '1' once on, an unset flag taking its default (on, except `respond`, `file-diff`, `peer-messaging`, `chat-everyone`, `session-recording`, `activity-output` and `my-usage`, which are off, #206, #319, #347, #353, #431, #726, #1034); wall_card_title_machine and wall_update_dismissed (#1129 and the release check's close); tls.* (`tls.serving.*`, `tls.reporter.lifetimeDays`, `tls.header.countdown`; `tls.allowReportersOverHttp` is removed in 1.8, and a row left in an old database is unread); wall_notice.<id>: '0' once a notice is off; wall_show_background_sessions: '1' when on (default off); model_prices: JSON of only what the Admin changed from the built-in prices, `{ "<key>": { std?, long? } }` (#117); peer_settings: JSON of the orchestrator messaging limits and retention, `{ roundTrips, perMinute, maxChars, retainDays }` (#347); activity_history: JSON of the Admin's Activity history choice, `{ policy, n, unit, capGb }`, an unset row meaning `default` (#432); recording_settings: JSON of the session recording limits, `{ keepHours, budgetMb, sessionMb }`, an unset row meaning `{ 6, 4096, 512 }` (#353); the recordings themselves are in `activity.sqlite`, not here; chat_scope, `chat.*` and `chat.flag.*`: Chat's server scope, limits and channel flags ([What Chat keeps](#what-chat-keeps-and-where-1034), #1034)
+CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);       -- `allow_admin_secret_reporting` is removed in 1.8 (the admin secret no longer reports, #683), and a row left in an old database is unread; feature.<id>: '0' once the Admin turns a feature flag off and '1' once on, an unset flag taking its default (on, except `respond`, `file-diff`, `peer-messaging`, `chat-everyone`, `session-recording`, `activity-output`, `background-output`, `my-usage` and `brain`, which are off, #206, #319, #347, #353, #431, #726, #897, #1034, #1395); wall_card_title_machine and wall_update_dismissed (#1129 and the release check's close); tls.* (`tls.serving.*`, `tls.reporter.lifetimeDays`, `tls.header.countdown`; `tls.allowReportersOverHttp` is removed in 1.8, and a row left in an old database is unread); wall_notice.<id>: '0' once a notice is off; wall_show_background_sessions: '1' when on (default off); model_prices: JSON of only what the Admin changed from the built-in prices, `{ "<key>": { std?, long? } }` (#117); peer_settings: JSON of the orchestrator messaging limits and retention, `{ roundTrips, perMinute, maxChars, retainDays }` (#347); activity_history: JSON of the Admin's Activity history choice, `{ policy, n, unit, capGb }`, an unset row meaning `default` (#432); recording_settings: JSON of the session recording limits, `{ keepHours, budgetMb, sessionMb }`, an unset row meaning `{ 6, 4096, 512 }` (#353); the recordings themselves are in `activity.sqlite`, not here; chat_scope, `chat.*` and `chat.flag.*`: Chat's server scope, limits and channel flags ([What Chat keeps](#what-chat-keeps-and-where-1034), #1034)
 ```
 
 Migration 22 (#484) adds the daily rollups that Admin > Reporting reads ([8.1](../08-ui/08-01-what-the-ui-must-do.md#admin-layout-143-mockuppodium-adminhtml)). A rollup row
@@ -414,6 +414,20 @@ CREATE INDEX peer_messages_thread ON peer_messages(thread_of, sent_at, seq);
 -- 26 (#890): open requests are listed oldest first, with an insertion number as peer messages have (migration 25)
 ALTER TABLE peer_requests ADD COLUMN seq INTEGER;              -- existing rows numbered by time, then id
 CREATE INDEX peer_requests_seq ON peer_requests(created_at, seq);
+-- Migrations not printed above:
+-- 77 (PostgreSQL and MariaDB step 52, SPEC 13.4): brain_votes, brain_vote_events, brain_use_days, brain_use_marks, and brain_memories.weight_use, weight_vote, weight_at
+-- 82 (step 57): brain_reporters.access
+-- 84 (#1404, step 59): brain_flags, brain_maintainer_asks, brain_project_notices, and new columns on brain_requests
+-- 86 (step 61): brain_mirrors, brain_trash_marks, brain_sync_uploads, brain_sync_upload_items, brain_conflicts, brain_reporters.sync_direction
+-- 87 (step 62): brain_shown
+-- 89 (step 64): brain_sync_folders, brain_merge_notices, brain_import_asks
+-- 90 (step 65): brain_log.query_text
+-- 92 (step 67): brain_flags.reason
+-- 93 (step 68): brain_reviewers, brain_review_runs, brain_review_reads, brain_review_proposals
+-- 94 (step 69): brain_offers, brain_offer_blocks
+-- 95 (step 70): brain_visits
+-- 96 (step 71): brain_sync_upload_items.origin_json, brain_sync_folders.first_sync_json
+-- 97 (step 72): brain_log.memory_name, request_id, detail_json
 -- 99 (#1693, PostgreSQL and MariaDB step 74): what each person's reporter last said of its brain (SPEC 13.11): the status line, the offline copy's date and size, and the name, kind and time of the changes waiting. One row for a reporter,
 -- the values as one JSON text that no query looks inside. It holds memory names, so only its owner reads it. It is written only when it differs, deleted when the reporter states its brain option off, and goes with the person. A new table, so no row is rewritten
 CREATE TABLE brain_reporter_status (reporter_key TEXT PRIMARY KEY, person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE, status TEXT NOT NULL, reported_at INTEGER NOT NULL);
@@ -450,7 +464,7 @@ ALTER TABLE people DROP COLUMN token_last4;
 
 ## The messaging and Chat tables as they are now (#1296)
 
-The sections below follow the order the migrations came in, so a table is printed first as the migration that made it left it and changed in a later paragraph. This is each of them after the last migration (SQLite 61, PostgreSQL and MariaDB step 36), read from the schema. PostgreSQL and MariaDB carry the same columns, keys and indexes; only SQLite lays three tables out without a `rowid` ([Physical layout](../../architecture/02-components/19-storage.md#physical-layout)).
+The sections below follow the order the migrations came in, so a table is printed first as the migration that made it left it and changed in a later paragraph. This is each of them after migration 61 (PostgreSQL and MariaDB main step 36), read from the schema. Later migrations add `chat_admin_reads.detail` (62) and `thread_of` on the message tables (91, below). PostgreSQL and MariaDB carry the same columns, keys and indexes; only SQLite lays three tables out without a `rowid` ([Physical layout](../../architecture/02-components/19-storage.md#physical-layout)).
 
 ```
 agent_ids              (id PK autoincrement, session_id UNIQUE)

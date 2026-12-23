@@ -182,8 +182,7 @@ A page is 10 memories by default and 50 at most, and the result says whether the
 with a cursor that pins the query's time, so fading weights cannot skip or repeat a result between pages. Pinning the time is all
 it does: a new version, an edit, a vote, a use, an edge or a state change between two pages can move scores, and a memory near the
 boundary can then be seen twice or missed. The contract's paging property holds on an unchanged index. The server could instead
-hold the first page's ranked ids for the session, which would make later pages exact; #1399 may weigh that, and nothing here
-decides it.
+hold the first page's ranked ids for the session, which would make later pages exact; the server does not do that.
 
 **The superseded halving is applied before the sort,** from the edges the index holds, so it is part of the order and not something
 done to a page after it is cut. Both ends of such an edge are in the same part, and an edge from a memory that is not in the index
