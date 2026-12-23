@@ -125,6 +125,11 @@ describe('parseMentions with the addresses a place knows (#1157)', () => {
     expect(parseMentions('@One word n1@Eds-MacBook-Pro-14#12.x go', known)).toEqual([addr('Eds-MacBook-Pro-14', '12.x')]);
     expect(parseMentions('@One word n1@Eds-MacBook-Pro-14#!x go', known)).toEqual([addr('Eds-MacBook-Pro-14')]);
     expect(parseMentions('@One word n1@Eds-MacBook-Pro-14#12. Next', known)).toEqual([addr('Eds-MacBook-Pro-14', '12')]);
+    // A bare `#` is no id and stays in the text, so a mention typed right after it is still read.
+    const tester = { kind: 'address', name: 'Tester', location: 'box', id: null, typed: 'Tester@box' };
+    expect(parseMentions('@One word n1@Eds-MacBook-Pro-14#@Tester@box hi', known)).toEqual([addr('Eds-MacBook-Pro-14'), tester]);
+    expect(parseMentions('@One word n1@Eds-MacBook-Pro-14#@group hi', known)).toEqual([addr('Eds-MacBook-Pro-14'), { kind: 'group', typed: 'group' }]);
+    expect(parseMentions('@One word n1@Eds-MacBook-Pro-14#--@Tester@box hi', known)).toEqual([addr('Eds-MacBook-Pro-14')]);
     // With nothing after the @ it is not an address, and the word-by-word reading has it as before.
     expect(parseMentions('@One word n1@ hi', known)).toEqual([{ kind: 'plain', name: 'One', typed: 'One' }]);
   });
