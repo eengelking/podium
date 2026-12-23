@@ -158,6 +158,18 @@ export function makeEvent(over: Partial<ActivityView> = {}): ActivityView {
   return { id: "e1", sessionId: "s1", sessionName: "api-refactor", modelFamily: "opus", agentId: null, t: 1_000_000, kind: "note", text: "hello", data: null, ...over };
 }
 
+/**
+ * A `matchMedia` for a window wider than the width the panes stack at. jsdom (31.1.0 on) answers media queries for a fixed
+ * 1024 × 768 screen, which is below that width, so a test of the side-by-side layout answers that one query as a wide window
+ * would and leaves every other query to jsdom's own `real`.
+ */
+export function wideWindow(real: typeof globalThis.matchMedia): typeof globalThis.matchMedia {
+  return (query: string) =>
+    query === "(max-width: 1040px)"
+      ? ({ matches: false, media: query, onchange: null, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false } as MediaQueryList)
+      : real(query);
+}
+
 export function makeState(over: Partial<StateBody> = {}): StateBody {
   return {
     serverTime: 2_000_000,
