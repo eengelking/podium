@@ -1,6 +1,7 @@
 // What each page is called and what it is for (#1209). One place, so the chip in the top bar, the banner under it and the (i) that opens the full
 // description cannot drift apart. The chip is `name`. The banner shows the description's whole sentences that fit on its one line, and its (i)
-// opens the rest. A page body no longer carries a title or description of its own where these two already say it.
+// opens the rest. A page body does not carry a title or description of its own where these two already say it (Chat and Traffic). My usage and
+// My reporters do have a page header, whose description is `PAGE_HEADER` below (DECISIONS 97).
 //
 // The first sentence is what the banner shows at 400 px beside the (i) and the Wall options pill, so it stays short: `FIRST_SENTENCE_MAX`
 // characters at most. pageInfo.test.ts holds that, and that no two pages share a name or a description.
@@ -34,6 +35,13 @@ export const PAGE_INFO: Record<PageKey, { name: string; description: string }> =
       "Manage access, settings and reports. People, groups and reporters decide who can report here. Settings, model prices, security, certificates and stored data decide how the server runs. Reports cover usage, spend, sessions, tools and failures, and the Admin log lists what happened in Admin.",
   },
 };
+
+/** The description under the title of My usage's and My reporters' page header (DECISIONS 97): `lead` in every state that has a header, and `more` added
+ *  once the page shows the signed-in person's own things. */
+export const PAGE_HEADER = {
+  myReporters: { lead: "The machines that report your sessions to this server, and which of them may message each other.", more: "Only your own reporters are here." },
+  myUsage: { lead: "What your own sessions cost, how they ended and what failed.", more: "Only you can see this page." },
+} as const;
 
 /** My reporters adds what only a person with reporters needs (#1209): that only their own are listed, and that a request from Chat waits for them. */
 export function myReportersDescription(hasReporters: boolean): string {

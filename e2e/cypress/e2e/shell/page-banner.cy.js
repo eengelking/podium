@@ -1,7 +1,7 @@
 // SPEC 8.1 Shell > each page's name and description shown once (#1209, mockup/podium-page-title-once.html). The chip in the top bar is the page's name; the banner
 // under it holds the page's description alone, with no bold name before it. It is one line, cut only between whole sentences; when a sentence is left out a (i)
 // appears, and its modal, under the (i), holds the full description. The Wall options drawer opens over the banner and never makes it taller. The page bodies
-// that repeated the name and description (Chat, My reporters, My usage, Traffic) start at their content.
+// that repeated the name and description (Chat, Traffic) start at their content. My reporters and My usage have a page header of their own (DECISIONS 97).
 describe('page name and description once', () => {
   before(() => cy.resetServer());
 
@@ -74,15 +74,15 @@ describe('page name and description once', () => {
     cy.displaySettings().should(($b) => expect($b.outerHeight()).to.be.lessThan(46));
   });
 
-  it('starts Chat and My reporters at their content, with no title or description in the body', () => {
+  it('starts Chat at its content, and gives My reporters a page header of its own (DECISIONS 97)', () => {
     cy.signIn('Ed');
     cy.openConsole('#/chat');
     cy.tid('chat-split').should('exist');
     cy.get('main[aria-label=Chat] h1').should('have.text', 'Chat').and('have.class', 'vh');
     cy.get('main[aria-label=Chat] .page-h').should('not.exist');
     cy.openConsole('#/me/reporters');
-    cy.get('main[aria-label="My reporters"] h1').should('have.text', 'My reporters').and('have.class', 'vh');
-    cy.get('main[aria-label="My reporters"] .page-h').should('not.exist');
+    cy.get('main[aria-label="My reporters"] h1').should('have.length', 1).and('have.text', 'My reporters').and('not.have.class', 'vh').and('be.visible');
+    cy.get('main[aria-label="My reporters"] .page-h .lead').should('contain.text', 'The machines that report your sessions to this server');
   });
 
   it('starts the Board at its controls, with its title only for a screen reader', () => {

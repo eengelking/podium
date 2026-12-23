@@ -6,6 +6,11 @@ describe('my usage', () => {
   const USAGE = '/api/fleet/respond/usage';
   const bar = () => cy.get('#podium-top');
   const myUsageButton = () => bar().contains('a.btn', /^My usage$/);
+  // The page header (DECISIONS 97): the page's one h1, visible, and one description under it.
+  const header = (lead) => {
+    cy.get('main[aria-label="My usage"] h1').should('have.length', 1).and('have.text', 'My usage').and('not.have.class', 'vh').and('be.visible');
+    cy.get('main[aria-label="My usage"] .page-h .lead').should('have.text', lead);
+  };
 
   // What only Alex has: a project and a tool of his own. Ed's own are the seed's (invoice-v2 and its siblings; Edit, Agent and TaskUpdate beside Read).
   const ALEX_ONLY = { project: 'zorblax-secret-repo', tool: 'ZorblaxTool' };
@@ -43,6 +48,8 @@ describe('my usage', () => {
       cy.contains('Spend by').should('not.exist');
       cy.get('table.ptab').should('not.exist');
       bar().contains('a.btn', 'My usage').should('not.exist');
+      header('What your own sessions cost, how they ended and what failed.');
+      cy.get('main[aria-label="My usage"] .page-h button').should('not.exist');
     });
 
     it('refuses the route and gives no figure', () => {
@@ -88,6 +95,12 @@ describe('my usage', () => {
       cy.get('button[aria-label$="CSV"]').should('exist');
       cy.get('button[aria-label$="JSON"]').should('exist');
       cy.get('button[aria-label="Print this page"]').should('exist');
+    });
+
+    it('has a page header: the title, its description and Export beside them', () => {
+      cy.openConsole('#/me/usage');
+      header('What your own sessions cost, how they ended and what failed. Only you can see this page.');
+      cy.get('main[aria-label="My usage"] .page-h [role=group][aria-label="Export spend"]').should('be.visible');
     });
 
     it('follows By: the Spend heading names day, week or month', () => {
