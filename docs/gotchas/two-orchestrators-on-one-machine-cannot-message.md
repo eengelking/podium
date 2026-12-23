@@ -13,7 +13,7 @@ order: 36
 **You see:** `podium_peers` does not list the other orchestrators on this machine, and says nothing about them under
 `Not listed:` either. `podium_send` to one of them says "You cannot see an orchestrator called …".
 
-**Why:** Rights belong to reporters, and a reporter is one machine plus one person's token. Two sessions on one
+**Why:** Rights belong to reporters, and a reporter is one machine plus one person. Two sessions on one
 machine share a reporter, so they need that reporter's right to itself, which no one has given yet.
 
 **Do:** On My reporters, set the cell on the Grid's diagonal for that machine, or turn on **Trust my own reporters**.

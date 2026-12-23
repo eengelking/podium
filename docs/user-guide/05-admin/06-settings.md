@@ -53,7 +53,7 @@ These settings apply to every browser and stay after a restart.
   other, only between that person's own machines, once each machine's podium-reporter has its `peers` option on and the
   owner has given the pair a right on [My reporters](../04-reading-the-console/14-my-reporters.md). It needs authentication on. Turned on, it adds an
   **Orchestrator messaging** section here, a Messaging section on each reporter, [My reporters](../04-reading-the-console/14-my-reporters.md) and
-  [Chat](../04-reading-the-console/16-chat.md). Chat has its own switch, below. ([Traffic](../04-reading-the-console/15-traffic.md) is deprecated.)
+  [Chat](../04-reading-the-console/16-chat.md). Chat has its own settings, below. ([Traffic](../04-reading-the-console/15-traffic.md) is deprecated.)
 - **My usage page** (`my-usage`) is off by default. It needs authentication on. Turned on, each signed-in person gets a **My usage** button in the top bar
   that opens [My usage](../04-reading-the-console/18-my-usage.md): their own spend, sessions, failures and tool calls, and nobody else's. An Administrator who opens it sees their own figures too, not the fleet's.
   Turned off, the button and the page are gone. It reads only; it changes nothing.

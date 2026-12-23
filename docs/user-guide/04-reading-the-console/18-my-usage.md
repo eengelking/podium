@@ -39,3 +39,9 @@ further back says "Podium has no history before ..." and shows what there is. An
 The server decides whose figures these are from your sign-in. The page sends no name, group or id, and the server ignores one if it is sent. No other person's name, session or reporter is in
 anything it answers. Another person's figures are not reachable from here, even for an Administrator: an Administrator who opens it sees their own sessions. The server's side is in
 [SPEC 7.1](../../spec/07-server/07-01-endpoints.md).
+
+<!-- nav:start -->
+---
+
+Previous: [What the numbers mean](17-what-the-numbers-mean.md) · Up: [Reading the console](README.md) · Next: [Project memory requests](19-project-memory-requests.md)
+<!-- nav:end -->

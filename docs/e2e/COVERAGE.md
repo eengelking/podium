@@ -50,7 +50,7 @@ Podium is never touched. The first run pulls the Cypress image, about 2.5 GB.
 
 ## Read a CI failure
 
-The `E2E` workflow (`.github/workflows/e2e.yml`, DECISIONS 93) runs on SQLite only on a PR into `development` that changes an app, mod, e2e or workflow file, on all three
+The `E2E` workflow (`.github/workflows/e2e.yml`, DECISIONS 93) runs on SQLite only on a PR into `development` that changes an app, mod or e2e file, or `e2e.yml`, on all three
 databases on every PR into `main` (a release or a hotfix), on a manual "Run workflow", and in the nightly: `nightly.yml` calls `e2e.yml` on every database, and its result is part
 of the nightly's own, so the nightly is the e2e gate for PostgreSQL and MariaDB. There is no run on a push to `main`, because every change reaches `main` through a PR that already ran it. A first try on a runner timed out on the first request after a server restart in several spec files (see decision 49, "How the runner reaches the server"). To try a slow machine locally, set `E2E_CPUS` and `E2E_MEMORY` (for example 2 and 4g). Its last job, `E2E summary`,
 passes when the run was skipped on a PR into `development` and fails when it was skipped on a PR into `main`, so it can be a required check
@@ -98,7 +98,7 @@ fails on a spec that uses a test id no frontend source defines. Two examples are
 
 ## The seed
 
-`scripts/e2e-seed.mjs` (`--help` lists its options) puts the same twelve sessions, two people (Ed, and Alex in the group Platform),
+`scripts/e2e-seed.mjs` (`--help` lists its options) puts the same twelve sessions, two people (Ed, and Alex in the group platform),
 four machines, plans, agents, a failure, blowouts, changed files and waiting questions, plans and tool permissions into the server
 through its own routes, so the server derives everything the console shows. Ids, names and costs are fixed; the person tokens are fake and new for each database. The seed reports as each person's reporter config does, over mutual TLS on the reporter port (a token is no reporter credential, #683), and a spec calls a reporter route with `cy.asReporter`, which runs the call in Node. Options add
 filler sessions for paging (`--bulk`), ended sessions for History (`--ended`), messages between orchestrators (`--talk`), recorded sessions
@@ -264,7 +264,7 @@ checked this way is under "What no end-to-end spec can reach" and says why.
 | Flag | Covered by |
 |---|---|
 | All eleven: the defaults of a fresh server (nine off, `activity-feed` and `update-check` on), with nothing enabled | `e2e/cypress/e2e/flags/defaults.cy.js` |
-| All ten: each off, kept over a reload, and on again, in Admin > Settings and in `/api/fleet/state` | `e2e/cypress/e2e/admin/settings.cy.js` |
+| Ten of the eleven (all but `brain`, which `e2e/cypress/e2e/brain/switches.cy.js` turns on and off): each turned off and on, kept by the server, in Admin > Settings and `/api/fleet/state` | `e2e/cypress/e2e/admin/settings.cy.js` |
 | `activity-feed` on, off, and on with the reporter's `activityFeed` off | `e2e/cypress/e2e/flags/activity-flags.cy.js` |
 | `activity-output` on, off, and on with `activityOutput` off | `e2e/cypress/e2e/flags/activity-flags.cy.js` |
 | `background-output` (#897): off by default and its switch row in Admin > Settings with its warning bar only while on, kept over a reload (`settings.cy.js`); off, the Background tab lists state and times and an opened row says "Output is off."; on with the reporter's `backgroundOutput` option off, the row names the option; on, a row opens to its whole command and output | `e2e/cypress/e2e/orchestrator/background-items.cy.js` and `e2e/cypress/e2e/admin/settings.cy.js` |

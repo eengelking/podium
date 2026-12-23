@@ -79,8 +79,8 @@ Anything Podium replaced as a possible secret on the sending machine reads `[red
 
 ## Your reporters
 
-One row per machine: its state, its system, whether messaging is on, its podium-reporter version, its last report and
-how many orchestrators are live. The state uses the same words as [Admin > Reporters](../05-admin/05-reporters.md): **Reporting**,
+One row per machine: its state, its system, whether messaging is on, what the brain does there, its podium-reporter version,
+its last report, the **Admin may respond** switch and the **Memories** button. The state uses the same words as [Admin > Reporters](../05-admin/05-reporters.md): **Reporting**,
 **Idle**, **Silent** or **Not since restart**; hover or focus it to read what it means. **Off on the machine** means the
 reporter's `peers` option is off there, and only that machine can turn it on. In Claude Code there, run
 `/plugin configure podium-reporter@eengelking-marketplace` and set `peers` to on. In the Claude desktop app there, open
@@ -142,12 +142,6 @@ Two views show the same rights. **Grid | Board** switches between them, and this
 A change saves at once. If it cannot be saved, the page says so and shows the level as it was. **Paused** on a pair means
 the link is paused, and **Proposed** means an Admin's change is waiting for you.
 
-<!-- nav:start -->
----
-
-Previous: [Session recording](13-session-recording.md) · Up: [Reading the console](README.md) · Next: [Traffic](15-traffic.md)
-<!-- nav:end -->
-
 ## Brain
 
 The brain is memories that follow your work. It is set for each machine in your table of reporters.
@@ -193,3 +187,9 @@ An Admin can rotate your console token, issue you a new one after revoking it, o
 - **In your terminal**, podium-reporter shows each notice once as a callout to you. It is never sent to the model. A reporter still holding the old certificate is refused with "certificate replaced", naming who and when.
 
 It follows changes at once: the page updates when a credential is replaced or first used. This cannot cover someone with access to the database or the server's files, who can read and remove any record.
+
+<!-- nav:start -->
+---
+
+Previous: [Session recording](13-session-recording.md) · Up: [Reading the console](README.md) · Next: [Traffic](15-traffic.md)
+<!-- nav:end -->

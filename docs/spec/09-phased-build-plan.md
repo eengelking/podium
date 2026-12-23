@@ -21,7 +21,7 @@ Phases run in order. Each ends with committed, passing, runnable work. Inside a 
   1. `protocol.ts` exports `Report`, `Plan`, `AgentReport`, `Failure`, `ActivityEvent`, `SessionView`, `AgentView`, `ActivityView`, `Kpis` exactly as in sections 6.2 and 7.4, plus a hand-written `validateReport(unknown)` that returns `{ ok: true, report } | { ok: false, error, path }` and enforces every limit in 7.7.
   2. The types live once, in `plugin/core/protocol.ts`, and the server's `protocol.ts` re-exports them, so there is no second copy to compare (#927; the phase first built a copy in the mod with a test that compared the two).
   3. `docs/fixtures/report.sample.json` is a full valid report with a running orchestrator, a plan with four steps in different states, one done subagent, one running fork, one failed subagent with a failure and one with two blowouts, and three events. `validateReport` accepts it.
-  4. `validateReport` rejects: a missing `v`, `v: 2`, a non-array `agents`, an agent with an unknown `status`, a 600-char event text (clamped, not rejected), 201 agents (rejected), a non-object body.
+  4. `validateReport` rejects: a missing `v`, `v: 3`, a non-array `agents`, an agent with an unknown `status`, a 600-char event text (clamped, not rejected), 201 agents (rejected), a non-object body.
 
 ### T0.2 Repo plumbing
 - **Scope:** root `package.json`, `.gitignore`, `server/package.json`, `frontend/vite.config.ts`, `scripts/`.

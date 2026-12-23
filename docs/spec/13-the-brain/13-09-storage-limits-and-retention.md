@@ -149,7 +149,7 @@ Offline copy: the 200 summaries of a load with their bodies and no resources are
 
 ## 13.9 Limits and defaults
 
-The Admin changes each limit in Admin > Memories > Memory settings (#1584): a whole number from 1 to the top the console shows, kept as the `brain_limits` row of `settings` and read by every memory write, the sweep and the trash window. A limit lowered below existing data **grandfathers** what is there: an
+The Admin changes these limits in Admin > Memories > Memory settings (#1584): the memory body, resources per memory, each resource, name, description, tags per memory, memories per person and per project, open requests per person, versions kept of one memory, trash days, tombstone days and the flags that hide a project memory. Each is a whole number from 1 to the top the console shows, kept as the `brain_limits` row of `settings` and read by every memory write, the sweep and the trash window. The weight amounts and the half-life are settings too. The other values in the table are fixed. A limit lowered below existing data **grandfathers** what is there: an
 existing memory keeps working, and a new write over the limit is refused with the limit named, never truncated. The defaults are:
 
 | Limit | Default |
@@ -172,6 +172,8 @@ existing memory keeps working, and a new write over the limit is refused with th
 | Weight half-life | 90 days |
 | Flags that hide a project memory | 3 people |
 | Trash | 30 days |
+| Versions kept of one memory, at most | 100 |
+| Tombstone | 180 days |
 | An offer expires | 30 days |
 | A reviewer's run | 200 proposals or 2 hours |
 

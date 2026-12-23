@@ -65,7 +65,6 @@ Filled in while writing the pages, and not yet confirmed by the maintainer:
 - **What the live harness test (#1386) did not run:** parts of the Claude desktop app, teammates in split panes, and a Claude
   Code backend inside OpenCode (#1431, still not run: recorded as an exclusion in [13.5](13-05-sync-with-local-memory-files.md) and [13.12](13-12-memory-mode.md)). The rest, the file questions included, is recorded in
   [13.5](13-05-sync-with-local-memory-files.md).
-- The certificate helper on every surface (#685), since the brain is reached only through it.
 - The index's size at the limits with worst-case text was measured by #1399 ([13.9](13-09-storage-limits-and-retention.md#139-the-measured-size-of-the-index)): the limits do not fit a memory budget on their own, the cap (20,000 characters) and the budget (6,000,000 postings) bound it at about 3.3 GB in the worst case, and whether that is acceptable is the maintainer's decision.
 
 ## Related

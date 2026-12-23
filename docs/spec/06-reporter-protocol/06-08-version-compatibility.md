@@ -38,7 +38,7 @@ Only `major.minor` is compared, so a mod-only patch fix never warns. `checkRepor
 | `unknown` | The version is not `X.Y.Z` (the simulator's `0.1.0-sim`, for one). | Nothing. No warning is shown. |
 
 A mismatch is a warning, never an error. The server still accepts and shows every report it can read. (The one
-exception is the brain's tools, sync and memory mode, whose routes are not built yet: they accept three minor releases and refuse the rest, [13.7](../13-the-brain/13-07-the-reporters-tools.md#137-versions).)
+exception is the brain's tools, sync and memory mode, which accept three minor releases and refuse the rest, [13.7](../13-the-brain/13-07-the-reporters-tools.md#137-versions).)
 
 ## What the mod and the dashboard show
 
@@ -227,7 +227,7 @@ with a valid certificate. The console is on the HTTP port.
 
 The reporter that reads a config file and starts the helper is a new minor version of the mod, so it ships with
 a release like any other mod change, and `max` in the reporter's entry of `REPORTER_SUPPORT` moves to that release's `MAJOR.MINOR.0`
-when its version is set. A mod without it no longer works against a server with sign-in (a reporter needs a certificate, #683), and a mod with it keeps working against a server with no sign-in by using no config file.
+when its version is set. A mod without it no longer works against a server with sign-in (a reporter needs a certificate, #683); a reporter always needs a config file, against a server with no sign-in too.
 The renewal response carries no new `reporterSupport` field.
 
 <!-- nav:start -->

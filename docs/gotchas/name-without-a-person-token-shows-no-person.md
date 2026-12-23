@@ -1,5 +1,5 @@
 ---
-title: "A name set with the shared secret, or with no token, shows no person"
+title: "A name sent to a server with no sign-in shows no person"
 description: "The people view follows the certificate, not the name; give each person a reporter config file in Admin and put it in ~/.podium/ on their machine."
 group: "Project internals"
 area: "Running the server"
@@ -8,7 +8,7 @@ status: "open"
 order: 22
 ---
 
-# A name set with the shared secret, or with no token, shows no person
+# A name sent to a server with no sign-in shows no person
 
 **You see:** A reporter sends `userName`, and the people view stays off or the session shows under **Admin** or
 **Unassigned**.

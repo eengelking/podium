@@ -10,6 +10,8 @@ order: 29
 
 # 29. A session keeps the Podium identity it started with
 
+*Amended by [87](87-tls-is-always-on-with-no-way-to-turn-it-off-and-the-server-does-not-start-without-it.md) (#683): there is no token to hold. A session keeps the name it started with.*
+
 **Context.** The reporter's `userName` and `token` options are one set per Claude config directory, and
 Claude Code reloads every running session's module when an option changes. Signing in as a second Podium
 identity on the same machine therefore switched the first terminal's running sessions to the new token, and

@@ -39,7 +39,7 @@ skill and record the sources in `docs/architecture/`.
 
 ## Prices
 
-- `priceOf(family)` returns USD per million tokens, split input / output / cache read / cache write.
+- `priceOf(model)` returns USD per million tokens, split input / output / cache read / cache write.
   **Placeholder values must be replaced with current published prices** (use the `claude-api` skill).
 - Keep all of it in this one file with a visible comment and a `PRICES_AS_OF` date constant.
 - Cost estimate = Σ tokens × price / 1e6.

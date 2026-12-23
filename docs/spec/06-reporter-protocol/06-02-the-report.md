@@ -67,6 +67,7 @@ interface Report {
     peers?: boolean;                    // whether the reporter's `peers` option is on (#347, 5.9); absent from an older reporter, whose sessions are never listed as peers and never get a message
     sessionRecording?: boolean;         // whether the reporter's `sessionRecording` option is on (#353, 5.9); absent from an older reporter, which is never recorded
     brain?: "off" | "sync" | "memory"; // the reporter's `brain` option (#1395, 13.1): what this machine allows the brain to do, sent in every report; any other text reads as off, and an older reporter sends none and has the brain off
+    brainState?: { line?: string; copy: { at: number; memories: number } | null; waiting: number; outbox: { name: string; kind: 'create' | 'save' | 'request'; at: number; project?: string }[] };  // #1693: what this machine keeps of the brain, sent while `brain` is not off; at most 100 outbox entries, name, project and line ≤ 200 chars. It names memories, so the server keeps it apart from the session and only the reporter's own person reads it
   };
   agents: AgentReport[];                // every agent seen this session, running or finished
   events: ActivityEvent[];              // not yet acknowledged
@@ -205,6 +206,7 @@ interface Delivery {
   admin?: true;                         // kind 'message': an Administrator sent it, after the owner allowed it (#1251). The frame says so
   owner?: string;                       // with `admin`: the owner who allowed it
   channel?: string;                     // kind 'message': set on a message from an `@` in a Chat channel (#1034), the channel's name (`General`, `My group` or a public channel's name, #1035)
+  convo?: string;                       // kind 'message': written in a Direct Message of people and agents (#1299), that conversation's id; answered with `podium_send` to `convo:<id>`
 }
 
 // Orchestrator messaging (#347, 7.7). A message or a notice for this session's orchestrator, in the reply to a report.

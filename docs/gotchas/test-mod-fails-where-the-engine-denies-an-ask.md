@@ -24,3 +24,9 @@ prepared (#718).
 **Do:** In a test that fakes `tool.check`, answer `allow` and set `ask` only in the test that calls `$.tool.check`
 and needs one (`checkDecision.value = 'ask'` in `respond.test.ts`). Two tests in `register.test.ts` also hard-coded
 the mod's version; they read `VERSION` from `register.ts` now, so a release does not break them.
+
+<!-- nav:start -->
+---
+
+Previous: [A new color theme shows up in the dropdown but the page stays on Podium's colors](new-color-theme-has-no-effect.md) · Up: [Gotchas](README.md) · Next: [My session's name is the folder, and background tasks, notifications and permission answers are missing](session-name-is-the-folder-and-classic-hooks-are-skipped.md)
+<!-- nav:end -->

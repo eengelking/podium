@@ -12,6 +12,8 @@ order: 37
 
 *Amended by 61 (#1034): messaging between people was blocked on the terms of use; one narrow path is now open, a person writing in Chat to another person's agent with the owner's approval.*
 
+*Amended by [70](70-a-message-is-handed-over-while-the-agent-works-and-the-host-decides-when-it-is-read.md) and [71](71-a-message-handed-over-mid-turn-is-read-between-tool-calls.md): a message is handed over while the receiver works and read between its tool calls.*
+
 **Context.** The maintainer had a development agent on a Mac and needed `systemd` tested on Linux, so a second
 agent ran on a Linux machine and the maintainer pasted text between the two by hand. Podium already knows every
 live session and owner, so it could carry that text. But this is a new kind of traffic: text one agent wrote

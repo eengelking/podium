@@ -33,3 +33,9 @@ while idle, and SPEC 1 ("send a new message") reads as if messaging works for an
 
 **Cost.** A TUI left open keeps its sessions on the wall as `waiting` for as long as it is open, as a Claude Code session is. The TUI
 part's "attached" is a heartbeat, not proof the person is there. Claude Code's reporter is unchanged.
+
+<!-- nav:start -->
+---
+
+Previous: [58. The built plugins are published to the plugin-dist branch on a merge to main (#927)](58-the-built-plugins-are-published-to-the-plugin-dist-branch-on-a-merge.md) · Up: [Decisions](README.md) · Next: [60. The built plugins are tracked in dist/ on main and checked on every PR into main (#983)](60-the-built-plugins-are-tracked-in-dist-on-main-and-checked-on-every-pr.md)
+<!-- nav:end -->

@@ -119,8 +119,8 @@ the next session of any reporter ([13.3](13-03-who-can-read-and-write.md)).
 
 ## 13.7 Harness parity
 
-A behavior the wall or the console shows reads the same for every harness. Before this section is built, each harness's memory
-file format and its hooks for session start and end are read and recorded in that harness's reference under
+A behavior the wall or the console shows reads the same for every harness. Each harness's memory
+file format and its hooks for session start and end are recorded in that harness's reference under
 `.claude/skills/podium-live-test/references/` ([13.5](13-05-sync-with-local-memory-files.md) lists what the spike settles), and a capability a
 harness lacks is an exclusion with what the run asserts instead.
 

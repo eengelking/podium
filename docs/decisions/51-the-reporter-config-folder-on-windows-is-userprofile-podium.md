@@ -33,3 +33,9 @@ order: 51
 - The permanent fix is an engine option for a CA and a client certificate on `$.http.fetch` (#591); the helper then goes away on every platform.
 
 **Cost.** A Windows user who has `HOME` set to something other than their user folder (a Unix-style shell can do this) gets that folder, not `%USERPROFILE%`. `/podium` names it. A request file sits on disk for a moment, in a folder the user profile's access list keeps to the user, SYSTEM and Administrators; the replies never touch disk. A crash can leave a file behind until the next helper start removes it. The mailbox needs Node 20.17 or later (`stream.duplexPair`). Each request costs two small file operations and a watch event; the delay is not measured. That the engine's `$.fs.write` and the helper's folder watch work on Windows 11 is confirmed by hand on #834, not by a test.
+
+<!-- nav:start -->
+---
+
+Previous: [50. Test-only timing variables let the end-to-end suite reach the idle and lock times (#791)](50-test-only-timing-variables-let-the-end-to-end-suite-reach-the-idle-and-lock-times.md) · Up: [Decisions](README.md) · Next: [52. A machine takes part in messaging while any live session does (#838)](52-a-machine-takes-part-in-messaging-while-any-live-session-does.md)
+<!-- nav:end -->

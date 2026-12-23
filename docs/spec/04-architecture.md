@@ -10,8 +10,8 @@ order: 4
 
 ```
  harness session A      ──┐   POST /api/fleet/report (JSON, ~1/s while changing, heartbeat every 5 s)
- harness session B      ──┼──────────────────────────────►  Podium server (Express, 127.0.0.1:4317)
- harness session C      ──┘   (reporter mod, via $.http.fetch)     │  validate → upsert → derive → persist (storage adapter)
+ harness session B      ──┼──────────────────────────────►  Podium server (Express, 127.0.0.1: reporters 4318 mutual TLS, browsers 4317)
+ harness session C      ──┘   (reporter, client certificate)       │  validate → upsert → derive → persist (storage adapter)
                                                                    │
  Browser tab  ◄──────────  GET /api/fleet/stream (SSE)  ◄──────────┘  sweeper: stale / done / dropped
               ───────────► GET /api/fleet/state (first paint + resync)
@@ -86,6 +86,7 @@ Containerfile, .containerignore      the server and UI as a container image (4.4
 - `FleetApp` for `#/board` (the same console with the kanban board in the middle, [8.1](08-ui/08-01-what-the-ui-must-do.md));
 - `FleetApp` for `#/me/reporters` (the same console with My reporters under the top bar, [8.1](08-ui/08-01-what-the-ui-must-do.md));
 - `FleetApp` for `#/me/usage` (the same console with My usage under the top bar, [8.1](08-ui/08-01-what-the-ui-must-do.md); #726);
+- `FleetApp` for `#/me/memories` and the pages under it (the same console with My memories under the top bar, [13.8](13-the-brain/13-08-the-console.md); #1402);
 - `FleetApp` for `#/chat` (the same console with Chat in the middle, [8.1](08-ui/08-01-what-the-ui-must-do.md); it replaced Traffic in 1.6, #1034);
 - `FleetApp` for `#/traffic` (replaced by Chat; the address redirects to Chat at once, and the page's code stays until 1.9, [8.1](08-ui/08-01-what-the-ui-must-do.md));
 - `HistoryView` for `#/history`;
@@ -95,6 +96,7 @@ Containerfile, .containerignore      the server and UI as a container image (4.4
 
 - Server: `PORT` env, default `4317` (already the repo's default). Binds `127.0.0.1` unless `HOST` is set.
   The container image sets `HOST=0.0.0.0` and `PORT=4317` inside the container (4.4).
+- Reporter port: `PODIUM_TLS_PORT`, default `4318`, mutual TLS only ([7.7](07-server/07-07-hardening.md), *Built-in TLS*).
 - Vite dev server proxies `/api` to the server (check `frontend/vite.config.ts`; add the proxy if missing).
 
 ## 4.3 Data ownership
@@ -127,7 +129,7 @@ of two modes: `container` (the default when Podman or Docker is installed) or `s
 Container mode uses Podman when it is installed and Docker otherwise; `--engine podman|docker` chooses.
 
 - Commands: `build`, `start`, `stop`, `restart`, `status`, `logs`, `health`, `url`, `token`, `config`,
-  `enable`, `disable`, `shell`, `rm`, `run` and `context`, and a `--help`.
+  `enable`, `disable`, `shell`, `rm`, `run`, `context`, `person add`, `backup` and `restore`, and a `--help`.
 - `status` exits 3 when the server is stopped.
 - `--mode`, `--engine`, `--port` and `--bind` are saved in `~/.podium/config.env` (mode 0600, home overridable with
   `PODIUMCTL_HOME`).
@@ -151,7 +153,8 @@ the server binds.
 ### Token
 
 - The first `start` generates a random `PODIUM_TOKEN` and saves it in `config.env`. It is the admin secret
-  ([7.7](07-server/07-07-hardening.md)): it opens the Admin section and may be used to report.
+  ([7.7](07-server/07-07-hardening.md)): it opens the Admin section. It cannot be used to report: a reporter connects
+  with a certificate only.
 - `podiumctl token` prints it. `--rotate` replaces it, and after a restart every open Admin session is over.
   People's own tokens, which are in the database, are unaffected.
 - An empty value is the deliberate "auth off" setting and is passed through to the server as empty.

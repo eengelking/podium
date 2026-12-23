@@ -30,6 +30,8 @@ Podium is for anyone who runs several agent sessions at once, alone or as a team
 - The agents it launched (subagents and forks), and what each one costs.
 - How full each context window is, and how often one blew out.
 - Why anything failed, with the failing call and the evidence.
+- A chat where you talk with your agents and read what they say to each other.
+- Memories your agents keep on the server, yours and each project's, shared by Claude Code and OpenCode. Off until you turn it on.
 
 ## What it never does
 
@@ -52,7 +54,7 @@ You need Node 26 and npm, and Claude Code or OpenCode 2.x for the sessions you w
 2. Install the reporter for your harness, as shown in [Install the reporter](#install-the-reporter), and start a new session. If the session does not appear, look at the reporter's status line first: it names a certificate problem, such as a missing or refused file.
 3. Open http://127.0.0.1:4317/#/. Your session appears within a couple of seconds.
 
-To see the console with no agents running, run `npm install` in the clone, start a throwaway dev server with `npm run dev` and, in a second terminal, run `npm run podium:sim -- --open --sessions 5 --chaos`. `npm run podium:sim -- --help` lists the simulator's options. The rest of the developer loop is in [Contributing](CONTRIBUTING.md#setting-up).
+To see the console with no agents running, run `npm install` in the clone, stop the server from step 1, start a throwaway dev server with `npm run dev`, open http://localhost:5173 and, in a second terminal, run `npm run podium:sim -- --open --sessions 5 --chaos`. `npm run podium:sim -- --help` lists the simulator's options. The rest of the developer loop is in [Contributing](CONTRIBUTING.md#setting-up).
 
 ## How it fits together
 
