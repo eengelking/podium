@@ -86,12 +86,6 @@ export interface NoticeEvent {
   /** For an Admin callout (#1051): its id, which the TUI part sends back through `shown` once it has shown it, and the mark that it must not be lost to another toast. */
   id?: string;
   admin?: boolean;
-  /** A request's toast (#1157): shown again after a later toast replaced it, for the time it has left to be seen, but with no id, no `shown` and no line on the board. */
-  keep?: boolean;
-  /** The requests a kept toast shows, by id (#1157). */
-  requests?: string[];
-  /** Requests that closed (answered, here or in Podium): a kept toast that shows any of them is not shown again. Nothing is shown for it. */
-  closed?: string[];
   /** An Admin callout's severity (#1686): the board folds only `info` lines. */
   severity?: string;
 }

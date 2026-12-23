@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { FetchLike } from '../core/transport.ts';
 import type { NoticeEvent } from './bridge.ts';
-import { AdminBoard, ToastKeeper, dedupe, deliver, messagingLine, messagingOffReason, noticeOf, podiumText, StatusRelay, StatusWatcher, statusChange, toastOf } from './notice.ts';
+import { AdminBoard, ToastKeeper, dedupe, deliver, messagingLine, messagingOffReason, noticeOf, podiumText, StatusRelay, StatusWatcher, statusChange } from './notice.ts';
 import { optionsOf } from './options.ts';
 import { Reporter } from './reporter.ts';
 import type { BusEvent } from './state.ts';
@@ -145,13 +145,6 @@ describe('StatusWatcher and deliver (#969)', () => {
     await deliver(n, undefined, (l) => lines.push(l));
     await deliver(n, async () => { throw new Error('gone'); }, (l) => lines.push(l));
     expect(lines).toEqual(['podium v1 ● 1 live', 'podium v1 ● 1 live']);
-  });
-
-  it('prints nothing for a notice with no words (the word that a request closed, #1157) when no TUI part takes it', async () => {
-    const lines: string[] = [];
-    await deliver(toastOf('', { closed: ['prq_a'] }), undefined, (l) => lines.push(l));
-    await deliver(toastOf('', { closed: ['prq_a'] }), async () => { throw new Error('gone'); }, (l) => lines.push(l));
-    expect(lines).toEqual([]);
   });
 });
 
@@ -316,79 +309,6 @@ describe('the Admin callout is never lost to another toast, because the host sho
     k.offer({ message: 'status', variant: 'info' });
     advance(6000);
     expect(shown.map((s) => s.message)).toEqual(['first', 'second', 'status', 'second']);
-  });
-
-  it('hands the TUI part each option the reporter gave with a line, and none it did not (#1157)', () => {
-    expect(toastOf('plain')).toEqual({ title: 'Podium', message: 'plain', variant: 'info' });
-    expect(toastOf('a request', { durationMs: 30_000, keep: true, requests: ['prq_a'] })).toEqual({ title: 'Podium', message: 'a request', variant: 'info', duration: 30_000, keep: true, requests: ['prq_a'] });
-    expect(toastOf('', { closed: ['prq_a'] })).toEqual({ title: 'Podium', message: '', variant: 'info', closed: ['prq_a'] });
-    expect(toastOf('a read', { durationMs: 60_000, id: 'rd-1', admin: true, severity: 'warning' })).toEqual({ title: 'Podium', message: 'a read', variant: 'info', duration: 60_000, id: 'rd-1', admin: true, severity: 'warning' });
-  });
-
-  // The durations the reporter sends: a request's toast 30 s (REQUEST_TOAST_MS), an Admin callout 60 s (ADMIN_NOTICE_TOAST_MS).
-  const request = (ids: string[] = ['prq_a']): NoticeEvent => ({ message: 'Podium: A message for you waits for your approval.', title: 'Podium', variant: 'info', duration: 30_000, keep: true, requests: ids });
-
-  it('shows a request toast again after a status toast replaced it at once, for the time it had left to be seen (#1157)', () => {
-    const { k, shown, advance } = keeper();
-    k.offer(request());
-    advance(14);
-    k.offer({ message: 'podium v1 | dev ● 1 live', variant: 'info' });
-    advance(5300);
-    expect(shown[2]).toEqual({ message: request().message, duration: 30_000 - 14 });
-  });
-
-  it('does not show a request toast again once a request in it was answered or closed (#1157)', () => {
-    const { k, shown, advance } = keeper();
-    k.offer(request(['prq_a', 'prq_b']));
-    advance(8000);
-    // `/podium deliver` at 8 s: its answer is a toast, and the reporter says the request closed.
-    k.offer({ message: 'Podium: delivered a.', variant: 'info' });
-    k.offer({ message: '', closed: ['prq_a'] });
-    advance(60_000);
-    expect(shown.map((s) => s.message)).toEqual([request().message, 'Podium: delivered a.']);
-    // Closed while its own toast is up (answered in Podium): a toast after it does not bring it back.
-    const up = keeper();
-    up.k.offer(request());
-    up.advance(3000);
-    up.k.offer({ message: '', closed: ['prq_a'] });
-    up.k.offer({ message: 'status', variant: 'info' });
-    up.advance(60_000);
-    expect(up.shown.map((s) => s.message)).toEqual([request().message, 'status']);
-  });
-
-  it('counts only the time a request toast was seen, so one an Admin callout covers comes back with its time when the callout ends (#1157)', () => {
-    const { k, shown, advance } = keeper();
-    k.offer(request());
-    advance(5000);
-    k.offer(admin());
-    advance(60_300);
-    expect(shown.map((s) => s.message)).toEqual([request().message, admin().message, request().message]);
-    expect(shown[2]!.duration).toBe(25_000);
-    advance(25_300);
-    expect(shown).toHaveLength(3);
-  });
-
-  it('an Admin callout raised with a request loses no more time than to any other toast, and the request comes after it with the rest of its time (#1157)', () => {
-    const { k, shown, advance } = keeper();
-    // The reporter offers the callouts of a reply first and the requests after.
-    k.offer(admin());
-    k.offer(request());
-    advance(5300);
-    expect(shown.map((s) => s.message)).toEqual([admin().message, request().message, admin().message]);
-    expect(shown[2]!.duration).toBe(60_000 - 5300);
-    advance(60_000 - 5300 + 300);
-    expect(shown[3]).toEqual({ message: request().message, duration: 30_000 - 5300 });
-  });
-
-  it('lets go of a request toast that other toasts keep covering, five minutes after it came, so the keeping always ends (#1157)', () => {
-    const { k, shown, advance } = keeper();
-    k.offer(request());
-    for (let i = 0; i < 70; i++) {
-      advance(5000);
-      k.offer({ message: `status ${i}`, variant: 'info' });
-    }
-    advance(5300);
-    expect(shown.map((s) => s.message).filter((m) => m === request().message)).toHaveLength(1);
   });
 });
 

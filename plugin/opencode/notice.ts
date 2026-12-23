@@ -107,33 +107,6 @@ export function noticeOf(text: string): { title: string; message: string; varian
 
 export type Notice = ReturnType<typeof noticeOf>;
 
-/** What the reporter says with a line for the person (`ReporterDeps.notify`). */
-export interface NotifyOptions {
-  durationMs?: number;
-  id?: string;
-  admin?: boolean;
-  severity?: string;
-  keep?: boolean;
-  requests?: string[];
-  closed?: string[];
-}
-
-/** The toast the TUI part is handed for a line the reporter tells the person: information, carrying each option that was given. */
-export function toastOf(line: string, o?: NotifyOptions): Notice & Pick<NoticeEvent, 'duration' | 'id' | 'admin' | 'keep' | 'severity' | 'requests' | 'closed'> {
-  return {
-    title: 'Podium',
-    message: line,
-    variant: 'info',
-    ...(o?.durationMs ? { duration: o.durationMs } : {}),
-    ...(o?.id ? { id: o.id } : {}),
-    ...(o?.admin ? { admin: true } : {}),
-    ...(o?.keep ? { keep: true } : {}),
-    ...(o?.requests ? { requests: o.requests } : {}),
-    ...(o?.closed ? { closed: o.closed } : {}),
-    ...(o?.severity ? { severity: o.severity } : {}),
-  };
-}
-
 /** Turns the reporter's status into toasts: one per change worth showing. */
 export class StatusWatcher {
   private last: string | null = null;
@@ -145,16 +118,13 @@ export class StatusWatcher {
   }
 }
 
-/** Shows a notice in the TUI part when one is attached. With none, or when the send fails, the fallback gets the text instead; a notice with no words (#1157) gets none. */
+/** Shows a notice in the TUI part when one is attached. With none, or when the send fails, the fallback gets the text instead. */
 export async function deliver(n: Notice, emit: ((n: Notice) => Promise<void>) | undefined, fallback: (line: string) => void): Promise<void> {
-  const instead = (): void => {
-    if (n.message) fallback(n.message);
-  };
-  if (!emit) return instead();
+  if (!emit) return fallback(n.message);
   try {
     await emit(n);
   } catch {
-    instead();
+    fallback(n.message);
   }
 }
 
@@ -184,30 +154,13 @@ export class StatusRelay {
 const OTHER_TOAST_MS = 5000;
 const RESHOW_GAP_MS = 300;
 
-/** The most a request's toast is kept, seen or not, so the keeping ends even while other toasts keep covering it (#1157). */
-const REQUEST_KEPT_MS = 5 * 60_000;
-
-/** A request's toast that is kept (#1157): the time it has left to be seen, and when it is let go whatever that is. */
-interface KeptRequest {
-  n: NoticeEvent;
-  left: number;
-  until: number;
-}
-
 /**
  * The TUI part's toasts. The host shows one toast at a time: a new one replaces the one up (found in a live run, where the connection's status toast, 14 ms behind
  * an Admin callout, replaced it). The Admin callout is the one thing the person must see (#1051), so any other toast is shown as it comes, and the callout is shown
  * again, for the time it has left, once the last of them has had its time.
- *
- * A request's toast is the only place its words are (#1157), so it is kept too, after the callouts: what counts is the time it was seen, so a toast that covers it
- * takes none of its time, and it is let go once a request in it closes or after `REQUEST_KEPT_MS`. Raised while a callout has time left, it is shown for an ordinary
- * toast's time, so the callout loses no more to it than to any other toast, and the rest comes after the callout.
  */
 export class ToastKeeper {
   private readonly admin: { n: NoticeEvent; until: number }[] = [];
-  private requests: KeptRequest[] = [];
-  /** The kept request's toast that is up now, and since when. */
-  private up: { r: KeptRequest; since: number } | null = null;
   private generation = 0;
 
   constructor(
@@ -218,55 +171,25 @@ export class ToastKeeper {
 
   offer(n: NoticeEvent): void {
     const now = this.now();
-    if (n.closed) return this.close(n.closed);
-    if (n.keep) return this.putRequest({ n, left: n.duration ?? OTHER_TOAST_MS, until: now + REQUEST_KEPT_MS }, now, true);
-    if (n.admin) this.admin.push({ n, until: now + (n.duration ?? ADMIN_NOTICE_TOAST_MS) });
-    this.put(n, now, n.duration ?? OTHER_TOAST_MS);
-  }
-
-  /** A kept request's toast that shows a request that closed is not shown again. */
-  private close(ids: string[]): void {
-    this.requests = this.requests.filter((r) => !r.n.requests?.some((id) => ids.includes(id)));
-    if (this.up && !this.requests.includes(this.up.r)) this.up = null;
-  }
-
-  /** Shows a toast now and, while something kept is left, comes back once it has had `ms` to show the next kept one. */
-  private put(n: NoticeEvent, now: number, ms: number): void {
-    this.settle(now);
+    if (n.admin) {
+      this.admin.push({ n, until: now + (n.duration ?? ADMIN_NOTICE_TOAST_MS) });
+      this.generation++;
+      this.show(n);
+      return;
+    }
     const mine = ++this.generation;
     this.show(n);
-    if (!this.callout(now) && this.requests.length === 0) return;
-    this.later(ms + RESHOW_GAP_MS, () => {
-      if (mine === this.generation) this.next();
+    if (!this.live(now)) return;
+    this.later((n.duration ?? OTHER_TOAST_MS) + RESHOW_GAP_MS, () => {
+      if (mine !== this.generation) return;
+      const at = this.now();
+      const up = this.live(at);
+      if (up && up.until - at > 1000) this.show({ ...up.n, duration: up.until - at });
     });
   }
 
-  private putRequest(r: KeptRequest, now: number, fresh = false): void {
-    if (fresh) this.requests.push(r);
-    const ms = this.callout(now) ? Math.min(r.left, OTHER_TOAST_MS) : r.left;
-    this.put({ ...r.n, duration: r.left }, now, ms);
-    this.up = { r, since: now };
-  }
-
-  /** The kept request's toast that was up stops counting: the time it was seen comes off what it has left. */
-  private settle(now: number): void {
-    if (this.up) this.up.r.left -= now - this.up.since;
-    this.up = null;
-  }
-
-  /** What comes back once a toast has had its time: the newest callout with time left, else the newest request's toast with time left to be seen. */
-  private next(): void {
-    const at = this.now();
-    this.settle(at);
-    const c = this.callout(at);
-    if (c && c.until - at > 1000) return this.put({ ...c.n, duration: c.until - at }, at, c.until - at);
-    this.requests = this.requests.filter((r) => r.left > 1000 && r.until > at);
-    const r = this.requests.at(-1);
-    if (r) this.putRequest(r, at);
-  }
-
   /** The newest Admin toast with time left, or null. */
-  private callout(now: number): { n: NoticeEvent; until: number } | null {
+  private live(now: number): { n: NoticeEvent; until: number } | null {
     for (let i = this.admin.length - 1; i >= 0; i--) if (this.admin[i]!.until > now) return this.admin[i]!;
     this.admin.length = 0;
     return null;
