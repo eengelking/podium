@@ -107,6 +107,29 @@ export function noticeOf(text: string): { title: string; message: string; varian
 
 export type Notice = ReturnType<typeof noticeOf>;
 
+/** What the reporter says with a line for the person (`ReporterDeps.notify`). */
+export interface NotifyOptions {
+  durationMs?: number;
+  id?: string;
+  admin?: boolean;
+  severity?: string;
+  keep?: boolean;
+}
+
+/** The toast the TUI part is handed for a line the reporter tells the person: information, carrying each option that was given. */
+export function toastOf(line: string, o?: NotifyOptions): Notice & Pick<NoticeEvent, 'duration' | 'id' | 'admin' | 'keep' | 'severity'> {
+  return {
+    title: 'Podium',
+    message: line,
+    variant: 'info',
+    ...(o?.durationMs ? { duration: o.durationMs } : {}),
+    ...(o?.id ? { id: o.id } : {}),
+    ...(o?.admin ? { admin: true } : {}),
+    ...(o?.keep ? { keep: true } : {}),
+    ...(o?.severity ? { severity: o.severity } : {}),
+  };
+}
+
 /** Turns the reporter's status into toasts: one per change worth showing. */
 export class StatusWatcher {
   private last: string | null = null;
@@ -156,11 +179,11 @@ const RESHOW_GAP_MS = 300;
 
 /**
  * The TUI part's toasts. The host shows one toast at a time: a new one replaces the one up (found in a live run, where the connection's status toast, 14 ms behind
- * an Admin callout, replaced it). The Admin callout is the one thing the person must see (#1051), so any other toast is shown as it comes, and the callout is shown
- * again, for the time it has left, once the last of them has had its time.
+ * an Admin callout, replaced it). The person must see an Admin callout (#1051) and a request's toast, the only place its words are (#1157), so these are kept: any
+ * toast is shown as it comes, and once the last of them has had its time the newest kept one with time left is shown again, for the time it has left.
  */
 export class ToastKeeper {
-  private readonly admin: { n: NoticeEvent; until: number }[] = [];
+  private readonly kept: { n: NoticeEvent; until: number }[] = [];
   private generation = 0;
 
   constructor(
@@ -171,12 +194,12 @@ export class ToastKeeper {
 
   offer(n: NoticeEvent): void {
     const now = this.now();
-    if (n.admin) {
-      this.admin.push({ n, until: now + (n.duration ?? ADMIN_NOTICE_TOAST_MS) });
-      this.generation++;
-      this.show(n);
-      return;
-    }
+    if (n.admin || n.keep) this.kept.push({ n, until: now + (n.duration ?? (n.admin ? ADMIN_NOTICE_TOAST_MS : OTHER_TOAST_MS)) });
+    this.put(n, now);
+  }
+
+  /** Shows a toast now and, while a kept one has time left, comes back after it to show that one again. */
+  private put(n: NoticeEvent, now: number): void {
     const mine = ++this.generation;
     this.show(n);
     if (!this.live(now)) return;
@@ -184,14 +207,14 @@ export class ToastKeeper {
       if (mine !== this.generation) return;
       const at = this.now();
       const up = this.live(at);
-      if (up && up.until - at > 1000) this.show({ ...up.n, duration: up.until - at });
+      if (up && up.until - at > 1000) this.put({ ...up.n, duration: up.until - at }, at);
     });
   }
 
-  /** The newest Admin toast with time left, or null. */
+  /** The newest kept toast with time left, or null. */
   private live(now: number): { n: NoticeEvent; until: number } | null {
-    for (let i = this.admin.length - 1; i >= 0; i--) if (this.admin[i]!.until > now) return this.admin[i]!;
-    this.admin.length = 0;
+    for (let i = this.kept.length - 1; i >= 0; i--) if (this.kept[i]!.until > now) return this.kept[i]!;
+    this.kept.length = 0;
     return null;
   }
 }

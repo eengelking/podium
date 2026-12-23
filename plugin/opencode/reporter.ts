@@ -24,6 +24,7 @@ import { OpenCodeMemory, type OpenCodeMemoryHost } from './memoryMode.ts';
 /** How long a brain tool waits for Podium: inside a tool call's patience, as the messaging tools do. */
 const BRAIN_CALL_WAIT_MS = 8000;
 import { Peers } from './peers.ts';
+import type { NotifyOptions } from './notice.ts';
 import { Answering, RESPOND_OFF, type Consent, type Host } from './answering.ts';
 import { buildReport, type ReportMeta } from './report.ts';
 import { holdForPlace } from '../core/firstReport.ts';
@@ -86,7 +87,7 @@ export interface ReporterDeps {
    */
   attached?: () => boolean;
   /** Tells the person something once, in a place they see: what a recording of their session is doing (#353). Absent: nothing is shown. */
-  notify?: (line: string, opts?: { durationMs?: number; id?: string; admin?: boolean; severity?: string }) => void;
+  notify?: (line: string, opts?: NotifyOptions) => void;
   /** What is wrong with the secure connection right now, or null (#948). Its status word leads `statusText`. */
   problem?: () => { status: string } | null;
   /** What answering may do in OpenCode, and what the person allowed. Absent: the reporter only watches. */
@@ -979,14 +980,17 @@ export class Reporter {
     });
     const flush = async (): Promise<void> => {
       await Promise.all([...this.gitPending, ...this.diffPending]);
-      const sends: Promise<void>[] = [];
-      for (const root of this.store.roots.values()) {
+      const last = async (root: Root): Promise<void> => {
         this.queue(root);
         const t = this.transportOf(root);
+        // A first report held for its place read, or a report on its way, goes first (#1157): the transport takes one at a time, so a last report sent
+        // beside it would be refused as busy and the session would never end, and one sent past a held first report would reach the server with no origin.
+        await this.firstSends.get(root.id);
+        await t.idle();
         // The last report of a closing plugin is never held back (#752).
-        if (root.dirty && now >= t.nextAttemptAt) sends.push(this.send(root, t, now, true));
-      }
-      await Promise.all(sends);
+        if (root.dirty && now >= t.nextAttemptAt) await this.send(root, t, now, true);
+      };
+      await Promise.all([...this.store.roots.values()].map(last));
       await Promise.all([...this.store.roots.values()].map((root) => this.sendRecording(root, now)));
     };
     try {

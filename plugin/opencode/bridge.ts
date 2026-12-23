@@ -86,6 +86,8 @@ export interface NoticeEvent {
   /** For an Admin callout (#1051): its id, which the TUI part sends back through `shown` once it has shown it, and the mark that it must not be lost to another toast. */
   id?: string;
   admin?: boolean;
+  /** A request's toast (#1157): shown again, like an Admin callout, after a later toast replaced it, but with no id, no `shown` and no line on the board. */
+  keep?: boolean;
   /** An Admin callout's severity (#1686): the board folds only `info` lines. */
   severity?: string;
 }

@@ -25,6 +25,8 @@ export interface ResponderClock {
 interface OutItem {
   path: string;
   body: unknown;
+  /** How many passes in a row the TLS helper said the server closed the connection after the handshake for this item (#1157). */
+  closedRun?: number;
 }
 
 /**
@@ -119,7 +121,9 @@ export class Responder {
 
   /**
    * Sends what was queued. A call that cannot be made, or that the TLS helper says did not connect, keeps the rest for the next pass;
-   * one the server answers is dropped, whatever it said, and so is one the helper refuses. Callers that arrive while a pass runs wait for that pass, and so the first caller's `afterSend` is the one that runs: a reporter with several roots flushes from each, and two
+   * one the server answers is dropped, whatever it said, and so is one the helper refuses. A connection the server closed after the handshake (a restart
+   * cutting a fresh connection) keeps it too, once, as `wait` tries once more: the second time in a row for the same item is a lasting refusal (a client
+   * certificate turned away), so that item is dropped and the ones behind it go (#1157). Callers that arrive while a pass runs wait for that pass, and so the first caller's `afterSend` is the one that runs: a reporter with several roots flushes from each, and two
    * passes at once would send the first item twice.
    */
   flush(): Promise<void> {
@@ -131,9 +135,18 @@ export class Responder {
 
   private async drain(): Promise<void> {
     while (this.outbox.length) {
-      const res = await this.call('POST', this.outbox[0]!.path, this.outbox[0]!.body);
+      const item = this.outbox[0]!;
+      const res = await this.call('POST', item.path, item.body);
       // Not sent: the call could not be made, or the TLS helper answered that its connection failed (#1157).
-      if (!res || connectFailed(res)) return;
+      if (!res || connectFailed(res)) {
+        item.closedRun = 0;
+        return;
+      }
+      if (res.status === 502 && errorCode(res) === CLOSED_AFTER_HANDSHAKE) {
+        item.closedRun = (item.closedRun ?? 0) + 1;
+        // A restart cut it: kept, with the rest, for the next pass. The second time in a row it is a lasting refusal, and the item goes so the ones behind it can.
+        if (item.closedRun === 1) return;
+      }
       this.outbox.shift();
       await this.hooks.afterSend?.();
     }
