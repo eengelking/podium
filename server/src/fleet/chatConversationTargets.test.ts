@@ -113,6 +113,13 @@ describe('resolving the @ of a Direct Message', () => {
     expect(ask('@One word n1@Eds-MacBook-Pro-14. hi', members)).toEqual({ ok: true, targets: [{ kind: 'agent', ref: 'sess-one', name: 'One word n1', named: true }] });
   });
 
+  it('reads a mention typed right after a bare # that follows a spaced address, so the message is not for everyone (#1157)', () => {
+    const maya: TargetMember = { kind: 'person', ref: '2', name: 'Maya Kim', machine: null, agentId: null };
+    const fromMaya = (text: string) => resolveTargets(text, [ED, maya, TESTER, NOTES], { kind: 'person', ref: '2' });
+    expect(fromMaya('@Maya Kim@console#@Tester@ed-mbp hi')).toEqual({ ok: true, targets: [{ kind: 'agent', ref: 'sess-tester', name: 'Tester', named: true }] });
+    expect(fromMaya('@Maya Kim@console#@group hi')).toMatchObject({ ok: false });
+  });
+
   it('keeps every @ it read before as a mention: it reaches the member it did, or is refused, and is never for everyone (#1157)', () => {
     const tester = { ok: true, targets: [{ kind: 'agent', ref: 'sess-tester', name: 'Tester', named: true }] };
     for (const text of ['@Tester@ed-mbp# hi', '@Tester# hi', '@Tester#7 hi', '@Tester@ed-mbp#7#4 hi', '@Tester@ed-mbp-@c hi']) expect(ask(text), text).toEqual(tester);

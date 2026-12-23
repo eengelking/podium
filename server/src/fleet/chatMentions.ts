@@ -53,12 +53,10 @@ function addressAt(text: string, at: number, name: string, machines: readonly st
   if (!location) return null;
   let end = at + location.length;
   end += runAt(text, end).length;
-  let id: string | null = null;
-  if (text[end] === '#') {
-    const run = runAt(text, end + 1);
-    id = trimEnd(run) || null;
-    end += 1 + run.length;
-  }
+  // A `#` with no id after it is no part of the address and stays in the text, so an `@` typed right after it (`…#@Tester@box`) is still a mention.
+  const run = text[end] === '#' ? runAt(text, end + 1) : '';
+  const id = trimEnd(run) || null;
+  if (id) end += 1 + run.length;
   return { m: { kind: 'address', name, location, id, typed: `${name}@${location}${id ? `#${id}` : ''}` }, end };
 }
 
