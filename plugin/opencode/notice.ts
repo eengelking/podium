@@ -107,6 +107,29 @@ export function noticeOf(text: string): { title: string; message: string; varian
 
 export type Notice = ReturnType<typeof noticeOf>;
 
+/** What the reporter says with a line for the person (`ReporterDeps.notify`). */
+export interface NotifyOptions {
+  durationMs?: number;
+  id?: string;
+  admin?: boolean;
+  severity?: string;
+  keep?: boolean;
+}
+
+/** The toast the TUI part is handed for a line the reporter tells the person: information, carrying each option that was given. */
+export function toastOf(line: string, o?: NotifyOptions): Notice & Pick<NoticeEvent, 'duration' | 'id' | 'admin' | 'keep' | 'severity'> {
+  return {
+    title: 'Podium',
+    message: line,
+    variant: 'info',
+    ...(o?.durationMs ? { duration: o.durationMs } : {}),
+    ...(o?.id ? { id: o.id } : {}),
+    ...(o?.admin ? { admin: true } : {}),
+    ...(o?.keep ? { keep: true } : {}),
+    ...(o?.severity ? { severity: o.severity } : {}),
+  };
+}
+
 /** Turns the reporter's status into toasts: one per change worth showing. */
 export class StatusWatcher {
   private last: string | null = null;

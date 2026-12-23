@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { FetchLike } from '../core/transport.ts';
 import type { NoticeEvent } from './bridge.ts';
-import { AdminBoard, ToastKeeper, dedupe, deliver, messagingLine, messagingOffReason, noticeOf, podiumText, StatusRelay, StatusWatcher, statusChange } from './notice.ts';
+import { AdminBoard, ToastKeeper, dedupe, deliver, messagingLine, messagingOffReason, noticeOf, podiumText, StatusRelay, StatusWatcher, statusChange, toastOf } from './notice.ts';
 import { optionsOf } from './options.ts';
 import { Reporter } from './reporter.ts';
 import type { BusEvent } from './state.ts';
@@ -309,6 +309,12 @@ describe('the Admin callout is never lost to another toast, because the host sho
     k.offer({ message: 'status', variant: 'info' });
     advance(6000);
     expect(shown.map((s) => s.message)).toEqual(['first', 'second', 'status', 'second']);
+  });
+
+  it('hands the TUI part each option the reporter gave with a line, and none it did not (#1157)', () => {
+    expect(toastOf('plain')).toEqual({ title: 'Podium', message: 'plain', variant: 'info' });
+    expect(toastOf('a request', { durationMs: 30_000, keep: true })).toEqual({ title: 'Podium', message: 'a request', variant: 'info', duration: 30_000, keep: true });
+    expect(toastOf('a read', { durationMs: 60_000, id: 'rd-1', admin: true, severity: 'warning' })).toEqual({ title: 'Podium', message: 'a read', variant: 'info', duration: 60_000, id: 'rd-1', admin: true, severity: 'warning' });
   });
 
   const request: NoticeEvent = { message: 'Podium: A message for you waits for your approval.', title: 'Podium', variant: 'info', duration: 30_000, keep: true };

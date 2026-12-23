@@ -24,6 +24,7 @@ import { OpenCodeMemory, type OpenCodeMemoryHost } from './memoryMode.ts';
 /** How long a brain tool waits for Podium: inside a tool call's patience, as the messaging tools do. */
 const BRAIN_CALL_WAIT_MS = 8000;
 import { Peers } from './peers.ts';
+import type { NotifyOptions } from './notice.ts';
 import { Answering, RESPOND_OFF, type Consent, type Host } from './answering.ts';
 import { buildReport, type ReportMeta } from './report.ts';
 import { holdForPlace } from '../core/firstReport.ts';
@@ -86,7 +87,7 @@ export interface ReporterDeps {
    */
   attached?: () => boolean;
   /** Tells the person something once, in a place they see: what a recording of their session is doing (#353). Absent: nothing is shown. */
-  notify?: (line: string, opts?: { durationMs?: number; id?: string; admin?: boolean; severity?: string; keep?: boolean }) => void;
+  notify?: (line: string, opts?: NotifyOptions) => void;
   /** What is wrong with the secure connection right now, or null (#948). Its status word leads `statusText`. */
   problem?: () => { status: string } | null;
   /** What answering may do in OpenCode, and what the person allowed. Absent: the reporter only watches. */

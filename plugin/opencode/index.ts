@@ -17,7 +17,7 @@ import { readMachine, readSettingsFile } from './machine.ts';
 import { runContext } from './contextVerb.ts';
 import { buildOf, nightlyOf, packageRoot } from './build.ts';
 import { argsOf, runPodium, startReview } from './command.ts';
-import { dedupe, deliver, podiumText, StatusRelay, StatusWatcher, type Notice } from './notice.ts';
+import { dedupe, deliver, podiumText, StatusRelay, StatusWatcher, toastOf, type Notice } from './notice.ts';
 import { optionsOf } from './options.ts';
 import { Reporter } from './reporter.ts';
 import { MESSAGING_TOOLS, podiumTools } from './tools.ts';
@@ -132,7 +132,7 @@ async function createHolder(ctx: Plugin.Context): Promise<Holder> {
       log: dedupe((line) => console.warn(line)),
       // The TUI part says it is attached every ATTACH_EVERY_MS; an idle session stays open (and reachable) while it does (#984).
       attached: () => !!bridge.emit && bridge.tuis.attached(Date.now()),
-      notify: (line, o) => void show({ title: 'Podium', message: line, variant: 'info', ...(o?.durationMs ? { duration: o.durationMs } : {}), ...(o?.id ? { id: o.id } : {}), ...(o?.admin ? { admin: true } : {}), ...(o?.keep ? { keep: true } : {}), ...(o?.severity ? { severity: o.severity } : {}) }),
+      notify: (line, o) => void show(toastOf(line, o)),
       problem: link?.problem,
       // The brain's offline copy and outbox live in the reporter's own folder, ~/.podium/brain, never in OpenCode's (#1432).
       ...(podiumDir ? { offline: { fs: nodeOfflineFs(), dir: podiumDir } } : {}),
@@ -179,7 +179,7 @@ async function createHolder(ctx: Plugin.Context): Promise<Holder> {
     },
     () => undefined,
   );
-  const show = (n: Notice & { duration?: number; id?: string; admin?: boolean; keep?: boolean }): Promise<void> => deliver(n, bridge.notify, (line) => console.log(line));
+  const show = (n: Notice & { duration?: number; id?: string; admin?: boolean }): Promise<void> => deliver(n, bridge.notify, (line) => console.log(line));
   // `/podium`: the console address, the home folder, the counts and the connection, as a toast (the command has no way to print a reply).
   // `/podium allow|decline|deliver <id>` answers a messaging request, `/podium name <text>` names the session and `/podium context ...` picks the Podium server.
   void ctx.command.transform((editor) =>
