@@ -81,14 +81,14 @@ interface Running {
 }
 
 /** Starts the helper; resolves once it prints `ready` (or exits, which the caller reads from `out`). */
-async function runHelper(configText: string, server: string, env: Record<string, string> = {}, mode = 0o600, sameConfig?: string, script = HELPER): Promise<Running> {
+async function runHelper(configText: string, server: string, env: Record<string, string> = {}, mode = 0o600, sameConfig?: string, script = HELPER, sameSocket?: string): Promise<Running> {
   const root = tmp();
   const config = sameConfig ?? path.join(root, 'reporter-config-Dana-1.pem');
   if (!sameConfig) {
     fs.writeFileSync(config, configText, { mode });
     fs.chmodSync(config, mode);
   }
-  const socket = path.join(fs.mkdtempSync(path.join(root, 'run-')), 's.sock');
+  const socket = sameSocket ?? path.join(fs.mkdtempSync(path.join(root, 'run-')), 's.sock');
   const proc = spawn(process.execPath, [script, config, socket, server], { env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
   let out = '';
   proc.stdout.on('data', (c) => (out += c));
@@ -321,6 +321,22 @@ describe('helper.mjs: identity and lifetime', () => {
     h.proc.kill('SIGTERM');
     await h.exited;
     expect(fs.existsSync(h.socket)).toBe(false);
+  });
+
+  it('leaves the socket a newer helper made on the same path when it stops (#1157)', async () => {
+    const p = await pki();
+    const url = await upstream(p, (_req, res) => res.end('ok'));
+    const old = await runHelper(configFor(p, url), url);
+    // A second helper on the same path replaces the first one's socket file with its own.
+    const now = await runHelper('', url, {}, 0o600, old.config, HELPER, old.socket);
+    expect(now.out()).toContain('ready');
+    old.proc.kill('SIGTERM');
+    await old.exited;
+    expect(fs.existsSync(now.socket)).toBe(true);
+    expect((await viaHelper(now, 'GET', PEERS)).body).toBe('ok');
+    now.proc.kill('SIGTERM');
+    await now.exited;
+    expect(fs.existsSync(now.socket)).toBe(false);
   });
 
   it('exits when its parent dies', async () => {
