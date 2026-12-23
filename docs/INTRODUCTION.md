@@ -20,7 +20,13 @@ For each session it shows the model, effort and plan, the agents it launched, wh
 
 ## What Podium does not do
 
-Podium watches. The one thing it can send is an answer to a session that waits on its person (a question, a plan, a tool's permission prompt, a message, `/clear` or `/compact`), and only once the server's Admin and the session's owner have both turned that on. It never types into a terminal and never changes a session's permission rules.
+Podium watches. What it can send into a session is limited, and each part is off until it is turned on:
+
+- an answer to a session that waits on its person (a question, a plan, a tool's permission prompt, a message, `/clear` or `/compact`), once the server's Admin and the session's owner have both turned that on;
+- a message from another of the person's orchestrators, once the Admin's Orchestrator messaging switch and the reporter's `peers` option are on;
+- the person's memories, once the Admin's Brain switch, the reporter's `brain` option and the person's mode for that machine are on.
+
+It never types into a terminal and never changes a session's permission rules.
 
 ## How it fits together
 

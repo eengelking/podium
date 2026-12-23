@@ -35,7 +35,13 @@ Podium is for anyone who runs several agent sessions at once, alone or as a team
 
 ## What it never does
 
-Podium watches. The one thing it can send is an answer to a session that waits on you (a question, a plan, a tool's permission prompt, a message, `/clear` or `/compact`), and only once the server's Admin and the session's owner have both turned that on. It never types into a terminal and never changes a session's permission rules.
+Podium watches. What it can send into a session is limited, and each part is off until it is turned on:
+
+- an answer to a session that waits on you (a question, a plan, a tool's permission prompt, a message, `/clear` or `/compact`), once the server's Admin and the session's owner have both turned that on;
+- a message from another of your orchestrators, once the Admin's Orchestrator messaging switch and the reporter's `peers` option are on;
+- your memories, once the Admin's Brain switch, the reporter's `brain` option and your mode for that machine are on.
+
+It never types into a terminal and never changes a session's permission rules.
 
 Cost is an estimate from token counts and a price table you can edit in Admin > Model prices. It is never a bill.
 

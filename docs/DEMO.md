@@ -69,7 +69,7 @@ of being saved. Open each picture before you publish it.
    whose context window fills.
 6. When the sessions end, they leave on their own.
 
-Podium watches. It never types into a terminal, and the only thing it can send is an answer to a session that is waiting on its person, which is off unless the Admin and the session's owner turn it on. That is worth saying out loud.
+Podium watches. It never types into a terminal. What it can send into a session (an answer to one that is waiting on its person, a message from another orchestrator, memories) is off until it is turned on. That is worth saying out loud.
 
 ## Before you record
 

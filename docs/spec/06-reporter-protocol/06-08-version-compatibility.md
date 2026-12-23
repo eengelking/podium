@@ -194,7 +194,8 @@ with a valid certificate. The console is on the HTTP port.
   options or in `PODIUM_TOKEN` is ignored, and a reporter without a config file sends nothing. The reporter routes on the HTTP port
   are refused with no loopback exception, and a token or the admin secret is no reporter credential on any route
   ([DEPRECATIONS](../../DEPRECATIONS.md#reporter-tokens-over-plain-http)). The console signs in with a name and a token as before:
-  only the reporter lost the token. A server with sign-in off takes reports with no certificate.
+  only the reporter lost the token. A server with sign-in off takes reports with no certificate, but it cannot make a
+  reporter config, so only the simulator reports to it.
 - **The server remembers a refused token reporter.** A reporter request over HTTP that carries a person's token and is refused
   is recorded for that person (the token's key id decides who, and the token is never stored): its source address, the machine name when a reporter of that person has reported from the same address,
   a count and the first and last time. The record goes when the same person's reporter next reports with a certificate from that address or machine,

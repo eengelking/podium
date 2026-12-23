@@ -86,7 +86,8 @@ whichever expires first, and never a person's certificate. A failed renewal and 
 ([Deprecations](../../DEPRECATIONS.md#reporter-tokens-over-plain-http)); `PUT /certificates` with that key answers `unknown setting`. The HTTP port (4317)
 refuses every reporter route with no exception, so reporters must use the reporter port (4318) with a reporter config, and a route
 that is answered on the reporter port needs a client certificate that is a live person's, with no token and no admin secret as a substitute.
-A server with sign-in off has no identity to prove and takes reports as before. The console stays on HTTP so an Admin can always sign in,
+A server with sign-in off has no identity to prove and takes reports as before, but a real reporter sends nothing without
+a reporter config, which such a server cannot make, so only the simulator reports to it. The console stays on HTTP so an Admin can always sign in,
 and the Administrators group always keeps a member, so a server whose certificate expired can be recovered.
 
 When the HTTP gate refuses a request that carries a live person's own token, the server notes the refusal for that person and source address (at most one write per 30 seconds for each, and never the token itself). The note is kept 30 days after the last refusal and is cleared when that reporter reports with a certificate. It is shown to that person only, in My reporters (`GET /api/fleet/respond/peers/refused`, owner-only), and no Admin route reads it (DECISIONS 86, #684). How it works is in [Built-in TLS](../../architecture/02-components/14-built-in-tls.md).
@@ -508,8 +509,8 @@ cannot reach it, and the page says so.
 **Refusals and the admin secret**
 - The server also keeps the last 200 refused reports in memory only (source address, time, one of its fixed
   reasons) and shows those from a reporter's address in its detail. They are lost on restart.
-- A reporter that reports with the admin secret (its `credential` is `admin secret`) instead of a person's
-  token is always flagged (`adminSecret`), whatever the setup. `GET reporters` returns the count of them
+- A reporter whose `credential` is `admin secret` is always flagged (`adminSecret`), whatever the setup. Only a record
+  made before 1.8 can carry it, because the admin secret is no longer a reporter credential (#683). `GET reporters` returns the count of them
   (`adminSecret`, unfiltered), takes `admin=1` to list only them and `sort=token` to put them first, and each
   row carries its `credential`. With authentication off there is no credential, so nothing is flagged.
 - A reporter's compatibility is `checkReporter` ([6.8](../06-reporter-protocol/06-08-version-compatibility.md)) on its version, and

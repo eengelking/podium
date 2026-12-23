@@ -666,6 +666,8 @@ sends to the browser, and the browser draws it, so the work grows with the amoun
 
 - **Server CPU and memory** grow with ingest, the SQLite writes and the state sent to every open client. This
   load is there whether or not a browser is open.
+- **The brain's search index** is held in the server's memory. It takes about 0.6 GB at its cap with ordinary text and up to
+  3.3 GB in the worst case ([SPEC 13.9](spec/13-the-brain/13-09-storage-limits-and-retention.md#139-the-measured-size-of-the-index)).
 - **Browser CPU, memory and GPU** grow with the rows, charts, animations and updates to draw. This load is
   per open tab.
 

@@ -4,7 +4,7 @@ description: "The brain's search runs from an index in the server process, rebui
 group: "Project internals"
 number: 81
 date: "2026-11-25"
-status: "proposed"
+status: "accepted"
 order: 81
 ---
 
@@ -200,6 +200,11 @@ beginning of other words.
 
 The requirements these put on the index are in SPEC 13.4, "Cost bounds": the cap on longer words, the choice of query words, a cap
 on one memory's indexed text, a build that yields, weight outside the text index, and superseding from edges the index holds.
+
+## The memory the index may take (decided 2026-12-23, #1150)
+
+With the cap and the budget of SPEC 13.4 the index takes about 0.6 GB of ordinary text and up to 3.3 GB in the worst case (SPEC
+13.9). The maintainer accepts the worst case: the budget and the resource limits stay as they are.
 
 <!-- nav:start -->
 ---
