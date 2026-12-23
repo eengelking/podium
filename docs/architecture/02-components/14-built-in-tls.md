@@ -103,7 +103,11 @@ nothing goes upstream: every request gets `X-Podium-Helper-Error: CERT_EXPIRED` 
 
 **The helper.** `plugin/core/tls/helper.mjs` is a Node script (the build copies `plugin/core/` whole, so it sits at the same path under `dist/claudecode/`, where the mod looks for it) that `register.ts` starts with
 `$.process.spawn` once per session. It reads the reporter config file, makes the HTTPS connection, and listens on a
-Unix socket. The seam in the mod is the one `FetchLike` at `register.ts` (`const fetch: FetchLike = ...`): with a
+Unix socket. Every helper a link starts uses the same socket path, so `tlsLink.ts` ends the one it has before it starts another (one that
+was slow to say `ready`, or whose socket is gone), and only the current helper's output and exit change the link. On exit a helper removes
+the socket file only while it is still the one it made (the same device and inode), never one a newer helper put in its place. A request
+that fails with `ENOENT` or `ECONNREFUSED` on the socket counts the helper as stopped, so the next request, at most once every 10 seconds,
+starts it again (#1157). The seam in the mod is the one `FetchLike` at `register.ts` (`const fetch: FetchLike = ...`): with a
 config file it sends through the helper with `$.http.fetch(url, { ...init, socketPath })`, so `Transport` and its
 callers do not change. The held answer request keeps the engine's 30 second limit, now on the leg to the helper.
 The helper forwards only the calls in `REPORTER_ROUTES`, in `plugin/core/tls/routes.mjs`, the one list that `tlsHttp.ts`

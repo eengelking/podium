@@ -20,6 +20,8 @@ const RESTART_MIN_MS = 10_000;
 /** `<node> --version` is quick; a node that does not answer in this long is not working. */
 const VERSION_MS = 3000;
 const HELPER_ERROR_HEADER = 'x-podium-helper-error';
+/** The errors of a request that never reached the helper's socket: the file is gone, or nothing listens on it (#1157). */
+const SOCKET_UNREACHABLE = /\b(?:ENOENT|ECONNREFUSED)\b/;
 const NODE_PLACES = ['/opt/homebrew/bin/node', '/usr/local/bin/node', '/usr/bin/node', '/opt/local/bin/node', '/snap/bin/node'];
 
 /** What the helper sends back for a mailbox request (#834). */
@@ -238,7 +240,11 @@ export async function startLink($: LinkEngine, found: FoundConfig, env: LinkEnv,
   let running = false;
   let starting: Promise<boolean> | null = null;
   let lastStart = 0;
-  let iterator: AsyncIterator<{ stream: string; text: string }> | null = null;
+  /**
+   * The helper running or starting now. Every helper of a link listens on the same socket path, so a new one starts only once this one is
+   * ended: two at once replace each other's socket file, and then the first to exit removes the one the link is using (#1157).
+   */
+  let current: { end: () => void } | null = null;
   let stopped = false;
   // The server's clock minus this machine's, from the Date header of the last reply the server itself sent; undefined until one comes.
   let serverOffsetMs: number | undefined;
@@ -280,9 +286,26 @@ export async function startLink($: LinkEngine, found: FoundConfig, env: LinkEnv,
     }
   };
 
+  /**
+   * One request over the helper's socket. A socket file that is gone (ENOENT) or that nothing listens on (ECONNREFUSED) means the helper
+   * cannot be reached, though its process may live on: the link counts it as stopped, so the next request ends it and starts another (#1157).
+   * An outage upstream is not this: the helper answers that itself, with its error header.
+   */
+  const viaSocket = async (url: string, init: { method?: string; headers?: Record<string, string>; body?: string } | undefined): Promise<HttpResult & { headers: Record<string, string> }> => {
+    try {
+      return await $.http.fetch(`http://podium${url.slice(serverUrl.length) || '/'}`, { ...init, socketPath: socket });
+    } catch (err) {
+      // The words name the code (`connect ENOENT <path>`), and they are read the same whether or not the error is this realm's Error.
+      if (SOCKET_UNREACHABLE.test(String(err))) running = false;
+      throw err;
+    }
+  };
+
   const start = (): Promise<boolean> => {
     if (starting) return starting;
     lastStart = o.now();
+    // A helper still alive here was slow to say ready, or its socket is gone: it is ended first, so it cannot remove the new one's socket.
+    current?.end();
     starting = new Promise<boolean>((resolve) => {
       let settled = false;
       const settle = (ok: boolean) => {
@@ -293,6 +316,10 @@ export async function startLink($: LinkEngine, found: FoundConfig, env: LinkEnv,
       };
       // The environment is cleared of the two variables that turned verification off in the spike (the helper also forces it on).
       const stream = $.process.spawn({ argv: [node, helper, found.path, socket, serverUrl], env: { NODE_TLS_REJECT_UNAUTHORIZED: '', NODE_OPTIONS: '' } });
+      // This child's own stream: leaving its loop is what ends the child. Only the current child's lines and its end change the link.
+      let iterator: AsyncIterator<{ stream: string; text: string }> | null = null;
+      const child = { end: () => void iterator?.return?.() };
+      current = child;
       void (async () => {
         let said = '';
         try {
@@ -306,8 +333,10 @@ export async function startLink($: LinkEngine, found: FoundConfig, env: LinkEnv,
             carry = lines.pop() as string;
             for (const line of lines) {
               if (line.trim() === 'ready') {
-                running = true;
-                problem = expiredNote;
+                if (current === child) {
+                  running = true;
+                  problem = expiredNote;
+                }
                 settle(true);
               } else if (line.startsWith('error ')) said = line;
               else if (line.startsWith('res ')) answerFromHelper(line);
@@ -317,12 +346,15 @@ export async function startLink($: LinkEngine, found: FoundConfig, env: LinkEnv,
         } catch (err) {
           log(`podium-reporter helper: ${err instanceof Error ? err.message : String(err)}`);
         }
-        running = false;
-        iterator = null;
-        if (!stopped) problem = problemFromStartup(said, found.path, helper);
-        for (const [id, p] of pending) {
-          pending.delete(id);
-          p.reject(new Error(problem?.text ?? 'the Podium connection helper stopped'));
+        // A child that was replaced ends with nothing to say: the one after it is the link's now.
+        if (current === child) {
+          current = null;
+          running = false;
+          if (!stopped) problem = problemFromStartup(said, found.path, helper);
+          for (const [id, p] of pending) {
+            pending.delete(id);
+            p.reject(new Error(problem?.text ?? 'the Podium connection helper stopped'));
+          }
         }
         settle(false);
       })();
@@ -353,7 +385,7 @@ export async function startLink($: LinkEngine, found: FoundConfig, env: LinkEnv,
     problem: () => problem,
     stop: () => {
       stopped = true;
-      void iterator?.return?.();
+      current?.end();
     },
     fetch: async (url, init) => {
       if (url !== serverUrl && !url.startsWith(`${serverUrl}/`)) throw new Error('refusing to send to a server other than the one in the reporter config file');
@@ -363,7 +395,7 @@ export async function startLink($: LinkEngine, found: FoundConfig, env: LinkEnv,
         else if (o.now() - lastStart >= RESTART_MIN_MS) await start();
         if (!running) throw new Error(problem?.text ?? 'the Podium connection helper is not running');
       }
-      const res = mailbox === null ? await $.http.fetch(`http://podium${url.slice(serverUrl.length) || '/'}`, { ...init, socketPath: socket }) : await viaMailbox(url, init);
+      const res = mailbox === null ? await viaSocket(url, init) : await viaMailbox(url, init);
       const code = res.headers?.[HELPER_ERROR_HEADER];
       if (code) {
         // An outage has no words of its own: it must not wipe a standing certificate problem.
