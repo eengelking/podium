@@ -78,7 +78,13 @@ export function readyScript(ready, before = '') {
 
 /** The eight views of the carousel, in its order: the address, what to do on the page, and what must be on it. */
 export const VIEWS = [
-  { id: '1-fleet', hash: '#/', ready: "has('invoice-v2') && has('push-notifications') && has('checkout-flow')" },
+  {
+    id: '1-fleet',
+    hash: '#/',
+    // Both side panes closed, so the wall holds more cards and the KPI tiles fit one row.
+    before: `for (const side of ['left', 'right']) (await until(() => document.querySelector('button[aria-label="Collapse the ' + side + ' pane"]'), 'the ' + side + ' pane tab')).click();`,
+    ready: "has('invoice-v2') && has('push-notifications') && has('checkout-flow')",
+  },
   { id: '2-kanban', hash: '#/board', ready: "has('Porting the invoice endpoints') && has('Handling a declined card')" },
   {
     id: '3-chat',
