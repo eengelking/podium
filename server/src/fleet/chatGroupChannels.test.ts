@@ -316,9 +316,13 @@ describe('@ in a group channel (#1489)', () => {
     const w = await world();
     expect((await post(w, w.ed.token, report('Ed', 'sess-spaced', 'Say ready one word', MAC))).status).toBe(200);
     expect((await join(w.b.ed, w, 'sess-spaced')).status).toBe(201);
-    for (const text of ['@Say ready one word@dev-box-2 reply with one word', '@Say ready one word@dev-box.local reply with one word']) {
-      const sent = await say(w.b.ed, w, text);
-      expect(sent.body.message?.mentions ?? []).not.toContainEqual(expect.objectContaining({ sessionId: 'sess-spaced' }));
+    expect((await post(w, w.ed.token, report('Ed', 'sess-say', 'Say', MAC))).status).toBe(200);
+    expect((await join(w.b.ed, w, 'sess-say')).status).toBe(201);
+    // It is shown as not delivered, and never reaches the agent on the shorter machine or the one called by its first word.
+    for (const machine of ['dev-box-2', 'dev-box.local']) {
+      const sent = await say(w.b.ed, w, `@Say ready one word@${machine} reply with one word`);
+      expect(sent.status).toBe(201);
+      expect(sent.body.message.mentions).toEqual([expect.objectContaining({ typed: `Say ready one word@${machine}`, sessionId: null, state: 'not-delivered' })]);
     }
   });
 
