@@ -1,0 +1,1 @@
+The brain explainer page (`demo/podium-brain-explained.html`) now matches the product, and its harness pane shows what the agent does: every scene runs the same task twice, without the brain and then with it, and shows who acts (user, agent, Podium), what the agent used and what Podium changed.
