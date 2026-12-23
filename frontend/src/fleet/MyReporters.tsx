@@ -96,9 +96,12 @@ export function MyReportersPage(props: { me: RespondMe | null; peersOn: boolean;
   const reads = useRequestReads()?.records ?? [];
   // The page header's description (DECISIONS 97): the second sentence only where the person's own reporters are listed.
   const head = PAGE_HEADER.myReporters;
-  const listed = props.peersOn && me?.enabled !== false && person && !!peers.data?.reporters.length;
+  const messagingOff = !props.peersOn || me?.enabled === false;
+  // With messaging off the list is the brain's table and the refused machines; with it on, the reporters read and the refused ones.
+  const brainListed = !!props.switches && !!brainState.data?.reporters.some((r) => !r.refused);
+  const listed = person && (!!refusedRows || (messagingOff ? brainListed : !!peers.data?.reporters.length));
   let body: React.ReactNode;
-  if (!props.peersOn || me?.enabled === false) {
+  if (messagingOff) {
     body = (
       <>
         <Blank title="Orchestrator messaging is off">An Admin turns it on in Admin &gt; Settings &gt; Feature flags. Until then there is nothing to set here.</Blank>

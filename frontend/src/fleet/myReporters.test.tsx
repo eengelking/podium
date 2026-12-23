@@ -163,6 +163,14 @@ describe("the page header", () => {
     expect(header()).toBe(LEAD);
   });
 
+  it("says so too when messaging is off and only refused machines are listed", async () => {
+    const refused: RefusedRead = { refused: [{ source: "192.0.2.77", machineName: "office-pc", reason: "token over plain HTTP", firstAt: T0, lastAt: T0, count: 1 }], retainDays: 30, serverTime: T0 };
+    page({ server: fakeServer(baseRead(), refused), peersFlag: false });
+    await flush();
+    expect(screen.getByText("office-pc")).toBeInTheDocument();
+    expect(header()).toBe(`${LEAD} Only your own reporters are here.`);
+  });
+
   it("is there when the person is signed out", async () => {
     page({ me: { enabled: true, signedIn: false, name: null, id: null, admin: false } });
     await flush();
