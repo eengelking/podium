@@ -160,11 +160,16 @@ evaluates to the result)
 - With the `activityFeed` option on, a `Bash` call with `run_in_background` and a `Monitor` call are recorded when their result carries the task's id
   (`backgroundTaskId`, `taskId`), under the loop whose call it was (`agentId`; none for the orchestrator). The Stop and SubagentStop hooks' `background_tasks`
   add a task not seen starting, and end one a Stop no longer lists.
-- Output files: Claude Code writes each task's output to `<folder>/tasks/<id>.output`, the `tasks` folder beside a hook's `scratchpad_dir`. The mod
-  reads a file only there: a regular file, not a link, inside that folder, by an id that is a short token (never a path). `classic.Stop` and `classic.SubagentStop` carry `scratchpad_dir` (confirmed live on 2.1.326, though the typed hook input does not list it), so the folder is
-  learned at the session's first Stop. A hook that carries no
-  `scratchpad_dir`, or a session before its first Stop, leaves the folder unknown, and then the item has no time of last output, no exit code of its own and no output. A file the host cannot
-  read whole (over 4 MiB) is not read.
+- Output files: Claude Code writes each task's output to `<folder>/tasks/<id>.output`, one `tasks` folder for the session's shells and monitors. The mod
+  learns the folder from a background `Bash` call's result first (#1157): the record's `backgroundOutputPath`, or the text the model reads, "Output is being
+  written to: `<folder>/tasks/<id>.output`" (both seen on 2.1.357, where the record field is typed `@internal`). Only a plain absolute path to a `tasks`
+  folder, not under the root, ending in that call's own id, is taken. Without one, the folder is the `tasks` folder beside a hook's `scratchpad_dir`, which
+  `classic.Stop` and `classic.SubagentStop` carry (confirmed live on 2.1.326, though the typed hook input does not list it); on 2.1.357 the scratchpad moved
+  to `<tmp>/s/<hash>/scratchpad`, away from the output files, so a folder a result named is never replaced by a `scratchpad_dir`. A new folder reads each
+  task again. The mod reads a file only there: a regular file, not a link, inside that folder, by an id that is a short token (never a path). With neither
+  known (no background `Bash` call seen and no Stop yet, or on 2.1.357 a session whose only tasks are monitors or started before the mod loaded), the
+  folder is unknown or wrong, and then the item has no time of last output, no exit code of its own and no output. A file the host cannot read whole
+  (over 4 MiB) is not read.
 - A timer reads the files of a watched loop's tasks every 3 seconds, so a shell that finished during a long turn does not stay `running` until the next Stop.
   The last line `[exited with code N]` gives the exit code; the file's modification time gives the last output.
 

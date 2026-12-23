@@ -2619,7 +2619,10 @@ export const register: Register = (on, rawOptions) => {
       // A shell started in the background, or a monitor, belongs to the loop whose call it was (#897). Only with the feed on.
       if (opts.activityFeed) {
         const started = backgroundStartOf(tool, input, (res ?? {}) as Record<string, unknown>);
-        if (started) r.state = bgStarted(r.state, { ...started, agentId: e.agentId, now: nowMs() });
+        if (started) {
+          const { tasksDir, ...task } = started;
+          r.state = setTasksDir(bgStarted(r.state, { ...task, agentId: e.agentId, now: nowMs() }), tasksDir, true);
+        }
       }
       recorder.outcome(recLoop(e.agentId), tool, input, callSeq, res, nowMs());
       if (e.tool_use_id) callSeqs.delete(e.tool_use_id);
