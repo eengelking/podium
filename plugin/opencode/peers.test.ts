@@ -373,10 +373,30 @@ describe('requests the person answers (#969)', () => {
     expect(x.toasts[0]).toContain('/podium deliver aaaa');
     expect(x.toasts[0]).toContain('needs a build');
     expect(x.toasts[0]).toContain('/podium allow bbbb');
-    expect(x.toastOpts[0]).toEqual({ durationMs: 30_000, keep: true });
+    expect(x.toastOpts[0]).toEqual({ durationMs: 30_000, keep: true, requests: ['prq_aaaa56789abcdef01234567', 'prq_bbbb56789abcdef01234567'] });
     x.t.now += 6000;
     await x.r.tick();
     expect(x.toasts).toHaveLength(1);
+  });
+
+  it('tells the TUI part when a request closes, answered here or in Podium, so its toast is not shown again (#1157)', async () => {
+    const x = rig();
+    await reported(x);
+    x.server.requests = [request({ id: 'prq_aaaa56789abcdef01234567' }), request({ id: 'prq_bbbb56789abcdef01234567' })];
+    await x.r.tick();
+    x.server.answer = () => ({ status: 200, text: '{"ok":true,"level":"send"}' });
+    expect(await x.r.answerRequest(ROOT, 'allow', 'aaaa')).toContain('allowed aaaa');
+    expect(x.toasts.at(-1)).toBe('');
+    expect(x.toastOpts.at(-1)).toEqual({ closed: ['prq_aaaa56789abcdef01234567'] });
+    // The next reply still lists the one answered here (it has not caught up): nothing new is said. Then Podium answers the other.
+    x.t.now += 6000;
+    await x.r.tick();
+    expect(x.toasts).toHaveLength(2);
+    x.server.requests = [request({ id: 'prq_aaaa56789abcdef01234567' })];
+    x.t.now += 6000;
+    await x.r.tick();
+    expect(x.toastOpts.at(-1)).toEqual({ closed: ['prq_bbbb56789abcdef01234567'] });
+    expect(x.toasts).toHaveLength(3);
   });
 
   it('forgets the oldest requests past fifty, and explains every way an answer can fail', async () => {
