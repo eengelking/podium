@@ -20,5 +20,5 @@ report (the heartbeat is five seconds), not at once. The Spend page in Admin upd
 <!-- nav:start -->
 ---
 
-Previous: [A name set with the shared secret, or with no token, shows no person](name-without-a-person-token-shows-no-person.md) · Up: [Gotchas](README.md) · Next: [systemctl --user start podium.service does nothing after podiumctl stop (container mode)](systemctl-start-does-nothing-after-podiumctl-stop.md)
+Previous: [A name sent to a server with no sign-in shows no person](name-without-a-person-token-shows-no-person.md) · Up: [Gotchas](README.md) · Next: [systemctl --user start podium.service does nothing after podiumctl stop (container mode)](systemctl-start-does-nothing-after-podiumctl-stop.md)
 <!-- nav:end -->

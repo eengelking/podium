@@ -35,3 +35,9 @@ A tag change must not be a way around the maintainers' say over a project memory
 ## Cost
 
 A person who turns the brain off and on again chooses the mode and the folder sync again. A project memory the person's agent wrote as maintainer stores only the agent, so it counts under "By others".
+
+<!-- nav:start -->
+---
+
+Previous: [95. The reason a flag was cleared with is kept in the memory log and shown in My log and a memory's Log](95-the-reason-a-flag-was-cleared-with-is-kept-in-the-memory-log-and-shown-in-my-log-and-a-memorys-log.md) · Up: [Decisions](README.md) · Next: [97. My usage and My reporters have a page header](97-my-usage-and-my-reporters-have-a-page-header.md)
+<!-- nav:end -->

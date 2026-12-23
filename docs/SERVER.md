@@ -127,7 +127,7 @@ report to it:
    Give them their console token and their reporter config, which names the reporter port. They save the config in `~/.podium/` (see
    [Moving from a token to a certificate](#moving-from-a-token-to-a-certificate) and [REPORTER.md](REPORTER.md#over-tls)). A reporter needs
    that config: a token no longer lets one report, and a reporter that has only a token is refused.
-5. Once a session reports with a person's token, the console groups the wall by person (see "People" in
+5. Once a session reports with a person's reporter config, the console groups the wall by person (see "People" in
    [docs/user-guide/](user-guide/README.md)).
 
 **What this exposes.** Reading the console needs no token, so anyone who can reach the port sees every session:
@@ -136,10 +136,10 @@ names, machines, paths, branches, plan steps, commands from failed calls and the
 
 - Console tokens and the console itself cross the network in plain HTTP, so use a network you trust or put a TLS proxy in front. Reports
   and answers are encrypted on the reporter port by [built-in TLS](#built-in-tls), which is always on; on a server with sign-in a reporter has no plain-HTTP way in.
-- Anyone with a valid token can delete any session.
-- The name shown on a session comes from the token that sent it. With the shared admin secret every session
-  shows as Admin, and with the server's auth turned off every session is Unassigned, because then anyone
-  could claim any name.
+- A person's token can delete only that person's sessions (and sessions with no name). The admin secret can
+  delete any, and the owner is told.
+- The name shown on a session comes from the certificate that sent it. With the server's auth turned off every
+  session is Unassigned, because then anyone could claim any name.
 - Per-person read permissions are not part of Podium.
 
 ### Built-in TLS
@@ -280,7 +280,7 @@ console stays on plain HTTP in both ([DECISIONS 86](decisions/86-tls-is-on-by-de
 One person's orchestrators can find and message each other through the server, between that person's own
 reporters only. It is off until an Admin turns on **Orchestrator messaging** (`peer-messaging`) in Admin >
 Settings > Feature flags; each change is written to the Admin log as `feature_changed`. It also needs the
-server's auth on, a person's token on each reporter (never the admin secret), and the reporter's `peers` option
+server's auth on, a person's reporter config on each machine, and the reporter's `peers` option
 on each machine. The rules are in [docs/spec/](spec/07-server/07-07-hardening.md#orchestrator-messaging-347).
 
 - While the flag is on, Admin > Settings has an **Orchestrator messaging** section with four limits for every link
@@ -394,12 +394,12 @@ On Linux, `loginctl enable-linger $USER` makes the user unit start before you lo
 ## Server settings
 
 These are environment variables (see `.env.example`). Under `podiumctl` you set them with
-`podiumctl config set`, and it chooses `PORT`, `HOST` and `PODIUM_DB` itself.
+`podiumctl config set`, and it chooses `PORT` and `HOST` itself, and `PODIUM_DB` unless you set it to a PostgreSQL or MariaDB URL.
 
 | Variable | Default | Meaning |
 |---|---|---|
 | `PORT` | `4317` | Server port (the Vite proxy follows it) |
-| `HOST` | `127.0.0.1` | Bind address. Podium is for one machine; leave it on localhost |
+| `HOST` | `127.0.0.1` | Bind address. Change it only to let other machines reach the server (see [Several people on one Podium](#several-people-on-one-podium)) |
 | `PODIUM_DB` | `data/podium.sqlite` | The database. A path or `:memory:` is a SQLite file. `postgres://user:password@host:5432/dbname` (or `postgresql://`) is a PostgreSQL 17 database (see [Using PostgreSQL](#using-postgresql)): it must exist, the server makes its own schemas (`podium` and `podium_activity`) in it, one server per database (a second one stops at start), and nothing is copied from a SQLite file. `mariadb://user:password@host:3306/dbname` is a MariaDB 11.x database (tested on 11.4), with the same rules: it must exist, the server makes its own tables in it, one server per database (see [Using MariaDB](#using-mariadb)). An unknown `kind://` stops the server at start, and the log and `/health` show `host:port/dbname`, never the user or the password (`podiumctl` uses `/data/podium.sqlite` in the container and `~/.podium/data/podium.sqlite` standalone). On SQLite a second file, `activity.sqlite`, is created beside it when the Admin keeps Activity history or turns on Session recording; on PostgreSQL that history is the schema `podium_activity` in the same database, and on MariaDB it is tables of its own in the same database |
 | `PODIUM_DB_PASSWORD_FILE` | not set | The path of a file that holds the database password, for PostgreSQL or MariaDB, so the password is not in `PODIUM_DB` or in the server's environment. The server reads it once at start and drops one trailing newline; nothing else is trimmed. `PODIUM_DB` then names the user and no password (`postgres://podium@host:5432/podium`). The server does not start when the file cannot be read or is empty, when `PODIUM_DB` holds a password as well (give it one way), or when `PODIUM_DB` is a SQLite file. Without this setting a URL that holds its password works as before. Whichever way the password comes, at start the server waits up to 60 s for a database that cannot be reached yet, and stops at once on a wrong password, an unknown user or database, or a refused TLS connection, logging the database's reason without the password |
 | `PODIUM_DATA_DIR` | the folder of `PODIUM_DB` | Folder for what the server keeps beside the database: the TLS CA (`tls/`) and `server-version.json`, the version a [backup](#backup-and-restore) records. Only needed when `PODIUM_DB` is not a file; a database that is not a file (PostgreSQL, MariaDB) stops the server at start without it. `podiumctl` sets it for you: `/data` in the container, else `~/.podium/data` for a database on the network |
@@ -474,7 +474,7 @@ released if Podium dies.
 new connection, 5 times with 500 ms before each try (about 2.5 seconds plus the time each connect takes). If every try fails, or
 another server now holds the lock, Podium closes its storage, prints one line naming `host:port/dbname`, and exits with
 a failing code, so `podiumctl`'s restart or your service manager has to bring it back. A short outage that ends inside that
-window does not stop it. At start there is no retry: if the database cannot be reached, Podium stops at once.
+window does not stop it. At start Podium waits up to 60 seconds for a database that cannot be reached yet, and stops at once on a wrong password, an unknown user or database, or a refused TLS connection.
 
 **Poolers.** Podium has not been tried through PgBouncer or any other pooler. Two things are suspected to break behind one in
 transaction-pooling mode, and neither has been tested. The advisory lock is per session, and a transaction pooler may hand the
@@ -564,6 +564,9 @@ also runs in strict mode with ANSI quotes and `READ COMMITTED`; those are set by
 | A reporter key (in `reporters`, `reporter_sessions` and `peer_rights`, and the Admin's key in `chat_admin_reads`) | 383 |
 | A Direct Message link (`peer_messages.link`) | 760 |
 | A certificate fingerprint | 191 |
+| A public channel's name, a memory's tag | 40 |
+| A brain project's name as stored for comparison | 100 |
+| The key of what a channel is linked to | 150 |
 | In the daily summaries behind Admin > Reporting: a project, branch, tool or skill (255); a model, agent type or feature (191); an owner or a version (128); a harness, kind, class, outcome, effort or plan (64); the day (32) | 32 to 255 |
 | A message's state, a blowout's kind, an ignore rule's kind | 64 |
 
@@ -577,8 +580,8 @@ its own idle timeout to a year, so a quiet server is not dropped by the database
 **If the database goes away.** When that lock connection drops while Podium is running, Podium tries to take the lock again on a
 new connection, 5 times with 500 ms before each try. If every try fails, or another server now holds the lock, Podium closes its
 storage, prints one line naming `host:port/dbname`, and exits with a failing code, so `podiumctl`'s restart or your service
-manager has to bring it back. A short outage that ends inside that window does not stop it. At start there is no retry: if the
-database cannot be reached within 10 seconds, Podium stops.
+manager has to bring it back. A short outage that ends inside that window does not stop it. At start Podium waits up to 60 seconds for a
+database that cannot be reached yet, and stops at once on a wrong password, an unknown user or database, or a refused TLS connection.
 
 **Upgrades.** MariaDB commits each `CREATE` and `ALTER` on its own, so a step of a schema upgrade is not one transaction. Each
 statement in a step is written to be run again, and the step is recorded only after its last statement, so a server that stops
@@ -663,6 +666,8 @@ sends to the browser, and the browser draws it, so the work grows with the amoun
 
 - **Server CPU and memory** grow with ingest, the SQLite writes and the state sent to every open client. This
   load is there whether or not a browser is open.
+- **The brain's search index** is held in the server's memory. It takes about 0.6 GB at its cap with ordinary text and up to
+  3.3 GB in the worst case ([SPEC 13.9](spec/13-the-brain/13-09-storage-limits-and-retention.md#139-the-measured-size-of-the-index)).
 - **Browser CPU, memory and GPU** grow with the rows, charts, animations and updates to draw. This load is
   per open tab.
 

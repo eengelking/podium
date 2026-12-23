@@ -8,7 +8,7 @@ order: 15
 # Memory projects
 
 **Memory projects** is a page of the **Memories** group in the Admin menu, and [People's memories](#peoples-memories), [Memory record](#memory-record) and [Memory settings](#memory-settings) are the others. A project is what one or more people work on. Each
-project will have its own memories, and Podium finds a project by the name of its git repository. This page covers who is a member of a
+project has its own memories, and Podium finds a project by the name of its git repository. This page covers who is a member of a
 project and who maintains it. How an Admin reads a memory, and how the person is told, is under [People's memories](#peoples-memories).
 
 ## How a session finds its project

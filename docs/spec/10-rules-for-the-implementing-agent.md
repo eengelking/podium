@@ -8,7 +8,7 @@ order: 10
 
 # 10. Rules for the implementing agent
 
-*These rules were written for the original build. Where they differ from `.claude/CLAUDE.md` (for example the branch name below), that file governs now.*
+*These rules were written for the original build. Where they differ from `.claude/CLAUDE.md`, that file governs now.*
 
 ## 10.1 Repository rules (from this repo's `.claude/CLAUDE.md`)
 

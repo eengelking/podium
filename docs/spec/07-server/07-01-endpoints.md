@@ -10,6 +10,7 @@ order: 1
 
 All JSON unless noted. The routes are grouped below: fleet routes (read by the console and written by the
 mod), the mod's responding routes, the browser's responding routes, and the Admin API.
+The brain's routes, for reporters, the browser and the Admin API, are listed in [13.11](../13-the-brain/13-11-interfaces.md) and are not repeated here.
 
 ## Fleet routes
 
@@ -17,7 +18,7 @@ mod), the mod's responding routes, the browser's responding routes, and the Admi
 |---|---|
 | `POST /api/fleet/report` | Ingest ([6.1](../06-reporter-protocol/06-01-endpoint.md)). |
 | `GET /api/fleet/state` | Everything live plus the latest 150 events. First paint and resync. Details below. |
-| `GET /api/fleet/stream` | SSE (7.3). |
+| `GET /api/fleet/stream` | SSE ([7.6](07-06-sse-stream.md)). |
 | `GET /api/fleet/sessions/:id` | One `SessionView`, live or historical. 404 if unknown. |
 | `GET /api/fleet/sessions/:id/agents/:agentId/text` | The agent's whole task prompt and final answer ([6.4](../06-reporter-protocol/06-04-failure-and-excerpt-rules.md)). Details below. |
 | `GET /api/fleet/sessions/:id/agents/:agentId/activity?every=` | A loop's activity feed ([6.4](../06-reporter-protocol/06-04-failure-and-excerpt-rules.md)). Details below. |
@@ -34,7 +35,7 @@ mod), the mod's responding routes, the browser's responding routes, and the Admi
 | `GET /api/fleet/peers/traffic?range=` | Which orchestrators message which, for Traffic (#347): `{ enabled, conversations, retainDays, serverTime }`. Counts and states, never the text. No token, like the other reads. A conversation with a person at either end is that person's Chat and is left out. Details under the messaging routes below. |
 
 **`GET /api/fleet/state`**
-- Body: `{ serverTime, config, sessions: SessionView[], kpis, clearedToday, events: ActivityView[], server: { version, build, reporterSupport }, wall, features }`.
+- Body: `{ serverTime, config, sessions: SessionView[], kpis, clearedToday, events: ActivityView[], server: { version, build, nightly, reporterSupport }, wall, features }`.
 - Gzipped (`Content-Encoding: gzip`, `Vary: Accept-Encoding`) when the request sends `Accept-Encoding: gzip`, the body is at least 1 KB and `PODIUM_COMPRESSION` is not `off`; plain JSON otherwise, so a client that sends no `Accept-Encoding` (the health check, `podiumctl`, the scripts) is unaffected (#745).
 - `wall` is the wall's notice and background-sessions settings ([8.1](../08-ui/08-01-what-the-ui-must-do.md)).
 - `features` maps each Admin feature flag's id to whether it is on ([8.1](../08-ui/08-01-what-the-ui-must-do.md)). It also carries one
@@ -194,7 +195,7 @@ Every route except `GET /respond/me` needs the browser's respond session ([7.7](
 - `401 { ok: false, error: "wrong name or token" }`, which never says which of the two was wrong.
 - `400` when either is empty.
 - `429 { ok: false, error: "too many wrong tries", retryAfterSec }`.
-- `403` while responding is off.
+- `403 { error: "authentication is off" }` when no token is configured.
 
 **`GET /api/fleet/respond/group-notices`** (#1488)
 - The notices of changes to a group's channel that the signed-in person is owed and has not acknowledged: a person added to or removed from a group they are in, a person revoked or restored, a group archived or unarchived, and, for the person removed or revoked, the removal itself ([7.7](07-07-hardening.md), DECISIONS 88 rule 9). An Admin is also told of the permanent delete of an archived channel (#1496, below). The Admin who made the change is not told.
@@ -425,8 +426,7 @@ the channels, the direct messages, and what an agent may do with its reporter's 
 `peer_messages` row, and no direct-message route returns a channel message. A public channel's messages are in the public audience's table
 beside General's, keyed by the channel, so no route of a public channel can return a group's or a Direct Message's text (DECISIONS 69).
 
-- **Group channels (#1391, [DECISIONS 88](../../decisions/88-an-admin-group-has-a-private-channel-that-an-admin-reads-only-by-name-and-with-every-member-told.md)).** Each Admin group of two or more has a private channel kept in its own tables and routes, a fifth side beside the three above, and no route of it returns a channel, `peer_messages` or conversation row. It is addressed by its own id, never by its name, since a rename or a reused name must not move it, and its link to the group is null once the group is deleted. A member reads and posts; anyone else, an Admin who is not a member included, gets `404` until the Admin's warned read, which needs a named Admin (the admin secret is refused) and tells every current member ([7.7](07-07-hardening.md#chat-1034)). The routes and shapes are set by #1489; this section is updated with them.
-- `GET /api/fleet/respond/chat`: what the page opens with, counts and names and never a message's text. `{ enabled: true,
+- **Group channels (#1391, [DECISIONS 88](../../decisions/88-an-admin-group-has-a-private-channel-that-an-admin-reads-only-by-name-and-with-every-member-told.md)).** Each Admin group of two or more has a private channel kept in its own tables and routes, a fifth side beside the three above, and no route of it returns a channel, `peer_messages` or conversation row. It is addressed by its own id, never by its name, since a rename or a reused name must not move it, and its link to the group is null once the group is deleted. A member reads and posts; anyone else, an Admin who is not a member included, gets `404` until the Admin's warned read, which needs a named Admin (the admin secret is refused) and tells every current member ([7.7](07-07-hardening.md#chat-1034)).- `GET /api/fleet/respond/chat`: what the page opens with, counts and names and never a message's text. `{ enabled: true,
   serverTime, me: { id, name, actor, admin, person }, settings: { maxChars, perMinute, retainDays, graceHours, everyone },
   channels, directs, agents, people, approvals }`. `channels` has General, then every public channel by name, then My group for a person: each `{ id: "general" |
   "group" | <a public channel's name>, kind: "public" | "group", name, description, link, openedBy, thread, unread, mentions, messages, paused, pausedByAdmin, pausedForEveryone, disconnected,
@@ -939,7 +939,6 @@ The `/api/admin/*` routes ([7.7](07-07-hardening.md)):
     - `GET/POST reporters/ignores` (the ignore rules, `{ kind, pattern }`) and
       `DELETE reporters/ignores/:id`.
   - `GET/PUT settings`:
-    - the admin-secret switch;
     - the feature flags: `features` lists `{ id, name, description, on }` and a change sends
       `{ features: { <id>: boolean } }` (an unknown id is a 400);
     - the wall notice switches, the background-sessions setting and `cardTitleMachine` (a boolean: titles a card with the machine and the session name, or the session name alone; written to the Admin log as `wall_card_title_changed`);

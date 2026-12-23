@@ -114,9 +114,8 @@ for an opened session. The frame it shares with the other pages (top bar, info r
 - Two things depend on who is looking: the recording line and the opened session's recording layer (the session's
   owner or an Admin), and stored Activity history ([8.1](08-01-what-the-ui-must-do.md)), which only the owner or an
   Admin may read.
-- The top bar's **Sign in** is shown only while at least one thing needs it: responding, file diffs, peer messaging,
-  stored Activity history, session recording or My usage is on. With all of them off there is no Sign in and the page does not
-  ask who is signed in. Its dialog's wording follows what is on ([8.1](08-01-what-the-ui-must-do.md)).
+- The top bar's **Sign in** is shown whenever authentication is on, whatever features are on, with one dialog for every
+  case ([8.1](08-01-what-the-ui-must-do.md)).
 - A viewer who signs in or out sees the day read again, so rows gain or lose the recording line at once.
 
 ## Narrow widths

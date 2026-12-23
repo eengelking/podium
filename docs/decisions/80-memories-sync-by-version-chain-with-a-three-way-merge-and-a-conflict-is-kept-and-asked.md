@@ -4,7 +4,7 @@ description: "Each memory has a version chain, each mirror remembers the version
 group: "Project internals"
 number: 80
 date: "2026-11-25"
-status: "proposed"
+status: "accepted"
 order: 80
 ---
 

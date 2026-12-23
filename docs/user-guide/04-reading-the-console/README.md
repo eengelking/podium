@@ -46,6 +46,7 @@ Drag the handles between the columns to resize them.
 - [What the numbers mean](17-what-the-numbers-mean.md): Look up how cost and the other numbers on the console are worked out.
 - [My usage](18-my-usage.md): See your own spend, sessions, failures and tool calls, and nobody else's.
 - [Project memory requests](19-project-memory-requests.md): Suggest a change to a project's memory, decide the requests that others send, and ask to maintain a project.
+- [My memories](20-my-memories.md): Read and look after what your agents remember for you and your projects, and decide what waits on you.
 <!-- entries:end -->
 
 <!-- nav:start -->

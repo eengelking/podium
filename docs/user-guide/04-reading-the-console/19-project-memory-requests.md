@@ -41,7 +41,7 @@ An Admin who is not a member of the project reads its requests after a confirmat
 
 ## Flags
 
-A member flags a project memory with a reason. Its maintainers see who flagged it and when, never the reason, on hover and focus. A memory shows how many different people flagged it, and the same person twice counts once.
+A member flags a project memory with a reason. Its maintainers see who flagged it, when and why: on hover and focus the reason is cut at 160 characters, and the memory's page has all of it. Members see only the count. A memory shows how many different people flagged it, and the same person twice counts once.
 
 When three different people have flagged a memory, it is hidden from members and their agents and held for its maintainers. A maintainer chooses **Clear flags** and gives a reason of 10 to 500 characters to bring it back, and the clearing stays in the memory's Log, with who cleared it and the reason. The reason is in no other log and in no notice. A person who flagged a memory can take back their own flag the same way with **Clear my flag…**, and withdrawing an Unsafe down vote takes back the flag it made. The number three is the Admin limit **Flags that hide a project memory** in Admin > Memories > Memory settings, from 1 to 20.
 
@@ -64,3 +64,9 @@ A project with no maintainer says so. Any member can choose **Ask to maintain**,
 
 - [My reporters](14-my-reporters.md) sets what your agents may do with the brain and with a project you maintain.
 - [Memory projects](../05-admin/15-memory-projects.md) is where an Admin appoints a maintainer.
+
+<!-- nav:start -->
+---
+
+Previous: [My usage](18-my-usage.md) · Up: [Reading the console](README.md) · Next: [My memories](20-my-memories.md)
+<!-- nav:end -->

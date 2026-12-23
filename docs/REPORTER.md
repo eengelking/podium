@@ -24,6 +24,7 @@ Contents:
 - [The settings window](#the-settings-window)
 - [Over TLS](#over-tls)
 - [Messaging your other orchestrators](#messaging-your-other-orchestrators)
+- [The brain's tools](#the-brains-tools)
 - [What leaves the session](#what-leaves-the-session)
 - [Sessions without the mod](#sessions-without-the-mod)
 - [The OpenCode reporter: what it trusts](#the-opencode-reporter-what-it-trusts)
@@ -40,7 +41,7 @@ marketplace, in Claude Code:
 ```
 
 The reporter connects with a **reporter config file**, a certificate that the Admin makes for you: save it in `~/.podium/` as
-described in [Over TLS](#over-tls). The server starts its reporter port by default, so a config is the standard way to connect, and
+described in [Over TLS](#over-tls). The server's reporter port is always on, so a config is how a reporter connects, and
 the Admin can make one for you in Admin > People or with `podiumctl person add <name>`. The steps for moving a reporter that uses a token
 to a config are in [Moving from a token to a certificate](SERVER.md#moving-from-a-token-to-a-certificate).
 
@@ -52,7 +53,8 @@ set in a terminal still wins over the option in a Claude Code session.
   Admin for one (Admin > People > your name).
 - The default Admin (the name `Admin` and the admin secret that `podiumctl token` prints) is for setting up Podium and for backups. It
   does not use `podium-reporter`: make a person and give their reporter a config instead.
-- A server that has no sign-in (no token set) takes reports with no certificate, and a reporter config is not needed.
+- A server that has no sign-in (no token set) cannot make a reporter config, so neither reporter can report to it; only
+  the simulator (`--open`) can.
 
 If an Admin reissued your config, the certificate you still hold is refused and the status line says "certificate replaced": the message names the Admin and the time (`This certificate was replaced by Dana (an Admin) on Nov 26 at 2:02 PM. Save the new reporter config in ~/.podium/ and start a new session.`). When an Admin rotates your token, issues you a new one or reissues your config, each of your sessions also shows a callout, once, to you only and never to the model: who did it ("Dana (an Admin)" for a person who is an Admin, "Admin" alone for the admin secret), when, and that it stays in your credential history; and when the new credential is first used, a second line says so. The time is in your machine's own time, 12-hour, with no zone: the notice says where its time is (`span`) and the reporter tells that instant in local time. An older reporter shows the server's whole sentence instead, with the time in UTC (`Nov 26 at 10:02 PM UTC`). A maintainer of a project you are in is told the same of you, naming the projects they maintain that you are in (`You maintain garden and shop.`). If the server refuses your certificate (revoked, expired, wrong name), the status line says "certificate refused" and the reporter tries again
 about once a minute. A machine that sent a token to a server that refuses it is listed on your **My reporters** page as **Revoked**, with the
@@ -96,7 +98,7 @@ claude plugin marketplace update eengelking-marketplace && claude plugin update 
 To check it: start a local session (plugins are not available in cloud or WSL sessions), send a prompt and run `/podium`. You
 should see `Connection: online`, and `Messaging: on` if `peers` is set.
 
-What does not work on Windows: the tmux web terminal. The server does not run on Windows (see [SERVER.md](SERVER.md)).
+The server does not run on Windows (see [SERVER.md](SERVER.md)).
 Reports from the app reach the server over the folder link described in [Over TLS](#over-tls), not a socket. Cloud and WSL sessions
 do not load plugins.
 
@@ -201,7 +203,7 @@ off the wall, because Claude Code's background daemon also runs idle twins and s
   - `Option problem:` names a switch option whose value is not `true` or `false` (the text `"true"`, say). The mod does not
     read such a text as true, so a consent option is never turned on by a stray value; it uses the default and the line
     says which option to fix.
-- In OpenCode `/podium` shows the same `Sign-in:`, `Messaging:` and `Context:` lines, and ends with the two commands below. `Messaging:` gives the reason it is off, the first that applies: `PODIUM_PEERS` is off, OpenCode cannot submit a prompt, there is no per-person token with a user name and no reporter config file, no session has reported yet, or Podium says no. There is no `interactive` fact and no `Option problem:` line. The answer is a toast, because the command has no way to print a reply. The status line also stays in the prompt's footer, not only as a toast on change.
+- In OpenCode `/podium` shows the same `Sign-in:`, `Messaging:` and `Context:` lines, and ends with the two commands below. `Messaging:` gives the reason it is off, the first that applies: `PODIUM_PEERS` is off, OpenCode cannot submit a prompt, there is no reporter config file, no session has reported yet, or Podium says no. There is no `interactive` fact and no `Option problem:` line. The answer is a toast, because the command has no way to print a reply. The status line also stays in the prompt's footer, not only as a toast on change.
 - `/podium config` opens the settings window, in Claude Code and in OpenCode (see [The settings window](#the-settings-window)).
 - `/podium review` (OpenCode only, #1407) asks the session to run the memory review, as your own request. It works only where the brain's tools are offered and a run was started for this session in the console (see [The brain's tools](#the-brains-tools)). Claude Code has the `podium-brain-reviewer` agent instead.
 - `/podium name <text>` gives the session a display name. OpenCode keeps it in its plugin storage, so it survives a restart, and it wins over the title OpenCode gives the session and the `sessionName` option. OpenCode sends no title when a session is resumed, so the reporter keeps the title it was given and shows it again after a resume. Without one, a name you gave the session in Claude
@@ -284,7 +286,7 @@ pane (see [The settings window](#the-settings-window)).
 
 | Option | Default | Meaning |
 |---|---|---|
-| `userName` | empty | The name in your reporter config file; leave it empty and the session reports as the person the file was issued to. Nothing that names you or your machine is sent until you set it. With it set, reports also carry this machine's name (see [What leaves the session](#what-leaves-the-session)) |
+| `userName` | empty | The name in your reporter config file; leave it empty and the session reports as the person the file was issued to. Either way, reports also carry that name and this machine's name (see [What leaves the session](#what-leaves-the-session)) |
 | `flushIntervalMs` | `1000` | Minimum time between reports while something changes. A report over 32 KB that only counted (tokens, cost, context, call counts) waits up to `heartbeatMs` (SPEC 6.7) |
 | `heartbeatMs` | `5000` | Report at least this often |
 | `sessionName` | empty | Display name override (below `/podium name` and the name set in Claude Code) |
@@ -296,7 +298,7 @@ pane (see [The settings window](#the-settings-window)).
 | `fileDiff` | `false` | Send a file's diff on request: when the session's owner opens a file in the console's Files list, the mod reads that one file's diff (`git diff`) and sends it, cut at 2,000 lines or 200,000 bytes. With `fileDiffPreload` on (below) it reads every changed file's diff while the owner has the session's page open. It is source code. The mod replaces anything that looks like a secret with `[redacted]` before it leaves the machine, on removed lines too, and counts them; that is best effort, not a guarantee. `.env*`, key and credentials files are never sent. The server hands it to the one browser that asked and keeps no copy. It needs the server's File diff switch in Admin > Settings > Feature flags (off by default) |
 | `fileDiffPreload` | `true` | Needs `fileDiff` on. While the session's owner has its page open in the console, read the diff of every changed file in the background so a file opens with no wait, and read it again when the file is edited again. The diffs are redacted as above, sit in the owner's browser page and are thrown away when the page is left; the server keeps none. This reads files nobody opened, so more source code leaves the machine than with `fileDiff` alone. Set it to `false` to read a diff only when the owner opens that file |
 | `respond` | `off` | Respond from Podium: what this session accepts from Podium, sent by its owner or by an Admin its owner has allowed (My reporters, Admin may respond). See the levels below. It needs `activityFeed` on too, and the server's Respond from Podium switch in Admin > Settings > Feature flags (off by default) |
-| `peers` | `false` | Message my other orchestrators: this machine's orchestrators can message your other orchestrators through Podium, within the rights you set on My reporters. See [Messaging your other orchestrators](#messaging-your-other-orchestrators). It needs your reporter config file and `userName`, and the server's Orchestrator messaging switch in Admin > Settings > Feature flags (off by default). Set it on each machine that takes part |
+| `peers` | `false` | Message my other orchestrators: this machine's orchestrators can message your other orchestrators through Podium, within the rights you set on My reporters. See [Messaging your other orchestrators](#messaging-your-other-orchestrators). It needs your reporter config file and the server's Orchestrator messaging switch in Admin > Settings > Feature flags (off by default). Set it on each machine that takes part |
 | `brain` | `off` | Allow the brain: what this machine allows Podium's brain to do, `off`, `sync` or `memory`. The report states it each time (`session.brain`). Any text other than the three reads as `off`. A session does the lowest of it, the Admin's Brain switch and the person's mode for this machine on My reporters (off, then sync, then memory). It is the machine's and the server cannot change it. With it on the reporter offers the brain's fourteen tools ([The brain's tools](#the-brains-tools)). In Claude Code, `sync` mode also keeps your memory files in step with the brain and adds a fifteenth tool, `podium_brain_sync` ([SPEC 13.5](spec/13-the-brain/13-05-sync-with-local-memory-files.md)); OpenCode has no memory files and does not offer it |
 | `sessionRecording` | `false` | Allow session recording: this machine's sessions may be recorded whole when the Admin has turned on the server's Session recording switch and the session's owner or an Admin chooses to record. Off, nothing is recorded whatever the server says, and the terminal says so when a recording was chosen anyway. A recording holds whole prompts, file contents and command output, with anything that looks like a secret replaced on the machine (best effort, not a guarantee). See [REPLAY.md](REPLAY.md) |
 | `explainFailures` | `false` | Ask a small model (Haiku, low effort) for a two-sentence explanation of each failed agent, from the redacted failure record only. Costs a little; off by default |
@@ -358,7 +360,7 @@ unless you say otherwise. A context is a name for one file, and the current cont
 - **With no contexts, nothing changes.**
 
 - **It needs `node`.** The reporter starts a small helper (`plugin/core/tls/helper.mjs`) that makes the connection. It looks for
-  `node` at `PODIUM_NODE`, on the PATH Claude Code started with, then in Homebrew, `/usr/local`, nvm and Volta. A
+  `node` at `PODIUM_NODE`, on the PATH Claude Code started with, then in Homebrew, `/usr/local`, `/usr/bin`, `/opt/local/bin`, `/snap/bin`, Volta, `~/.local/bin` and nvm. A
   Claude Code started from a desktop launcher often has none of these on its PATH, so set `PODIUM_NODE` to the full path.
   **On Windows 11, Node.js must be installed** (the LTS installer from nodejs.org is enough). Install it before you start
   the Claude desktop app, or quit the app and start it again afterwards, because the app reads its PATH when it starts. Without
@@ -394,7 +396,7 @@ unless you say otherwise. A context is a name for one file, and the current cont
   | `config unreadable` | The file is missing or is not a Podium reporter config. The status line adds the reason when the helper gave one (for example that the file holds more than one person certificate). When `PODIUM_REPORTER_CONFIG` names a file that cannot be used, the message gives its path and the session sends nothing, not even over HTTP. Fix the path or ask the Admin for a new file |
   | `wrong config for this name` | The file is for another person than the name this session already has, from the `userName` option or `PODIUM_USER` (the message says which). Use that person's file, or empty that setting so the session takes the file's name |
   | `certificate expired` | Your certificate expired on the date the message gives, and an expired certificate is not renewed. Ask an Admin to generate a new reporter config |
-  | `certificate refused` | The server turned your certificate away, on a report or on a renewal: an Admin revoked it (Revoke certificate or Revoke all), it has expired, or it is not one this server issued. Ask an Admin to reissue your config. `token refused` is only for a session with no config file |
+  | `certificate refused` | The server turned your certificate away, on a report or on a renewal: an Admin revoked it (Revoke certificate or Revoke all), it has expired, or it is not one this server issued. Ask an Admin to reissue your config. |
   | `server closed connection` | The server restarted, or it refused the certificate. If it goes on, ask for a reissue |
   | `server not trusted` | The server's certificate is not from the CA in your file. The CA may have been rotated: ask for a new file |
   | `server certificate expired` | The server's own certificate has expired. It is not your file: tell whoever runs the Podium server |
@@ -450,7 +452,7 @@ What the table shows:
   reporter's first report goes out about a second after the helper starts because of its own report timer. A feature that needs
   the server before the first turn waits for that timer, not for the helper.
 - **A desktop launcher is the likely failure.** An app started from the Dock or a menu has the system PATH, not a terminal's. The
-  reporter then looks in Homebrew, `/usr/local`, `/usr/bin`, nvm and Volta. A `node` anywhere else (asdf, mise, fnm, a
+  reporter then looks in Homebrew, `/usr/local`, `/usr/bin`, `/opt/local/bin`, `/snap/bin`, Volta, `~/.local/bin` and nvm. A `node` anywhere else (asdf, mise, fnm, a
   hand-made folder) is not found, and the fix is `PODIUM_NODE` set where the app reads it. On macOS that means in the
   environment of the app itself, because an export in a shell profile does not reach it (`launchctl setenv PODIUM_NODE
   /full/path/to/node` followed by reopening the app is the usual way). `launchctl setenv PODIUM_REPORTER_CONFIG <file>` was tried
@@ -536,7 +538,7 @@ With the machine's `brain` option on (`sync` or `memory`), the orchestrator gets
 | `podium_brain_delete` | Moves one of your own memories to the trash, with the agent's reason (required, at most 300 characters), which Recently deleted shows | Read and write |
 | `podium_brain_checked` | Records that one of your memories is still true | Read and write |
 | `podium_brain_vote` | Votes on a memory | Read and write |
-| `podium_brain_flag` | Marks a memory for review, with an optional reason. A maintainer's agent with the permission clears a memory's flags with `clear` | Read and write |
+| `podium_brain_flag` | Marks a memory for review, with an optional reason. A maintainer's agent with the permission, or the agent of a personal memory's owner, clears a memory's flags with `clear` | Read and write |
 | `podium_brain_request` | Asks the maintainers of the session's project to add, update, remove or link a project memory, bound to the version the agent read, or takes a request back. A maintainer's agent that its person allowed to act as one has it applied at once, and then a removal needs a reason, which Recently deleted shows | Read and write, and a member of the project |
 | `podium_brain_requests` | Lists the project's requests, or opens one. Only a maintainer's agent with the permission; the server refuses anyone else | Read and write, and the permission |
 | `podium_brain_approve` | Approves or rejects a request (a rejection needs a reason of 10 to 200 characters). Never a request from the agent's own person; an out-of-date request can only be rejected | Read and write, and the permission |
@@ -556,7 +558,7 @@ With the machine's `brain` option on (`sync` or `memory`), the orchestrator gets
 
 ## What leaves the session
 
-Data goes only to the server URL above, and only the items below. Podium does not read whole conversations or send whole files: text is cut to short excerpts, and the options below that send more are opt-in.
+Data goes only to the server your reporter config file names, and only the items below. Podium does not read whole conversations or send whole files, except memory files in the brain's `sync` mode: text is cut to short excerpts, and the options below that send more are opt-in.
 
 **Always:**
 
@@ -621,13 +623,19 @@ put on record:
   The owner's terminal says when recording starts and stops. What is and is not captured, and the limits of the
   redaction, are in [REPLAY.md](REPLAY.md).
 
-**Only with `brain` (`sync` or `memory`)**, with each report, so that you can see it on the **Status** tab of [My reporters](user-guide/04-reading-the-console/14-my-reporters.md#the-status-tab):
+**Only with `brain` (`sync` or `memory`)**:
+
+- What the brain's tools are given: search words, and the text of a memory or a request you have the agent save.
+- In `memory` mode, each prompt you type, unless it looks like it holds a secret, as a search. Podium keeps the search text for 30 days, and only you can read it.
+- In `sync` mode, the contents of your memory files, for a folder whose sync direction uploads. A file that looks like it holds a secret is not uploaded.
+
+And with each report, so that you can see it on the **Status** tab of [My reporters](user-guide/04-reading-the-console/14-my-reporters.md#the-status-tab):
 
 - The status line a session on this machine shows, such as `podium v1.8.0 [work] ● 3 live · live brain`. Not in Claude Code with `showStatus` off.
 - In `memory` mode, the date of the offline copy and how many memories it holds, how many changes wait in the outbox, and for at most 100 of them the memory's name, whether it is new, a change or a change request, when it was saved and, for a request, the project's name when known. Never a memory's text or a path.
 - The server keeps the last of these for each reporter, only you can read it, and it is deleted when the machine reports `brain` `off`.
 
-**Only with `userName`:**
+**With a name (the one in your reporter config file, or `userName`):**
 
 - That name.
 - Which machine the session runs on: its short host name (on a Mac `scutil --get LocalHostName`, else what `hostname` prints, up to the first dot) and a

@@ -39,3 +39,9 @@ The wait was the cost, and a PR into `development` is not the release gate. The 
 ## Cost
 
 A browser fault that only PostgreSQL or MariaDB shows is found the morning after the merge, in the nightly, and not on its PR. It then stops new work until it is fixed or shown to be a single flaky spec. The server contract tests still catch database differences on every PR, and the release PR cannot merge without a three-database run.
+
+<!-- nav:start -->
+---
+
+Previous: [92. podiumctl can run the database a person chooses, in a container beside Podium, with durability kept on (#1624)](92-podiumctl-can-run-the-database-a-person-chooses-in-a-container-beside-podium-with-durability-kept-on.md) · Up: [Decisions](README.md) · Next: [94. A flag can be cleared with a reason by its flagger or a maintainer, and "Not relevant" is a fourth down vote](94-a-flag-can-be-cleared-with-a-reason-by-its-flagger-or-a-maintainer-and-not-relevant-is-a-fourth-down-vote.md)
+<!-- nav:end -->

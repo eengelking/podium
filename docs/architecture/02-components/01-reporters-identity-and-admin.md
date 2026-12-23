@@ -16,8 +16,9 @@ DECISIONS 20 and 30.
   a body (`certAuth` checks its fingerprint against `person_certificates` on every request, so a revoke reaches an open
   connection): `{ kind: 'person', via: 'certificate' }`, or open when auth is off (no `PODIUM_TOKEN`). A token is never a
   reporter credential, over HTTP or HTTPS (#683, [DECISIONS 87](../../decisions/87-tls-is-always-on-with-no-way-to-turn-it-off-and-the-server-does-not-start-without-it.md)).
-- The token path, `requireToken`, remains for `DELETE /sessions/:id` and the console's sign-in: a person's token (`pdm_<key id>_<secret>`,
-  found by key id and checked against a stored SHA-256 in constant time) or the admin secret (`PODIUM_TOKEN`).
+- The token path, `requireToken`, remains only for `DELETE /sessions/:id`. A person's token (`pdm_<key id>_<secret>`,
+  found by key id and checked against a stored SHA-256 in constant time) or the admin secret (`PODIUM_TOKEN`) is accepted there and at
+  the console's sign-in.
 - The identity gives the session its `owner` (the name, for display) and its `owner_id` (the person's `people.id`, null for the admin secret), which `ingest.ts` writes into `sessions.owner` and `sessions.owner_id`; who owns a session is the id, never the name (#1284, [DECISIONS 77](../../decisions/77-data-binds-to-a-persons-or-an-agents-id-never-to-a-name.md)). The
   certificate decides who, and the report's `userName` is only a consistency check.
 - `storage/sqlite/people.ts` owns the migration-6 tables (people, groups, person_machines, admin_log, settings) and every paged

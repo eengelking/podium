@@ -1,6 +1,6 @@
 ---
 title: "70. A message is handed over while the agent works, and the host decides when it is read (#1252)"
-description: "The server holds a message only at a permission prompt; a running turn or subagent no longer holds it. Neither harness reads it mid-turn."
+description: "The server holds a message only at a permission prompt; a running turn or subagent no longer holds it. Neither harness reads it mid-turn. Amended by 71."
 group: "Project internals"
 number: 70
 date: "2026-11-19"
@@ -11,6 +11,8 @@ order: 70
 # 70. A message is handed over while the agent works, and the host decides when it is read (#1252)
 
 *Amends 37: a message no longer waits at the server for the receiver's turn to end.*
+
+*Amended by [71](71-a-message-handed-over-mid-turn-is-read-between-tool-calls.md) (#1264): a message handed over mid-turn is now read between tool calls.*
 
 ## Context
 

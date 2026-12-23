@@ -12,10 +12,10 @@ order: 13
 
 | | |
 |---|---|
-| Status | Draft 5, amended after a database review (2026-11-29). Not built. Tracked by #1032. [13.10](13-10-open-questions.md) lists what must be proved first |
-| Weight class | Staged DAG once it is cut into issues (the schema in every adapter, the sync protocol and the console views touch overlapping files) |
+| Status | Draft 5, amended after a database review (2026-11-29). Built in 1.8 (#1032). Parts a page calls "not built" are not. [13.10](13-10-open-questions.md) lists what has not been proved |
+| Weight class | Staged DAG (the schema in every adapter, the sync protocol and the console views touch overlapping files) |
 | Reasoning | [DECISIONS 79](../../decisions/79-the-brain-keeps-every-memory-in-a-project-personal-or-shared-and-every-admin-read-of-one-is-told.md) (what the brain is and who may read it), [DECISIONS 80](../../decisions/80-memories-sync-by-version-chain-with-a-three-way-merge-and-a-conflict-is-kept-and-asked.md) (how local memory files sync), [DECISIONS 81](../../decisions/81-memory-search-is-an-in-process-index-behind-an-interface-fed-from-storage-and-checked-against-it.md) (how search works) and [DECISIONS 82](../../decisions/82-a-memory-is-a-persons-or-the-projects-the-brain-can-be-the-harness-memory-and-who-looked-is-on-record.md) (which amends all three) and [DECISIONS 83](../../decisions/83-the-brains-console-as-settled-with-the-mockups.md) (the console) |
-| Visual reference | None yet. A mockup of "My memories" and "Admin > Memories" is accepted before any console code ([13.8](13-08-the-console.md)) |
+| Visual reference | `mockup/podium-align-my-memories.html` (My memories) and `mockup/podium-align-admin-memories.html` (Admin > Memories) ([13.8](13-08-the-console.md)) |
 
 A harness writes an agent's memories as files on the machine the agent runs on. They do not follow the work to another
 machine, and the people on one project learn different things. The brain is a place on the Podium server where memories live

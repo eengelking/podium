@@ -36,3 +36,9 @@ on purpose, and a context is a convenience over the folder. The cost is that a s
 the person meant, with the problem shown beside it.
 
 *Cost.* A context pins a file name, so a reissued config (a new name) needs `remove` and `add` again. `podiumctl` keeps `contexts.json` in `~/.podium` whatever `PODIUMCTL_HOME` is, because the reporter reads only that. Two copies of the file format (`plugin/core/tls/contexts.ts` and `bin/podiumctl`), kept equal by a test.
+
+<!-- nav:start -->
+---
+
+Previous: [45. Large docs split along their sections into folders, with a README as the index (#697)](45-large-docs-split-along-their-sections.md) · Up: [Decisions](README.md) · Next: [47. Load every changed file's diff while the page is open, in the browser only (#631)](47-load-every-diff-while-the-page-is-open-in-the.md)
+<!-- nav:end -->

@@ -46,3 +46,9 @@ for one reporter, and the marketplace source would change before it needs to.
 
 **Cost.** The server carries two report versions until v1 is dropped. The rename later touches every path the docs quote, and the
 citations that name `mod/` need checking when it happens.
+
+<!-- nav:start -->
+---
+
+Previous: [54. Podium is harness-neutral, and the non-goals are restated for any harness (#854)](54-podium-is-harness-neutral-and-the-non-goals-are-restated-for-any.md) · Up: [Decisions](README.md) · Next: [56. The reporters live in plugin/, with a shared core and a folder per harness, and are built into dist/ (#927)](56-the-reporters-live-in-plugin-with-a-core-and-a-folder-per.md)
+<!-- nav:end -->

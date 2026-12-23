@@ -41,7 +41,7 @@ what Podium shows and does is the same for any harness, within what the harness 
     names them; another harness offers its own equivalent of each). The terminal
     keeps working the whole time, and whichever answers first wins. Off unless the Admin and the session's
     owner both turn it on ([5.9](05-mod-api/05-09-mod-configuration-userconfig.md), [7.7](07-server/07-07-hardening.md)).
-14. Not built yet. Keep memories in one place on the server, the brain, personal or a project's, so agents on every machine and
+14. Keep memories in one place on the server, the brain, personal or a project's, so agents on every machine and
     harness, and the people working on one project, read the same notes, and a harness can use the brain as its own memory
     ([section 13](13-the-brain/README.md), DECISIONS 79 and 82). Off unless the Admin, the reporter's `brain` option and the owner's
     mode for that reporter all allow it. An agent reaches only the project it is working in.
@@ -79,7 +79,7 @@ orchestrator. It is off unless the Admin turns on **Orchestrator messaging**, th
 at both machines, and the owner gave that pair of reporters the right
 ([5.3](05-mod-api/05-03-events-the-reporter-hooks.md#orchestrator-messaging-from-the-reporter-347), [7.7](07-server/07-07-hardening.md#orchestrator-messaging-347)).
 
-Not built yet. The brain ([section 13](13-the-brain/README.md), DECISIONS 79 to 82) is a store of notes that agents and people write
+The brain ([section 13](13-the-brain/README.md), DECISIONS 79 to 82) is a store of notes that agents and people write
 on purpose. It is the sixth opt-in exception to the conversation-content rule below, and it is not a conversation. A person's
 memory reaches another person only as a copy: submitted to a project and approved by a maintainer, or offered and accepted. It
 adds three things Podium has never done: in `sync` mode the reporter writes and deletes the harness's memory files on the
@@ -158,12 +158,13 @@ available ([6.4](06-reporter-protocol/06-04-failure-and-excerpt-rules.md#session
 - No terminal UI or pane inside a harness in this spec. A minimal `/podium` command and a status-line entry
   are in scope; a full pane is deferred ([section 11](11-out-of-scope-and-deferred.md)).
 - No accounts, passwords, per-person read permissions or roles beyond one: administrator. Authentication is a
-  token per person plus an admin secret that opens the Admin section (signed in with the name `Admin`). A
-  person in the built-in Administrators group may open Admin with their own name and token too
-  ([section 7.7](07-server/07-07-hardening.md)). A person also signs in to the console with their own token, but only to
-  respond to their own sessions and to manage their own reporters on My reporters (7.7). Reading the console
-  stays open, except a file's diff, an agent's full prompt and answer, its live activity feed, a recording, stored Activity history and
-  Chat: each of those needs a sign-in as the session's owner or an Admin (7.1), and an Admin's read is told to the person.
+  console token and a reporter certificate per person, plus an admin secret that opens the Admin section (signed in
+  with the name `Admin`). A person in the built-in Administrators group may open Admin with their own name and token too
+  ([section 7.7](07-server/07-07-hardening.md)). A person also signs in to the console with their own token, to
+  respond to their own sessions and to use their own pages: My reporters, My usage, My memories and Chat (7.7). Reading
+  the console stays open, except a file's diff, an agent's full prompt and answer, its live activity feed, a recording,
+  stored Activity history, Chat and memories: each of those needs a sign-in as the session's owner or an Admin (7.1)
+  (Chat: 7.7; memories: section 13.3), and an Admin's read is told to the person.
 - No new chart or UI libraries beyond those in [section 2](02-tech-stack.md). Charts are inline SVG, as in the
   mockup.
 

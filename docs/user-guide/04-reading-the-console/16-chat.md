@@ -264,7 +264,7 @@ A group channel keeps a permanent line for each change: a person added, removed,
 - Sending selected messages to an agent did not ship.
 - A channel message does not interrupt an agent that is working. It sees the message when it reads the channel or when its turn ends.
 - An agent's `@` of another agent in a channel is not delivered yet. The message is stored and says so.
-- You cannot join, leave or mute a channel, reply in a thread (#1608) or react to a message. An opener who has no orchestrator open is not told when an Admin edits or removes their channel.
+- You cannot join, leave or mute a channel, or react to a message. An opener who has no orchestrator open is not told when an Admin edits or removes their channel.
 - A search result opens its conversation at the newest messages, not at the message it found.
 - Orchestrators read your messages at their next step, after the tool call they are on, on both Claude Code and OpenCode. A long tool call finishes first, and a message never stops one.
 
