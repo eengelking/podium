@@ -759,7 +759,10 @@ describe('the callout an Admin\'s reading shows the person (#1034)', () => {
     w.server.adminNotices = [CALL]
     await started($, w)
     await nextReply(w)
-    expect(w.toasts.filter((t) => t.includes('Root (an Admin)'))).toEqual(['Podium: Root (an Admin) is reading your Podium conversation with Tester.'])
+    // The first reply's toast holds the callout first and the connection's line after it (#1157).
+    const toasts = w.toasts.filter((t) => t.includes('Root (an Admin)'))
+    expect(toasts).toHaveLength(1)
+    expect(toasts[0]!.startsWith('Podium: Root (an Admin) is reading your Podium conversation with Tester.')).toBe(true)
     expect(w.logs.filter((l) => l.includes('Root (an Admin)'))).toEqual(['Root (an Admin) is reading your Podium conversation with Tester.'])
     // The server hands the same notice over for minutes: shown once. A new id is shown.
     await nextReply(w)
@@ -780,7 +783,11 @@ describe('the callout an Admin\'s reading shows the person (#1034)', () => {
     await nextReply(w)
     const want = [...many, count].map((x) => x.text)
     expect(w.logs.filter((l) => l.includes('group g') || l.includes('more notices'))).toEqual(want)
-    expect(w.toasts.filter((t) => t.includes('group g') || t.includes('more notices'))).toEqual(want.map((t) => `Podium: ${t}`))
+    // One reply is one toast (#1157): every line in it, the critical ones before the warnings.
+    const toasts = w.toasts.filter((t) => t.includes('group g') || t.includes('more notices'))
+    expect(toasts).toHaveLength(1)
+    for (const t of want) expect(toasts[0]).toContain(t)
+    expect(toasts[0]!.indexOf('group g10.')).toBeLessThan(toasts[0]!.indexOf('group g1.'))
     expect(w.submitted).toEqual([])
   })
 
@@ -792,14 +799,35 @@ describe('the callout an Admin\'s reading shows the person (#1034)', () => {
     w.server.adminNotices = [{ id: 'cr-1', at, text, span: [text.indexOf(utc), text.indexOf(utc) + utc.length] }, { id: 'cr-2', at, text: 'Priya (an Admin) reissued your reporter config on Nov 26 at 10:02 PM UTC and was shown it.' }]
     await started($, w)
     await nextReply(w)
-    expect(w.toasts.filter((t) => t.includes('(an Admin)'))).toEqual([
-      'Podium: Dana (an Admin) rotated your console token on Nov 26 at 2:02 PM and was shown it.',
-      'Podium: Priya (an Admin) reissued your reporter config on Nov 26 at 10:02 PM UTC and was shown it.',
-    ])
+    const toasts = w.toasts.filter((t) => t.includes('(an Admin)'))
+    expect(toasts).toHaveLength(1)
+    expect(toasts[0]).toContain('Podium: Dana (an Admin) rotated your console token on Nov 26 at 2:02 PM and was shown it. Priya (an Admin) reissued your reporter config on Nov 26 at 10:02 PM UTC and was shown it.')
     expect(w.logs.filter((l) => l.includes('(an Admin)'))).toEqual([
       'Dana (an Admin) rotated your console token on Nov 26 at 2:02 PM and was shown it.',
       'Priya (an Admin) reissued your reporter config on Nov 26 at 10:02 PM UTC and was shown it.',
     ])
+    expect(w.submitted).toEqual([])
+  })
+  test('what one reply brings is one toast, the weightiest first, so none gives way unseen to the next; each notice keeps its own transcript line (#1157)', { options: ON }, async ($, on) => {
+    const w = world(on)
+    await started($, w)
+    const before = w.toasts.length
+    const info: AdminNotice = { id: 'an-i', at: NOW, text: 'Admin added you to the group other.', severity: 'info' }
+    const warning: AdminNotice = { id: 'an-w', at: NOW, text: 'Admin removed Dana from the group ops.', severity: 'warning' }
+    const critical: AdminNotice = { id: 'an-c', at: NOW, text: 'You were removed from ops by Admin.', severity: 'critical' }
+    w.server.adminNotices = [info, warning, CALL, critical]
+    w.server.peerRequests = [REQ_MSG]
+    await nextReply(w)
+    const raised = w.toasts.slice(before)
+    expect(raised).toHaveLength(1)
+    const toast = raised[0]!
+    expect(toast.startsWith('Podium: You were removed from ops by Admin. ')).toBe(true)
+    expect(toast.match(/Podium: /g)).toHaveLength(1)
+    const at = [critical.text, warning.text, CALL.text, 'A message for arm64-check waits for your approval.', info.text].map((s) => toast.indexOf(s))
+    expect(at.every((i) => i >= 0)).toBe(true)
+    expect([...at].sort((a, b) => a - b)).toEqual(at)
+    expect(toast).toContain('WAITING-TEXT')
+    for (const n of [info, warning, CALL, critical]) expect(w.logs.filter((l) => l === n.text)).toHaveLength(1)
     expect(w.submitted).toEqual([])
   })
   test('is a toast and a transcript line for the person, once, with the peers option off, and nothing reaches the model', async ($, on) => shownOnce($, on))
@@ -815,10 +843,12 @@ describe('the callout an Admin\'s reading shows the person (#1034)', () => {
     await started($, w)
     await nextReply(w)
     const mine = (list: string[]) => list.filter((t) => t.includes('from the group Backend'))
-    expect(mine(w.toasts)).toEqual(GN.map((g) => `Podium: ${g.text}`))
+    // Both in one toast (#1157), each with its own transcript line.
+    expect(mine(w.toasts)).toHaveLength(1)
+    expect(mine(w.toasts)[0]).toContain(`Podium: ${GN[0]!.text} ${GN[1]!.text}`)
     expect(mine(w.logs)).toEqual(GN.map((g) => g.text))
     await nextReply(w)
-    expect(mine(w.toasts)).toHaveLength(2)
+    expect(mine(w.toasts)).toHaveLength(1)
     // Never a prompt, a turn, a command or a tool's answer: the model reads none of it.
     expect(w.submitted).toEqual([])
     expect(w.commands).toEqual([])
@@ -847,12 +877,11 @@ describe('peers: requests in the terminal', () => {
     w.server.peerRequests = [REQ_MSG, REQ_ACCESS]
     await started($, w)
     await nextReply(w)
-    const mine = w.toasts.filter((t) => !t.startsWith('Podium: '))
-    expect(mine).toHaveLength(2)
-    expect(mine[0]).toContain('WAITING-TEXT')
-    expect(mine[0]).toContain('/podium deliver 9c2e')
-    expect(mine[1]).toContain('REASON-TEXT')
-    expect(mine[1]).toContain('/podium allow 7f3a')
+    // Both requests of a reply are one toast (#1157), in the order they came.
+    const mine = w.toasts.filter((t) => t.includes('9c2e') || t.includes('7f3a'))
+    expect(mine).toHaveLength(1)
+    for (const s of ['WAITING-TEXT', '/podium deliver 9c2e', 'REASON-TEXT', '/podium allow 7f3a']) expect(mine[0]).toContain(s)
+    expect(mine[0]!.indexOf('WAITING-TEXT')).toBeLessThan(mine[0]!.indexOf('REASON-TEXT'))
     expect(w.logs).toEqual([
       'a message for arm64-check waits for your approval. Answer with /podium deliver 9c2e or /podium decline 9c2e, or in Podium > My reporters.',
       'Tester on ci-runner-01 asks to send to build-pi. Answer with /podium allow 7f3a or /podium decline 7f3a, or in Podium > My reporters.',
