@@ -1,1 +1,0 @@
-The atlas shows the brain's reporter routes: the gate they share with its three-version window and rate limits, what an agent may read, save, delete and check, the `brain.call` log line, the memory tables and the checked mark (migration 78, PostgreSQL and MariaDB step 53) (#1398).

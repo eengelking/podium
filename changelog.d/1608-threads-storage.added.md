@@ -1,1 +1,0 @@
-Threads: a reply to a Chat message is stored with the id of its root in a new `thread_of` column in every message table (migration 91, PostgreSQL and MariaDB step 66), read apart from the main chat through `threadPage` and `replyCounts` on each audience's store, and kept by retention while its root is pinned.

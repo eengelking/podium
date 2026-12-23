@@ -1,1 +1,0 @@
-The atlas shows the memory a pin makes (#1515): the pin memory service and its four routes, what `chat_pins` now holds, the tables `chat_unpins` and `chat_pin_releases` (migration 88, PostgreSQL and MariaDB step 63), and the hourly upkeep that tells the pinner of a released pin.
