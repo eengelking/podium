@@ -652,6 +652,9 @@ describe("approving a proposal about the starter's own memory", () => {
     const now = (await w.storage.brain.memoryView(m.id))!;
     expect(now.current).toMatchObject({ parentId: m.versionId, authorKind: 'review', authorId: run.id, authorName: 's2', approvedBy: `person:${w.dana.person.id}`, content: { body: 'the NEW body', name: 'my note' } });
     expect(out.body.applied.version).toBe(now.versionId);
+    // The memory's History names the review and its approver, as the board does (#1157).
+    const versions = (await w.as.dana.get(`${WEB}/memories/${m.id}`)).body.versions as { id: string; label: string }[];
+    expect(versions.find((v) => v.id === now.versionId)?.label).toBe('Edited by the review, approved by you');
     // The text the proposal held is gone with the decision, and it cannot be decided again.
     expect((await w.storage.brainReview.getProposal(p.id, { withContent: true }))?.content).toBeNull();
     expect(await w.decide('dana', p.id, { outcome: 'approve' })).toMatchObject({ status: 409, body: { code: 'already-decided' } });

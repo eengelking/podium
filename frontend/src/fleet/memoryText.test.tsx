@@ -62,6 +62,8 @@ describe("versions", () => {
     expect(labelOf(v({ current: true }), 0, 1)).toBe("Current version");
     expect(labelOf(v(), 0, 1)).toBe("Edited by an agent");
     expect(labelOf(v({ authorKind: "person" }), 1, 3)).toBe("Edited in the console");
+    // #1157: a review's edit, which only its owner approves, in the board's words.
+    expect(labelOf(v({ authorKind: "review" }), 1, 3)).toBe("Edited by the review, approved by you");
   });
 });
 

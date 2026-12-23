@@ -20,4 +20,14 @@ describe('versionLabels', () => {
     ]);
     expect([...labels.values()]).toEqual(['First version', 'Title changed, type changed', 'Resource x added', 'Resource x changed', 'Edited in the console', 'Merged automatically']);
   });
+
+  // #1157: a review's edit that its owner approved is the review's, in the board's words (mockup/podium-align-my-memories.html, Approve edit), never "Edited in the console".
+  it("names a review's text-only edit as the review's, approved by its owner, and lists any other change as for anyone", () => {
+    const labels = versionLabels([
+      v('1', null, 1),
+      v('2', '1', 2, { body: 'clearer' }, { authorKind: 'review' }),
+      v('3', '2', 3, { body: 'clearer still', tags: ['errors'] }, { authorKind: 'review' }),
+    ]);
+    expect([...labels.values()]).toEqual(['First version', 'Edited by the review, approved by you', 'Tags added errors, text changed']);
+  });
 });
