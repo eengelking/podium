@@ -177,7 +177,7 @@ code. A function's line number is on the page, not here, because it moves.
 | Reporter | `messageIdFor` | The msg_ id OpenCode takes, made from a delivery id. In `plugin/opencode/host.ts`. |
 | Reporter | `windowFromList` | A model's context window from ctx.model.list. In `plugin/opencode/window.ts`. |
 | Reporter | `class StatusWatcher` | Turns a change in the connection's status into a toast. In `plugin/opencode/notice.ts`. |
-| Reporter | `class ToastKeeper` | Shows an admin callout again, for the time it has left, after another toast replaced it, and then a request's toast for the time it has left to be seen, until a request in it closes or five minutes pass. In `plugin/opencode/notice.ts`. |
+| Reporter | `class ToastKeeper` | Shows an admin callout again, for the time it has left, after another toast replaced it. In `plugin/opencode/notice.ts`. |
 | Reporter | `class AdminBoard` | The admin callouts kept as lines above the prompt, 10 min each; past 5 only information lines leave it, counted in a last line. In `plugin/opencode/notice.ts`. |
 | Reporter | `toolName` | The Claude Code name for an OpenCode tool. In `plugin/opencode/activity.ts`. |
 | Reporter | `runPodium` | Runs what was typed after /podium: allow, decline or deliver an id, config, context, name, review, else the status. In `plugin/opencode/command.ts`. |

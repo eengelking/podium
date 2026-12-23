@@ -23,11 +23,8 @@ export interface PeersDeps {
   responder: Responder;
   /** Submits text as a prompt (`session.prompt`): queued behind the turn that runs, or, with `steer`, taken at the turn's next step (#1264). `id` is Podium's delivery id, so one sent twice is one message. */
   prompt: (sessionId: string, id: string, text: string, delivery?: PromptDelivery) => Promise<void>;
-  /**
-   * Tells the person something where they see it (a toast). Absent: nothing is shown. `keep` asks the TUI part to show it again after a later toast replaced it, until
-   * one of its `requests` is named `closed` (#1157); a line with `closed` shows nothing.
-   */
-  notify?: (line: string, opts?: { durationMs: number; keep: true; requests: string[] } | { closed: string[] }) => void;
+  /** Tells the person something where they see it (a toast), for `durationMs` when it is given. Absent: nothing is shown. */
+  notify?: (line: string, opts?: { durationMs: number }) => void;
   now: () => number;
   /** The person the tools name: the reporter's user name. */
   owner: () => string | null;
@@ -42,8 +39,6 @@ export interface PeersDeps {
 export class Peers {
   /** The requests seen: each new one is toasted once. */
   private readonly requests = new RequestBook();
-  /** The requests open when last looked, so the ones that closed since can be named (#1157). */
-  private wasOpen = new Set<string>();
 
   constructor(private readonly d: PeersDeps) {}
 
@@ -109,21 +104,11 @@ export class Peers {
 
   /**
    * The owner's new requests, in one toast (the only place a waiting message's text is shown). The host shows one toast at a time, so one toast each would leave only the
-   * last in view (#1157); the toast is kept, so the TUI part shows it again after a later one, such as the connection's status, has replaced it.
+   * last in view (#1157). A toast from a later reply can still replace it (#1761).
    */
   private show(list: PeerRequest[]): void {
-    const fresh = this.requests.take(list);
-    this.closeGone();
-    const toast = joinToasts(fresh.map((q) => ({ text: requestToast(q, shortId(q.id)), rank: TOAST_RANK.request, timeoutMs: REQUEST_TOAST_MS })));
-    if (toast) this.d.notify?.(toast.text, { durationMs: REQUEST_TOAST_MS, keep: true, requests: fresh.map((q) => q.id) });
-  }
-
-  /** Tells the TUI part which requests are no longer open (answered here or in Podium), so a toast that shows one is not shown again (#1157). */
-  private closeGone(): void {
-    const open = new Set(this.requests.opened().map((q) => q.id));
-    const closed = [...this.wasOpen].filter((id) => !open.has(id));
-    this.wasOpen = open;
-    if (closed.length) this.d.notify?.('', { closed });
+    const toast = joinToasts(this.requests.take(list).map((q) => ({ text: requestToast(q, shortId(q.id)), rank: TOAST_RANK.request, timeoutMs: REQUEST_TOAST_MS })));
+    if (toast) this.d.notify?.(toast.text, { durationMs: REQUEST_TOAST_MS });
   }
 
   /** The line `/podium` adds while requests wait: who and what, by short id, without a message's text. Empty when none. */
@@ -172,10 +157,8 @@ export class Peers {
   }
 
   /** `/podium allow|decline|deliver <id>`: answered through the server's route, and the answer names the id. */
-  async answer(root: Root | undefined, t: Transport | undefined, answer: 'allow' | 'decline' | 'deliver', arg: string): Promise<string> {
+  answer(root: Root | undefined, t: Transport | undefined, answer: 'allow' | 'decline' | 'deliver', arg: string): Promise<string> {
     const io = root && t && this.on(root, t) ? { sessionId: root.id, post: (path: string, body: unknown) => this.d.responder.call('POST', path, body) } : null;
-    const said = await this.requests.answer(answer, arg, 'toast', io);
-    this.closeGone();
-    return said;
+    return this.requests.answer(answer, arg, 'toast', io);
   }
 }
