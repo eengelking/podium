@@ -1237,6 +1237,51 @@ describe('Reporter: the place of the session (#987)', () => {
     expect(bodies.length).toBeGreaterThanOrEqual(1);
   });
 
+  // The flush timer starts a tick every second whatever the last one is doing, and the hold lasts up to two: a place read that takes between one and two
+  // seconds must not let the next tick, or a report memory mode asks for, overtake the held first report and bind the session to no project (#1157).
+  it('does not let the next tick send past a first report held for its place read (#1157)', async () => {
+    const bodies: Report[] = [];
+    const git = slowGit();
+    const { r } = reporter(sink(bodies), git.run);
+    r.handle(ev('session.created', { sessionID: ROOT, location: { directory: '/work/project' } }, 10_000));
+    const first = r.tick();
+    const second = r.tick();
+    await second;
+    expect(bodies).toEqual([]);
+    git.release();
+    await first;
+    expect(bodies[0]!.session).toMatchObject({ projectRoot: '/work/project', originRepo: 'project' });
+  });
+
+  it('makes the report memory mode asks for wait for a first report the tick holds, and send nothing past it (#1157)', async () => {
+    const bodies: Report[] = [];
+    const git = slowGit();
+    const { r } = reporter(sink(bodies), git.run);
+    r.handle(ev('session.created', { sessionID: ROOT, location: { directory: '/work/project' } }, 10_000));
+    const ticking = r.tick();
+    await Promise.resolve();
+    const reported = (r as unknown as { reportNow(id: string): Promise<void> }).reportNow(ROOT);
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    expect(bodies).toEqual([]);
+    git.release();
+    await Promise.all([ticking, reported]);
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0]!.session).toMatchObject({ originRepo: 'project' });
+  });
+
+  it('does not let a tick send past the report memory mode holds for its place read (#1157)', async () => {
+    const bodies: Report[] = [];
+    const git = slowGit();
+    const { r } = reporter(sink(bodies), git.run);
+    r.handle(ev('session.created', { sessionID: ROOT, location: { directory: '/work/project' } }, 10_000));
+    const reported = (r as unknown as { reportNow(id: string): Promise<void> }).reportNow(ROOT);
+    await r.tick();
+    expect(bodies).toEqual([]);
+    git.release();
+    await reported;
+    expect(bodies[0]!.session).toMatchObject({ originRepo: 'project' });
+  });
+
   it('sends the first report after about two seconds with no origin when the place read never answers, and the answer later re-sends (#1396)', async () => {
     vi.useFakeTimers();
     try {
