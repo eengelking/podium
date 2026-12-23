@@ -199,7 +199,7 @@ export function keptStarts(reports, sessions) {
   if (moved.length) throw new Error(`the server replaced the start time of ${moved.map((r) => r.key).join(', ')}; see START_BEFORE_MS (#898)`);
 }
 
-const agent = (id, over) => ({
+export const agent = (id, over) => ({
   id, parentId: null, kind: 'subagent', type: 'general-purpose', name: null, description: id, model: 'claude-sonnet-5-5', effort: 'medium', effortSource: 'requested',
   status: 'running', startedAt: Date.now() - 600_000, endedAt: null, context: { tokens: 60_000, window: 1_000_000, percent: 6 },
   tokens: { input: 9000, output: 4100, cacheRead: 140_000, cacheWrite: 22_000 }, costUsdEst: 0.2, skills: [], lastTool: 'Read', toolCalls: 12,
