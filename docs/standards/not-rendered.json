@@ -95,6 +95,41 @@
       "class": "over",
       "reason": "Set on a Board column while a dragged card is over it.",
       "kind": "pointer"
+    },
+    {
+      "class": "notices-open",
+      "reason": "A class on the page body while the notice list is open. A sample cuts elements inside the body.",
+      "kind": "transient"
+    },
+    {
+      "class": "good",
+      "reason": "No component uses the green pill. The CSS rule is dead.",
+      "kind": "unused"
+    },
+    {
+      "class": "ch-mem-h",
+      "reason": "No component uses it. The CSS rule is dead.",
+      "kind": "unused"
+    },
+    {
+      "class": "mm-differs",
+      "reason": "No component uses it. The CSS rule is dead.",
+      "kind": "unused"
+    },
+    {
+      "class": "mm-menu-host",
+      "reason": "No component uses it. The CSS rule is dead.",
+      "kind": "unused"
+    },
+    {
+      "class": "s44",
+      "reason": "No caller asks for the 44 px chat avatar. The CSS rule is dead.",
+      "kind": "unused"
+    },
+    {
+      "class": "ttl-row",
+      "reason": "Drawn only when a page header gets titleAfter, and no page passes it.",
+      "kind": "unused"
     }
   ]
 }
