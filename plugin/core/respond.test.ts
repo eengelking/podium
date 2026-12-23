@@ -100,6 +100,38 @@ describe('Responder: acted ids and the outbox', () => {
     expect(w.r.outbox).toHaveLength(0)
   })
 
+  test('a connection closed after the handshake, as a restart cuts one, keeps the item and the rest for the next pass (#1157)', async () => {
+    const w = world([helper('CLOSED_AFTER_HANDSHAKE'), { status: 200 }, { status: 200 }])
+    w.r.queueResult('s', 'd1', 'took')
+    w.r.queueClose('s', 'per_1', 'terminal')
+    await w.r.flush()
+    expect(w.calls).toHaveLength(1)
+    expect(w.r.outbox).toHaveLength(2)
+    await w.r.flush()
+    expect(w.calls.map((c) => c.url.split('/').slice(-2).join('/'))).toEqual(['d1/result', 'd1/result', 'per_1/close'])
+    expect(w.r.outbox).toHaveLength(0)
+  })
+
+  test('a connection closed after the handshake twice in a row is a lasting refusal: the item goes and the ones behind it are sent (#1157)', async () => {
+    const w = world([helper('CLOSED_AFTER_HANDSHAKE'), helper('CLOSED_AFTER_HANDSHAKE'), { status: 200 }])
+    w.r.queueResult('s', 'd1', 'took')
+    w.r.queueResult('s', 'd2', 'took')
+    await w.r.flush()
+    await w.r.flush()
+    expect(w.calls.map((c) => c.url.split('/').slice(-2, -1)[0])).toEqual(['d1', 'd1', 'd2'])
+    expect(w.r.outbox).toHaveLength(0)
+  })
+
+  test('only a second closed connection in a row drops the item: a failed connection between them starts the count again (#1157)', async () => {
+    const w = world([helper('CLOSED_AFTER_HANDSHAKE'), helper('ECONNREFUSED'), helper('CLOSED_AFTER_HANDSHAKE'), new Error('offline'), helper('CLOSED_AFTER_HANDSHAKE'), { status: 200 }])
+    w.r.queueResult('s', 'd1', 'took')
+    for (let i = 0; i < 5; i++) await w.r.flush()
+    expect(w.r.outbox).toHaveLength(1)
+    await w.r.flush()
+    expect(w.r.outbox).toHaveLength(0)
+    expect(w.calls).toHaveLength(6)
+  })
+
   test('the outbox keeps the newest OUTBOX_MAX', () => {
     const w = world([])
     for (let i = 0; i < OUTBOX_MAX + 5; i++) w.r.queueResult('s', `d${i}`, 'took')
