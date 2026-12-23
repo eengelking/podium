@@ -24,6 +24,8 @@ function world(replies: ({ status: number; text?: string } | Error)[]) {
 }
 
 const delivery = (d: Partial<Delivery> = {}) => ({ status: 200, text: JSON.stringify({ delivery: { ...DELIVERY, ...d } }) })
+/** What the TLS helper answers in place of the server when its own request upstream failed (helper.mjs): the status and `{ error: code }`. */
+const helper = (code: string, status = 502) => ({ status, text: JSON.stringify({ error: code, message: 'from the helper' }) })
 
 describe('Responder: calls and announce (#858)', () => {
   test('announce puts the ask, with no token header, and returns the status', async () => {
@@ -82,6 +84,18 @@ describe('Responder: acted ids and the outbox', () => {
   test('a server error drops the item instead of retrying it forever', async () => {
     const w = world([{ status: 500 }])
     w.r.queueResult('s', 'd', 'refused')
+    await w.r.flush()
+    expect(w.r.outbox).toHaveLength(0)
+  })
+
+  test('a failed connection through the helper keeps the item for the next pass, and a refusal still drops it (#1157)', async () => {
+    const w = world([helper('ECONNREFUSED'), { status: 200 }, helper('CLIENT_CERT_REJECTED')])
+    w.r.queueResult('s', 'd1', 'took')
+    await w.r.flush()
+    expect(w.r.outbox).toHaveLength(1)
+    await w.r.flush()
+    expect(w.r.outbox).toHaveLength(0)
+    w.r.queueResult('s', 'd2', 'took')
     await w.r.flush()
     expect(w.r.outbox).toHaveLength(0)
   })
@@ -154,6 +168,61 @@ describe('Responder.wait', () => {
 
   test('an error status or a reply with no delivery ends the wait', async () => {
     expect(await world([{ status: 410 }]).r.wait('s', ASK, always, always)).toBeNull()
+  })
+
+  // #1157: where the TLS helper makes the connection (Claude Code), a server that is down is not a thrown error but the helper's 502 naming
+  // the failure. It is waited out as an offline server is (SPEC 5.3), so the wait is still there to announce the ask again once the server is back.
+  test('a failed connection through the helper is waited out, and the restarted server hears the ask again (#1157)', async () => {
+    const w = world([helper('ECONNRESET'), helper('ECONNREFUSED'), { status: 404 }, { status: 200 }, delivery()])
+    expect((await w.r.wait('s', ASK, always, always))?.id).toBe('d1')
+    expect(w.calls.map((c) => c.method)).toEqual(['GET', 'GET', 'GET', 'PUT', 'GET'])
+    expect(w.sleeps).toEqual([1000, 1000])
+  })
+
+  test("a 504 naming a failed connection, and the helper's UPSTREAM_ERROR, are waited out too (#1157)", async () => {
+    const w = world([helper('ETIMEDOUT', 504), helper('UPSTREAM_ERROR'), helper('EHOSTUNREACH'), delivery()])
+    expect((await w.r.wait('s', ASK, always, always))?.id).toBe('d1')
+    expect(w.sleeps).toEqual([1000, 1000, 1000])
+  })
+
+  test('a refusal that will not pass by waiting ends the wait at once (#1157)', async () => {
+    const lasting = [
+      helper('CLIENT_CERT_REJECTED'),
+      helper('CERT_EXPIRED'),
+      helper('ALTNAME'),
+      helper('SELF_SIGNED_CERT_IN_CHAIN'),
+      helper('ROUTE_NOT_ALLOWED', 403),
+      helper('BAD_REQUEST', 400),
+      // A 500 from the server itself is not a failed connection, whatever its body says.
+      helper('ECONNREFUSED', 500),
+      // A gateway's own 502 page names no failure.
+      { status: 502, text: '<html>Bad gateway</html>' },
+    ]
+    for (const reply of lasting) {
+      const w = world([reply, delivery()])
+      expect(await w.r.wait('s', ASK, always, always)).toBeNull()
+      expect(w.calls).toHaveLength(1)
+      expect(w.sleeps).toEqual([])
+    }
+  })
+
+  test('a connection closed right after the handshake is tried once more: a restart passes, a refused certificate ends the wait (#1157)', async () => {
+    // A restart that cut a held request on a fresh connection: the next try finds the server down, then back.
+    const restart = world([helper('CLOSED_AFTER_HANDSHAKE'), helper('ECONNREFUSED'), helper('CLOSED_AFTER_HANDSHAKE'), delivery()])
+    expect((await restart.r.wait('s', ASK, always, always))?.id).toBe('d1')
+    expect(restart.sleeps).toEqual([1000, 1000, 1000])
+    // The server turns the certificate away in the handshake, so every try closes the same way: the second ends the wait.
+    const refused = world([helper('CLOSED_AFTER_HANDSHAKE'), helper('CLOSED_AFTER_HANDSHAKE'), delivery()])
+    expect(await refused.r.wait('s', ASK, always, always)).toBeNull()
+    expect(refused.calls).toHaveLength(2)
+    expect(refused.sleeps).toEqual([1000])
+  })
+
+  test('a cut sleep while the helper says the connection failed ends the wait (#1157)', async () => {
+    const w = world([helper('ECONNREFUSED'), delivery()])
+    w.stopSleeping()
+    expect(await w.r.wait('s', ASK, always, always)).toBeNull()
+    expect(w.calls).toHaveLength(1)
   })
 
   test('a delivery already acted on is not acted on again; the wait asks again after a pause', async () => {

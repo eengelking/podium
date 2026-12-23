@@ -13,7 +13,8 @@
 // implements over its own files (a folder only the user can open, a file only the user can read).
 import { errorOf, oneLine } from './peers.ts';
 import { BRAIN_REPORT_OUTBOX_MAX, BRAIN_REPORT_TEXT_MAX, type BrainMode, type BrainStateReport } from './protocol.ts';
-import { connectFailed, type PeerCallOutcome } from './peerTools.ts';
+import type { PeerCallOutcome } from './peerTools.ts';
+import { connectFailed } from './transport.ts';
 import { sessionPath } from './respond.ts';
 
 type Method = 'GET' | 'POST' | 'PUT' | 'DELETE';
