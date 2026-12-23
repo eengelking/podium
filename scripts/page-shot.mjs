@@ -159,12 +159,21 @@ function connect(url) {
   });
 }
 
-/** Loads the page in a new tab, runs `evalJs` if given, and returns `{ png, value }`. */
+/** The part of the page a picture holds: the whole page, or with `viewportOnly` the first screenful. */
+export function clipFor(o, contentHeight) {
+  return { x: 0, y: 0, width: o.width, height: o.viewportOnly ? o.height : Math.max(o.height, Math.ceil(contentHeight)), scale: 1 };
+}
+
+/**
+ * Loads the page in a new tab, runs `evalJs` if given, and returns `{ png, value }`. A script that imports this may also give
+ * `cookies` (`{ name, value, url }`, set before the page loads, to open a page signed in) and `viewportOnly`.
+ */
 async function shoot(port, o) {
   const target = await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: "PUT" })).json();
   const cdp = await connect(pickPageSocket(target));
   try {
     await cdp.send("Page.enable");
+    for (const c of o.cookies ?? []) await cdp.send("Network.setCookie", c);
     await cdp.send("Emulation.setDeviceMetricsOverride", { width: o.width, height: o.height, deviceScaleFactor: 1, mobile: false });
     const loaded = cdp.once("Page.loadEventFired");
     const nav = await cdp.send("Page.navigate", { url: o.url });
@@ -185,8 +194,7 @@ async function shoot(port, o) {
       await sleep(Math.min(o.wait, 500)); // let what the snippet opened draw
     }
     const { cssContentSize } = await cdp.send("Page.getLayoutMetrics");
-    const height = Math.max(o.height, Math.ceil(cssContentSize.height));
-    const shot = await cdp.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { x: 0, y: 0, width: o.width, height, scale: 1 } });
+    const shot = await cdp.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: clipFor(o, cssContentSize.height) });
     return { png: Buffer.from(shot.data, "base64"), value };
   } finally {
     cdp.close();

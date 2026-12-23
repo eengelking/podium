@@ -25,6 +25,7 @@ you record.
 
 Contents:
 
+- [A console that is already full](#a-console-that-is-already-full)
 - [What the demo shows](#what-the-demo-shows)
 - [Before you record](#before-you-record)
 - [Beat 1: the live session](#beat-1-the-live-session-the-prompt)
@@ -33,6 +34,30 @@ Contents:
 - [Beat 4: history](#beat-4-history-optional)
 - [Known rough edges](#known-rough-edges-so-they-do-not-surprise-you-on-camera)
 - [Clean up after the take](#clean-up-after-the-take)
+
+## A console that is already full
+
+To record the console with every page filled, with no live Claude Code session, start the demo server from a checkout:
+
+```sh
+npm install
+npm run build
+node scripts/podium-demo.mjs
+```
+
+It starts a throwaway server on a free port, fills it with invented people, machines, sessions, chat, 60 days of usage and memories, and prints
+the address, the sign-in for the person Jordan and the Admin secret. The sessions keep reporting, so the figures creep up while you record. Ctrl-C
+stops the server and removes its data. Nothing of yours is read or changed: it takes no server address and ignores your `PODIUM_` settings.
+
+Eight views are filled: Fleet, Kanban board, Chat, Admin > Reporting > Usage, Admin > Memory projects, My usage, My memories and My reporters.
+The pictures of these on the docs home page come from the same data. To take them again (Chrome or Chromium is needed):
+
+```sh
+node scripts/podium-demo.mjs --shots <folder>
+```
+
+This saves eight 1440 by 900 pictures, `1-fleet.png` to `8-my-reporters.png`, then stops. A view whose data does not show fails the run instead
+of being saved. Open each picture before you publish it.
 
 ## What the demo shows
 

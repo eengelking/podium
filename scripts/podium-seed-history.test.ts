@@ -194,6 +194,36 @@ describe('podium-seed-history: the history', () => {
   });
 });
 
+describe("podium-seed-history: the demo's options (#1614)", () => {
+  const one = (file: string, sql: string) => {
+    const db = openDb(file);
+    const v = Object.values(db.prepare(sql).get() as Record<string, number>)[0];
+    db.close();
+    return v;
+  };
+
+  it("writes another name for a person and a project, keeps each row under that person's id, and can leave out the reporters and the harness finding", async () => {
+    const f = path.join(tmp(), 'h.db');
+    seedHistory(f, { days: 45, seed: 1, today: TODAY, rename: { Ed: 'Jordan', 'claude-dashboard': 'web-portal' }, reporters: false, harnessFindings: false });
+    for (const t of ['usage_daily', 'failures_daily', 'person_sessions_daily', 'skills_daily', 'person_places_daily']) {
+      expect(one(f, `SELECT COUNT(*) FROM ${t} WHERE owner = 'Ed'`), t).toBe(0);
+      expect(one(f, `SELECT COUNT(*) FROM ${t} WHERE owner = 'Jordan'`), t).toBeGreaterThan(0);
+      expect(one(f, `SELECT COUNT(*) FROM ${t} r LEFT JOIN people p ON p.id = r.owner_id AND p.name = r.owner WHERE p.id IS NULL`), t).toBe(0);
+    }
+    expect(one(f, "SELECT COUNT(*) FROM usage_daily WHERE project = 'claude-dashboard'")).toBe(0);
+    expect(one(f, "SELECT COUNT(*) FROM usage_daily WHERE project = 'web-portal'")).toBeGreaterThan(0);
+    expect(one(f, 'SELECT COUNT(*) FROM reporters')).toBe(0);
+    const stopped = await runReport(deps(f), 'harness', { from: '2026-09-05', to: TODAY, by: 'week' });
+    expect(stopped.rows).toEqual([]);
+  });
+
+  it('reads --rename, --no-reporters and --no-harness-findings', () => {
+    expect(parseArgs(['--db', 'x', '--rename', 'Ed=Jordan', '--rename', 'claude-dashboard=web-portal', '--no-reporters', '--no-harness-findings'], NOW)).toMatchObject({ rename: { Ed: 'Jordan', 'claude-dashboard': 'web-portal' }, reporters: false, harnessFindings: false });
+    for (const bad of ['Ed', '=x', 'a=', 'a=b=c', 'Nobody=x', 'Ed=priya']) expect(() => parseArgs(['--rename', bad], NOW)).toThrow('--rename');
+    expect(() => parseArgs(['--rename', 'Ed=Jo', '--rename', 'Sam=Jo'], NOW)).toThrow('--rename');
+  });
+});
+
 describe('podium-seed-history: the command line', () => {
   const run = (argv: string[]) => {
     const out: string[] = [];
