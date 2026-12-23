@@ -1096,7 +1096,7 @@ function transcriptLine($: Engine, text: string): void {
   }
 }
 
-/** A toast for the person. The toasts of one step are raised together, as one, once the step is over, the weightiest first (#1157). */
+/** A toast for the person. The toasts of one step are raised together, as one, once the step is over, a request first and then the weightiest (#1157). */
 function toast($: Engine, text: string, rank: ToastRank, timeoutMs?: number): void {
   toastBatch.add(text, rank, timeoutMs, (t) => raiseToast($, t));
 }

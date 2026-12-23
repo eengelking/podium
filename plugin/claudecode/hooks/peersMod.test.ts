@@ -808,7 +808,7 @@ describe('the callout an Admin\'s reading shows the person (#1034)', () => {
     ])
     expect(w.submitted).toEqual([])
   })
-  test('what one reply brings is one toast, the weightiest first, so none gives way unseen to the next; each notice keeps its own transcript line (#1157)', { options: ON }, async ($, on) => {
+  test('what one reply brings is one toast, a request first and then the weightiest, so none gives way unseen to the next; each notice keeps its own transcript line (#1157)', { options: ON }, async ($, on) => {
     const w = world(on)
     await started($, w)
     const before = w.toasts.length
@@ -821,9 +821,10 @@ describe('the callout an Admin\'s reading shows the person (#1034)', () => {
     const raised = w.toasts.slice(before)
     expect(raised).toHaveLength(1)
     const toast = raised[0]!
-    expect(toast.startsWith('Podium: You were removed from ops by Admin. ')).toBe(true)
+    // The request's text is in this toast and nowhere else in the terminal, which cuts the toast at its width: it comes first, ahead of the critical line.
+    expect(toast.startsWith('Podium: A message for arm64-check waits for your approval. From ')).toBe(true)
     expect(toast.match(/Podium: /g)).toHaveLength(1)
-    const at = [critical.text, warning.text, CALL.text, 'A message for arm64-check waits for your approval.', info.text].map((s) => toast.indexOf(s))
+    const at = ['A message for arm64-check waits for your approval.', critical.text, warning.text, CALL.text, info.text].map((s) => toast.indexOf(s))
     expect(at.every((i) => i >= 0)).toBe(true)
     expect([...at].sort((a, b) => a - b)).toEqual(at)
     expect(toast).toContain('WAITING-TEXT')

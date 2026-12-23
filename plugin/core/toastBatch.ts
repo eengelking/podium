@@ -1,9 +1,12 @@
 // The toasts a reporter raises in one step, as one toast (#1157). A harness that keeps one waiting toast per plugin (Claude Code's notification bar: a newer toast takes the
 // place of the plugin's own waiting one, and the engine says it gave way unseen) would otherwise show only the last of a reply's callouts. One toast holds every line, the
-// weightiest first, so a critical or warning line and an Admin's read are never the ones that give way. No `$` here; the harness raises the toast.
+// weightiest first (a request, then critical, warning and ungraded lines), so none of them is the one that gives way. No `$` here; the harness raises the toast.
 
-/** How much a toast weighs: a lower rank is read first. */
-export const TOAST_RANK = { critical: 0, warning: 1, request: 1, info: 2, status: 3 } as const;
+/**
+ * How much a toast weighs: a lower rank is read first. A request comes before everything, a critical line included: a waiting message's text and a request's reason are
+ * in its toast and in no other place in the terminal, and the bar cuts a toast at the terminal's width, while every callout has its own transcript line.
+ */
+export const TOAST_RANK = { request: 0, critical: 1, warning: 2, info: 3, status: 4 } as const;
 export type ToastRank = (typeof TOAST_RANK)[keyof typeof TOAST_RANK];
 
 /** An Admin callout's rank from its severity. A line with none (an Admin's read or stop) weighs as a warning, as the server ranks it (`noticeFold.ts`). */

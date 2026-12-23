@@ -15,6 +15,16 @@ describe('the toasts of one step are one toast (#1157)', () => {
     expect(joinToasts([{ text: 'A message waits.', rank: TOAST_RANK.request, timeoutMs: 30_000 }])).toEqual({ text: 'A message waits.', timeoutMs: 30_000 });
   });
 
+  test('a request comes first, ahead of a critical line: its text and reason are in the toast and nowhere else in the terminal, which cuts the toast at its width', () => {
+    const t = joinToasts([
+      { text: 'Podium: You were removed from ops by Admin.', rank: TOAST_RANK.critical, timeoutMs: 60_000 },
+      { text: 'A message for arm64-check waits for your approval. From claude-dashboard: "WAITING-TEXT".', rank: TOAST_RANK.request, timeoutMs: 30_000 },
+      { text: 'Tester on ci-runner-01 asks to send to build-pi. Its reason: "REASON-TEXT".', rank: TOAST_RANK.request, timeoutMs: 30_000 },
+    ])!;
+    expect(t.text).toBe('Podium: A message for arm64-check waits for your approval. From claude-dashboard: "WAITING-TEXT". Tester on ci-runner-01 asks to send to build-pi. Its reason: "REASON-TEXT". You were removed from ops by Admin.');
+    expect(TOAST_RANK.request).toBeLessThan(TOAST_RANK.critical);
+  });
+
   test('several are one Podium toast, the weightiest first and in the order offered within a rank, for the longest time asked', () => {
     const t = joinToasts([
       { text: 'Podium: reporting to https://x', rank: TOAST_RANK.status },
@@ -24,7 +34,7 @@ describe('the toasts of one step are one toast (#1157)', () => {
       { text: 'Podium: You were removed from ops by Admin.', rank: TOAST_RANK.critical, timeoutMs: 60_000 },
     ]);
     expect(t).toEqual({
-      text: 'Podium: You were removed from ops by Admin. Root (an Admin) is reading your Podium group. A message for arm64-check waits for your approval. Admin added you to the group other. Reporting to https://x.',
+      text: 'Podium: A message for arm64-check waits for your approval. You were removed from ops by Admin. Root (an Admin) is reading your Podium group. Admin added you to the group other. Reporting to https://x.',
       timeoutMs: 60_000,
     });
   });
@@ -44,8 +54,7 @@ describe('the toasts of one step are one toast (#1157)', () => {
       { text: long('r'), rank: TOAST_RANK.request },
     ])!;
     expect(t.text.length).toBeLessThanOrEqual(TOAST_DRAWN);
-    expect(t.text.startsWith(`Podium: ${'C'}${'c'.repeat(599)}. W`)).toBe(true);
-    expect(t.text).toContain(`R${'r'.repeat(599)}.`);
+    expect(t.text.startsWith(`Podium: R${'r'.repeat(599)}. C${'c'.repeat(599)}. W`)).toBe(true);
     expect(t.text.endsWith(' And 2 more.')).toBe(true);
     expect(t.text).not.toContain('iii');
   });
