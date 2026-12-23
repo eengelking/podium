@@ -310,6 +310,32 @@ describe('the Admin callout is never lost to another toast, because the host sho
     advance(6000);
     expect(shown.map((s) => s.message)).toEqual(['first', 'second', 'status', 'second']);
   });
+
+  const request: NoticeEvent = { message: 'Podium: A message for you waits for your approval.', title: 'Podium', variant: 'info', duration: 30_000, keep: true };
+
+  it('shows a request toast again after a status toast replaced it at once, for the time it has left (#1157)', () => {
+    const { k, shown, advance } = keeper();
+    k.offer(request);
+    advance(14);
+    k.offer({ message: 'podium v1 | dev ● 1 live', variant: 'info' });
+    advance(6000);
+    expect(shown[2]).toEqual({ message: request.message, duration: 30_000 - 6014 });
+  });
+
+  it('shows the Admin callout again once a request toast that replaced it has had its time, and a request again after an Admin callout (#1157)', () => {
+    const { k, shown, advance } = keeper();
+    k.offer(admin());
+    k.offer(request);
+    advance(30_300);
+    expect(shown.map((s) => s.message)).toEqual([admin().message, request.message, admin().message]);
+    expect(shown[2]!.duration).toBe(60_000 - 30_300);
+    const later = keeper();
+    later.k.offer({ ...request, duration: 90_000 });
+    later.k.offer(admin());
+    later.advance(60_300);
+    expect(later.shown.map((s) => s.message)).toEqual([request.message, admin().message, request.message]);
+    expect(later.shown[2]!.duration).toBe(90_000 - 60_300);
+  });
 });
 
 describe('the Admin board: the lines that stay where the host has no transcript (#1051)', () => {

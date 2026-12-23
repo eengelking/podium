@@ -86,7 +86,7 @@ export interface ReporterDeps {
    */
   attached?: () => boolean;
   /** Tells the person something once, in a place they see: what a recording of their session is doing (#353). Absent: nothing is shown. */
-  notify?: (line: string, opts?: { durationMs?: number; id?: string; admin?: boolean; severity?: string }) => void;
+  notify?: (line: string, opts?: { durationMs?: number; id?: string; admin?: boolean; severity?: string; keep?: boolean }) => void;
   /** What is wrong with the secure connection right now, or null (#948). Its status word leads `statusText`. */
   problem?: () => { status: string } | null;
   /** What answering may do in OpenCode, and what the person allowed. Absent: the reporter only watches. */

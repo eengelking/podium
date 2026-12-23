@@ -102,6 +102,7 @@ import {
   refusalAnswer,
   requestLine,
   requestToast,
+  REQUEST_TOAST_MS,
   podiumPrompt,
   withChatHint,
   shortId,
@@ -1732,7 +1733,7 @@ async function submitNotice($: Engine, prompt: string, where: string): Promise<v
 function showRequests($: Engine, list: PeerRequest[]): void {
   for (const q of peerRequests.take(list)) {
     const s = shortId(q.id);
-    toast($, requestToast(q, s), TOAST_RANK.request, 30_000);
+    toast($, requestToast(q, s), TOAST_RANK.request, REQUEST_TOAST_MS);
     transcriptLine($, requestLine(q, s));
   }
 }

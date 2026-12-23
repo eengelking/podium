@@ -359,6 +359,26 @@ describe('requests the person answers (#969)', () => {
     expect(x.r.waitingRequests()).toBe('');
   });
 
+  it('shows every request of one reply in one toast, kept for 30 s, because the host shows one toast at a time (#1157)', async () => {
+    const x = rig();
+    await reported(x);
+    x.server.requests = [
+      request({ id: 'prq_aaaa56789abcdef01234567', kind: 'message', by: 'build-pi', reason: null, text: 'deploy the hotfix' }),
+      request({ id: 'prq_bbbb56789abcdef01234567', reason: 'needs a build' }),
+    ];
+    await x.r.tick();
+    // The waiting message's text is in this toast and in no other place, so the second request must not be the only one seen.
+    expect(x.toasts).toHaveLength(1);
+    expect(x.toasts[0]).toContain('deploy the hotfix');
+    expect(x.toasts[0]).toContain('/podium deliver aaaa');
+    expect(x.toasts[0]).toContain('needs a build');
+    expect(x.toasts[0]).toContain('/podium allow bbbb');
+    expect(x.toastOpts[0]).toEqual({ durationMs: 30_000, keep: true });
+    x.t.now += 6000;
+    await x.r.tick();
+    expect(x.toasts).toHaveLength(1);
+  });
+
   it('forgets the oldest requests past fifty, and explains every way an answer can fail', async () => {
     const x = rig();
     await reported(x);

@@ -10,7 +10,8 @@ import type { PeerDelivery, PeerRequest, PeerResult } from '../core/protocol.ts'
 import type { Responder } from '../core/respond.ts';
 import type { Transport } from '../core/transport.ts';
 import { isLaunchId } from '../core/launch.ts';
-import { deliveredLine, endedNoticePrompt, isAccessAnswer, isEndedNotice, noticePrompt, oneLine, peerPrompt, refusalAnswer, requestLine, requestToast, shortId } from '../core/peers.ts';
+import { deliveredLine, endedNoticePrompt, isAccessAnswer, isEndedNotice, noticePrompt, oneLine, peerPrompt, refusalAnswer, REQUEST_TOAST_MS, requestLine, requestToast, shortId } from '../core/peers.ts';
+import { joinToasts, TOAST_RANK } from '../core/toastBatch.ts';
 import { peerPath, RequestBook, runPeerTool, type PeerCallOutcome, type PeerToolName } from '../core/peerTools.ts';
 import type { PromptDelivery } from './answering.ts';
 import type { Root } from './state.ts';
@@ -22,8 +23,8 @@ export interface PeersDeps {
   responder: Responder;
   /** Submits text as a prompt (`session.prompt`): queued behind the turn that runs, or, with `steer`, taken at the turn's next step (#1264). `id` is Podium's delivery id, so one sent twice is one message. */
   prompt: (sessionId: string, id: string, text: string, delivery?: PromptDelivery) => Promise<void>;
-  /** Tells the person something where they see it (a toast). Absent: nothing is shown. */
-  notify?: (line: string) => void;
+  /** Tells the person something where they see it (a toast). Absent: nothing is shown. `keep` asks the TUI part to show it again after a later toast replaced it. */
+  notify?: (line: string, opts?: { durationMs: number; keep: true }) => void;
   now: () => number;
   /** The person the tools name: the reporter's user name. */
   owner: () => string | null;
@@ -101,9 +102,14 @@ export class Peers {
     this.d.log?.(`podium-reporter: OpenCode did not take ${what}: ${err instanceof Error ? err.message : String(err)}`);
   }
 
-  /** The owner's open requests: each new one is a toast (the only place a waiting message's text is shown). */
+  /**
+   * The owner's new requests, in one toast (the only place a waiting message's text is shown). The host shows one toast at a time, so one toast each would leave only the
+   * last in view (#1157); the toast is kept, so the TUI part shows it again after a later one, such as the connection's status, has replaced it.
+   */
   private show(list: PeerRequest[]): void {
-    for (const q of this.requests.take(list)) this.d.notify?.(requestToast(q, shortId(q.id)));
+    const offered = this.requests.take(list).map((q) => ({ text: requestToast(q, shortId(q.id)), rank: TOAST_RANK.request, timeoutMs: REQUEST_TOAST_MS }));
+    const toast = joinToasts(offered);
+    if (toast) this.d.notify?.(toast.text, { durationMs: REQUEST_TOAST_MS, keep: true });
   }
 
   /** The line `/podium` adds while requests wait: who and what, by short id, without a message's text. Empty when none. */
