@@ -46,3 +46,38 @@ describe('parseMentions (#1034)', () => {
     expect(Date.now() - t0).toBeLessThan(500);
   });
 });
+
+// #1157: a session named with a space (a title the harness set, `/podium name`, or "Tester 2" for a second agent of one name) is offered by the @ list as `@Say ready one word@mac`,
+// which the word-by-word reading cannot take. The addresses the place knows are read whole first.
+describe('parseMentions with the addresses a place knows (#1157)', () => {
+  const KNOWN = ['Say ready one word@ed-mbp', 'Maya Kim@console', 'Tester@ci-runner-01'];
+
+  it('reads a known address with a space in its name whole, as the @ list types it', () => {
+    expect(parseMentions('@Say ready one word@ed-mbp go', KNOWN)).toEqual([{ kind: 'address', name: 'Say ready one word', location: 'ed-mbp', id: null, typed: 'Say ready one word@ed-mbp' }]);
+  });
+
+  it('keeps the letters typed, folds runs of spaces, takes an id after it and stops at the end of a sentence', () => {
+    expect(parseMentions('thanks @say READY one word@ED-MBP.', KNOWN)).toEqual([{ kind: 'address', name: 'say READY one word', location: 'ED-MBP', id: null, typed: 'say READY one word@ED-MBP' }]);
+    expect(parseMentions('@Say ready  one word@ed-mbp#12 go', KNOWN)[0]).toMatchObject({ name: 'Say ready  one word', id: '12', typed: 'Say ready  one word@ed-mbp#12' });
+  });
+
+  it('lists the mentions in the order typed, with the word-by-word ones, each once', () => {
+    const m = parseMentions('@Tester@ci-runner-01 and @Maya Kim@console, then @say ready one word@ed-mbp and @Maya kim@console @group', KNOWN);
+    expect(m.map((x) => x.typed)).toEqual(['Tester@ci-runner-01', 'Maya Kim@console', 'say ready one word@ed-mbp', 'group']);
+  });
+
+  it('does not read a known address inside a word or an email, or half of one, and reads text it does not know as before', () => {
+    expect(parseMentions('mail x@Maya Kim@console please', KNOWN)).toEqual([]);
+    expect(parseMentions('@Say ready one word@ed-mbpx', KNOWN)).toEqual([{ kind: 'plain', name: 'Say', typed: 'Say' }]);
+    expect(parseMentions('@Say ready one word@ed-mbp go')).toEqual([{ kind: 'plain', name: 'Say', typed: 'Say' }]);
+  });
+
+  it('finds nothing in an @ whose name or location is only the stops a sentence ends on, and skips a known entry that is no address', () => {
+    expect(parseMentions('@. and @dev@-- ok', ['group', '@x', 'Say ready@ed-mbp'])).toEqual([]);
+  });
+
+  it('takes the longer of two known names that start the same way', () => {
+    const m = parseMentions('@Tester 2@ci-runner-01 go', ['Tester@ci-runner-01', '2@ci-runner-01', 'Tester 2@ci-runner-01']);
+    expect(m).toEqual([{ kind: 'address', name: 'Tester 2', location: 'ci-runner-01', id: null, typed: 'Tester 2@ci-runner-01' }]);
+  });
+});

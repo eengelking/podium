@@ -134,9 +134,15 @@ export const agentMessageView = (m: ChannelMessage): AgentMessageView =>
     ? { id: m.id, authorKind: m.authorKind, authorName: m.authorName, createdAt: m.createdAt, replyTo: m.replyTo, threadOf: m.threadOf, deleted: true, deletedAt: m.deletedAt }
     : { id: m.id, authorKind: m.authorKind, authorName: m.authorName, text: m.text, createdAt: m.createdAt, replyTo: m.replyTo, threadOf: m.threadOf, ...(m.editedAt === null ? {} : { editedAt: m.editedAt }) };
 
-/** Whether two texts name the same @mentions, by what was typed, folded as the stored `typed` is: an edit may not add or remove one (#1269). */
-export function sameMentions(before: string, after: string): boolean {
-  const names = (t: string): string[] => parseMentions(t).map((m) => m.typed.toLowerCase()).sort((x, y) => x.localeCompare(y));
+/** The addresses a message's stored mentions name, without an `#id`, so an edit reads a name with a space as the post did even after its agent has gone (#1157). */
+export const storedAddresses = (m: Pick<ChannelMessage, 'mentions'>): string[] => m.mentions.map((x) => x.typed.replace(/#[A-Za-z0-9_-]*$/, '')).filter((t) => t.includes('@'));
+
+/**
+ * Whether two texts name the same @mentions, by what was typed, folded as the stored `typed` is: an edit may not add or remove one (#1269). `known` is the addresses read whole
+ * (`parseMentions`), the same for both texts.
+ */
+export function sameMentions(before: string, after: string, known: readonly string[]): boolean {
+  const names = (t: string): string[] => parseMentions(t, known).map((m) => m.typed.toLowerCase().replaceAll(/ +/g, ' ')).sort((x, y) => x.localeCompare(y));
   const a = names(before);
   const b = names(after);
   return a.length === b.length && a.every((x, i) => x === b[i]);
@@ -448,6 +454,11 @@ export class ChannelChat {
     return out;
   }
 
+  /** The address of each agent and person a typed `@` can mean in this channel, as the address list gives it, which `parseMentions` reads whole when a name has a space (#1157). */
+  private async known(channel: ChannelId, owner: PersonRef | null): Promise<string[]> {
+    return (await this.addressBook(channel, owner)).map((a) => a.typed);
+  }
+
   /** Works out each typed mention. Fails (nothing stored) for an `@group` or `@everyone` that is off, and for a name two agents share. */
   private async plan(parsed: ParsedMention[], channel: ChannelId, owner: PersonRef | null, author: ChatViewer | null, limits: ChatLimits): Promise<Planned[] | Fail> {
     const people = await this.core.persons();
@@ -513,7 +524,7 @@ export class ChannelChat {
     const quoted = replyTo === null || replyTo.length > MAX_ID ? null : named.root === null ? await this.find(channel, owner, replyTo) : await this.handle(channel, owner).getMessage(replyTo);
     if (replyTo && !quoted) return fail(404, 'There is no such message to reply to in this channel.');
     const text = this.core.redact(checked.raw);
-    const parsed = parseMentions(text);
+    const parsed = parseMentions(text, await this.known(channel, owner));
     const planned = await this.plan(parsed, channel, owner, viewer, limits);
     if ('ok' in planned) return planned;
     const warnings: string[] = [];
@@ -674,7 +685,8 @@ export class ChannelChat {
       parent = await this.find(channel, owner, replyTo);
       if (!parent) return fail(404, 'There is no such message to reply to in this channel.');
     }
-    const planned = await this.plan(parseMentions(text), channel, channel === 'group' ? owner : null, null, { ...limits, everyone: false }).catch(() => [] as Planned[]);
+    const scope = channel === 'group' ? owner : null;
+    const planned = await this.plan(parseMentions(text, await this.known(channel, scope)), channel, scope, null, { ...limits, everyone: false }).catch(() => [] as Planned[]);
     const mentions = (Array.isArray(planned) ? planned : []).map((p) => (p.deliver ? { ...p.input, state: 'not-delivered' as const, why: NOT_YET } : p.input));
     const message = await h.post({ authorKind: 'orchestrator', authorRef: o.sessionId, authorName: o.name, text, replyTo, mentions });
     if (parent) {
@@ -751,7 +763,7 @@ export class ChannelChat {
     if (found.authorKind === 'person' && found.authorId === viewer.personId && found.deletedAt === null && !lockedByDelivery(found.mentions)) {
       const reachable = copiesOf(found);
       if (reachable === null) return fail(409, approvalWords(found) as string, 'approval');
-      if (edit !== null && !sameMentions(found.text, text)) return fail(422, 'To change who is mentioned, delete this message and send a new one.');
+      if (edit !== null && !sameMentions(found.text, text, [...(await this.known(channel, owner)), ...storedAddresses(found)])) return fail(422, 'To change who is mentioned, delete this message and send a new one.');
       copies = reachable;
     }
     const changed = await this.core.changeCopies(viewer, copies, edit !== null ? { kind: 'edit', text, old: found.text } : { kind: 'delete' });
