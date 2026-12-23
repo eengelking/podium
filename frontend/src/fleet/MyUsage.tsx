@@ -11,7 +11,7 @@ import { Waiting } from "./admin/ToolsPage";
 import { DataSection, useSection, type SectionState, type Spec } from "./admin/TimePages";
 import { useReport, type ReportConfig } from "./admin/useReport";
 import { Blank } from "./components/Blank";
-import { PAGE_INFO } from "./pageInfo";
+import { PAGE_HEADER, PAGE_INFO } from "./pageInfo";
 import type { RespondMe } from "./types";
 
 const BASE = "/api/fleet/respond/usage";
@@ -55,6 +55,8 @@ const MY_SPEND: ReportConfig = {
 };
 
 const noop = (): void => undefined;
+
+const HEAD = PAGE_HEADER.myUsage;
 
 /** A section whose table is one more report for the period, with the pager and the CSV and JSON of exactly that table. */
 function Own(props: { id: string; title: string; help: string; noun: string; label: string; s: SectionState; problem: string | null; empty: string; history?: boolean; breakdown: string; note?: string }) {
@@ -105,10 +107,7 @@ function Reports({ client }: { client: ReportsClient }) {
   const period = `${range.from} to ${range.to}`;
   return (
     <>
-      <h1 className="vh">My usage</h1>
-      <div className="page-tools">
-        <ReportExport r={r} noun="spend " />
-      </div>
+      <PageHeader title="My usage" lead={`${HEAD.lead} ${HEAD.more}`} actions={<ReportExport r={r} noun="spend " />} />
       <Section id="my-f" title="Period and filters">
         <Panel>
           <ReportFilters client={client} r={r} harnesses={tools.reply?.harnesses} />
@@ -177,6 +176,10 @@ export function MyUsagePage({ me, on, client = LIVE }: { me: RespondMe | null; o
     body = <Reports client={client} />;
   }
   const full = on === true && !gone && me?.signedIn === true;
+  // Until the page is known to exist and who is asking, the name is there for a screen reader only.
+  let head: React.ReactNode = <h1 className="vh">My usage</h1>;
+  if (gone) head = <PageHeader title="Page not found" lead="" />;
+  else if (on === true && me && !me.signedIn) head = <PageHeader title="My usage" lead={HEAD.lead} />;
   return (
     <main className="adminv" aria-label="My usage">
       <div className="apage">
@@ -185,7 +188,7 @@ export function MyUsagePage({ me, on, client = LIVE }: { me: RespondMe | null; o
             body
           ) : (
             <>
-              {gone ? <PageHeader title="Page not found" lead="" /> : <h1 className="vh">My usage</h1>}
+              {head}
               {body}
             </>
           )}

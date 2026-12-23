@@ -51,10 +51,17 @@ pages, responding, the orchestrator page and the right panel.
   the full description"; a click opens a modal, under the (i) and not in the middle of the page, titled "About" and
   the page's name, with the full description. The modal closes with its X, Esc or a click on the dimmed area and
   gives focus back to the (i). It is as wide as its text needs, with the same padding on all four sides.
-- The page body does not say the name or the description again where the pill and the row already say them: Chat,
-  My reporters, My usage and Traffic start at their content, with a visually hidden `h1`. A page whose body has a
-  title and description of its own that differ from the pill and the row (each Admin page) keeps them. My usage's
-  Export is a row at the top of its body.
+- The page body does not say the name or the description again where the pill and the row already say them: Chat and
+  Traffic start at their content, with a visually hidden `h1`. A page whose body has a title and description of its
+  own that differ from the pill and the row (each Admin page) keeps them.
+- **My usage and My reporters have a page header** (DECISIONS 97), the Admin pages' one: the page's name as its one
+  visible `h1`, and one description under it.
+  - My usage (`mockup/podium-my-usage.html`): "What your own sessions cost, how they ended and what failed. Only you can
+    see this page.", with Export beside the title. Signed out it says the first sentence only, with no Export. While it
+    loads, and before the server has said the page exists, the `h1` is visually hidden.
+  - My reporters (`mockup/podium-my-reporters.html`): "The machines that report your sessions to this server, and which
+    of them may message each other.", in every state, with "Only your own reporters are here." added where the person's
+    reporters are listed.
 - The Wall options drawer opens over the row and never makes it taller.
 
 **Wall options** (#1129, `mockup/podium-wall-options.html`)

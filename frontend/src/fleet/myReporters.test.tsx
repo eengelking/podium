@@ -141,6 +141,43 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe("the page header", () => {
+  const LEAD = "The machines that report your sessions to this server, and which of them may message each other.";
+  const header = () => {
+    const main = screen.getByRole("main", { name: "My reporters" });
+    expect(within(main).getAllByRole("heading", { level: 1 })).toHaveLength(1);
+    const head = main.querySelector(".page-h") as HTMLElement;
+    expect(within(head).getByRole("heading", { level: 1, name: "My reporters" })).not.toHaveClass("vh");
+    return head.querySelector(".lead")!.textContent;
+  };
+
+  it("says what the page is, and that only the person's own reporters are listed", async () => {
+    page();
+    await flush();
+    expect(header()).toBe(`${LEAD} Only your own reporters are here.`);
+  });
+
+  it("has the shorter description when there is no reporter yet", async () => {
+    page({ server: fakeServer({ ...baseRead(), reporters: [], requests: [], rights: [] }) });
+    await flush();
+    expect(header()).toBe(LEAD);
+  });
+
+  it("says so too when messaging is off and only refused machines are listed", async () => {
+    const refused: RefusedRead = { refused: [{ source: "192.0.2.77", machineName: "office-pc", reason: "token over plain HTTP", firstAt: T0, lastAt: T0, count: 1 }], retainDays: 30, serverTime: T0 };
+    page({ server: fakeServer(baseRead(), refused), peersFlag: false });
+    await flush();
+    expect(screen.getByText("office-pc")).toBeInTheDocument();
+    expect(header()).toBe(`${LEAD} Only your own reporters are here.`);
+  });
+
+  it("is there when the person is signed out", async () => {
+    page({ me: { enabled: true, signedIn: false, name: null, id: null, admin: false } });
+    await flush();
+    expect(header()).toBe(LEAD);
+  });
+});
+
 describe("replaced credentials (#1434)", () => {
   it("shows the notices above the page and the history below it, for the signed-in person", async () => {
     const read = vi.fn(async () => ({
