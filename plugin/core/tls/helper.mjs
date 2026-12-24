@@ -16,6 +16,11 @@ import { HELPER_NODE_MIN, classifyError } from './errors.mjs';
 import { reporterTarget } from './routes.mjs';
 
 const PARENT_POLL_MS = 1000;
+/**
+ * The process that started this helper, noted before anything else is done. Read later, after the socket is made, it could already be the
+ * process an orphan is handed to (PID 1), which never dies, and the helper then ran for good (#1595).
+ */
+const parent = process.ppid;
 
 function fail(code, message) {
   process.stdout.write(`error ${code} ${message}\n`);
@@ -269,7 +274,6 @@ function main(configPath, socketPath, serverUrl) {
   client.start();
 
   // The child of a mod that was killed outright (SIGKILL) gets no signal: watch the parent instead.
-  const parent = process.ppid;
   setInterval(() => {
     let gone = process.ppid !== parent;
     if (!gone) {
