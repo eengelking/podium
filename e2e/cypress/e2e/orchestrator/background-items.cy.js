@@ -20,10 +20,12 @@ describe('activity modal: Background tab', () => {
   ];
   const push = (over, list) => cy.reportAgain('invoice', over, { 'e2e-a-port': list === undefined ? {} : { backgroundItems: list } });
   const openModal = (agent = 'e2e-a-port') => {
+    cy.intercept('GET', '**/agents/*/activity*').as('feed');
     cy.openConsole('#/');
     cy.card('invoice').click();
     cy.get('main#podium-main h1').should('have.text', 'invoice-v2');
     cy.get(`#row-${agent}`).click();
+    cy.wait('@feed'); // The first fetch takes the lease, and the server keeps a loop's background list only while one is held, so a push before it is lost (#1572).
     cy.get('#podium-side-body').contains('button', 'Expand').click();
     return cy.get('[role=dialog]');
   };

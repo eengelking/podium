@@ -249,9 +249,9 @@ trap 'exit 130' INT TERM
 
 # Polls a health URL (node's first argument) from inside a container, in one node process, every 25 ms until it answers ok, for at
 # most the milliseconds of its second argument, and prints its serverVersion. One process for the whole wait (#1623): a new `exec` and
-# node for each try, with a 0.5 s sleep between tries, was about half of a restart's server time.
-HEALTH_POLL='const [url, max] = process.argv.slice(1), end = Date.now() + Number(max);
-const again = () => (Date.now() > end ? process.exit(1) : setTimeout(go, 25));
+# node for each try, with a 0.5 s sleep between tries, was about half of a restart's server time. The limit is elapsed time (#1580).
+HEALTH_POLL='const [url, max] = process.argv.slice(1), end = performance.now() + Number(max);
+const again = () => (performance.now() > end ? process.exit(1) : setTimeout(go, 25));
 const go = () => fetch(url, { signal: AbortSignal.timeout(2000) })
   .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
   .then((j) => { process.stdout.write(String(j.serverVersion)); process.exit(0); }, again);
