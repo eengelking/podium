@@ -803,7 +803,7 @@ The `/api/admin/*` routes ([7.7](07-07-hardening.md)):
     - `format=csv` returns the same `columns` and `rows` as text (RFC 4180; the header row is each column's `label`, not its `key`; a cell that starts with
       `=`, `+`, `-`, `@`, a tab or a carriage return is prefixed with `'`, except the placeholder `-`), `Content-Disposition: attachment`. The page's JSON export is the
       reply itself, so an export always matches the screen.
-    - Today is read from the live tables, and every earlier day from the rollups.
+    - Today is read from the live tables, and every earlier day from the rollups. The first report after midnight writes the rollups before it reads, so yesterday is whole in it (#1665).
     - **Columns.** Every report's `rows` are objects, and `columns` names their keys in order. `period` is the bucket's
       first day (`YYYY-MM-DD`, or `YYYY-MM` for `by=month`). A money field is `null` when no priced model was
       involved. `breakdown` is a query value that adds a `key` column.
