@@ -1,5 +1,6 @@
 import { describe, it, expect, afterEach } from "vitest";
 import { render, cleanup } from "@testing-library/react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { Markdown } from "./Markdown";
 
 afterEach(cleanup);
@@ -143,30 +144,36 @@ describe("Markdown", () => {
 
   // Hostile text reaches this renderer from sessions, so a long run of one marker must not stall the tab.
   describe("stays linear on pathological input (#362)", () => {
-    // A quadratic renderer takes 16 times as long on 4n as on n, a linear one 4 times. The
-    // test asserts the ratio, so a slow or busy runner (or coverage) cannot fail it; the
-    // per-test timeout is the backstop for a real hang. N is kept small because the cases that
-    // build a node per marker took about 4.5 s each at 50,000, which a loaded coverage runner
-    // stretched to the old 20 s limit (#471); a quadratic renderer still fails at 15,000.
-    const N = 15000;
-    const REPS = 5;
-    const MAX_RATIO = 10;
-    const FLOOR_MS = 1;
-    const best = (src: string): number => {
-      let min = Infinity;
-      for (let i = 0; i < REPS; i++) {
-        const t0 = performance.now();
-        dom(src);
-        min = Math.min(min, performance.now() - t0);
-        // Cleanup is outside the timed interval so samples measure rendering, not teardown.
-        cleanup();
-      }
-      return min;
+    // Slowness is judged by how the time grows, not by a clock limit: on 8 times the input a linear renderer takes about
+    // 8 times as long and a quadratic one about 64 times, and the limit of 24 sits between them. The fastest of several
+    // runs is kept, and that ignores a pause (a garbage collection, a descheduled thread) only if some run escapes it, so
+    // the sizes are small: the large input renders in 5 ms or so, 10 under coverage. At the 60,000 units this once timed,
+    // a call took 200 ms, no run escaped a busy machine's pauses, and the ratio went over its limit (#1754).
+    // React's string renderer runs the whole component and leaves out jsdom's own cost for each node.
+    const SMALL = 500;
+    const LARGE = SMALL * 8;
+    const MAX_RATIO = 24;
+    const REPS = 20;
+    const CEILING_MS = 1000;
+    const time = (src: string): number => {
+      const t0 = performance.now();
+      renderToStaticMarkup(<Markdown source={src} />);
+      const took = performance.now() - t0;
+      // A call this slow is a catastrophe, so stop at once instead of timing it again.
+      if (took > CEILING_MS) throw new Error(`Markdown took ${Math.round(took)} ms on ${src.length} characters`);
+      return took;
     };
-    const ratio = (build: (n: number) => string): number => {
-      const small = Math.max(best(build(N)), FLOOR_MS);
-      const large = best(build(N * 4));
-      return large / small;
+    const growth = (build: (n: number) => string): number => {
+      const small = build(SMALL);
+      const large = build(LARGE);
+      let bestSmall = Infinity;
+      let bestLarge = Infinity;
+      // The sizes take turns, so a busy spell falls on both.
+      for (let i = 0; i < REPS; i++) {
+        bestSmall = Math.min(bestSmall, time(small));
+        bestLarge = Math.min(bestLarge, time(large));
+      }
+      return bestLarge / Math.max(bestSmall, 0.01);
     };
     const pathological: Record<string, (n: number) => string> = {
       "backticks": (n) => "`a".repeat(n),
@@ -198,14 +205,8 @@ describe("Markdown", () => {
     };
     for (const [name, build] of Object.entries(pathological)) {
       it(name, () => {
-        dom(build(N)); // warm-up
-        cleanup();
-        const first = ratio(build);
-        // Shared CI runners can pause every sample of one size. Re-measure only when the
-        // first ratio crosses the limit; a quadratic renderer stays near 16 on both attempts.
-        const measured = first < MAX_RATIO ? first : Math.min(first, ratio(build));
-        expect(measured).toBeLessThan(MAX_RATIO);
-      }, 60000);
+        expect(growth(build)).toBeLessThan(MAX_RATIO);
+      });
     }
   });
 
