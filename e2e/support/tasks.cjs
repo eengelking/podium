@@ -22,9 +22,9 @@ async function control(cmd, opts = {}) {
   }
   fs.writeFileSync(path.join(CTL, 'req.tmp'), `${lines.join('\n')}\n`);
   fs.renameSync(path.join(CTL, 'req.tmp'), path.join(CTL, 'req'));
-  // Checked every 25 ms (#1623): a restart's answer is read as soon as it is written, and a check is one stat of a mounted file.
-  const end = Date.now() + 120_000;
-  while (Date.now() < end) {
+  // Checked every 25 ms (#1623): a restart's answer is read as soon as it is written, and a check is one stat of a mounted file. The 120 s are elapsed time (#1580).
+  const end = performance.now() + 120_000;
+  while (performance.now() < end) {
     if (fs.existsSync(path.join(CTL, 'ack'))) {
       const answer = fs.readFileSync(path.join(CTL, 'ack'), 'utf8').trim();
       if (answer !== 'ok') throw new Error(`the server control request "${cmd}" failed (see the run log)`);

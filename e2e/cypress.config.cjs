@@ -1,6 +1,7 @@
 // Cypress for Podium (#782, DECISIONS 49). It runs inside the pinned cypress/included container that scripts/e2e-up.sh starts beside
 // Podium's own image on a private network. Nothing installs Cypress: this file is CommonJS and imports nothing. Docs: docs/e2e/COVERAGE.md.
 const { registerTasks } = require('./support/tasks.cjs');
+const { watchClock } = require('./support/clock.cjs');
 
 const server = process.env.CYPRESS_E2E_SERVER || 'localhost';
 
@@ -26,6 +27,7 @@ module.exports = {
     // The spec files run one after another in one browser and share one server; each calls cy.resetServer() first.
     setupNodeEvents(on, config) {
       registerTasks(on, config);
+      watchClock((line) => console.log(line));
       on('before:browser:launch', (browser, launchOptions) => {
         if (browser.family === 'chromium') {
           // Reduced motion for every page; the server is plain http on a container name, which Chrome would treat as an insecure

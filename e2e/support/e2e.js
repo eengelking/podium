@@ -1,5 +1,14 @@
 // Loaded before every spec file: the helpers (commands) and the settings that keep the suite from depending on timing.
 import './commands';
+import { steadyDate } from './clock.cjs';
+
+// Cypress measures how long it has waited with the `Date` of its runner, the top window. The containers' clock is set forward in one step after the machine slept, and a
+// step of 15 s then ends a 15 s wait at once ("Timed out retrying after 15000ms", #1580), so the runner gets a `Date` that counts elapsed time. The page keeps its own.
+const runner = window.top;
+if (!runner.podiumSteadyDate) {
+  runner.podiumSteadyDate = true;
+  runner.Date = steadyDate(runner.Date, runner.performance);
+}
 
 // The page links Google Fonts. A test run must not depend on the internet (and the font file would change the layout between machines),
 // so the request is answered with an empty stylesheet and the page uses its fallback fonts. The e2e containers have no outside network, so a request

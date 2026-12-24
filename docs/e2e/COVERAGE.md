@@ -66,6 +66,9 @@ for both.
    changed. If it passes alone, the run counts as passed and is not run again: track the spec as an issue with the `flaky-test`
    label (comment on an open one if it exists) and name it in the PR body. If it fails alone, it is a real failure. A spec that
    covers a feature the change touched is a regression, not a flake.
+5. A line `e2e: the clock was set 29.0 s forward at ...` in the log says the machine slept, or its clock was corrected, at that moment. Cypress's waits do not follow
+   the clock (#1580), but the server's times do (the 20 s for which it keeps an open activity feed, a sign-in that goes idle), so a failure right after such a line is
+   possibly the clock's. Keep a Mac awake with its lid open while a run goes: closing the lid puts it to sleep whatever `caffeinate` says.
 
 ## Add or change a spec
 
@@ -118,6 +121,7 @@ checked this way is under "What no end-to-end spec can reach" and says why.
 | The built bundle loads with no console error; the server's version equals `package.json` | SPEC 8.1 Shell | `e2e/cypress/e2e/shell/smoke.cy.js` |
 | The version label (#1394, DECISIONS 84): the e2e server is a release, so its footer shows the number alone; a reporter that reports a development build, local edits and a nightly shows `1.8.0-dev+a1b2c3d4`, `.dirty` after the commit and `-nightly.20261201+a1b2c3d4` on the session page, in Admin > Reporters and in About | SPEC 6.8 | `e2e/cypress/e2e/shell/version-label.cy.js` |
 | The suite never reaches the font hosts the page links (an empty stylesheet answers them before every visit, in a `before()` hook as in a test), so a page load never waits on an outside network (#1363) | SPEC 8.1 Shell | `e2e/cypress/e2e/shell/no-outside-network.cy.js` |
+| The suite's waits count elapsed time: a clock that is set forward in the middle of a wait, as the containers' clock is after a Mac slept, does not use the wait up (#1580) | SPEC 8.1 Shell | `e2e/cypress/e2e/shell/clock-step.cy.js` |
 | Theme picker (in the Wall options drawer): dropdown, Light/Dark/System, arrow keys, `podium.theme`, applied before first paint, `prefers-color-scheme` | SPEC 8.1 Theme picker | `e2e/cypress/e2e/shell/theme.cy.js` |
 | Refresh every and its storage; the Shortcuts switch and its word as a link to the list of keys (closed by the X, Esc or a click outside, which leave the Wall options drawer open, stacked at 400 px), `[`, `]` and `\`, ignored while typing; collapse of each pane and the top bar and `podium.collapsed`; resize handle by key, Shift and double-click and the width kept in `podium.panels`; the notifications area sits where the legend was, between the rail and the right pane, and the legend is gone (#1547); rail footer | SPEC 8.1 Refresh every, Notifications, Columns, Collapsing | `e2e/cypress/e2e/shell/display-settings.cy.js` |
 | Wall options drawer (#1129): shut on every page load as one "Wall options" pill with `aria-expanded` and `aria-controls`; open, the pill is the collapse button at its left end, then Refresh every, Shortcuts, Theme and the Mode radios in that order; closed by the pill, a press outside (the wall, the banner's text) and Escape, which puts focus back on the pill; clicks inside, a change of theme and mode included, keep it open; on Fleet, Board, My reporters, Traffic's retired address, Chat, History and Admin; Refresh every and Shortcuts set on Admin show on Fleet and History; fits at 400 px; axe on it open, light and dark, 1440 and 400 px | SPEC 8.1 Theme picker, Refresh every, Collapsing | `e2e/cypress/e2e/shell/wall-options.cy.js` |
