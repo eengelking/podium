@@ -52,11 +52,14 @@ const LABELLED: [string, RegExp][] = [
 const URL_CREDENTIALS = /\b([a-z][a-z0-9+.-]*:\/\/[^\s/:@"'`]*:)([^\s/"'`]+)(@)/gi
 // `https://<token>@github.com`: the user part alone is the secret. Not for ssh, git, sftp or scp, where it is a user name.
 const URL_TOKEN_USER = /\b((?:https?|wss?|ftps?):\/\/)([^\s/:@"'`]{6,})(@)/gi
-const HEADER = /\b((?:proxy-)?authorization|set-cookie|cookie|x-api-key|x-auth-token|x-access-token)(["']?\s*[:=]\s*["']?)([^"'\n]+)/gi
+// The name may stand in Markdown (`**Cookie**:`, `__Cookie__:`). An underscore is a word character, so a name opened with one
+// counts only when another follows it, which leaves a field such as `_cookie` alone. A single closing underscore counts only
+// after an opening one, so that `cookie_ = x` is not read as a header.
+const HEADER = /(?:\b|(?<=(?<![A-Za-z0-9_])_{1,3})(?=[A-Za-z-]{1,30}:?_))((?:proxy-)?authorization|set-cookie|cookie|x-api-key|x-auth-token|x-access-token)((?:[*`]{1,3}|__|(?<=(?<![A-Za-z0-9])_[A-Za-z-]{1,30})_)?["']?\s*[:=]\s*["']?)([^"'\n]+)/gi
 const PEM_BEGIN = /-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----/
 const PEM_INLINE = /-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----/g
-const PEM_INLINE_ONCE = new RegExp(PEM_INLINE.source)
 const PEM_END = /-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----/
+const PEM_ENDS = new RegExp(PEM_END.source, 'g')
 
 const KEYWORD = 'password|passwd|pwd|pw|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|credential|salt|auth(?:[_-]?token)?'
 // keyword, suffix, then an optional `?`/`!`, an optional quote, the operator, and the value (quoted or bare). What comes before
@@ -219,6 +222,14 @@ export interface Redacted {
   redactions: number
 }
 
+/** Where the line starts a private key block that it does not close, after any it does close, or -1. */
+function openBlockAt(content: string): number {
+  let from = 0
+  for (const end of content.matchAll(PEM_ENDS)) from = end.index + end[0].length
+  const at = content.slice(from).search(PEM_BEGIN)
+  return at < 0 ? -1 : from + at
+}
+
 /** Redacts a unified diff: hunk header context, and every context, added and removed line. Line breaks are kept. */
 export function redactDiff(diff: string): Redacted {
   const c: Count = { n: 0 }
@@ -232,14 +243,17 @@ export function redactDiff(diff: string): Redacted {
     const p = line[0]
     if (p !== ' ' && p !== '+' && p !== '-') return line
     const content = line.slice(1)
+    const open = openBlockAt(content)
     if (inKey) {
-      if (PEM_END.test(content)) inKey = false
+      // The line that closes one block can start the next.
+      if (open >= 0) c.n++
+      else if (PEM_END.test(content)) inKey = false
       return p + MARK
     }
-    if (PEM_BEGIN.test(content) && !PEM_INLINE_ONCE.test(content)) {
+    if (open >= 0) {
       inKey = true
       // What stands before the marker is read by the rules like any other text.
-      return p + redactContent(content.slice(0, content.search(PEM_BEGIN)), c) + mark(c)
+      return p + redactContent(content.slice(0, open), c) + mark(c)
     }
     return p + redactContent(content, c)
   })

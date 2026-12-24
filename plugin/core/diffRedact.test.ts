@@ -632,3 +632,84 @@ describe('redactText: long runs beside a label or a header (#1453)', () => {
     })
   }
 })
+
+describe('redactDiff: a key block that starts where another ends (#1453)', () => {
+  const BEGIN = keyLine('BEGIN')
+  const END = keyLine('END')
+  const body = 'MIIEowIBAAKC' + 'AQEAfake'
+  const two: [name: string, lines: string[], expected: string[], redactions: number][] = [
+    ['on the closing line of a block', [BEGIN, 'abc', END + ' ' + BEGIN, body, END, 'after'], ['[redacted]', '[redacted]', '[redacted]', '[redacted]', '[redacted]', 'after'], 2],
+    ['with nothing between the two markers', [BEGIN, 'abc', END + BEGIN, body, END, 'after'], ['[redacted]', '[redacted]', '[redacted]', '[redacted]', '[redacted]', 'after'], 2],
+    ['after a whole block on one line', [BEGIN + 'abc' + END + ' ' + BEGIN, body, END, 'after'], ['[redacted] [redacted]', '[redacted]', '[redacted]', 'after'], 2],
+    ['after a setting and a whole block', ['DB_PASSWORD=' + PW + ' ' + BEGIN + 'abc' + END + ' ' + BEGIN, body, END], ['DB_PASSWORD=[redacted] [redacted] [redacted]', '[redacted]', '[redacted]'], 3],
+  ]
+  for (const [name, lines, expected, redactions] of two) {
+    test(name, () => {
+      const r = redactText(lines.join('\n'))
+      expect(r.text.split('\n')).toEqual(expected)
+      expect(r.redactions).toBe(redactions)
+      expect(secretPatternNames(lines.join('\n'))).toContain('private key block')
+    })
+  }
+
+  test('the same in a diff, with the line prefixes kept', () => {
+    const r = redactDiff(['+' + BEGIN, '+abc', '+' + END + ' ' + BEGIN, '+' + body, '+' + END, ' after'].join('\n'))
+    expect(r.text).toBe(['+[redacted]', '+[redacted]', '+[redacted]', '+[redacted]', '+[redacted]', ' after'].join('\n'))
+  })
+
+  test('a block that is closed on the line it starts on opens nothing', () => {
+    const text = BEGIN + 'abc' + END + ' ' + BEGIN + 'def' + END + '\nafter'
+    expect(redactText(text)).toEqual({ text: '[redacted] [redacted]\nafter', redactions: 2 })
+  })
+})
+
+describe('redactText: a header name in Markdown (#1453)', () => {
+  const lines: [name: string, line: string, expected: string][] = [
+    ['bold, colon outside', '**Cookie**: session=' + PW, '**Cookie**: [redacted]'],
+    ['underscored bold, colon outside', '__Cookie__: session=' + PW, '__Cookie__: [redacted]'],
+    ['underscored bold, colon inside', '__Cookie:__ session=' + PW, '__Cookie:[redacted]'],
+    ['italic with an underscore', '_Cookie_: session=' + PW, '_Cookie_: [redacted]'],
+    ['italic with an asterisk', '*Set-Cookie*: sid=' + PW, '*Set-Cookie*: [redacted]'],
+    ['code', '`x-api-key`: ' + PW, '`x-api-key`: [redacted]'],
+    ['in a list item', '- **Authorization**: ' + PW, '- **Authorization**: [redacted]'],
+    ['after an underscored name that is not a header', 'self._cookie = jar, Cookie: session=' + PW, 'self._cookie = jar, Cookie: [redacted]'],
+  ]
+  for (const [name, line, expected] of lines) {
+    test(name, () => {
+      const r = redactText(line)
+      expect(r.text).toBe(expected)
+      expect(redactText(r.text).text).toBe(expected)
+      expect(secretPatternNames(line)).toContain('authorization or cookie header')
+    })
+  }
+
+  const same = [
+    '**Authorization**: Bearer $TOKEN',
+    '`Authorization`: `Bearer ${token}`',
+    '__Cookie__: session=$SESSION',
+    '**Cookie**',
+    '**Cookies** are kept for a day: then they expire.',
+    'self._cookie = jar',
+    'this.cookie_ = jar;',
+    'authorization_ = buildHeader();',
+    'const session_cookie = jar',
+    'my__cookie: value',
+  ]
+  for (const text of same) test(text, () => expect(redactText(text)).toEqual({ text, redactions: 0 }))
+})
+
+describe('redactText: long runs of markers (#1453)', () => {
+  const slow: [string, string][] = [
+    ['END markers', (keyLine('END') + ' ').repeat(2_000)],
+    ['BEGIN and END markers', (keyLine('BEGIN') + keyLine('END')).repeat(1_000)],
+    ['underscores before a header name', '_cookie'.repeat(10_000)],
+    ['a header name and emphasis marks', 'cookie' + '*'.repeat(20_000)],
+  ]
+  for (const [name, line] of slow) {
+    test('stays within its time limit on ' + name, () => {
+      const start = Date.now()
+      redactText(line)
+      expect(Date.now() - start).toBeLessThan(4000)
+    })
+  }
+})
