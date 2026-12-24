@@ -264,6 +264,9 @@ describe('the reviewer', () => {
     cy.tid('review-decided').should('contain.text', 'Approved').and('not.contain.text', 'Reason');
     cy.tid('review-approve').should('not.exist');
     cy.tid('review-reject').should('not.exist');
+    // The memory's History names the review and its approver, in the board's words (#1157), and not as an edit in the console.
+    open(`#/me/memories/memory/${ID.prefer_tabs}`);
+    cy.get('[data-testid=memory-history] li').eq(0).should('contain.text', 'Edited by the review, approved by you').and('contain.text', 'Current');
   });
 
   it('refuses a rejection with no reason, then rejects a delete with one, and the memory stays', () => {

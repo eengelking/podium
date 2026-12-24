@@ -54,7 +54,7 @@ It broadcasts the changed `SessionView` (at most one per session per 500 ms) and
 - `Console.tsx`, above the page switch, holds the tab's one stream and sign-in and mounts every place that raises a
   notice, so each page shares them (#1547).
 - Sorting, filtering, the agent tree and chart points are pure functions in `logic.ts` and `chart.ts`.
-- Styles are `fleet.css` and `admin/admin.css`, scoped under `.podium` and `.adminv`. Every color token is in `tokens.css`, which `fleet.css` imports.
+- Styles are the stylesheets under `frontend/src/fleet/` (`fleet.css`, `chat.css`, `admin/admin.css`, `myMemories.css`, `offerPages.css`), scoped under `.podium` and `.adminv`. Every color token is in `tokens.css`, which `fleet.css` imports.
 - The UI computes nothing it could not recompute from one `SessionView`.
 
 ## Design standards (#354)

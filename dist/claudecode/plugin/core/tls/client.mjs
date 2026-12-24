@@ -214,6 +214,8 @@ export function createTlsClient({ configPath, serverUrl, log = () => {}, env = p
     const out = {};
     for (const [k, v] of Object.entries(headers ?? {})) if (!HOP_HEADERS.has(k.toLowerCase()) && v !== undefined) out[k] = v;
     const up = https.request({ agent, ...where(target), method: route.method, path: route.path, headers: out, rejectUnauthorized: true, timeout: UPSTREAM_TIMEOUT_MS }, onResponse);
+    // A body that came chunked leaves chunked: `transfer-encoding` belongs to the hop and is not copied, and Node frames none for a DELETE unless told to (#1697).
+    if (headers?.['transfer-encoding']) up.useChunkedEncodingByDefault = true;
     // TLS 1.3 finishes the handshake on the client before the server has judged the client certificate, so a rejection
     // can look like the connection closing on a fresh connection that got no answer. A restart looks the same, so it
     // gets its own name and the mod words it as a maybe.

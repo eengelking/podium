@@ -1,1 +1,0 @@
-A memory's page can add and remove its links to other memories (related, or "This memory replaces it") with the owner's own memories, or a maintainer's for a project memory, and each version in History says what it changed ("Tags added errors", "Resource notes added", "Restored the version from Dec 18"); the list tells each row whether you have a flag on it (#1675).

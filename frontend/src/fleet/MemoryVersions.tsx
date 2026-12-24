@@ -91,6 +91,7 @@ export function labelOf(v: VersionRow, index: number, total: number): string {
   if (v.label) return v.label;
   if (index === total - 1 && total > 1) return "First version";
   if (v.current) return "Current version";
+  if (v.authorKind === "review") return "Edited by the review, approved by you";
   return v.authorKind === "agent" ? "Edited by an agent" : "Edited in the console";
 }
 

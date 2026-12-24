@@ -86,7 +86,7 @@ import { SYNC_TOOL, syncToolDefinition } from './syncTool.ts';
 import { claudeSettingsPath, resumeWindowFromSettings } from '../../core/resumeWindow.ts';
 import { chooseMachineId, sharedPodiumDir, sharedMachineIdPath, isMachineId, MACHINE_ID_KEY, machineIdPath, machineNamePath, machineInfo, newMachineId, platformRandom, type RandomSource, parseMachineIdFile, trimTrailingSlashes } from '../../core/machine.ts';
 import { brainModeOf, MAIN_LOOP, RECORDING_LIMITS, type ActivityEntry, type BrainMode, type Ask, type Delivery, type DeliveryResult, type MachineInfo, type PeerDelivery, type PeerRequest, type PeerResult, type RecordingGrant, type RespondInfo, type RespondKind, type RespondLevel } from '../../core/protocol.ts';
-import { isRecordingGrant } from '../../core/transport.ts';
+import { connectFailed, isRecordingGrant } from '../../core/transport.ts';
 import { forSession, makeHeld, withHeldContext } from './midTurn.ts';
 import { limitLine, Recorder, refusedLine, startLine, stoppedLine, unframeSent } from './recording.ts';
 import {
@@ -102,13 +102,15 @@ import {
   refusalAnswer,
   requestLine,
   requestToast,
+  REQUEST_TOAST_MS,
   podiumPrompt,
   withChatHint,
   shortId,
 } from '../../core/peers.ts';
-import { connectFailed, peerPath, peerToolDefinitions, RequestBook, runPeerTool, type PeerCallOutcome, type PeerToolName } from '../../core/peerTools.ts';
+import { peerPath, peerToolDefinitions, RequestBook, runPeerTool, type PeerCallOutcome, type PeerToolName } from '../../core/peerTools.ts';
 import { BRAIN_TOOL_NAMES, brainToolDefinitions, isBrainTool, runBrainTool, type BrainToolName } from '../../core/brainTools.ts';
 import { ADMIN_NOTICE_TOAST_MS, AdminNoticeSeen, adminNoticeLine, adminNoticeToast } from '../../core/adminNotice.ts';
+import { rankOfSeverity, ToastBatch, TOAST_RANK, type Toast, type ToastRank } from '../../core/toastBatch.ts';
 import { connectionLine, messagingLine, optionProblem, messagingOffReason, nonBooleanOptions, type MessagingFacts } from './messagingStatus.ts';
 import {
   answeredLine,
@@ -420,6 +422,9 @@ let syncSession: SyncSession | null = null;
 let peerRequests = new RequestBook();
 /** The callouts an Admin's reading earned, shown already (#1034). */
 let adminNoticesSeen = new AdminNoticeSeen();
+/** Every toast of one step, raised as one (#1157): on the notification bar a newer toast takes the place of the plugin's own waiting one, and that one is never seen. */
+const newToastBatch = (): ToastBatch => new ToastBatch((fn) => void Promise.resolve().then(fn));
+let toastBatch = newToastBatch();
 /** Messages handed over mid-turn, waiting for the main loop's next tool result (#1264). */
 const peerHeld = makeHeld();
 
@@ -592,16 +597,12 @@ function showStatus($: Engine, r: Runtime): void {
 }
 
 function toastOnce($: Engine, r: Runtime, ok: boolean): void {
-  try {
-    if (ok && !r.toastedOk) {
-      r.toastedOk = true;
-      $.ui.toast(`Podium: reporting to ${serverBase()}`);
-    } else if (!ok && !r.toastedFail) {
-      r.toastedFail = true;
-      $.ui.toast(`Podium: cannot reach ${serverBase()}; will keep retrying`);
-    }
-  } catch {
-    // no toasts on this host
+  if (ok && !r.toastedOk) {
+    r.toastedOk = true;
+    toast($, `Podium: reporting to ${serverBase()}`, TOAST_RANK.status);
+  } else if (!ok && !r.toastedFail) {
+    r.toastedFail = true;
+    toast($, `Podium: cannot reach ${serverBase()}; will keep retrying`, TOAST_RANK.status);
   }
 }
 
@@ -611,11 +612,7 @@ function toastRefusalOnce($: Engine, r: Runtime): void {
   const notice = refusal ?? r.transport.ownerNotice();
   if (!notice || notice === r.toastedRefusal) return;
   r.toastedRefusal = notice;
-  try {
-    $.ui.toast(`Podium: ${notice}`);
-  } catch {
-    // no toasts on this host
-  }
+  toast($, `Podium: ${notice}`, TOAST_RANK.status);
 }
 
 function toastVersionOnce($: Engine, r: Runtime): void {
@@ -626,11 +623,7 @@ function toastVersionOnce($: Engine, r: Runtime): void {
   }
   if (notice === r.toastedVersion) return;
   r.toastedVersion = notice;
-  try {
-    $.ui.toast(`Podium: ${notice}`);
-  } catch {
-    // no toasts on this host
-  }
+  toast($, `Podium: ${notice}`, TOAST_RANK.status);
 }
 
 /** Moves queued events to the transport and posts one report if one is due (or `force`). */
@@ -1104,6 +1097,20 @@ function transcriptLine($: Engine, text: string): void {
   }
 }
 
+/** A toast for the person. The toasts of one step are raised together, as one, once the step is over, a request first and then the weightiest (#1157). */
+function toast($: Engine, text: string, rank: ToastRank, timeoutMs?: number): void {
+  toastBatch.add(text, rank, timeoutMs, (t) => raiseToast($, t));
+}
+
+function raiseToast($: Engine, t: Toast): void {
+  try {
+    if (t.timeoutMs === undefined) $.ui.toast(t.text);
+    else $.ui.toast(t.text, { timeoutMs: t.timeoutMs });
+  } catch {
+    // no toasts on this host
+  }
+}
+
 function queueOut(item: OutItem): void {
   queuer().queue(item);
 }
@@ -1554,11 +1561,7 @@ function handleAdminNotices($: Engine, r: Runtime): void {
   const list = r.transport.adminNotices;
   r.transport.adminNotices = [];
   for (const n of adminNoticesSeen.fresh(list)) {
-    try {
-      $.ui.toast(adminNoticeToast(n), { timeoutMs: ADMIN_NOTICE_TOAST_MS });
-    } catch {
-      // no toasts on this host
-    }
+    toast($, adminNoticeToast(n), rankOfSeverity(n.severity), ADMIN_NOTICE_TOAST_MS);
     transcriptLine($, adminNoticeLine(n));
   }
 }
@@ -1730,11 +1733,7 @@ async function submitNotice($: Engine, prompt: string, where: string): Promise<v
 function showRequests($: Engine, list: PeerRequest[]): void {
   for (const q of peerRequests.take(list)) {
     const s = shortId(q.id);
-    try {
-      $.ui.toast(requestToast(q, s), { timeoutMs: 30_000 });
-    } catch {
-      // no toasts on this host
-    }
+    toast($, requestToast(q, s), TOAST_RANK.request, REQUEST_TOAST_MS);
     transcriptLine($, requestLine(q, s));
   }
 }
@@ -1963,11 +1962,7 @@ async function start($: Engine, e: { cwd: string; surface: string | null }): Pro
       },
       surfaces: async () => (await $.session.surfaces()).length,
       tell: (text) => {
-        try {
-          $.ui.toast(text, { timeoutMs: 30_000 });
-        } catch {
-          // no toasts on this host
-        }
+        toast($, text, TOAST_RANK.warning, 30_000);
         transcriptLine($, text);
       },
       flush: () => flush($),
@@ -2374,6 +2369,7 @@ export const register: Register = (on, rawOptions) => {
   syncSession = new SyncSession(syncSessionHost());
   peerRequests = new RequestBook();
   adminNoticesSeen = new AdminNoticeSeen();
+  toastBatch = newToastBatch();
 
   on('session.start', async ($, e, next) => {
     seen('session.start', e);
@@ -2619,7 +2615,10 @@ export const register: Register = (on, rawOptions) => {
       // A shell started in the background, or a monitor, belongs to the loop whose call it was (#897). Only with the feed on.
       if (opts.activityFeed) {
         const started = backgroundStartOf(tool, input, (res ?? {}) as Record<string, unknown>);
-        if (started) r.state = bgStarted(r.state, { ...started, agentId: e.agentId, now: nowMs() });
+        if (started) {
+          const { tasksDir, ...task } = started;
+          r.state = setTasksDir(bgStarted(r.state, { ...task, agentId: e.agentId, now: nowMs() }), tasksDir, true);
+        }
       }
       recorder.outcome(recLoop(e.agentId), tool, input, callSeq, res, nowMs());
       if (e.tool_use_id) callSeqs.delete(e.tool_use_id);

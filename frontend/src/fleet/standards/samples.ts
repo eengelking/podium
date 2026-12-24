@@ -2,6 +2,10 @@
 // it and when not. The markup is rendered from the app (screens.tsx), so this file holds only the words and the selectors.
 // A statement here describes what the app does today; a change to it is made with the update skill, after approval.
 import type { SectionSpec } from "./html";
+import { MEMORIES_SAMPLES } from "./samples.memories";
+import { BRAIN_SAMPLES } from "./samples.brain";
+import { CHATMORE_SAMPLES } from "./samples.chatmore";
+import { ADMINMORE_SAMPLES } from "./samples.adminmore";
 
 /** One rendering of a component: a part (the selector) cut out of a screen (a key of SCREENS in screens*.tsx). */
 interface Case {
@@ -510,7 +514,7 @@ export const SAMPLES: Sample[] = [
     files: ["components/ChatForms.tsx"],
     purpose: "The two forms Chat opens in a modal. New channel takes a name, a description of up to 280 characters and, optionally, what it is about (an issue, a milestone or a project). It also edits a description, with the name and the link fixed. New direct message takes one or more people or your own agents, with a search, and a first message. A refusal is shown in the server's own words in a red banner, and a field that a refusal is about is marked.",
     use: ["Starting a channel or a conversation.", "Changing a channel's description."],
-    avoid: ["A refusal in a toast. It is in the form, where the person can fix it.", "Keeping the person's text. It is sent, never kept."],
+    avoid: ["Showing a refusal in a toast, away from the form where it can be fixed.", "Saving a draft of what was typed once the form closes."],
     a11y: "Each form is a dialog with a labelled field for every input. A hint is tied to its field. A field a refusal is about says it is invalid, and the banner is an alert that takes the focus. The first field takes the focus when the form opens.",
     cases: [
       { label: "New channel", screen: "chat-new-channel", selector: ".ch-dlg" },
@@ -523,7 +527,7 @@ export const SAMPLES: Sample[] = [
     files: ["components/ChatRules.tsx"],
     purpose: "The rules Chat runs by, in the modal the (i) in the Chat banner opens: who reads what, how agents act, how to stop a session and what an Admin sees. Each rule has an icon, the same drawing the sidebar uses for the thing it is about.",
     use: ["Saying who can read what, and how to stop a runaway session, where the person is already looking."],
-    avoid: ["A rule here that the app does not keep.", "Putting the rules in the thread. They are one click away in the banner."],
+    avoid: ["Listing a rule the app does not enforce.", "Repeating the rules in the thread, when the (i) in the banner opens them."],
     a11y: "The rules are headed lists. Each icon is decorative and every rule is words.",
     cases: [{ label: "The modal, opened from the banner", screen: "chat-rules", selector: ".podium-modal" }],
   },
@@ -899,4 +903,8 @@ export const SAMPLES: Sample[] = [
       { label: "A replay", screen: "rec-replay", selector: "main, .replay" },
     ],
   },
+  ...MEMORIES_SAMPLES,
+  ...BRAIN_SAMPLES,
+  ...CHATMORE_SAMPLES,
+  ...ADMINMORE_SAMPLES,
 ];

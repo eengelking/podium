@@ -1,1 +1,0 @@
-The atlas shows that a person can be in several groups: the two new tables, migration 63 (PostgreSQL and MariaDB step 38), the membership routes, and which group a figure uses when it needs one (#1390).

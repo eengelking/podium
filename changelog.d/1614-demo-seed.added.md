@@ -1,1 +1,0 @@
-`node scripts/podium-demo.mjs` starts a throwaway server filled with invented people, sessions, chat, usage history and memories, for recording a demo video; with `--shots <folder>` it saves a picture of each of eight console views and stops.

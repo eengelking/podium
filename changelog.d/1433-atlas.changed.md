@@ -1,1 +1,0 @@
-The atlas shows the access notices and the join, read and leave alert, their five tables and two new migration steps, the `access-notices` stream event, the new routes, the hourly sweep of them, and the Admin's Memory record page.

@@ -303,6 +303,29 @@ describe('@ in a group channel (#1489)', () => {
     expect((await w.b.sam.get(`${CH}/group-channels`)).body.channels[0]).toMatchObject({ unread: 1, mentions: 1 });
   });
 
+  it('delivers a mention of a joined agent whose name has spaces in it, typed whole (#1157)', async () => {
+    const w = await world();
+    expect((await post(w, w.ed.token, report('Ed', 'sess-spaced', 'Say ready one word', MAC))).status).toBe(200);
+    expect((await join(w.b.ed, w, 'sess-spaced')).status).toBe(201);
+    const sent = await say(w.b.ed, w, '@Say ready one word@dev-box reply with one word');
+    expect(sent.status).toBe(201);
+    expect(sent.body.message.mentions).toEqual([expect.objectContaining({ typed: 'Say ready one word@dev-box', sessionId: 'sess-spaced', state: 'waiting' })]);
+  });
+
+  it('does not deliver a mention of a spaced name to its agent when the machine typed only starts with the machine of that agent (#1157)', async () => {
+    const w = await world();
+    expect((await post(w, w.ed.token, report('Ed', 'sess-spaced', 'Say ready one word', MAC))).status).toBe(200);
+    expect((await join(w.b.ed, w, 'sess-spaced')).status).toBe(201);
+    expect((await post(w, w.ed.token, report('Ed', 'sess-say', 'Say', MAC))).status).toBe(200);
+    expect((await join(w.b.ed, w, 'sess-say')).status).toBe(201);
+    // It is shown as not delivered, and never reaches the agent on the shorter machine or the one called by its first word.
+    for (const machine of ['dev-box-2', 'dev-box.local']) {
+      const sent = await say(w.b.ed, w, `@Say ready one word@${machine} reply with one word`);
+      expect(sent.status).toBe(201);
+      expect(sent.body.message.mentions).toEqual([expect.objectContaining({ typed: `Say ready one word@${machine}`, sessionId: null, state: 'not-delivered' })]);
+    }
+  });
+
   it('refuses a name that a member and a joined agent share, and asks which', async () => {
     const w = await world();
     await post(w, w.ed.token, report('Ed', 'sess-sam', 'Sam', LINUX));

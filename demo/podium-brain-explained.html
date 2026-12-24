@@ -453,7 +453,7 @@ footer { margin-top: 16px; color: var(--ink2); font-size: 12.5px; display: flex;
   /* with the brain (true) or without it (false): the switch in the pane's header follows, and the brain pane is covered while it is off */
   function phase(on) { $("#ph0").classList.toggle("on", !on); $("#ph1").classList.toggle("on", on); $("#brainpane").classList.toggle("off", !on); ctxRender(); }
   /* the status line as the person sees it: off in run 1, on (and flashing) in run 2 */
-  var STATUS = "podium-reporter: podium v1.7.2 ● 4 live · Memories: ";
+  var STATUS = "podium-reporter: podium v1.8.0 ● 4 live · Memories: ";
   function statusOff(where) { ln("screen", STATUS + "Off", where || "In the terminal, the status line ends with Memories: Off:"); }
   function statusOn(where) { ln("screen", STATUS + "On", where || "In the terminal, the status line now ends with Memories: On:"); }
   function ctxUse(k) { ctx.forEach(function (c) { if (c.k === k) c.used = true; }); ctxRender(); }

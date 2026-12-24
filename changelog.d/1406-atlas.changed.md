@@ -1,1 +1,0 @@
-The atlas names the record of which project memories a session was shown (`brain_shown`, SQLite migration 87, PostgreSQL and MariaDB step 62), the reporter's route that takes the notes of its offline copy, the hourly drop of a gone session's record and the Admin read of a conversation that tells maintainers.

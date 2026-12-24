@@ -288,6 +288,32 @@ describe('addressing with @', () => {
     expect(await deliveriesFor(s, 'dev')).toEqual([]);
   });
 
+  it('delivers a mention of an agent whose name has spaces in it, typed whole as the @ list gives it, in My group and in General (#1157)', async () => {
+    const s = await world();
+    const spaced = () => post(s, s.ed.token, report('Ed', 'sess-spaced', 'Say ready one word', MAC));
+    expect((await spaced()).status).toBe(200);
+    const offered = (await s.edB.get(`${CH}/addresses?channel=group&q=Say`)).body.addresses.map((a: { typed: string }) => a.typed);
+    expect(offered).toEqual(['Say ready one word@ed-mbp']);
+    for (const channel of ['group', 'general']) {
+      const res = await say(s.edB, channel, `@${offered[0]} reply with one word`);
+      expect(res.status, channel).toBe(201);
+      expect(res.body.message.mentions, channel).toEqual([expect.objectContaining({ typed: 'Say ready one word@ed-mbp', sessionId: 'sess-spaced', state: 'waiting' })]);
+    }
+    expect((await spaced()).body.deliveries ?? []).toHaveLength(2);
+    // The agent is called into the channel by it, so it may read there.
+    const agentRead = await request(s.app).get('/api/fleet/sessions/sess-spaced/chat/channels/group/messages').set('X-Podium-Token', s.ed.token);
+    expect(agentRead.status).toBe(200);
+  });
+
+  it('reaches the second of two agents of one name by the numbered name Podium gave it, which has a space (#1157, #1284)', async () => {
+    const s = await world();
+    await post(s, s.ed.token, report('Ed', 'sess-tester-2', 'Tester', PI));
+    const offered = (await s.edB.get(`${CH}/addresses?channel=group&q=Tester`)).body.addresses.map((a: { typed: string }) => a.typed);
+    expect(offered).toContain('Tester 2@build-pi');
+    const res = await say(s.edB, 'group', 'hey @Tester 2@build-pi please');
+    expect(res.body.message.mentions).toEqual([expect.objectContaining({ typed: 'Tester 2@build-pi', sessionId: 'sess-tester-2', state: 'waiting' })]);
+  });
+
   it('moves a mention to working when the agent takes it, and to done when the agent replies in the thread', async () => {
     const s = await world();
     const res = await say(s.edB, 'group', '@Tester@ci-runner-01 go');

@@ -425,6 +425,12 @@ export interface SessionReport {
   cwd: string;
   projectRoot: string | null;
   repoName: string | null;
+  /**
+   * The name of the repository behind the `origin` remote (`podium` for `git@github.com:eengelking/podium.git`), as its own field (#1396), or null when the directory has no `origin`.
+   * `repoName` above is for display and falls back to the folder's name; this never does, because a folder is not a repository. Absent from a reporter older than the release that adds it.
+   * The server takes the session's project from this field and a person's directory rule, never from a tool's argument.
+   */
+  originRepo?: string | null;
   git: GitInfo | null;
   model: string | null;
   /** The company or service behind the model, such as `anthropic` (v2). Omitted when the harness does not say. */
@@ -476,6 +482,10 @@ export interface SessionReport {
   peers?: boolean;
   /** Whether the reporter's `sessionRecording` option is on (#353): the owner's consent to be recorded. Absent from a reporter older than the release that adds it. */
   sessionRecording?: boolean;
+  /** The reporter's `brain` option (#1395, SPEC 13.1): what this machine allows the brain to do for the session. Sent in every report; absent from a reporter older than the release that adds it, which has the brain off. */
+  brain?: BrainMode;
+  /** The offline copy, outbox and status line of this reporter (#1693), sent while its `brain` option is not `off`. It names memories, so the server keeps it apart from the session. */
+  brainState?: BrainStateReport;
 }
 
 /** The names a reporter sends in `reporter.name` (#967): `podium-reporter` is the Claude Code reporter before it had a name of its own, and still accepted. */
@@ -493,12 +503,12 @@ export interface Report {
    * `true` when the reporter shows the Admin callout. A v2 report declares it in `capabilities`. Absent means no (#1051).
    */
   adminNotices?: boolean;
-  /** `build` is the commit hash of a dev build of the mod (#400). A release, and a mod that predates it, leave it out. */
-  reporter: { name: ReporterName; version: string; engineVersion: string | null; hostSurface: string | null; build?: string | null };
+  /** `build` is the commit hash of a dev build of the mod (#400). `nightly` is the day (YYYYMMDD) of the nightly it was built for (#1394). A release, and a mod that predates either, leave it out. */
+  reporter: { name: ReporterName; version: string; engineVersion: string | null; hostSurface: string | null; build?: string | null; nightly?: string | null };
   session: SessionReport;
   agents: AgentReport[];
   events: ActivityEvent[];
-  /** The person this reporter is configured as. The server checks it against the token's owner and refuses a mismatch. Omitted or null when none is set. */
+  /** The person this reporter is configured as. The server checks it against the certificate's person and refuses a mismatch. Omitted or null when none is set. */
   userName?: string | null;
   /** The machine the session runs on. Sent only with a userName, so nothing identifying leaves an unnamed reporter. Omitted or null from a reporter older than 0.9.0. */
   machine?: MachineInfo | null;
@@ -527,6 +537,207 @@ export function backgroundSummary(b: BackgroundWait): string {
 /** A waiting session whose only wait is on background work or a wake-up, not on the person (#119). */
 export function idleOnBackground<T extends { status: string; waitReason: string | null; background?: BackgroundWait | null }>(s: T): s is T & { background: BackgroundWait } {
   return s.status === 'waiting' && s.waitReason === null && !!s.background;
+}
+
+// ---- The brain's switches (#1395, SPEC 13.1) ----------------------------------------------------
+
+/** How far the brain goes for a session: `off` (the default), `sync` (the tools and file sync, the harness keeps its own memory) or `memory` (the brain takes the harness's place). Lowest first. */
+export type BrainMode = 'off' | 'sync' | 'memory';
+export const BRAIN_MODES: readonly BrainMode[] = ['off', 'sync', 'memory'];
+
+/**
+ * What `memory` mode does in a session, as the reporter does it and the console says it (#1430, SPEC 13.12): the load is cut to `loadChars` characters (about 25 KB), a prompt's search attaches at most `matches` summaries, and the
+ * text of a search is kept `queryDays` days for the person only (the server's `QUERY_KEEP_DAYS`, held equal by a test). The console's words read these, so a sentence it says is never a number the code does not use.
+ */
+export const MEMORY_MODE_LIMITS = { loadChars: 25_000, matches: 5, queryDays: 30 } as const;
+
+/** The mode a stored or typed value names; anything that is not exactly one of the three is `off`, so a mistyped value never turns the brain on. */
+export function brainModeOf(v: unknown): BrainMode {
+  return v === 'sync' || v === 'memory' ? v : 'off';
+}
+
+/** The lower of two modes, as a session does of the machine's option and the console's switch (`off`, then `sync`, then `memory`). */
+export function lowerBrainMode(a: BrainMode, b: BrainMode): BrainMode {
+  return BRAIN_MODES.indexOf(a) <= BRAIN_MODES.indexOf(b) ? a : b;
+}
+
+// ---- What a reporter says of its brain (#1693) ---------------------------------------------------
+
+/** What a change waiting in a reporter's outbox does. */
+export const BRAIN_OUTBOX_KINDS = ['create', 'save', 'request'] as const;
+
+/** The most entries of an outbox a report may name (the server rejects a longer list whole, so a reporter cuts it), and the most characters of a memory's name and of the status line. */
+export const BRAIN_REPORT_OUTBOX_MAX = 100;
+export const BRAIN_REPORT_TEXT_MAX = 200;
+
+/** A change waiting in the outbox: the memory's name, what it does, when it was saved and, for a change request, the project it asks in when that is known. Never its text or a path. */
+interface BrainOutboxEntry { name: string; kind: (typeof BRAIN_OUTBOX_KINDS)[number]; at: number; project?: string }
+
+/**
+ * What a reporter last said of its brain: the status line its session shows, the offline copy it keeps and what waits in its outbox. The outbox holds memory names, so this is read only by the person whose
+ * reporter it is: no Admin route, wall, recording or log carries it.
+ */
+export interface BrainReporterStatus {
+  line: string | null;
+  copy: { at: number; memories: number } | null;
+  waiting: number;
+  outbox: BrainOutboxEntry[];
+}
+
+/** What `session.brainState` says in a report: the status line is left out when the session shows none. */
+export type BrainStateReport = Omit<BrainReporterStatus, 'line'> & { line?: string };
+
+// ---- The brain's reporter routes: read and save (#1398, SPEC 13.11) ------------------------------
+
+/** What an answer says of a memory beside its text: the reporter's frame names who wrote it, and says first when it is doubted (SPEC 13.7). */
+export interface BrainAbout {
+  kind: 'personal' | 'project';
+  /** The project it belongs to, and null for a Global memory. */
+  project: { id: number; name: string } | null;
+  flagged: boolean;
+  /** Who wrote the current version. The name is for display. */
+  writtenBy: { kind: 'person' | 'agent' | 'request' | 'review'; name: string };
+  weight: number;
+}
+
+type BrainMemoryType = 'user' | 'feedback' | 'project' | 'reference';
+type BrainLinkKind = 'related' | 'supersedes';
+
+/** `GET .../brain/memories/:memoryId` answers `{ ok: true, memory }`. A resource's content is not in it: it is read one at a time. */
+export interface BrainMemory extends BrainAbout {
+  id: string;
+  type: BrainMemoryType;
+  name: string;
+  description: string;
+  body: string;
+  tags: string[];
+  /** `size` is the length of the content in characters. */
+  resources: { id: string; name: string; description: string; size: number }[];
+  /** The current version, which a change names. */
+  version: string;
+  updatedAt: number;
+  /** When someone last confirmed it is still true, and null for never (SPEC 13.2). */
+  checkedAt: number | null;
+  /** The linked memories the reader may read. `to` is a link this memory makes, `from` one made to it: `supersedes` `from` means the other replaces this one. */
+  links: { kind: BrainLinkKind; direction: 'to' | 'from'; id: string; name: string; description: string }[];
+  /** The memories that supersede this one. */
+  supersededBy: string[];
+}
+
+/** `GET .../brain/memories/:memoryId/resources/:resourceId`: one resource of the current version. */
+export interface BrainResourceAnswer extends BrainAbout {
+  ok: true;
+  memoryId: string;
+  version: string;
+  resource: { id: string; name: string; description: string; content: string };
+}
+
+/** A resource as a save writes it: with no `id` a new one; with the `id` of a current one, that one, and what is left out is kept. */
+export interface BrainResourceInput {
+  id?: string;
+  name?: string;
+  description?: string;
+  content?: string;
+}
+
+/** A link a save makes from the memory saved to another of the person's own. */
+export interface BrainLinkInput {
+  kind: BrainLinkKind;
+  id: string;
+}
+
+/** `POST .../brain/memories`: a new memory of the person's, in the session's project unless `global` is true. `anyway` creates it although similar ones exist. */
+export interface BrainCreateRequest {
+  type: BrainMemoryType;
+  name: string;
+  description: string;
+  body: string;
+  tags?: string[];
+  resources?: BrainResourceInput[];
+  links?: BrainLinkInput[];
+  global?: boolean;
+  anyway?: boolean;
+}
+
+/** `PUT .../brain/memories/:memoryId`: a change made from `version`. A field that is left out is kept; `resources`, when named, is the whole list. */
+export interface BrainSaveRequest {
+  version: string;
+  type?: BrainMemoryType;
+  name?: string;
+  description?: string;
+  body?: string;
+  tags?: string[];
+  resources?: BrainResourceInput[];
+  links?: BrainLinkInput[];
+}
+
+/** One summary of the session-start load (#1430): the header and the words of a memory, never its body. */
+export interface BrainLoadItem {
+  id: string;
+  kind: 'personal' | 'project';
+  /** The project it belongs to, and null for a Global memory. */
+  projectId: number | null;
+  type: BrainMemoryType;
+  state: 'active' | 'flagged';
+  name: string;
+  description: string;
+  tags: string[];
+  /** The person pinned it (a personal memory only): it leads the load. */
+  pinned: boolean;
+  weight: number;
+  writtenBy: { kind: 'person' | 'agent' | 'request' | 'review'; name: string };
+}
+
+/**
+ * `GET .../brain/load`: the summaries a `memory` mode session starts with, pinned first and then by weight, at most 200. `total` is how many the person may read in all, so the reporter can say how many it left out. In any
+ * other mode `items` is empty and `mode` says which mode the session has.
+ */
+export interface BrainLoadAnswer {
+  ok: true;
+  mode: 'sync' | 'memory';
+  project: { id: number; name: string } | null;
+  items: BrainLoadItem[];
+  total: number;
+  /** In `memory` mode, set when this reporter's person asked it to list its memory files once (#1411, SPEC 13.12): the reporter uploads the list with `POST .../brain/sync/uploads` (`kind: import`) and the person approves it in the console. Never a reason to write a file. Absent from an older server and for a reporter nobody asked. */
+  importAsked?: true;
+}
+
+export interface BrainSimilar {
+  id: string;
+  type: BrainMemoryType;
+  name: string;
+  description: string;
+  tags: string[];
+  global: boolean;
+  flagged: boolean;
+}
+
+/** What a save answers: it was saved (`unlinked` names a link that could not be made), or a create was held back and nothing was written, with the memories the new one looks like. */
+export type BrainSaveAnswer =
+  | { ok: true; created: boolean; id: string; version: string; changed?: boolean; unlinked?: string[] }
+  | { ok: true; created: false; similar: BrainSimilar[] };
+
+/** The longest reason a trashed memory keeps: an agent's for its delete (#1697), or an Admin's (#1584). */
+export const TRASH_REASON_MAX = 300;
+/** What a delete with no reason is told, by the tool before it calls and by the server (#1697). */
+export const DELETE_REASON_NEEDED = `A delete needs a reason: send "reason", one line of at most ${TRASH_REASON_MAX} characters that says why, with no secrets.`;
+
+/**
+ * `DELETE .../brain/memories/:memoryId?version=<id>` with `{ reason }` in the body: the memory goes to the trash, from the version named. Restoring it is its person's, in the console (#1402). `reason` is why the agent deletes it
+ * (#1697): one line of 1 to `TRASH_REASON_MAX` characters with no secret, kept on the memory until it is restored. It is in the body and not the query because it is free text. Deleting one already there changes nothing and answers
+ * the same, with the time of the first delete.
+ */
+export interface BrainDeleteAnswer {
+  ok: true;
+  id: string;
+  trashedAt: number;
+}
+
+/** `POST .../brain/memories/:memoryId/checked`, with no body: a memory of the person's is recorded as still true. */
+export interface BrainCheckedAnswer {
+  ok: true;
+  id: string;
+  checkedAt: number;
 }
 
 // ---- Responding (#206, SPEC 5.3, 6.2, 7.1) --------------------------------------------------
@@ -768,6 +979,12 @@ export interface AdminNotice {
   id: string;
   at: number;
   text: string;
+  /** Where a time is in `text` (#1434): `text.slice(span[0], span[1])` is the time as the server told it, in UTC, and `at` is the instant. A reporter that knows it tells the time in its machine's local time; one that does not shows `text` as it is. */
+  span?: [number, number];
+  /** How the console grades the notice (#1686). Only `info` may fold into a count, here or on OpenCode's board. Absent (an Admin's stop, a read that ended, an older server): it never folds. */
+  severity?: 'info' | 'warning' | 'critical';
+  /** The count line of a long reply for a reporter that keeps only 8 of it (#1686). The transport skips it. */
+  legacy?: true;
 }
 
 /**
@@ -780,7 +997,7 @@ export const RECORDING_KINDS = ['prompt', 'text', 'tool', 'result', 'thinking', 
  * What one recorded entry is. The mod writes `prompt` (a task prompt, a person's prompt or a message from Podium), `text` (what the
  * model wrote), `tool` (a call with its whole input), `result` (that call's whole output, `name` the tool, `failed` when it failed),
  * `thinking` (a mark where the model thought; its text is not available, see SPEC 6.4), `clear` and `compact` (the transcript was
- * emptied or compacted; `by` when Podium ran it), `decision` (an answer or approval sent from Podium and taken by Claude Code: `name`
+ * emptied or compacted; `by` when Podium ran it), `decision` (an answer or approval sent from Podium and taken by the harness: `name`
  * is `question`, `plan` or `permission`, `callSeq` the call it answers, `by` who sent it, `failed` when it refused: a deny, a plan sent
  * back) and `gap` (`lost` entries never reached the server). The server writes `stopped` and `limit` itself.
  */

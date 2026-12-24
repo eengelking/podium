@@ -598,6 +598,9 @@ function asks(q: PeerRequest): string {
   return q.level === 'see' ? `asks to see ${oneLine(q.to.machine)}` : `asks to send to ${oneLine(q.to.machine)}`;
 }
 
+/** How long a request's toast stays, on every harness: it is the only place its words are shown, so longer than a status line's (#1157). */
+export const REQUEST_TOAST_MS = 30_000;
+
 /**
  * The toast for a request: the only place a waiting message's text, or an access request's reason, is shown. Never in
  * a log line, a prompt or a tool's answer, so the model never reads text its person has not approved (SPEC 5.3).

@@ -49,7 +49,7 @@ const plugin: Plugin.Definition = {
       if (!shownIds.has(n.id)) {
         shownIds.add(n.id);
         keeper.offer(n);
-        board.add(n.id, n.message, Date.now());
+        board.add(n.id, n.message, Date.now(), n.severity);
         refresh();
       }
       void Promise.resolve(rpc.shown({ id: n.id }, { location: ctx.data.location.default() })).catch(() => undefined);

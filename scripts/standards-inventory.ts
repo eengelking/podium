@@ -9,10 +9,10 @@ const HELP = `standards-inventory: list the tokens, classes, components and colo
 
 Usage: npx tsx scripts/standards-inventory.ts [options]
 
-Reads frontend/src/fleet: tokens.css, fleet.css, admin/admin.css and every non-test .tsx file, and docs/standards/standards.css.
+Reads frontend/src/fleet: every .css file and every non-test .tsx file under it, and docs/standards/standards.css.
 Prints the counts of what it found. With --json, prints the full inventory:
   tokens       each block in tokens.css (selector, media or not, token name and value)
-  classes      every class selector in fleet.css and admin.css
+  classes      every class selector in the .css files but tokens.css
   components   every non-test .tsx file under components/ and admin/, and the top-level views
   literals     every hex, rgb or hsl color written outside tokens.css, with file and line
   undefined    custom properties used with var() that nothing defines
@@ -161,7 +161,9 @@ export interface Inventory {
 /** Reads the app and returns what it has. `dir` is frontend/src/fleet, or a copy of it in a test. */
 export function inventory(dir: string = FLEET_DIR, chrome: string | null = CHROME_CSS): Inventory {
   const read = (f: string) => readFileSync(join(dir, f), "utf8");
-  const css: Record<string, string> = { "tokens.css": read("tokens.css"), "fleet.css": read("fleet.css"), "admin/admin.css": read("admin/admin.css") };
+  // Every stylesheet, so a new one is checked without being named here (#1356). tokens.css is read first.
+  const sheets = ["tokens.css", ...walk(dir, (f) => f.endsWith(".css")).map((f) => relative(dir, f)).filter((f) => f !== "tokens.css")];
+  const css: Record<string, string> = Object.fromEntries(sheets.map((f) => [f, read(f)]));
   if (chrome) css["docs/standards/standards.css"] = readFileSync(chrome, "utf8");
   const tsx = walk(dir, (f) => f.endsWith(".tsx") && !f.endsWith(".test.tsx")).map((f) => relative(dir, f));
   const tsxText = Object.fromEntries(tsx.map((f) => [f, read(f)]));
@@ -177,7 +179,7 @@ export function inventory(dir: string = FLEET_DIR, chrome: string | null = CHROM
     for (const n of customPropUses(text)) uses.add(n);
   }
   const classes = new Set<string>();
-  for (const f of ["fleet.css", "admin/admin.css"] as const) for (const c of classNames(css[f])) classes.add(c);
+  for (const f of sheets) if (f !== "tokens.css") for (const c of classNames(css[f])) classes.add(c);
 
   return {
     tokens: tokenBlocks(css["tokens.css"]),

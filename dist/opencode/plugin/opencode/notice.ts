@@ -5,6 +5,7 @@ import { podiumSays, SERVER_FLAG_OFF } from '../core/messagingStatus.ts';
 import { ADMIN_NOTICE_TOAST_MS } from '../core/adminNotice.ts';
 import type { NoticeEvent } from './bridge.ts';
 import type { Summary } from './reporter.ts';
+import { versionsLine } from '../core/versionLabel.ts';
 
 /** A logger that says each distinct line once. It remembers at most `max` lines, so a long run cannot make it grow without end. */
 export function dedupe(sink: (line: string) => void, max = 100): (line: string) => void {
@@ -26,9 +27,11 @@ export interface PodiumFacts {
   version: string;
   /** The commit of a dev build, or null/absent for a release (#987). */
   build?: string | null;
-  /** How the reporter signs in: the reporter config file, and whether there is a plain token (#987). Never the token. */
-  signIn: { configPath: string | null; tokenSet: boolean };
-  /** Whether the person is signed in as someone: a reporter config file, or a user name with a token. Messaging needs it. */
+  /** The day of the nightly this reporter is (#1394), or null/absent. */
+  nightly?: string | null;
+  /** How the reporter signs in: the reporter config file (#987, #683). */
+  signIn: { configPath: string | null };
+  /** Whether the person is signed in as someone: a reporter config file. Messaging needs it. */
   signedIn: boolean;
   /** The context that chose the reporter config file, or null. */
   context: string | null;
@@ -40,7 +43,7 @@ const connection = (online: boolean | null): string => (online === null ? 'not t
 export function messagingOffReason(m: Summary['messaging'], signedIn: boolean): string | null {
   if (!m.option) return 'PODIUM_PEERS is off on this machine: turn it on in the environment or ~/.podium/config.env';
   if (!m.canPrompt) return 'this OpenCode cannot submit a prompt, so no message could enter a session';
-  if (!signedIn) return "there is no per-person token with a user name, or reporter config file: messaging is only between one person's own reporters, so set both";
+  if (!signedIn) return "there is no reporter config file: messaging is only between one person's own reporters, so put the person's reporter config in ~/.podium/";
   if (!m.reported) return 'no session has reported yet: send it a prompt';
   if (!m.serverSays) return SERVER_FLAG_OFF;
   return null;
@@ -56,12 +59,12 @@ export function messagingLine(m: Summary['messaging'], signedIn: boolean): strin
 /** The `/podium` answer: the same facts the Claude Code `/podium` gives that OpenCode has. */
 export function podiumText(s: Summary, f: PodiumFacts): string {
   return [
-    `Podium fleet console: ${withoutTrailingSlashes(f.serverUrl)}/#/`,
+    f.serverUrl ? `Podium fleet console: ${withoutTrailingSlashes(f.serverUrl)}/#/` : 'Podium fleet console: no server address, because there is no reporter config file',
     f.tls ? `TLS: ${f.tls}` : '',
-    f.context ? `Context: ${f.context} (${withoutTrailingSlashes(f.serverUrl)}). Switch it for the next session with /podium context use <name>.` : '',
+    f.context ? `Context: ${f.context}${f.serverUrl ? ` (${withoutTrailingSlashes(f.serverUrl)})` : ''}. Switch it for the next session with /podium context use <name>.` : '',
     `Home folder: ${f.home}`,
     `Connection: ${connection(s.online)}${s.liveSessions === null ? '' : ` (${s.liveSessions} live sessions)`}`,
-    `Versions: reporter ${f.version}${f.build ? ` · Dev: ${f.build}` : ''}${s.serverVersion ? `, server ${s.serverVersion}` : ''}`,
+    versionsLine(f, { version: s.serverVersion, build: s.serverBuild, nightly: s.serverNightly }),
     ...s.notices,
     connectionLine(f.signIn),
     messagingLine(s.messaging, f.signedIn),
@@ -198,26 +201,42 @@ const BOARD_LINES = 5;
 /** How long a line stays on the board: twice the time the server hands a callout over, so it is there for as long as the reading is. */
 const BOARD_KEEP_MS = 10 * 60_000;
 
+/** The id of a count line the server made (`noticeFold.ts`): its start names what it counts. */
+const SERVER_COUNT = /^(?:an|gn|pn|cr|cap)-more-/;
+
 /**
  * The Admin callouts that stay in view (#1051). OpenCode has no transcript a plugin may write to without the model reading it, so a toast, which passes, is
- * backed by a board in the session screen that stays. Content-free lines, each once, oldest first.
+ * backed by a board in the session screen that stays. Each line once, oldest first. Past its room only information lines leave it, counted in a last line; a warning, a critical line and a line with no
+ * severity are never dropped (#1686), so the board grows past its room for them. A count line from the server takes the place of the earlier one of its source, so counts do not pile up.
  */
 export class AdminBoard {
-  private readonly rows = new Map<string, { text: string; at: number }>();
+  private readonly rows = new Map<string, { text: string; at: number; info: boolean }>();
+  /** When each folded line was added, so the count lasts as long as they would have. */
+  private folded: number[] = [];
 
   constructor(
     private readonly keepMs = BOARD_KEEP_MS,
     private readonly max = BOARD_LINES,
   ) {}
 
-  add(id: string, text: string, now: number): void {
+  add(id: string, text: string, now: number, severity?: string): void {
     if (this.rows.has(id)) return;
-    this.rows.set(id, { text, at: now });
-    while (this.rows.size > this.max) this.rows.delete(this.rows.keys().next().value as string);
+    const source = SERVER_COUNT.exec(id)?.[0];
+    if (source) for (const old of this.rows.keys()) if (old.startsWith(source)) this.rows.delete(old);
+    this.rows.set(id, { text, at: now, info: severity === 'info' });
+    for (const [old, r] of this.rows) {
+      if (this.rows.size <= this.max) break;
+      if (!r.info) continue;
+      this.rows.delete(old);
+      this.folded.push(r.at);
+    }
   }
 
   lines(now: number): string[] {
     for (const [id, r] of this.rows) if (now - r.at >= this.keepMs) this.rows.delete(id);
-    return [...this.rows.values()].map((r) => r.text);
+    this.folded = this.folded.filter((at) => now - at < this.keepMs);
+    const lines = [...this.rows.values()].map((r) => r.text);
+    if (this.folded.length) lines.push(`${this.folded.length} more notices are in the console.`);
+    return lines;
   }
 }

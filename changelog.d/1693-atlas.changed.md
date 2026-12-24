@@ -1,1 +1,0 @@
-The atlas describes what a reporter says of its brain (the status line, the offline copy and the names of the waiting changes), where the server keeps it, the Status tab on My reporters, and that a refused reporter is read-only.

@@ -4,7 +4,7 @@ Read this before you draw the first frame.
 
 ## Class names and the app's own CSS
 
-- `fleet.css` styles short class names globally (`.bar`, `.tools` and `.opt` all did). Prefix every class you add (`al-` for board parts), and search each new class against `fleet.css`, `chat.css` and `admin.css` before showing the page.
+- `fleet.css` styles short class names globally (`.bar`, `.tools` and `.opt` all did). Prefix every class you add (`al-` for board parts), and search each new class against every stylesheet under `frontend/src/fleet/` (`fleet.css`, `chat.css`, `admin/admin.css`, `myMemories.css`, `offerPages.css` and any added later) before showing the page.
 - Give small icon-only buttons `padding: 0` (`.podium button` has padding that squeezes an icon to nothing).
 - Put popups inside the `.podium` wrapper. Anything outside it loses every `.podium .x` rule.
 - When something looks wrong, read its computed style (`getComputedStyle`, bounding rectangles) before you tweak values.

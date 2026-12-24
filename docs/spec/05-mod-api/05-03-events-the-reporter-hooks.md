@@ -153,18 +153,23 @@ evaluates to the result)
 - Not hooked. Would be reconciliation only. `agent.spawn` and `turn.complete` are primary.
 
 **`classic.SubagentStop`** (#897)
-- Hooked with the activity feed on, for its `background_tasks` only: a shell or monitor not seen starting is listed under the agent whose hook it is.
+- Hooked with the activity feed on, for its `background_tasks` and `scratchpad_dir` only: a shell or monitor not seen starting is listed under the agent whose hook it is.
   `agent_id` names that agent. Nothing else of the event is read.
 
 **Background shells and monitors** (#897)
 - With the `activityFeed` option on, a `Bash` call with `run_in_background` and a `Monitor` call are recorded when their result carries the task's id
   (`backgroundTaskId`, `taskId`), under the loop whose call it was (`agentId`; none for the orchestrator). The Stop and SubagentStop hooks' `background_tasks`
   add a task not seen starting, and end one a Stop no longer lists.
-- Output files: Claude Code writes each task's output to `<folder>/tasks/<id>.output`, the `tasks` folder beside a hook's `scratchpad_dir`. The mod
-  reads a file only there: a regular file, not a link, inside that folder, by an id that is a short token (never a path). `classic.Stop` and `classic.SubagentStop` carry `scratchpad_dir` (confirmed live on 2.1.326, though the typed hook input does not list it), so the folder is
-  learned at the session's first Stop. A hook that carries no
-  `scratchpad_dir`, or a session before its first Stop, leaves the folder unknown, and then the item has no time of last output, no exit code of its own and no output. A file the host cannot
-  read whole (over 4 MiB) is not read.
+- Output files: Claude Code writes each task's output to `<folder>/tasks/<id>.output`, one `tasks` folder for the session's shells and monitors. The mod
+  learns the folder from a background `Bash` call's result first (#1157): the record's `backgroundOutputPath`, or the text the model reads, "Output is being
+  written to: `<folder>/tasks/<id>.output`" (both seen on 2.1.357, where the record field is typed `@internal`). Only a plain absolute path to a `tasks`
+  folder, not under the root, ending in that call's own id, is taken. Without one, the folder is the `tasks` folder beside a hook's `scratchpad_dir`, which
+  `classic.Stop` and `classic.SubagentStop` carry (confirmed live on 2.1.326, though the typed hook input does not list it); on 2.1.357 the scratchpad moved
+  to `<tmp>/s/<hash>/scratchpad`, away from the output files, so a folder a result named is never replaced by a `scratchpad_dir`. A new folder reads each
+  task again. The mod reads a file only there: a regular file, not a link, inside that folder, by an id that is a short token (never a path). With neither
+  known (no background `Bash` call seen and no Stop yet, or on 2.1.357 a session whose only tasks are monitors or started before the mod loaded), the
+  folder is unknown or wrong, and then the item has no time of last output, no exit code of its own and no output. A file the host cannot read whole
+  (over 4 MiB) is not read.
 - A timer reads the files of a watched loop's tasks every 3 seconds, so a shell that finished during a long turn does not stay `running` until the next Stop.
   The last line `[exited with code N]` gives the exit code; the file's modification time gives the last output.
 
@@ -578,7 +583,7 @@ points are marked **Verified** with what it found (ARCHITECTURE "Mod API finding
 
 **A callout when an Admin reads or stops a conversation (#1034)**
 - When a reply carries `adminNotices` ([6.1](../06-reporter-protocol/06-01-endpoint.md#responses)), the mod shows each notice once, by its `id`, to the
-  person only: a `$.ui.toast` that stays up for 60 seconds ("Podium: <sentence>") and a `$.ui.log` line with the sentence. The OpenCode reporter shows a toast and, while the reading lasts (10 minutes at most), a board above the prompt of 5 lines, plus every further warning, critical and ungraded line: past 5 only information lines leave it, counted in a last line, "<n> more notices are in the console." (#1686). A newer count line from the server replaces the earlier one of the same kind. It writes no transcript line. In Claude Code every notice has its own transcript line, so a toast that gives way to a newer one loses nothing.
+  person only: a `$.ui.toast` that stays up for 60 seconds ("Podium: <sentence>") and a `$.ui.log` line with the sentence. The OpenCode reporter shows a toast and, while the reading lasts (10 minutes at most), a board above the prompt of 5 lines, plus every further warning, critical and ungraded line: past 5 only information lines leave it, counted in a last line, "<n> more notices are in the console." (#1686). A newer count line from the server replaces the earlier one of the same kind. It writes no transcript line. In Claude Code every notice has its own transcript line, so a toast that gives way to a newer one loses nothing. The Claude Code mod raises the toasts of one step as one toast (#1157): the notices of a reply and any request or connection line raised with them, requests first, then the weightiest (critical, then warning and ungraded, then information, then the connection's), after one `Podium: `, for the longest time any asked. The notification bar keeps one waiting toast per plugin and a newer one takes its place unseen, so toasts raised one after another in the same step would show only the last. One line alone is shown as it came. The joined toast's text keeps each sentence whole up to 2,000 characters and counts the rest in a last "And <n> more."; the bar draws a toast on one line, cut at the terminal's width, so the person may see only the first sentences of a joined toast. Each notice still has its own transcript line, so no notice is lost. A request's toast is different: a waiting message's text and an access request's reason are in the toast and in no other place in the terminal (see "Requests in the terminal"), so a request comes at the front of a joined toast, ahead of every other line, a critical one included. Each request has its place there, in the order they came; a long one, or a second one behind it, may still run past the terminal's width, and the person then reads it in Podium > My reporters.
   The sentence names the Admin and the conversation ("Root (an Admin) is reading your Podium group.") and holds no message text.
 - It is not a prompt, a turn, a tool's answer or system text, so the model never reads it, and it is shown whether or not the
   `peers` option is on. An older server sends none, and an older mod ignores the field.

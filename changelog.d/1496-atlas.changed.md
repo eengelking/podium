@@ -1,1 +1,0 @@
-Atlas and docs: the permanent delete of an archived group channel (#1496) is described, with migration 74 (PostgreSQL and MariaDB step 49), its four routes, the 7-day lapse in the hourly retention run, the notices to every Admin and the Admin log kinds.

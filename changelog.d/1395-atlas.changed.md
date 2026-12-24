@@ -1,1 +1,0 @@
-The atlas shows the brain's switches: the Brain flag, the reporter's `brain` option and its place on the consent ladder, the two new tables (migration 67, PostgreSQL and MariaDB step 42), the status route and the codes of a refusal.

@@ -1237,6 +1237,51 @@ describe('Reporter: the place of the session (#987)', () => {
     expect(bodies.length).toBeGreaterThanOrEqual(1);
   });
 
+  // The flush timer starts a tick every second whatever the last one is doing, and the hold lasts up to two: a place read that takes between one and two
+  // seconds must not let the next tick, or a report memory mode asks for, overtake the held first report and bind the session to no project (#1157).
+  it('does not let the next tick send past a first report held for its place read (#1157)', async () => {
+    const bodies: Report[] = [];
+    const git = slowGit();
+    const { r } = reporter(sink(bodies), git.run);
+    r.handle(ev('session.created', { sessionID: ROOT, location: { directory: '/work/project' } }, 10_000));
+    const first = r.tick();
+    const second = r.tick();
+    await second;
+    expect(bodies).toEqual([]);
+    git.release();
+    await first;
+    expect(bodies[0]!.session).toMatchObject({ projectRoot: '/work/project', originRepo: 'project' });
+  });
+
+  it('makes the report memory mode asks for wait for a first report the tick holds, and send nothing past it (#1157)', async () => {
+    const bodies: Report[] = [];
+    const git = slowGit();
+    const { r } = reporter(sink(bodies), git.run);
+    r.handle(ev('session.created', { sessionID: ROOT, location: { directory: '/work/project' } }, 10_000));
+    const ticking = r.tick();
+    await Promise.resolve();
+    const reported = (r as unknown as { reportNow(id: string): Promise<void> }).reportNow(ROOT);
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    expect(bodies).toEqual([]);
+    git.release();
+    await Promise.all([ticking, reported]);
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0]!.session).toMatchObject({ originRepo: 'project' });
+  });
+
+  it('does not let a tick send past the report memory mode holds for its place read (#1157)', async () => {
+    const bodies: Report[] = [];
+    const git = slowGit();
+    const { r } = reporter(sink(bodies), git.run);
+    r.handle(ev('session.created', { sessionID: ROOT, location: { directory: '/work/project' } }, 10_000));
+    const reported = (r as unknown as { reportNow(id: string): Promise<void> }).reportNow(ROOT);
+    await r.tick();
+    expect(bodies).toEqual([]);
+    git.release();
+    await reported;
+    expect(bodies[0]!.session).toMatchObject({ originRepo: 'project' });
+  });
+
   it('sends the first report after about two seconds with no origin when the place read never answers, and the answer later re-sends (#1396)', async () => {
     vi.useFakeTimers();
     try {
@@ -1259,6 +1304,67 @@ describe('Reporter: the place of the session (#987)', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  // OpenCode closing within two seconds of a session's start (#1157): the first report may still be held for its place read, or on its way. The last
+  // report goes after it, within the close time limit, so the session keeps its project and still ends.
+  it('closing while the first report is held for its place read sends nothing past it: the session has its project and ends (#1157)', async () => {
+    const bodies: Report[] = [];
+    const git = slowGit();
+    const { r } = reporter(sink(bodies), git.run);
+    r.handle(ev('session.created', { sessionID: ROOT, location: { directory: '/work/project' } }, 10_000));
+    const ticking = r.tick();
+    await Promise.resolve();
+    const closing = r.close();
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    expect(bodies).toEqual([]);
+    git.release();
+    await Promise.all([closing, ticking]);
+    expect(bodies[0]!.session).toMatchObject({ originRepo: 'project' });
+    expect(bodies.at(-1)!.session).toMatchObject({ status: 'done', endReason: 'shutdown' });
+  });
+
+  it('closing while the first report is on its way sends the last one after it, so the session ends and is not left waiting (#1157)', async () => {
+    const bodies: Report[] = [];
+    let answer!: () => void;
+    const slowServer = new Promise<void>((res) => { answer = res; });
+    let posted!: () => void;
+    const firstPosted = new Promise<void>((res) => { posted = res; });
+    const fetch: FetchLike = async (_u, init) => {
+      bodies.push(JSON.parse(init.body!) as Report);
+      if (bodies.length === 1) { posted(); await slowServer; }
+      return okReply;
+    };
+    const { r } = reporter(fetch, gitRun);
+    r.handle(ev('session.created', { sessionID: ROOT, location: { directory: '/work/project' } }, 10_000));
+    const ticking = r.tick();
+    await firstPosted;
+    const closing = r.close();
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    answer();
+    await Promise.all([closing, ticking]);
+    expect(bodies).toHaveLength(2);
+    expect(bodies[0]!.session).toMatchObject({ originRepo: 'project' });
+    expect(bodies[1]!.session).toMatchObject({ status: 'done', endReason: 'shutdown' });
+  });
+
+  it('closing waits no longer than its time limit for a first report that is on its way (#1157)', async () => {
+    const bodies: Report[] = [];
+    let posted!: () => void;
+    const firstPosted = new Promise<void>((res) => { posted = res; });
+    const fetch: FetchLike = async (_u, init) => {
+      bodies.push(JSON.parse(init.body!) as Report);
+      posted();
+      return new Promise(() => undefined);
+    };
+    const { r } = reporter(fetch, gitRun);
+    r.handle(ev('session.created', { sessionID: ROOT, location: { directory: '/work/project' } }, 10_000));
+    void r.tick();
+    await firstPosted;
+    const started = Date.now();
+    await r.close(30);
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(bodies).toHaveLength(1);
   });
 
   it('does not hold the launch placeholder, which is announced before any session exists (#1112)', async () => {

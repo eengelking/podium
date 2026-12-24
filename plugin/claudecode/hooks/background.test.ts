@@ -1,6 +1,6 @@
 import { describe, test, expect } from 'claude-code/testing'
 import { MAIN_LOOP } from '../../core/protocol.ts'
-import { bgFile, bgItems, bgStarted, readBackground, setWatchedBackground, tasksDirOf } from './background.ts'
+import { backgroundStartOf, bgFile, bgItems, bgStarted, readBackground, setTasksDir, setWatchedBackground, tasksDirOf, tasksDirOfResult } from './background.ts'
 import { newSession, type SessionState } from './state.ts'
 
 describe('the tasks folder beside a hook’s scratchpad folder (#897)', () => {
@@ -16,6 +16,75 @@ describe('the tasks folder beside a hook’s scratchpad folder (#897)', () => {
 
   test('is null for no path, an empty one, one that is only separators, and one with no parent', () => {
     for (const v of [undefined, null, 5, '', '/', '///', '\\/\\', 'scratch', '/scratch', '/scratch//']) expect(tasksDirOf(v)).toBeNull()
+  })
+})
+
+// #1157: on Claude Code 2.1.357 the scratchpad is under `s/<hash>/`, and only the background Bash call's result names the output folder.
+describe('the tasks folder a background Bash result names (#1157)', () => {
+  const said = (path: string, after = '. You will be notified when it completes.') => `Command running in background with ID: b1. Output is being written to: ${path}${after}`
+
+  test('is the folder of the file the text names for the call\'s own id, whatever follows the name', () => {
+    expect(tasksDirOfResult({}, said('/private/tmp/claude-501/-Users-me-proj/0a1b-2c/tasks/b1.output'), 'b1')).toBe('/private/tmp/claude-501/-Users-me-proj/0a1b-2c/tasks')
+    expect(tasksDirOfResult({}, said('/t/tasks/b1.output', ''), 'b1')).toBe('/t/tasks')
+    expect(tasksDirOfResult({}, said('/t/tasks/b1.output', '\nmore'), 'b1')).toBe('/t/tasks')
+    expect(tasksDirOfResult({}, said('C:\\Users\\Jo Smith\\Temp\\claude\\p\\s\\tasks\\b1.output'), 'b1')).toBe('C:\\Users\\Jo Smith\\Temp\\claude\\p\\s\\tasks')
+    expect(tasksDirOfResult({}, said('D:/tmp/p/tasks/b1.output'), 'b1')).toBe('D:/tmp/p/tasks')
+  })
+
+  test('takes the record\'s backgroundOutputPath first, and the text when the record has none or names no plain tasks file', () => {
+    expect(tasksDirOfResult({ backgroundOutputPath: '/r/sess/tasks/b1.output' }, said('/t/tasks/b1.output'), 'b1')).toBe('/r/sess/tasks')
+    expect(tasksDirOfResult({ backgroundOutputPath: 'C:\\r\\tasks\\b1.output' }, undefined, 'b1')).toBe('C:\\r\\tasks')
+    for (const bad of ['/r/tasks/b2.output', '/r/../tasks/b1.output', 'r/tasks/b1.output', '/tasks/b1.output', 'C:\\tasks\\b1.output', 5]) {
+      expect(tasksDirOfResult({ backgroundOutputPath: bad }, said('/t/tasks/b1.output'), 'b1')).toBe('/t/tasks')
+      expect(tasksDirOfResult({ backgroundOutputPath: bad }, 'running', 'b1')).toBeNull()
+    }
+  })
+
+  test('is null for a result that names no file, another id, another folder, a path that is not plain and absolute, or a longer name', () => {
+    const bad = [
+      'Command running in background with ID: b1',
+      said('/t/tasks/b2.output'),
+      said('/t/other/b1.output'),
+      said('t/tasks/b1.output'),
+      said('/t/../etc/tasks/b1.output'),
+      said('/t/./tasks/b1.output'),
+      said('/t//tasks/b1.output'),
+      said('/t\u0007/tasks/b1.output'),
+      said('/tasks/b1.output'),
+      said('/t/tasks/b1.outputs'),
+      said('\\\\host\\share\\tasks\\b1.output'),
+    ]
+    for (const text of bad) expect(tasksDirOfResult({}, text, 'b1')).toBeNull()
+    for (const text of [undefined, null, 5, {}]) expect(tasksDirOfResult({}, text, 'b1')).toBeNull()
+    expect(tasksDirOfResult({ backgroundOutputPath: '/t/tasks/../x.output' }, said('/t/tasks/../x.output'), '../x')).toBeNull()
+  })
+
+  test('backgroundStartOf carries it for a Bash call, never for a Monitor', () => {
+    const text = said('/t/tasks/b1.output')
+    expect(backgroundStartOf('Bash', { run_in_background: true, command: 'make' }, { result: { backgroundTaskId: 'b1' }, text })).toEqual({ id: 'b1', kind: 'shell', command: 'make', tasksDir: '/t/tasks' })
+    expect(backgroundStartOf('Bash', { run_in_background: true }, { result: { backgroundTaskId: 'b1', backgroundOutputPath: '/r/tasks/b1.output' } })).toMatchObject({ tasksDir: '/r/tasks' })
+    expect(backgroundStartOf('Bash', { run_in_background: true }, { result: { backgroundTaskId: 'b1' }, text: 'running' })).toEqual({ id: 'b1', kind: 'shell', command: '', tasksDir: null })
+    expect(backgroundStartOf('Monitor', { command: 'tail' }, { result: { taskId: 'm1' }, text })).toEqual({ id: 'm1', kind: 'monitor', command: 'tail', tasksDir: null })
+  })
+
+  test('a named folder wins over the scratchpad\'s, a newer named one replaces it, and a new folder reads settled tasks again', () => {
+    let s = newSession({ id: 's1', cwd: '/p', startedAt: 1 })
+    s = bgStarted(s, { id: 'b1', kind: 'shell', command: 'x', agentId: null, now: 1 })
+    s = { ...s, bg: s.bg.map((t) => ({ ...t, settled: true })) }
+    s = setTasksDir(s, '/s/123/tasks')
+    expect([s.tasksDir, s.tasksDirNamed, s.bg[0]!.settled]).toEqual(['/s/123/tasks', false, false])
+    s = { ...s, bg: s.bg.map((t) => ({ ...t, settled: true })) }
+    s = setTasksDir(s, '/p/sess/tasks', true)
+    expect([s.tasksDir, s.tasksDirNamed, s.bg[0]!.settled]).toEqual(['/p/sess/tasks', true, false])
+    expect(setTasksDir(s, '/s/123/tasks')).toBe(s)
+    expect(setTasksDir(s, '/p/sess/tasks', true)).toBe(s)
+    expect(setTasksDir(s, null, true)).toBe(s)
+    expect(setTasksDir(s, '/p/sess2/tasks', true).tasksDir).toBe('/p/sess2/tasks')
+    // The scratchpad's folder, when a result then names the same one, becomes named without a re-read
+    const plain = setTasksDir(newSession({ id: 's2', cwd: '/p', startedAt: 1 }), '/p/sess/tasks')
+    const same = setTasksDir(plain, '/p/sess/tasks', true)
+    expect([same.tasksDir, same.tasksDirNamed, same.bg]).toEqual(['/p/sess/tasks', true, plain.bg])
+    expect(setTasksDir(plain, '/p/sess/tasks')).toBe(plain)
   })
 })
 

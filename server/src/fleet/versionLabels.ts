@@ -1,9 +1,12 @@
 // What a memory's version changed, in the words of the board's History (#1675, mockup/podium-align-my-memories.html section 17): computed from the version and its parent, never stored, and never holding the text itself.
-import type { VersionRow } from '../storage/brainRows.js';
+import type { BrainActorKind, VersionRow } from '../storage/brainRows.js';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 /** The board's short day, in UTC ("Dec 18"). */
 const dayOf = (t: number): string => `${MONTHS[new Date(t).getUTCMonth()]} ${new Date(t).getUTCDate()}`;
+
+/** A change of the text alone, by who wrote it, in the board's words (mockup/podium-align-my-memories.html: History, and Review's Approve edit). An approved request has no words of its own on the board yet. */
+const TEXT_EDIT: Record<BrainActorKind, string> = { agent: 'Edited by an agent', review: 'Edited by the review, approved by you', person: 'Edited in the console', request: 'Edited in the console' };
 
 /** What the version changed over its parent, as phrases; the first starts with a capital, as the board's labels do. Empty when nothing but the text, or nothing at all, changed. */
 function changes(v: VersionRow, parent: VersionRow): string[] {
@@ -30,8 +33,8 @@ function changes(v: VersionRow, parent: VersionRow): string[] {
 
 /**
  * One label for each version of a memory, by version id. The first version is "First version"; a merge of two sides is "Merged automatically"; a version whose content is that of an earlier version that is not its parent is
- * "Restored the version from <day>". Otherwise the changes over its parent, such as "Tags added errors" or "Description changed, text changed"; a change of the text alone is "Edited by an agent" or "Edited in the console",
- * by who wrote it, as the board words it.
+ * "Restored the version from <day>". Otherwise the changes over its parent, such as "Tags added errors" or "Description changed, text changed"; a change of the text alone is "Edited by an agent", "Edited by the review,
+ * approved by you" (a review's edit, which only the memory's owner approves and only the owner reads, #1157) or "Edited in the console", by who wrote it, as the board words it.
  */
 export function versionLabels(versions: readonly VersionRow[]): Map<string, string> {
   const byId = new Map(versions.map((v) => [v.id, v]));
@@ -54,7 +57,7 @@ export function versionLabels(versions: readonly VersionRow[]): Map<string, stri
     }
     const did = changes(v, parent);
     const textOnly = did.length === 0 || (did.length === 1 && did[0] === 'Text changed');
-    out.set(v.id, textOnly ? (v.authorKind === 'agent' ? 'Edited by an agent' : 'Edited in the console') : did.map((d, i) => (i === 0 ? d : d.charAt(0).toLowerCase() + d.slice(1))).join(', '));
+    out.set(v.id, textOnly ? TEXT_EDIT[v.authorKind] : did.map((d, i) => (i === 0 ? d : d.charAt(0).toLowerCase() + d.slice(1))).join(', '));
   }
   return out;
 }

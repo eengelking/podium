@@ -1,1 +1,0 @@
-With the brain on, podium-reporter (Claude Code and OpenCode) now sends your Podium server, with each report, the status line a session shows, the date and size of the offline copy, and the name, kind and time of each change still waiting to be sent (with the project's name for a change request). It never sends a memory's text or a path (#1693).

@@ -13,7 +13,8 @@
 // implements over its own files (a folder only the user can open, a file only the user can read).
 import { errorOf, oneLine } from './peers.ts';
 import { BRAIN_REPORT_OUTBOX_MAX, BRAIN_REPORT_TEXT_MAX, type BrainMode, type BrainStateReport } from './protocol.ts';
-import { connectFailed, type PeerCallOutcome } from './peerTools.ts';
+import type { PeerCallOutcome } from './peerTools.ts';
+import { connectFailed } from './transport.ts';
 import { sessionPath } from './respond.ts';
 
 type Method = 'GET' | 'POST' | 'PUT' | 'DELETE';
@@ -118,6 +119,8 @@ interface Conflict {
   rest: string;
   body: Record<string, unknown>;
   memoryId?: string;
+  /** The memory's name the change was queued with, so the line names it when the change itself did not (a save of the body only, #1157). Never sent. */
+  name?: string;
   status: number;
   code: string | null;
   words: string;
@@ -130,7 +133,7 @@ type TellPerson = (line: string, id: string) => boolean | Promise<boolean>;
 
 /** The line of a conflict: what was not applied and why. The name of the memory is the person's own, shown to them only. */
 function conflictLine(c: Conflict): string {
-  const name = oneLine(text(c.body.name) || (c.memoryId ?? ''), 80);
+  const name = oneLine(text(c.body.name) || c.name || (c.memoryId ?? ''), 80);
   const what = c.kind === 'save' ? `your offline save of "${name}"` : c.kind === 'create' ? `your new memory "${name}" made offline` : 'your request made offline';
   const words = oneLine(c.words, 160).replace(/\.$/, '');
   return `Podium: ${what} was not applied: ${words}. It is kept on this machine and is not sent again.`;
@@ -688,7 +691,7 @@ export function createBrainOffline(deps: OfflineDeps): BrainOffline {
         const i = ob.queued.findIndex((e) => e.id === q.id);
         if (i < 0) return false;
         const entry = ob.queued[i]!;
-        const final = (status: number, code: string | null, words: string): Conflict => ({ id: entry.id, at: entry.at, failedAt: deps.now(), kind: entry.kind, method: entry.method, rest: entry.rest, body: entry.body, ...(entry.memoryId ? { memoryId: entry.memoryId } : {}), status, code, words });
+        const final = (status: number, code: string | null, words: string): Conflict => ({ id: entry.id, at: entry.at, failedAt: deps.now(), kind: entry.kind, method: entry.method, rest: entry.rest, body: entry.body, ...(entry.memoryId ? { memoryId: entry.memoryId } : {}), ...(entry.name ? { name: entry.name } : {}), status, code, words });
         let conflict: Conflict | null = null;
         let transient = false;
         // An `unanswered` save stays queued and is sent again. That is safe: a save that was applied is sent as a compare-and-swap from the old

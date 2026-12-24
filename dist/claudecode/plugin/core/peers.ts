@@ -105,9 +105,16 @@ export function convoSendAnswer(ctx: { owner: string; redactions: number }): str
 /** What a public channel's name is, the rule the server holds it to (#1035). `general` and `group` are the two built-in channels. */
 const CHANNEL_NAME = /^[a-z0-9][a-z0-9-]{0,39}$/;
 
-/** The channel a tool names: `general` or `group` (or `My group`), or the name of a public channel (any case, folded to lowercase); null for anything else. */
+/**
+ * A group channel (an Admin group's private channel) is addressed by the id it shares with its group, `gch:<id>`, and never by a name, so a name can never reach it and it can never
+ * be mistaken for General, My group or a public channel. A name has no colon, so the two forms cannot clash. Server and reporters (every harness) read it the same way.
+ */
+const GROUP_CHANNEL = /^gch:[1-9]\d{0,9}$/;
+
+/** The channel a tool names: `general` or `group` (or `My group`), a group channel by its id (`gch:5`), or the name of a public channel (any case, folded to lowercase); null for anything else. */
 export function channelArgument(v: unknown): string | null {
   const s = oneLine(v).toLowerCase();
+  if (GROUP_CHANNEL.test(s)) return s;
   if (s === 'general') return 'general';
   if (s === 'group' || s === 'my group') return 'group';
   return CHANNEL_NAME.test(s) ? s : null;
@@ -118,13 +125,14 @@ export function channelAddress(channel: string): string {
   return `channel:${channel}`;
 }
 
-/** The channel an address names (`channel:group`, `channel:general`, `channel:<public name>`, any case); null for anything else, so every other address goes the way it did. */
+/** The channel an address names (`channel:group`, `channel:general`, `channel:<public name>`, `channel:gch:<id>` or `gch:<id>` on its own, any case); null for anything else, so every other address goes the way it did. */
 export function channelOfAddress(v: unknown): string | null {
   const s = oneLine(v);
-  return s.toLowerCase().startsWith('channel:') ? channelArgument(s.slice('channel:'.length)) : null;
+  if (s.toLowerCase().startsWith('channel:')) return channelArgument(s.slice('channel:'.length));
+  return GROUP_CHANNEL.test(s.toLowerCase()) ? s.toLowerCase() : null;
 }
 
-export const CHANNEL_ADDRESS_REFUSAL = 'Not sent. A channel is channel:general (General), channel:group (My group) or channel:<name> for a public channel, whose name is lowercase letters, digits and hyphens. podium_chat_read with no channel lists them.';
+export const CHANNEL_ADDRESS_REFUSAL = 'Not sent. A channel is channel:general (General), channel:group (My group), channel:<name> for a public channel, whose name is lowercase letters, digits and hyphens, or channel:gch:<id> for a group channel you are in, by its id and never by its name. podium_chat_read with no channel lists them.';
 
 /** What `podium_send` does with an address (#1065), in one place for every harness: post to a channel, refuse a `channel:` address that names no channel form, or null when it is not a channel address at all. */
 export function channelSendTarget(to: string): { channel: string } | { refusal: string } | null {
@@ -134,7 +142,7 @@ export function channelSendTarget(to: string): { channel: string } | { refusal: 
 }
 
 /** The sentence after a message from an `@` in a channel (#1034): where to read what was said around it. One rule for every harness. */
-export const CHAT_READ_HINT = (channel: string): string => `To see what was said around it, use podium_chat_read with channel "${channel}".`;
+export const CHAT_READ_HINT = (channel: string): string => `To see what was said around it, use podium_chat_read with channel "${channel}". A reply in a thread shows there under its first message, marked as a reply; you cannot post into a thread, so answer in the channel itself.`;
 
 /** The sentence after that one (#1065): the address to answer to, so the agent does not guess and the answer shows in the channel, not only to the person. */
 export const CHAT_ANSWER_HINT = (channel: string): string => `To answer in the channel, so that everyone who can read it sees the answer, use podium_send to "${channelAddress(channel)}".`;
@@ -332,7 +340,7 @@ const AUTHOR_WORDS: Record<string, string> = { person: 'a person', orchestrator:
 const NO_MORE = 'That is everything from the last hour.';
 
 /** What a channel is called in a sentence: General, My group, or a public channel by its name. */
-const channelWords = (channel: string): string => (channel === 'general' || channel === 'group' ? CHANNEL_WORDS[channel] : `the public channel ${channel}`);
+const channelWords = (channel: string): string => (channel === 'general' || channel === 'group' ? CHANNEL_WORDS[channel] : GROUP_CHANNEL.test(channel) ? `the group channel ${channel}` : `the public channel ${channel}`);
 
 /** Podium's line at the head of every read of a channel: who wrote what follows, and none of it is the owner's word. Shared by both harnesses. */
 export function chatReadFrame(channel: string, owner: string): string {
@@ -348,12 +356,33 @@ interface ChannelLine {
   editedAt?: unknown;
   deleted?: unknown;
   deletedAt?: unknown;
+  id?: unknown;
+  threadOf?: unknown;
 }
 
 const utc = (ms: unknown): string => (typeof ms === 'number' && Number.isFinite(ms) ? `${new Date(ms).toISOString().slice(0, 16).replace('T', ' ')} UTC` : 'a time Podium did not give');
 
-/** One message: its author, kind and time on a line of Podium's own, then its text as quoted lines, so it can never read as a line of the answer. */
-function channelMessage(m: ChannelLine): string {
+/** A message id from the server as one safe token (letters, digits, `_`, `-`, `:`, at most 40), or '' when it is not one: it is shown in a line of Podium's own, so nothing else may reach it. */
+const idToken = (v: unknown): string => (typeof v === 'string' && /^[\w:-]{1,40}$/.test(v) ? v : '');
+
+/** The marking of a reply (#1608), told apart from a main message by its indent and "↳ reply", and from a quoted text by having no "> ": which message the thread is on, by its author and time when that message is on this page. */
+function replyMark(m: ChannelLine, roots: Map<string, ChannelLine>): string {
+  const id = idToken(m.threadOf);
+  const root = roots.get(id);
+  const on = root
+    ? `the message from "${oneLine(root.authorName).replaceAll('"', "'") || 'someone'}" at ${utc(root.createdAt)}`
+    : 'a message that is not on this page';
+  return `↳ a reply in the thread on ${on}${id ? ` (id ${id})` : ''}`;
+}
+
+/** One message: its author, kind and time on a line of Podium's own, then its text as quoted lines, so it can never read as a line of the answer. A reply in a thread (`threadOf` set, #1608) is marked and indented. */
+function channelMessage(m: ChannelLine, roots: Map<string, ChannelLine> = new Map()): string {
+  const text = channelMessageBody(m);
+  if (typeof m.threadOf !== 'string' || !m.threadOf) return text;
+  return [replyMark(m, roots), ...text.split('\n')].map((l) => `    ${l}`).join('\n');
+}
+
+function channelMessageBody(m: ChannelLine): string {
   const kind = typeof m.authorKind === 'string' ? (AUTHOR_WORDS[m.authorKind] ?? 'an author of an unknown kind') : 'an author of an unknown kind';
   const author = oneLine(m.authorName).replaceAll('"', "'");
   // The author's name is the sender's own text too: it is in quotes, so it cannot read as the kind or the time (#1051).
@@ -372,7 +401,9 @@ export function chatReadAnswer(body: { messages?: unknown; older?: unknown }, ct
   const list = (Array.isArray(body.messages) ? body.messages : []).filter((m): m is ChannelLine => !!m && typeof m === 'object');
   const lines = [chatReadFrame(ctx.channel, ctx.owner), RULE];
   if (!list.length) lines.push('No messages from the last hour.');
-  for (const m of list) lines.push(channelMessage(m));
+  const roots = new Map<string, ChannelLine>();
+  for (const m of list) if (idToken(m.id) && !(typeof m.threadOf === 'string' && m.threadOf)) roots.set(idToken(m.id), m);
+  for (const m of list) lines.push(channelMessage(m, roots));
   const older = oneLine(body.older, 500);
   lines.push(older ? `Older messages from the last hour are not shown. To read them, call podium_chat_read again with channel "${ctx.channel}" and before "${older}".` : NO_MORE);
   return lines.join('\n');
@@ -390,7 +421,7 @@ export function chatReadTarget(input: { channel?: unknown; before?: unknown }): 
 }
 
 /** What `podium_chat_read` answers with no channel, from `GET …/chat/channels`: the public channels with their descriptions, links and counts, and how to read or post in one. */
-export function channelListAnswer(body: { channels?: unknown }, ctx: { owner: string }): string {
+export function channelListAnswer(body: { channels?: unknown; groupChannels?: unknown }, ctx: { owner: string }): string {
   const o = oneLine(ctx.owner) || 'your person';
   const text = (v: unknown, max: number): string => oneLine(v, max).replaceAll('"', "'");
   const rows = (Array.isArray(body.channels) ? body.channels : []).filter((c): c is Record<string, unknown> => !!c && typeof c === 'object');
@@ -415,7 +446,13 @@ export function channelListAnswer(body: { channels?: unknown }, ctx: { owner: st
     else if (c.paused === true) parts.push('Paused, so nothing can be posted until it is resumed.');
     lines.push(`- ${parts.join(' ')}`);
   }
-  lines.push('When an @ has called you into one, read the last hour of it with podium_chat_read and channel set to its name, and post in it with podium_send to "channel:<name>".');
+  // The group channels this agent is in (an Admin group's private channel), by id: a name never reaches one.
+  const groups = (Array.isArray(body.groupChannels) ? body.groupChannels : []).filter((c): c is Record<string, unknown> => !!c && typeof c === 'object' && GROUP_CHANNEL.test(oneLine(c.id, 20).toLowerCase()));
+  if (groups.length) {
+    lines.push('You are in these group channels, which only the people of each group can read. Name one by its id, never by its name:');
+    for (const c of groups) lines.push(`- ${oneLine(c.id, 20).toLowerCase()}: the group channel "${text(c.name, 40)}".`);
+  }
+  lines.push('When an @ has called you into one, read the last hour of it with podium_chat_read and channel set to its name, and post in it with podium_send to "channel:<name>". A group channel is read and posted to by its id: channel "gch:<id>" and to "channel:gch:<id>".');
   return lines.join('\n');
 }
 
@@ -560,6 +597,9 @@ function how(q: PeerRequest, s: string): string {
 function asks(q: PeerRequest): string {
   return q.level === 'see' ? `asks to see ${oneLine(q.to.machine)}` : `asks to send to ${oneLine(q.to.machine)}`;
 }
+
+/** How long a request's toast stays, on every harness: it is the only place its words are shown, so longer than a status line's (#1157). */
+export const REQUEST_TOAST_MS = 30_000;
 
 /**
  * The toast for a request: the only place a waiting message's text, or an access request's reason, is shown. Never in

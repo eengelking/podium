@@ -540,6 +540,163 @@ describe('starting the helper (#584)', () => {
   })
 })
 
+describe('one helper at a time on a socket (#1157)', () => {
+  interface Child {
+    argv: readonly string[]
+    say: (text: string) => void
+    exit: () => void
+    /** True once the link left this child's loop, which is what kills the child. */
+    ended: boolean
+  }
+  /** Every spawn is its own child, with its own stdout and a record of whether the link ended it. */
+  const children = (f: Fake): Child[] => {
+    const kids: Child[] = []
+    f.$.process.spawn = (req) => {
+      f.spawned.push(req)
+      const queue: string[] = []
+      let done = false
+      let wake = () => {}
+      const kid: Child = {
+        argv: req.argv,
+        ended: false,
+        say: (t) => {
+          queue.push(t)
+          wake()
+        },
+        exit: () => {
+          done = true
+          wake()
+        },
+      }
+      kids.push(kid)
+      return {
+        [Symbol.asyncIterator]() {
+          return {
+            async next() {
+              for (;;) {
+                if (queue.length) return { done: false as const, value: { stream: 'stdout', text: queue.shift() as string } }
+                if (done) return { done: true as const, value: undefined }
+                await new Promise<void>((r) => (wake = r))
+              }
+            },
+            async return() {
+              kid.ended = true
+              kid.exit()
+              return { done: true as const, value: undefined }
+            },
+          }
+        },
+      }
+    }
+    return kids
+  }
+  const settle = async () => {
+    for (let i = 0; i < 30; i++) await Promise.resolve()
+  }
+  const get = (link: Awaited<ReturnType<typeof startLink>>) => link.fetch('https://podium.lan:4318/a', { method: 'GET', headers: {} })
+  const begin = async () => {
+    const f = fake({ pathNode: '/p/node' })
+    const kids = children(f)
+    const clock = { t: NOW }
+    const link = await startLink(f.$, found(), env, { sessionName: 'Dana Lee', now: () => clock.t })
+    return { f, kids, clock, link }
+  }
+
+  test('a helper slow to say ready is ended before another starts on the same socket, and its own end changes nothing after', async () => {
+    const { f, kids, clock, link } = await begin()
+    f.sleeps.find((s) => s.ms === 5000)?.wake()
+    await settle()
+    await expect(get(link)).rejects.toThrow(/did not say it was ready/)
+    clock.t += 10_000
+    const second = get(link)
+    await settle()
+    expect(kids).toHaveLength(2)
+    // Both would listen on this one path, and the first to exit would remove the other's socket.
+    expect(kids[1]?.argv[3]).toBe(kids[0]?.argv[3])
+    expect(kids[0]?.ended).toBe(true)
+    kids[1]?.say('ready\n')
+    expect((await second).status).toBe(200)
+    // The first helper's stream ending late does not mark the second one stopped.
+    kids[0]?.say('ready\n')
+    kids[0]?.exit()
+    await settle()
+    expect(link.problem()).toBeNull()
+    expect((await get(link)).status).toBe(200)
+    expect(f.spawned).toHaveLength(2)
+  })
+
+  test('a helper whose socket is gone is ended and started again, so the session does not stay offline', async () => {
+    const { f, kids, clock, link } = await begin()
+    kids[0]?.say('ready\n')
+    await settle()
+    const raw = f.$.http.fetch
+    let gone = true
+    f.$.http.fetch = async (u, i) => {
+      if (gone) throw Object.assign(new Error(`connect ENOENT ${i?.socketPath}`), { code: 'ENOENT' })
+      return raw(u, i)
+    }
+    await expect(get(link)).rejects.toThrow(/ENOENT/)
+    // Not before the restart limit: the request fails with no new helper.
+    await expect(get(link)).rejects.toThrow(/not running/)
+    expect(kids).toHaveLength(1)
+    clock.t += 10_000
+    gone = false
+    const again = get(link)
+    await settle()
+    expect(kids[0]?.ended).toBe(true)
+    expect(kids).toHaveLength(2)
+    kids[1]?.say('ready\n')
+    expect((await again).status).toBe(200)
+    expect(link.problem()).toBeNull()
+  })
+
+  test('a socket that refuses the connection is the same: the helper is started again', async () => {
+    const { f, kids, clock, link } = await begin()
+    kids[0]?.say('ready\n')
+    await settle()
+    const raw = f.$.http.fetch
+    let refused = true
+    f.$.http.fetch = async (u, i) => {
+      if (refused) throw new Error(`connect ECONNREFUSED ${i?.socketPath}`)
+      return raw(u, i)
+    }
+    await expect(get(link)).rejects.toThrow(/ECONNREFUSED/)
+    clock.t += 10_000
+    refused = false
+    const again = get(link)
+    await settle()
+    kids[1]?.say('ready\n')
+    expect((await again).status).toBe(200)
+    expect(kids[0]?.ended).toBe(true)
+  })
+
+  test('any other failure of the request leaves the helper running', async () => {
+    const { f, kids, clock, link } = await begin()
+    kids[0]?.say('ready\n')
+    await settle()
+    const raw = f.$.http.fetch
+    let fail = true
+    f.$.http.fetch = async (u, i) => {
+      if (fail) throw new Error('the request timed out')
+      return raw(u, i)
+    }
+    await expect(get(link)).rejects.toThrow(/timed out/)
+    clock.t += 10_000
+    fail = false
+    expect((await get(link)).status).toBe(200)
+    expect(kids).toHaveLength(1)
+    expect(kids[0]?.ended).toBe(false)
+  })
+
+  test('stop ends the helper that is running now', async () => {
+    const { kids, link } = await begin()
+    kids[0]?.say('ready\n')
+    await settle()
+    link.stop()
+    expect(kids[0]?.ended).toBe(true)
+  })
+})
+
 describe('S8786: no regex that backtracks on a long input', () => {
   test('a home folder ending in a long run of slashes is trimmed in linear time', async () => {
     const t = performance.now()

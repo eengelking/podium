@@ -12,9 +12,9 @@ import { readFileDiff } from '../core/fileDiff.ts';
 import type { AdminNotice, BrainMode, DiffRequest, MachineInfo, RecordingGrant } from '../core/protocol.ts';
 import { ADMIN_NOTICE_TOAST_MS, AdminNoticeSeen, adminNoticeToast } from '../core/adminNotice.ts';
 import { Responder, sessionPath } from '../core/respond.ts';
-import { isRecordingGrant, Transport, type FetchLike } from '../core/transport.ts';
+import { connectFailed, isRecordingGrant, Transport, type FetchLike } from '../core/transport.ts';
 import { setTitle } from '../core/plan.ts';
-import { connectFailed, type PeerToolName } from '../core/peerTools.ts';
+import type { PeerToolName } from '../core/peerTools.ts';
 import { runBrainTool, type BrainToolName } from '../core/brainTools.ts';
 import { OfflineSessions, statusLine, type OfflineCall, type OfflineFs } from '../core/brainOffline.ts';
 import { UNREACHABLE_MS } from '../core/brainMemorySession.ts';
@@ -180,6 +180,12 @@ export class Reporter {
   private readonly firstSent = new Set<string>();
   /** The place read of each root that is still waiting for git, which its first report waits on (#1396). */
   private readonly placeReads = new Map<string, Promise<void>>();
+  /**
+   * The first report of each root while it waits for its place read and goes out (#1157). The flush timer starts a tick every second whatever the last
+   * one is doing, and the hold lasts up to two, so nothing else may send for that root meanwhile: a report that overtook it would reach the server first
+   * with no origin, and the server decides the project from the first report only (SPEC 13.3).
+   */
+  private readonly firstSends = new Map<string, Promise<void>>();
   private closed = false;
   /** Ids of the latest events folded: a reload can leave two subscriptions open on one reporter, and each would fold every event. */
   private readonly seen = new Set<string>();
@@ -701,11 +707,12 @@ export class Reporter {
         this.forget(root, now);
         continue;
       }
-      if (t.due(now, root.dirty)) {
+      // A first report still held for its place read goes out on its own; this tick sends nothing past it (#1157).
+      if (!this.firstSends.has(root.id) && t.due(now, root.dirty)) {
         // A session's first report waits for its place read, up to the cap, so it carries the origin the server decides the project from (#1396). The launch placeholder (#1112) is announced before any session exists, so it never waits.
         const wait = this.firstSent.has(root.id) || isLaunchId(root.id) ? null : (this.placeReads.get(root.id) ?? null);
         this.firstSent.add(root.id);
-        sends.push(holdForPlace(wait).then(() => this.send(root, t, now)));
+        sends.push(this.sendAfter(root, wait, () => this.send(root, t, now)));
       }
     }
     await Promise.all(sends);
@@ -834,19 +841,39 @@ export class Reporter {
     return call;
   }
 
-  /** A first report of a root, now and waited for: the session must be known to Podium before a load can name it. One already on its way is waited for. */
+  /**
+   * Sends once `wait` has answered, or after the hold's cap. With a place read to wait for, this is the root's first report: it is kept in `firstSends`
+   * until it has gone, so no other tick or memory-mode report sends past it (#1157).
+   */
+  private sendAfter(root: Root, wait: Promise<void> | null, send: () => Promise<void>): Promise<void> {
+    if (!wait) return holdForPlace(null).then(send);
+    const first: Promise<void> = holdForPlace(wait)
+      .then(send)
+      .finally(() => {
+        if (this.firstSends.get(root.id) === first) this.firstSends.delete(root.id);
+      });
+    this.firstSends.set(root.id, first);
+    return first;
+  }
+
+  /** A first report of a root, now and waited for: the session must be known to Podium before a load can name it. One already on its way, or held for its place read, is waited for. */
   private async reportNow(rootId: string): Promise<void> {
     const root = this.store.roots.get(rootId);
     if (!root || root.done) return;
     const t = this.transportOf(root);
-    if (t.sent === 0) await t.idle();
+    // Checked again after every wait, so a tick that started holding meanwhile is waited for too: nothing may overtake a held first report (#1157).
+    let held: Promise<void> | undefined;
+    do {
+      if (t.sent === 0) await t.idle();
+      held = this.firstSends.get(root.id);
+      if (held) await held;
+    } while (held);
     if (t.sent > 0) return;
     this.queue(root);
     // Like the tick's first report, this one waits for the place read (up to its cap), so it carries the origin the server decides the project from (#1396).
     const wait = this.firstSent.has(root.id) ? null : (this.placeReads.get(root.id) ?? null);
     this.firstSent.add(root.id);
-    await holdForPlace(wait);
-    await this.send(root, t, this.deps.now(), true);
+    await this.sendAfter(root, wait, () => this.send(root, t, this.deps.now(), true));
   }
 
   /** What memory mode needs of this reporter (#1431): its roots, their calls and the clock, and what OpenCode gives. */
@@ -934,6 +961,7 @@ export class Reporter {
     this.gitAt.delete(root.id);
     this.firstSent.delete(root.id);
     this.placeReads.delete(root.id);
+    this.firstSends.delete(root.id);
   }
 
   /** The plugin is cleaning up: end every open root and send one last report each, waiting no longer than `closeMs` in all. */
@@ -951,14 +979,17 @@ export class Reporter {
     });
     const flush = async (): Promise<void> => {
       await Promise.all([...this.gitPending, ...this.diffPending]);
-      const sends: Promise<void>[] = [];
-      for (const root of this.store.roots.values()) {
+      const last = async (root: Root): Promise<void> => {
         this.queue(root);
         const t = this.transportOf(root);
+        // A first report held for its place read, or a report on its way, goes first (#1157): the transport takes one at a time, so a last report sent
+        // beside it would be refused as busy and the session would never end, and one sent past a held first report would reach the server with no origin.
+        await this.firstSends.get(root.id);
+        await t.idle();
         // The last report of a closing plugin is never held back (#752).
-        if (root.dirty && now >= t.nextAttemptAt) sends.push(this.send(root, t, now, true));
-      }
-      await Promise.all(sends);
+        if (root.dirty && now >= t.nextAttemptAt) await this.send(root, t, now, true);
+      };
+      await Promise.all([...this.store.roots.values()].map(last));
       await Promise.all([...this.store.roots.values()].map((root) => this.sendRecording(root, now)));
     };
     try {

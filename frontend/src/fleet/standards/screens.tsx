@@ -7,6 +7,10 @@ import { makeAgent, makeEvent, makeKpis, makeSession } from "../fixtures";
 import { stateFrom } from "../testState";
 import type { Failure, LifecycleConfig, SessionView } from "../types";
 import { ADMIN_SCREENS } from "./screens.admin";
+import { MEMORIES_SCREENS } from "./screens.memories";
+import { BRAIN_SCREENS } from "./screens.brain";
+import { CHATMORE_SCREENS } from "./screens.chatmore";
+import { ADMINMORE_SCREENS } from "./screens.adminmore";
 import { APP_SCREENS } from "./screens.app";
 import { BACKGROUND_SCREENS } from "./screens.background";
 import { CHAT_SCREENS } from "./screens.chat";
@@ -102,4 +106,8 @@ export const SCREENS: Record<string, Screen> = {
   ...CHAT_SCREENS,
   ...STATE_SCREENS,
   ...RECORDING_SCREENS,
+  ...MEMORIES_SCREENS,
+  ...BRAIN_SCREENS,
+  ...CHATMORE_SCREENS,
+  ...ADMINMORE_SCREENS,
 };

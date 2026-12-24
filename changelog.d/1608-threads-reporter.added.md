@@ -1,1 +1,0 @@
-Threads: `podium_chat_read` now shows a reply in a thread right after its first message, indented and marked "a reply in the thread on" that message, and tells the agent it cannot post into a thread and answers in the main chat. Both harnesses read the same tool text.

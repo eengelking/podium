@@ -2,7 +2,7 @@
 // server how a delivery ended and how an ask closed, and remembering which deliveries were acted on. Everything it needs from the
 // outside (the HTTP call, the clock, a sleep) is passed in, so a reporter with no hooks can drive it from a timer and a test can
 // drive it with fakes. What an answer does to the harness (reply to a permission, answer a form, send a prompt) is the reporter's.
-import { Transport, isDelivery, type FetchLike } from './transport.ts';
+import { Transport, connectFailed, errorCode, isDelivery, type FetchLike } from './transport.ts';
 import type { Ask, AskClose, Delivery, DeliveryResult } from './protocol.ts';
 import { RESPOND_LIMITS } from './protocol.ts';
 import { trimTrailingSlashes } from './machine.ts';
@@ -25,6 +25,8 @@ export interface ResponderClock {
 interface OutItem {
   path: string;
   body: unknown;
+  /** How many passes in a row the TLS helper said the server closed the connection after the handshake for this item (#1157). */
+  closedRun?: number;
 }
 
 /**
@@ -49,6 +51,12 @@ export interface ResponderHooks {
 }
 
 export const sessionPath = (sessionId: string): string => `/api/fleet/sessions/${encodeURIComponent(sessionId)}`;
+
+/**
+ * The helper's code for a connection the server closed right after the TLS handshake (client.mjs). A restart that cuts a request on a fresh
+ * connection reads this way, and so does a client certificate the server turns away, which reads this way on every try (#1157).
+ */
+const CLOSED_AFTER_HANDSHAKE = 'CLOSED_AFTER_HANDSHAKE';
 
 export class Responder {
   constructor(
@@ -112,8 +120,10 @@ export class Responder {
   }
 
   /**
-   * Sends what was queued. A call that cannot be made keeps the rest for the next pass; one the server answers is dropped, whatever
-   * it said. Callers that arrive while a pass runs wait for that pass, and so the first caller's `afterSend` is the one that runs: a reporter with several roots flushes from each, and two
+   * Sends what was queued. A call that cannot be made, or that the TLS helper says did not connect, keeps the rest for the next pass;
+   * one the server answers is dropped, whatever it said, and so is one the helper refuses. A connection the server closed after the handshake (a restart
+   * cutting a fresh connection) keeps it too, once, as `wait` tries once more: the second time in a row for the same item is a lasting refusal (a client
+   * certificate turned away), so that item is dropped and the ones behind it go (#1157). Callers that arrive while a pass runs wait for that pass, and so the first caller's `afterSend` is the one that runs: a reporter with several roots flushes from each, and two
    * passes at once would send the first item twice.
    */
   flush(): Promise<void> {
@@ -125,8 +135,18 @@ export class Responder {
 
   private async drain(): Promise<void> {
     while (this.outbox.length) {
-      const res = await this.call('POST', this.outbox[0]!.path, this.outbox[0]!.body);
-      if (!res) return;
+      const item = this.outbox[0]!;
+      const res = await this.call('POST', item.path, item.body);
+      // Not sent: the call could not be made, or the TLS helper answered that its connection failed (#1157).
+      if (!res || connectFailed(res)) {
+        item.closedRun = 0;
+        return;
+      }
+      if (res.status === 502 && errorCode(res) === CLOSED_AFTER_HANDSHAKE) {
+        item.closedRun = (item.closedRun ?? 0) + 1;
+        // A restart cut it: kept, with the rest, for the next pass. The second time in a row it is a lasting refusal, and the item goes so the ones behind it can.
+        if (item.closedRun === 1) return;
+      }
       this.outbox.shift();
       await this.hooks.afterSend?.();
     }
@@ -137,8 +157,14 @@ export class Responder {
    * answers. A delivery that `wanted` does not take is refused, unless `other` takes it (a plan's approval: the wait goes on) or
    * `skip` names it (another wait on the ask acts on it: it is left alone and asked for again shortly). Resolves null when nothing
    * was taken.
+   *
+   * A server that cannot be reached is waited out (SPEC 5.3), in whichever form the harness reports it: a call that throws, or the TLS
+   * helper's 502 naming the failed connection (#1157). Then a restarted server's 404 announces the ask again. A refusal that waiting does
+   * not change (a certificate, the server's name, a route the helper does not carry) ends the wait; a connection closed after the
+   * handshake is tried once more, and ends it the second time in a row.
    */
   async wait(sessionId: string, ask: Ask, active: () => boolean, wanted: (d: Delivery) => boolean, extra: { other?: (d: Delivery) => void; skip?: (d: Delivery) => boolean } = {}): Promise<Delivery | null> {
+    let closedRun = 0;
     while (active()) {
       const res = await this.call('GET', `${sessionPath(sessionId)}/asks/${encodeURIComponent(ask.id)}/answer?wait=${RESPOND_LIMITS.holdSeconds}`);
       if (!active()) {
@@ -147,7 +173,8 @@ export class Responder {
         if (late && this.markActed(late.id)) this.queueResult(sessionId, late.id, 'closed');
         return null;
       }
-      if (!res) {
+      closedRun = res && res.status === 502 && errorCode(res) === CLOSED_AFTER_HANDSHAKE ? closedRun + 1 : 0;
+      if (!res || connectFailed(res) || closedRun === 1) {
         if (!(await this.clock.sleep(Transport.backoff(1)))) return null;
         continue;
       }

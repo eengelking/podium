@@ -1,1 +1,0 @@
-The memory logs name the memory on every line, as it was called at the time, and a request's lines say its outcome, the versions and a rejection's reason. A request a maintainer opens out of date is now noted in the log.

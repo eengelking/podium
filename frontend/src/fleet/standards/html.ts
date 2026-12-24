@@ -64,6 +64,8 @@ export function pageHtml(opts: { file: string; title: string; body: string }): s
 <link rel="stylesheet" href="../../frontend/src/fleet/fleet.css">
 <link rel="stylesheet" href="../../frontend/src/fleet/admin/admin.css">
 <link rel="stylesheet" href="../../frontend/src/fleet/chat.css">
+<link rel="stylesheet" href="../../frontend/src/fleet/myMemories.css">
+<link rel="stylesheet" href="../../frontend/src/fleet/offerPages.css">
 <link rel="stylesheet" href="standards.css">
 <script src="standards.js"></script>
 </head>

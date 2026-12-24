@@ -1,7 +1,7 @@
 // Where a session works, and how the reporter notices it moved (#382, SPEC 6.7). Pure: the mod passes what
 // `$.session` answered and a runner for git, so the server's test run can measure it (the mod's own tests cannot be).
 import { lastSegment, type Runner } from '../../core/git.ts';
-import { gitPlace, repoFromRemote, type Place } from '../../core/place.ts';
+import { gitPlace, originFromRemote, repoFromRemote, type Place } from '../../core/place.ts';
 
 export type { Place };
 
@@ -35,7 +35,7 @@ export async function placeOf(session: SessionPlace, cwd: string, run: Runner): 
   const base = session.repo?.root ?? session.root;
   if (base && holds(base, cwd)) {
     const { repo } = session;
-    return { projectRoot: base, repoName: repo?.name ?? repoFromRemote(repo?.remote) ?? lastSegment(base) };
+    return { projectRoot: base, repoName: repo?.name ?? repoFromRemote(repo?.remote) ?? lastSegment(base), originRepo: originFromRemote(repo?.remote) };
   }
   return gitPlace(run, cwd);
 }

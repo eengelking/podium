@@ -915,7 +915,7 @@ an owner reading their own tells no one, and the admin secret, which is no perso
 - **Admin log.** `peer_request_read`: "Root read a held message of Ed (Ed told, 2 sessions)", or "Root read the reason of <agent>'s access request to Ed (Ed
   told, 0 sessions: it waits up to 90 days)". The words are in the answer to the read and nowhere else: no record, notice, log row or server log line holds them.
 
-**What may fold (#1686).** Only a line the console grades as information (`severity: "info"`) folds into a count: "<n> more notices are in the console.", worded for its kind where the count is of one kind ("more group notices", "more project notices", "more first uses of new credentials are listed on My reporters"). A
+**What may fold (#1686).** Only a line the console grades as information (`severity: "info"`) folds into a count: "<n> more notices are in the console.", worded for its kind where the count is of one kind ("more project notices", "more first uses of new credentials are listed on My reporters"). A
 warning, a critical line and a line with no severity (an Admin's read or stop) is never folded or dropped. The severities are the console's: the access notices
 and alerts ([7.1](07-01-endpoints.md#admin-api)), the group notices, the project notices, and the replaced credentials (the replacement a warning, the first use
 information). The server folds each of these kinds past three lines, showing the warnings and critical lines and, in the room they leave, the newest

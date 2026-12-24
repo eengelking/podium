@@ -14,7 +14,7 @@ import type { ChannelFlags, ChannelMessage, ChannelPostInput, ChannelThreadPage,
 import { AGENT_THREAD_REPLIES, chatFrame, checkedRoot, groupsThatFit, rootOf, withReplies } from './chatThreads.js';
 import type { LiveOrchestrator } from './peerTypes.js';
 import { groupChannelSubject, type AdminReads, type ReadSubject, type Told } from './chatAdminReads.js';
-import { messageView, sameMentions, type ChannelMessageView } from './chatChannels.js';
+import { messageView, sameMentions, storedAddresses, type ChannelMessageView } from './chatChannels.js';
 import { approvalWords, changeRefusal, copiesOf, heldIn, outcomePatch, sentWords, type AcrossUpdate, type ChangeRefusal, type ChangeWords, type ChatCore, type ChatLimits } from './chatCore.js';
 import { parseMentions, type ParsedMention } from './chatMentions.js';
 import type { ChatPins, PinPlace } from './chatPins.js';
@@ -39,6 +39,9 @@ const WORDS: ChangeWords = { notFound: 'There is no such message in this channel
 
 /** A person or an agent a message may name, worked out: what to store, the person it gives a mention badge, and the agent to hand it to. */
 type Planned = { input: NonNullable<ChannelPostInput['mentions']>[number]; bump: number | null; deliver: LiveOrchestrator | null };
+
+/** Who an @ in a group channel can mean, and the address of each (#1157). */
+type Reach = { members: (PersonRef & { key: string })[]; agents: LiveOrchestrator[]; known: string[] };
 
 /** What a mention's state is set to. */
 type Patch = { state: MentionState; why?: string | null };
@@ -439,13 +442,18 @@ export class GroupChannelChat {
    * Works out each typed mention. A target is a current member or an agent joined to this channel and active: anything else is not a target, so an @ of a person who is not in
    * the channel, or of an agent that was not joined, delivers nothing and counts nothing. `@group` and `@everyone` mean nothing here.
    */
-  private async plan(id: number, parsed: ParsedMention[]): Promise<Planned[] | Fail> {
+  /** Who an @ in the channel can mean: its current members and the live agents joined to it, with the address of each, which `parseMentions` reads whole when a name has a space (#1157). */
+  private async reach(id: number): Promise<Reach> {
     const members = await this.members(id);
     const joined = (await this.gc.agents(id)).filter((a) => a.active);
     const agents = joined.flatMap((a) => {
       const o = this.liveAgent(a.sessionId);
       return o ? [o] : [];
     });
+    return { members, agents, known: [...members.map((p) => `${p.name}@console`), ...agents.map((o) => `${o.name}@${o.machine}`)] };
+  }
+
+  private plan({ members, agents }: Reach, parsed: ParsedMention[]): Planned[] | Fail {
     const out: Planned[] = [];
     const notReached = (m: ParsedMention, why: string): Planned => ({ input: { sessionId: null, peerKey: null, typed: m.typed, state: 'not-delivered', why }, bump: null, deliver: null });
     for (const m of parsed) {
@@ -604,7 +612,8 @@ export class GroupChannelChat {
       if (refused) return refused;
     }
     const text = this.core.redact(checked.raw);
-    const planned = await this.plan(id, parseMentions(text));
+    const reach = await this.reach(id);
+    const planned = this.plan(reach, parseMentions(text, reach.known));
     if ('ok' in planned) return planned;
     const name = await this.nameOf(id);
     const framed = chatFrame(`the group channel ${name}`, viewer.name, text, rootMessage);
@@ -719,7 +728,7 @@ export class GroupChannelChat {
     if (found.authorKind === 'person' && found.authorId === who.personId && found.deletedAt === null && !lockedByDelivery(found.mentions)) {
       const reachable = copiesOf(found);
       if (reachable === null) return fail(409, approvalWords(found) as string, 'approval');
-      if (edit !== null && !sameMentions(found.text, text)) return fail(422, 'To change who is mentioned, delete this message and send a new one.');
+      if (edit !== null && !sameMentions(found.text, text, [...(await this.reach(id)).known, ...storedAddresses(found)])) return fail(422, 'To change who is mentioned, delete this message and send a new one.');
       copies = reachable;
     }
     const changed = await this.core.changeCopies(viewer, copies, edit !== null ? { kind: 'edit', text, old: found.text } : { kind: 'delete' });

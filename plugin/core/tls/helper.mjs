@@ -221,12 +221,16 @@ function main(configPath, socketPath, serverUrl) {
   });
 
   const box = isMailbox(socketPath);
-  let owned = false;
+  // The socket file this helper made, by device and inode. A newer helper on the same path replaces the file with its own, and an
+  // exit that removed the path by name would take that one away while it still listens (#1157). So only this file is removed.
+  let owned = null;
   const cleanup = () => {
     if (!owned) return;
-    owned = false;
+    const mine = owned;
+    owned = null;
     try {
-      fs.unlinkSync(socketPath);
+      const st = fs.lstatSync(socketPath);
+      if (st.dev === mine.dev && st.ino === mine.ino) fs.unlinkSync(socketPath);
     } catch {
       // already gone
     }
@@ -254,7 +258,8 @@ function main(configPath, socketPath, serverUrl) {
     const umask = process.umask(0o177);
     server.listen(socketPath, () => {
       process.umask(umask);
-      owned = true;
+      const st = fs.lstatSync(socketPath);
+      owned = { dev: st.dev, ino: st.ino };
       fs.chmodSync(socketPath, 0o600);
       process.stdout.write('ready\n');
     });

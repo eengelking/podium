@@ -97,6 +97,28 @@ export interface HttpResult {
 }
 export type FetchLike = (url: string, init: { method: string; headers: Record<string, string>; body?: string }) => Promise<HttpResult>;
 
+/** The `error` a reply's JSON body names (the TLS helper's code, when the helper answered in the server's place); null when it names none. */
+export function errorCode(out: { text: string }): string | null {
+  try {
+    const e = (JSON.parse(out.text) as { error?: unknown } | null)?.error;
+    return typeof e === 'string' ? e : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A connection that failed. Where a call goes through the TLS helper (Claude Code), a refused, reset or unresolvable connection is not a thrown
+ * error but a 502 (or 504) from the helper whose body names it (`{"error":"ECONNREFUSED"}`); where the harness connects itself (OpenCode) it is
+ * `unreachable`. Only a 502, 504 or 0 whose `error` is such a name counts: Podium's own answers, a 5xx included, carry other words.
+ */
+const CONNECT_FAILURE = /^(?:ECONNREFUSED|ECONNRESET|ENOTFOUND|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|EAI_AGAIN|EPIPE|UPSTREAM_ERROR)$|^fetch failed$|\b(?:ECONNREFUSED|ECONNRESET|ENOTFOUND|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|EAI_AGAIN)\b/;
+export const connectFailed = (out: { status: number; text: string }): boolean => {
+  if (out.status !== 502 && out.status !== 504 && out.status !== 0) return false;
+  const e = errorCode(out);
+  return e !== null && CONNECT_FAILURE.test(e);
+};
+
 export interface TransportConfig {
   serverUrl: string;
   heartbeatMs: number;

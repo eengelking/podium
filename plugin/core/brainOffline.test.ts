@@ -685,6 +685,21 @@ describe('telling the person of a conflict (#1686)', () => {
     expect(new Set(w.lines.map((l) => l.id)).size).toBe(2);
   });
 
+  test('a save that sends only the body is named by the name it was queued with, not by its id (#1157)', async () => {
+    const { w, call } = sessions();
+    await call('s1', 'GET', '/memories/m1');
+    w.down = true;
+    await call('s1', 'PUT', '/memories/m1', { version: 'v1', body: 'edited' });
+    // A memory the copy never held has no name to queue: its id stands in.
+    await call('s1', 'PUT', '/memories/m7', { version: 'v1', body: 'edited' });
+    w.down = false;
+    await call('s1', 'GET', '/tags');
+    expect(w.lines.map((l) => l.line)).toEqual([
+      'Podium: your offline save of "name m1" was not applied: The memory changed after you read it. It is kept on this machine and is not sent again.',
+      'Podium: your offline save of "m7" was not applied: The memory changed after you read it. It is kept on this machine and is not sent again.',
+    ]);
+  });
+
   test('keeps an untold conflict until the line can be shown, and then shows it once, in a later session too', async () => {
     const { w, call, offlineSaves } = sessions();
     w.seen = false;
