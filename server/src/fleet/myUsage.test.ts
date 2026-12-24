@@ -2,7 +2,7 @@
 //
 // Two people are seeded with values only one of them has (a name, a project, a model, session ids, a failing tool). Every report is read as each of them, with and
 // without hostile parameters, and the response, the CSV and the error messages are searched for the other person's values.
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import express from 'express';
 import request from 'supertest';
 import { openSqliteStorage } from '../storage/sqlite/index.js';
@@ -10,7 +10,8 @@ import { DEFAULT_CONFIG, Fleet } from './fleet.js';
 import { createFleetRouter } from './routes.js';
 import { Lockout } from './lockout.js';
 import { createRespondBridge } from './respondBridge.js';
-import { MY_BREAKDOWNS, MY_REPORT_NAMES, personScope, runMyReport, type MyReportName } from './reports.js';
+import { reportDepsOf } from './reportDeps.js';
+import { MY_BREAKDOWNS, MY_REPORT_NAMES, personScope, runMyReport, runReport, type MyReportName } from './reports.js';
 import { addDays, costFn, writeRollups } from './rollups.js';
 import { DAY_MS, NOW, TODAY, agent, at, failure, session } from '../storage/sqlite/rollupFixtures.js';
 
@@ -23,10 +24,10 @@ const SECRET = 'admin-secret';
 const H = { 'X-Podium-Respond': '1' };
 const USAGE = '/api/fleet/respond/usage';
 
-async function setup(opts: { on?: boolean; secret?: string | null } = {}) {
+async function setup(opts: { on?: boolean; secret?: string | null; now?: () => number } = {}) {
   const secret = opts.secret === undefined ? SECRET : opts.secret;
   const storage = openSqliteStorage(':memory:');
-  const fleet = new Fleet(storage, { ...DEFAULT_CONFIG, home: '/Users/dev', dbPath: ':memory:' }, () => NOW, undefined, { authOn: secret !== null });
+  const fleet = new Fleet(storage, { ...DEFAULT_CONFIG, home: '/Users/dev', dbPath: ':memory:' }, opts.now ?? (() => NOW), undefined, { authOn: secret !== null });
   await fleet.init();
   const people = storage.people;
   const app = express();
@@ -299,6 +300,61 @@ describe('My usage: how far back stored sessions reach', () => {
     const normal = await runMyReport({ ...deps, retention: w.fleet.cfg.retention }, { name: ED.name, id: w.ed.person.id }, 'sessions', q);
     expect(normal.oldestDay).toBe(addDays(TODAY, -31));
     expect(normal.partial).toBe(false);
+  });
+});
+
+// #1665: the rollups are written hourly, and a report reads every day before today from them. So from midnight to the next hourly run, what yesterday added since the last one was in no report.
+describe('reports just after midnight', () => {
+  const RANGE = `from=${addDays(TODAY, -7)}&to=${addDays(TODAY, 1)}&breakdown=project`;
+  const LATE = at(0, 23);
+  const AFTER_MIDNIGHT = at(-1, 0) + 5_000;
+  interface SpendRow { period: string; key: string; sessions: number; costUsd: number }
+
+  /** The server's own hourly run at 23:00, then a session of Ed's after it, and the clock 5 seconds past midnight. */
+  async function pastMidnight() {
+    const clock = { t: LATE };
+    const w = await setup({ now: () => clock.t });
+    // An older session of nobody's: a run rebuilds the days from the oldest stored session on, so yesterday is one of them. It is before RANGE.
+    await w.fleet.db.upsertSession(session({ id: 'sess-old', started_at: at(10, 9), last_seen_at: at(10, 10), ended_at: at(10, 10) }));
+    await w.fleet.retain();
+    const late = session({ id: ED.session, owner: ED.name, owner_id: w.ed.person.id, repo_name: ED.project, model: ED.model, started_at: LATE + 60_000, last_seen_at: LATE + 120_000, ended_at: null, status: 'running', end_reason: null, cost_usd: 2, usage_json: null });
+    await w.fleet.db.upsertSession(late);
+    clock.t = AFTER_MIDNIGHT;
+    const a = await signIn(w, ED.name, w.ed.token);
+    const mine = async () => (await a.get(`${USAGE}/spend?${RANGE}`)).body.rows as SpendRow[];
+    return { w, late, clock, mine };
+  }
+
+  it('holds what a person spent yesterday after the last hourly run, before the next one', async () => {
+    const { mine } = await pastMidnight();
+    expect(await mine()).toMatchObject([{ period: TODAY, key: ED.project, sessions: 1, costUsd: 2 }]);
+  });
+
+  it('holds it in the Admin\'s report too, and in every one of several asked for at once', async () => {
+    const { w } = await pastMidnight();
+    const q = { from: addDays(TODAY, -7), to: addDays(TODAY, 1), breakdown: 'person' };
+    const all = await Promise.all([1, 2, 3].map(() => runReport(reportDepsOf(w.fleet), 'spend', q)));
+    for (const r of all) expect(r.rows).toMatchObject([{ period: TODAY, key: ED.name, costUsd: 2 }]);
+  });
+
+  it('counts a session that goes on past midnight once, on its new day', async () => {
+    const { w, late, mine } = await pastMidnight();
+    // An hourly run before midnight had already put it on yesterday.
+    await writeRollups(w.storage, at(0, 23) + 3_000_000, costFn(w.fleet.prices.pricing()), w.fleet.cfg.retention);
+    await w.fleet.db.upsertSession({ ...late, last_seen_at: AFTER_MIDNIGHT, cost_usd: 3 });
+    expect(await mine()).toMatchObject([{ period: addDays(TODAY, 1), key: ED.project, sessions: 1, costUsd: 3 }]);
+  });
+
+  it('writes the rollups once for the new day, and answers from what is stored when that fails', async () => {
+    const { w, mine } = await pastMidnight();
+    const wrote = vi.spyOn(w.storage.fleet, 'oldestSessionSeen').mockRejectedValue(new Error('disk full'));
+    expect(await mine()).toEqual([]);
+    expect(await mine()).toEqual([]);
+    expect(wrote).toHaveBeenCalledTimes(1);
+    wrote.mockRestore();
+    // The hourly run tries again.
+    await w.fleet.retain();
+    expect(await mine()).toHaveLength(1);
   });
 });
 

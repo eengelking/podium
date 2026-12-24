@@ -987,6 +987,8 @@ The sweeper runs this hourly:
   `peak_live_sessions` is the highest count of sessions live at one second, read from the day's samples while
   they last and never lowered once written (a day's figure only grows). `answers_daily` (#725) is the one rollup the run does not rebuild: it is written as answers are
   taken, the run only leaves its marker row for the day and deletes rows older than 395 days.
+  The rollups, and nothing else of the run, are also written before the first report read after midnight (server's zone), when no run has come since: a
+  report takes every day before today from them, and yesterday's last figures would otherwise be missing until the next run (#1665).
 - A rollup holds no session content (see the schema). Admin > Server > Data lists each table, its row
   count, its oldest day and how long it is kept.
 - The Activity history (#432) is purged by its own run every 5 minutes, not by this hourly one, because the

@@ -2,7 +2,7 @@
 // answers the read endpoints. Storage is the async `Storage` (#313); rules are in ingest.ts and derive.ts. The clock is
 // injected so the lifecycle tests can move time without waiting.
 import { ROLLUP_KEEP_MS, SAME_USAGE, BRAIN, ACTIVITY_FEED, ACTIVITY_OUTPUT, BACKGROUND_OUTPUT, FILE_DIFF, PEER_MESSAGING, RESPOND, SESSION_RECORDING, UPDATE_CHECK, type AgentRow, type BlowoutRow, type CostOf, type RetentionPolicy, type SampleRow, type SessionRow, type SessionMeta } from '../storage/rows.js';
-import { costFn, writeRollups } from './rollups.js';
+import { costFn, localDay, writeRollups } from './rollups.js';
 import type { ActivityHistoryApi, FleetStore, PeerStoreApi, SessionRecordingsApi, Storage } from '../storage/types.js';
 import { activityView, computeKpis, family, isUnused, repriced, sessionStatus, sessionView, shortenHome, staleAfterFor, startOfDay, type DeriveConfig } from './derive.js';
 import { serverBuild, serverNightly } from './build.js';
@@ -233,6 +233,8 @@ export class Fleet {
   private readonly live = new Map<string, LiveEntry>();
   private readonly pending = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly startedAt: number;
+  /** The day (server's zone) the daily rollups were last written on, null before the first run (#1665). */
+  private rolledDay: string | null = null;
   private readonly clockSkew = new Map<string, number>();
   private costMinuteCache: { at: number; rows: { m: number; v: number }[] } | null = null;
   /** Today's spend as the two-second tick last read it, reused for 5 s (#749). A snapshot or `/api/fleet/state` always reads it fresh. */
@@ -1448,14 +1450,31 @@ export class Fleet {
     return this.serial.exclusive(() => this.retainNow());
   }
 
-  private async retainNow(): Promise<{ samples: number; events: number; sessions: number; adminLog: number; peerMessages: number; peerRequests: number }> {
-    // The daily rollups first (#484), so what retention is about to delete is counted before it goes.
-    // A failure here must not stop the pruning below, or every table would grow without limit.
+  /** Writes the daily rollups and keeps the day they were written on. A failure is logged, and the next hourly run tries again. */
+  private async rollUp(): Promise<void> {
+    const now = this.now();
     try {
-      await writeRollups(this.storage, this.now(), costFn(this.prices.pricing()), this.cfg.retention);
+      await writeRollups(this.storage, now, costFn(this.prices.pricing()), this.cfg.retention);
     } catch (err) {
       this.logger.error('retention.rollups_failed', `podium: could not write the daily rollups: ${(err as Error).message}`, { reason: (err as Error).message });
     }
+    // Set last, so a report that asks while they are being written waits for them.
+    this.rolledDay = localDay(now);
+  }
+
+  /**
+   * Before a report reads: writes the rollups when none have been written since midnight (#1665). A report takes every day before today from them, so without this
+   * what yesterday added after its last hourly run is in no report until the next one. The run at start writes the first ones, so before it there is nothing to bring up to date.
+   */
+  async rollUpNewDay(): Promise<void> {
+    const due = () => this.rolledDay !== null && this.rolledDay !== localDay(this.now());
+    if (due()) await this.serial.exclusive(async () => void (due() && (await this.rollUp())));
+  }
+
+  private async retainNow(): Promise<{ samples: number; events: number; sessions: number; adminLog: number; peerMessages: number; peerRequests: number }> {
+    // The daily rollups first (#484), so what retention is about to delete is counted before it goes.
+    // A failure here must not stop the pruning below, or every table would grow without limit.
+    await this.rollUp();
     const out = await this.db.retain(this.now(), this.cfg.retention);
     // What an access notice and an alert no longer owe: the windows older than 24 hours, who was told of a notice or an alert more than 30 days ago (#1433). The record lines stay.
     try {
