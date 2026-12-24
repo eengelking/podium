@@ -518,7 +518,7 @@ $E run --rm --name "$CYC" --label "$LABEL=$RUN" "${PODIUM_LABELS[@]}" --network 
   -v "$ROOT/e2e:/e2e-src:ro" -v "$ROOT/scripts:/repo/scripts:ro" -v "$ROOT/plugin/core:/repo/plugin/core:ro" -v "$ROOT/package.json:/repo/package.json:ro" \
   -v "$ROOT/node_modules/axe-core/axe.min.js:/repo/axe.min.js:ro" -v "$CTL:/ctl" -v "$OUT:/out" \
   --entrypoint sh -w / "$CYPRESS_IMAGE" -c \
-  '(cd /sys/fs/cgroup && while cat cpu.max cpu.stat >/ctl/cpu.tmp && mv /ctl/cpu.tmp /ctl/cpu; do sleep 2; done) >/dev/null 2>&1 &
+  '(cd /sys/fs/cgroup && while { cat cpu.max || echo max; } >/ctl/cpu.tmp && cat cpu.stat >>/ctl/cpu.tmp && mv /ctl/cpu.tmp /ctl/cpu; do sleep 2; done) >/dev/null 2>&1 &
   mkdir -p /e2e && cp -R /e2e-src/cypress /e2e-src/support /e2e-src/cypress.config.cjs /e2e/ && cd /e2e && exec cypress run --project . --config-file cypress.config.cjs --browser chrome "$@"' sh ${REST[@]+"${REST[@]}"} \
   | tee "$WORK/cypress.log"
 code=$?
