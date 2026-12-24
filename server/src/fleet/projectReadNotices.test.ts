@@ -129,6 +129,17 @@ describe('an Admin who is not a member reads the log of a project', () => {
     await w.as.rita.get(`${BRAIN}/projects/${w.shop.id}/log`).expect(200);
   });
 
+  it('tells a maintainer appointed between two reads of one reading, in the console as in the reporter (#1458)', async () => {
+    const w = await setup();
+    const url = `${BRAIN}/projects/${w.shop.id}/log?confirm=1`;
+    await w.as.root.get(url).expect(200);
+    await w.people.addToGroup(w.eve.person.id, w.crew.id);
+    await w.storage.projects.appoint(w.shop.id, w.eve.person.id, T0);
+    w.clock.t = T0 + 5 * 60_000;
+    await w.as.root.get(url).expect(200);
+    expect((await w.feed(w.as.eve)).live).toEqual([expect.objectContaining({ admin: 'Root', severity: 'critical' })]);
+  });
+
   it('keeps a read live while the Admin pings, and refuses a ping that is not an Admin\'s', async () => {
     const w = await setup();
     const url = `${BRAIN}/projects/${w.shop.id}/log`;

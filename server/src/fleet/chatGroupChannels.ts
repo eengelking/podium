@@ -366,6 +366,19 @@ export class GroupChannelChat {
   }
 
   /**
+   * An Admin asked to read these channels while orchestrator messaging is off, which is refused (DECISIONS 88, #1458). The attempt goes on record with who and which channel, never any text. Nothing is
+   * read, so no member is told. A channel the Admin is a member of is not an Admin's read, and one that is not there has nobody's words.
+   */
+  async refusedOff(viewer: ChatViewer, ids: readonly number[]): Promise<void> {
+    if (!viewer.admin) return;
+    for (const id of new Set(ids)) {
+      if (viewer.personId !== null && (await this.gc.isMember(id, viewer.personId))) continue;
+      const channel = await this.gc.get(id);
+      if (channel) this.core.onEvent({ kind: 'admin_read_refused', by: viewer.actor, id, channel: channel.name });
+    }
+  }
+
+  /**
    * The Admin's search of the group channels they picked (#1036, D14, Q6; this is the warning's other half): one record and one notice for each picked channel that is live and that the Admin is not a member
    * of, made when the search runs and never once per result opened. A channel that was not picked is never recorded or searched, an archived or unknown one is left out, and one the Admin is a member of is
    * searched as a member, with no record. Returns the channels to search as an Admin, by id. Only a named Admin; nothing is searched unless every record was made.

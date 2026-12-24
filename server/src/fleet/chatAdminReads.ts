@@ -179,7 +179,7 @@ export class AdminReads {
   /**
    * `viewer`, an Admin, read (or pinged) a thread that is not theirs. Records it first (a failure stops the read, so nothing is read without a record), writes
    * `chat_admin_read` to the Admin log once per session, and tells the people in it on the stream when a reading starts or comes back, and at every ping (`ping`),
-   * so their console keeps the Admin on screen for as long as the Admin reads. A plain read after the start does not signal: the Admin's own console reads again
+   * so their console keeps the Admin on screen for as long as the Admin reads. A plain read while it is still live does not signal: the Admin's own console reads again
    * on a signal, so a signal on every read would make it read, and signal, without end (#1051). The record is owed to the people in the thread until they have
    * seen it. Their reporter sessions are told from the record whenever a session reports (`noticesFor`), not once here.
    */
@@ -193,7 +193,9 @@ export class AdminReads {
       if (s.scope === 'list') this.core.onEvent({ kind: 'admin_browse', by: viewer.actor, person: s.person ?? s.owners[0] ?? '' });
       else this.core.onEvent({ kind: 'admin_read', by: viewer.actor, scope: s.scope, thread: s.thread, owners: s.owners, ...(s.channel === undefined ? {} : { channel: s.channel }), ...(s.empty ? { empty: true } : {}), ...(s.unreachable ? { unreachable: true } : {}), ...(s.sole ? { sole: true } : {}), ...(s.search ? { search: true } : {}) });
     }
-    if (got.started || ping) this.core.signal(s.scope === 'dm' ? 'dm' : 'group');
+    // A read repeated after it stopped being live is live again and no console holds an end for it, so it signals like a start (#1458). The Admin's own read on that signal is inside `liveMs`, so it does not loop.
+    const resumed = got.previousSeenAt !== null && this.core.host.now() - got.previousSeenAt > this.liveMs;
+    if (got.started || resumed || ping) this.core.signal(s.scope === 'dm' ? 'dm' : 'group');
   }
 
   /**

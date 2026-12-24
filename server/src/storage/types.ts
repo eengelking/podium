@@ -731,6 +731,7 @@ export interface ChatAdminReadsApi {
   /**
    * An Admin read `thread` now. `admin` is the name shown and `adminId` the Admin's `people.id`, null for the admin secret (#1284): a read within `gapMs` of that Admin's last read of it
    * (the same id, or for the admin secret the same name) is the same session and refreshes its `lastSeenAt`; a longer gap starts a new record, owed to `people` (their ids).
+   * Within the gap, a person in `people` the record does not name yet is added to it and owed it (#1458); one it names is never owed it again.
    * `previousSeenAt` is the session's last read before this one, or null when it began now.
    */
   touch(thread: string, admin: string, adminId: number | null, gapMs: number, people?: number[]): Promise<{ record: AdminReadRow; started: boolean; previousSeenAt: number | null }>;

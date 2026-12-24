@@ -597,6 +597,35 @@ export function chatCases(o: Openers): void {
     expect(t.get('threads (after)')).toEqual(['group:zed', 'list:ed']);
   });
 
+  it('owes a repeated read to a person the reading did not name yet, and never again to one who has seen it (#1458)', async () => {
+    const MIN = 60_000;
+    const GAP = 30 * MIN;
+    const t = await sameOnAll(o, async (s, rec) => {
+      const clock = { now: T0 };
+      const reads = s.chat({ now: () => clock.now }).adminReads;
+      const brief = (l: { thread: string; startedAt: number; lastSeenAt: number }[]) => l.map((r) => `${r.thread}:${r.startedAt - T0}:${r.lastSeenAt - T0}`);
+      await reads.touch('gch:9', 'Root', null, GAP, ['ed'].map(pid));
+      await reads.seen('gch:9', pid('ed'));
+      clock.now += MIN;
+      await rec('touch (the same reading, one more person)', reads.touch('gch:9', 'Root', null, GAP, ['ed', 'eve'].map(pid)));
+      await rec('owed to the new person', reads.unseenFor(pid('eve')).then(brief));
+      await rec('not owed again to the one who saw it', reads.unseenFor(pid('ed')).then(brief));
+      await rec('seen by the new person', reads.seen('gch:9', pid('eve')));
+      clock.now += MIN;
+      await reads.touch('gch:9', 'Root', null, GAP, ['eve', 'zoe'].map(pid));
+      await rec('not owed again to the new person', reads.unseenFor(pid('eve')).then(brief));
+      await rec('owed to a later one', reads.unseenFor(pid('zoe')).then(brief));
+      await rec('one record', reads.list('gch:9').then((l) => l.length));
+    });
+    expect(t.get('touch (the same reading, one more person)')).toMatchObject({ started: false, previousSeenAt: T0 });
+    expect(t.get('owed to the new person')).toEqual([`gch:9:0:${MIN}`]);
+    expect(t.get('not owed again to the one who saw it')).toEqual([]);
+    expect(t.get('seen by the new person')).toBe(1);
+    expect(t.get('not owed again to the new person')).toEqual([]);
+    expect(t.get('owed to a later one')).toEqual([`gch:9:0:${2 * MIN}`]);
+    expect(t.get('one record')).toBe(1);
+  });
+
   it('lists the records a person has not seen, newest first, and stops listing a thread\'s once the person has seen it (#1051)', async () => {
     const MIN = 60_000;
     const GAP = 30 * MIN;

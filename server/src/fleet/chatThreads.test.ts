@@ -659,6 +659,57 @@ describe('a reply to a message sent to two agents', () => {
   });
 });
 
+// A thread read repeated within 30 minutes is the same record, so only the stream tells an open console that it is live again (#1458).
+describe('an Admin repeats the read of a thread after it stopped being live (#1458)', () => {
+  const signalsOf = (w: W) => {
+    const sse: string[] = [];
+    w.fleet.hub.add({ write: (c: string) => sse.push(c) });
+    return () => sse.join('').split('\n\n').filter((c) => c.includes('event: chat')).length;
+  };
+  const again = async (w: W, read: () => PromiseLike<{ status: number }>) => {
+    const signals = signalsOf(w);
+    expect((await read()).status).toBe(200);
+    const first = signals();
+    w.tick(5 * 60_000);
+    expect((await read()).status).toBe(200);
+    expect(signals()).toBe(first + 1);
+  };
+
+  it('tells the open console for a thread of My group', async () => {
+    const w = await world();
+    const root = (await say(w.b.ed, 'group', 'root of mine')).body.message;
+    await say(w.b.ed, 'group', PRIVATE, { threadOf: root.id });
+    await again(w, () => threadOfChannel(w.b.secret, 'group', root.id, '?owner=Ed'));
+  });
+
+  it('tells the open console for a thread of a group channel', async () => {
+    const w = await world();
+    const root = (await w.b.ed.post(`${w.gch}/messages`).set(H).send({ text: 'crew root' })).body.message;
+    await w.b.ed.post(`${w.gch}/messages`).set(H).send({ text: PRIVATE, threadOf: root.id });
+    await again(w, () => w.b.root.post(`${w.gch}/messages/${root.id}/thread/read`).set(H).send({ confirm: true }));
+  });
+
+  it('tells the open console for a thread and a page of a conversation with an agent in it', async () => {
+    const w = await world();
+    const c = (await w.b.ed.post(`${CH}/conversations`).set(H).send({ members: [{ kind: 'agent', sessionId: 'sess-tester' }], text: 'run the suite' })).body;
+    const id = c.conversation.id as string;
+    await w.b.ed.post(`${CH}/conversations/${id}/messages`).set(H).send({ text: PRIVATE, threadOf: c.message.id });
+    await again(w, () => w.b.root.get(`${CH}/conversations/${id}/messages/${c.message.id}/thread`));
+    w.tick(5 * 60_000);
+    await again(w, () => w.b.root.get(`${CH}/conversations/${id}/messages`));
+  });
+
+  it('tells the open console for a thread of a Direct Message', async () => {
+    const w = await world();
+    const send = (text: string, extra: Record<string, unknown> = {}) => w.b.ed.post(`${CH}/dm/me/sess-dev/messages`).set(H).send({ text, ...extra });
+    const root = (await send('start here')).body.message;
+    await send(PRIVATE, { threadOf: root.id });
+    const thread = (await w.b.ed.get(`${CH}/dm/me/sess-dev/messages`)).body.thread as string;
+    const [a, b] = thread.slice('dm:'.length).split('|') as [string, string];
+    await again(w, () => w.b.root.get(`${CH}/dm/${a}/${b}/messages/${root.id}/thread`));
+  });
+});
+
 describe('a reply in a Direct Message across owners', () => {
   it("checks its root as any reply does, before the owner's rule that one message waits for them", async () => {
     const w = await world();

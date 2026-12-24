@@ -39,6 +39,13 @@ export function mountChatGroupChannelRoutes(browser: Router, d: ChatBrowserDeps)
     return { v, id };
   };
 
+  /** An Admin's read asked for while messaging is off is refused by `viewer`, and goes on record first (#1458). `ids` are the channels it asked for. */
+  const noteRefused = async (req: Request, ids: readonly number[]) => {
+    const v = await d.offViewer(req);
+    if (v) await gc().refusedOff(v, ids);
+  };
+  const namedChannel = (req: Request): number[] => [groupChannelIdOf(req.params.id)].filter((id) => id !== null);
+
   /** The channels the viewer is a member of, with their unread counts, flags and agents. */
   browser.get('/chat/group-channels', chatHandler(async (req, res) => {
     const v = await d.viewer(req, res);
@@ -62,6 +69,7 @@ export function mountChatGroupChannelRoutes(browser: Router, d: ChatBrowserDeps)
    * answered, its members are told, and the admin secret is refused. A member who is an Admin reads as a member.
    */
   browser.post('/chat/group-channels/:id/read', chatHandler(async (req, res) => {
+    await noteRefused(req, namedChannel(req));
     const t = await target(req, res);
     if (!t) return;
     const page = pageOf(req, res);
@@ -90,6 +98,7 @@ export function mountChatGroupChannelRoutes(browser: Router, d: ChatBrowserDeps)
    * `podium-reporter`, which are made before it is answered. Only a named Admin. A member who is an Admin reads as a member, with no warning.
    */
   browser.post('/chat/group-channels/:id/messages/:messageId/thread/read', chatHandler(async (req, res) => {
+    await noteRefused(req, namedChannel(req));
     const t = await target(req, res);
     if (!t) return;
     const page = pageOf(req, res);
@@ -117,6 +126,7 @@ export function mountChatGroupChannelRoutes(browser: Router, d: ChatBrowserDeps)
    * that would be refused or would read nothing records nothing, and a read that cannot be recorded searches nothing.
    */
   browser.post('/chat/search/group-channels', chatHandler(async (req, res) => {
+    await noteRefused(req, pickedOf((req.body as { picked?: unknown } | undefined)?.picked) ?? []);
     const v = await d.viewer(req, res);
     if (!v) return;
     const body = (req.body ?? {}) as Record<string, unknown>;

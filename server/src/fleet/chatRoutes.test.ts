@@ -2345,6 +2345,32 @@ describe('an Admin reading a conversation (#1034)', () => {
     expect(sse.join('')).not.toMatch(/STREAM-SECRET-TEXT|Admin secret/);
   });
 
+  // A read repeated within 30 minutes is the same record, so nothing but the stream tells an open console that it is live again (#1458).
+  it.each([
+    ['a page of My group', 'group', `${CH}/channels/group/messages?owner=Ed`],
+    ['a look at the person’s list', 'list', `${CH}?owner=Ed`],
+    ['a page of a Direct Message', 'dm', `${AB}/messages`],
+    ['Traffic’s conversation route', 'dm', '/api/fleet/respond/peers/conversations/sess-dev/sess-tester'],
+  ])('tells the open console again when an Admin repeats %s after it stopped being live (#1458)', async (_name, scope, url) => {
+    const w = await world();
+    await say(w.edB, 'group', 'for the admin');
+    await linkedConversation(w);
+    const admin = await signedIn(w, 'Admin', SECRET);
+    const sse: string[] = [];
+    w.fleet.hub.add({ write: (c: string) => sse.push(c) });
+    const signals = () => sse.join('').split('\n\n').filter((c) => c.includes('event: chat') && c.includes(`"scope":"${scope === 'dm' ? 'dm' : 'group'}"`)).length;
+    await admin.get(url).expect(200);
+    const first = signals();
+    // Still live: the same reading, and no signal, or the Admin's own console would read without end (#1051).
+    w.tick(20_000);
+    await admin.get(url).expect(200);
+    expect(signals()).toBe(first);
+    w.tick(5 * MIN);
+    await admin.get(url).expect(200);
+    expect(signals()).toBe(first + 1);
+    expect(await store(w).threads('')).toHaveLength(1);
+  });
+
   it('lets only an Admin ping a reading, and answers it with nothing but ok', async () => {
     const w = await world();
     await linkedConversation(w);
