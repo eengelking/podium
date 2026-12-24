@@ -278,44 +278,52 @@ describe('the output without the exit line, edge cases (#897)', () => {
     expect(withoutExitLine('[exited with code 1]\n[exited with code 2]\n')).toBe('[exited with code 1]\n')
   })
 
-  // Slowness is judged by how the time grows, not by a clock limit, so a busy machine (which slows both sizes alike) cannot fail it. The input is
-  // 8 times longer for the second timing: a linear function takes about 8 times as long, a quadratic one about 64 times. The limit of 24 sits
-  // between them. Each timing is the fastest of several runs after a warm-up, so a pause (a garbage collection, a descheduled thread) in some runs is ignored.
+  // Slowness is judged by how the time grows, not by a clock limit. One call on a text 8 times longer is timed against 8 calls on the short one, the
+  // same number of characters: a linear function takes about as long for both (a growth of 1), a quadratic one about 8 times as long for the long
+  // text. The limit of 3 sits between them. The two timings last equally long and take turns, so a busy machine slows and pauses both alike, and
+  // each keeps its fastest run, so a pause (a garbage collection, a descheduled thread) in some runs is ignored.
+  //
+  // The texts are short on purpose (#1583). Claude Code's test runner takes about 90 ns a character, about ten times what Node takes, and stops a
+  // test at 5 seconds. 8,000 characters take it under 1 ms, so some runs finish without a pause on a loaded machine; 400,000 took 40 ms each, and
+  // all the runs together reached the 5 seconds.
+  const SHORT = 1000
+  const TIMES_LONGER = 8
   const growth = (make: (size: number) => string): number => {
-    const small = make(50_000)
-    const large = make(400_000)
-    const fastest = (text: string): number => {
-      const times: number[] = []
-      for (let i = 0; i < 15; i++) {
-        const start = performance.now()
-        withoutExitLine(text)
-        const took = performance.now() - start
-        // A call this slow is a catastrophe (20 times the limit these tests used to have), so stop at once instead of running the other timings of it.
-        if (took > 1000) throw new Error(`withoutExitLine took ${Math.round(took)} ms on ${text.length} characters`)
-        times.push(took)
-      }
-      return Math.min(...times)
+    const short = make(SHORT)
+    const long = make(SHORT * TIMES_LONGER)
+    const timed = (text: string, calls: number): number => {
+      const start = performance.now()
+      for (let i = 0; i < calls; i++) withoutExitLine(text)
+      const took = performance.now() - start
+      // A timing this slow is a catastrophe (a thousand times the usual), so stop at once instead of running the other timings of it.
+      if (took > 1000) throw new Error(`withoutExitLine took ${Math.round(took)} ms for ${calls} call(s) on ${text.length} characters`)
+      return took
     }
-    fastest(small)
-    fastest(large)
-    return fastest(large) / Math.max(fastest(small), 0.01)
+    let fastestShort = Infinity
+    let fastestLong = Infinity
+    for (let i = 0; i < 30; i++) {
+      fastestShort = Math.min(fastestShort, timed(short, TIMES_LONGER))
+      fastestLong = Math.min(fastestLong, timed(long, 1))
+    }
+    return fastestLong / Math.max(fastestShort, 0.01)
   }
-  const LINEAR_GROWTH_LIMIT = 24
+  const LINEAR_GROWTH_LIMIT = 3
 
+  // The growth is checked first: on a slow version it fails with the ratio, before the longer text below runs into the runner's time limit.
   test('returns a long run of line breaks or spaces that does not end in a marker unchanged, and fast', () => {
     for (const unit of ['\n', ' ', '\n ']) {
+      expect(growth((size) => unit.repeat(size / unit.length))).toBeLessThan(LINEAR_GROWTH_LIMIT)
       const text = unit.repeat(100_000 / unit.length)
       expect(withoutExitLine(text)).toBe(text)
       const tailless = text + '[exited with code 1'
       expect(withoutExitLine(tailless)).toBe(tailless)
-      expect(growth((size) => unit.repeat(size / unit.length))).toBeLessThan(LINEAR_GROWTH_LIMIT)
     }
   })
 
   test('still drops the marker after a long run of line breaks, and fast', () => {
     const make = (size: number): string => '\n'.repeat(size) + '[exited with code 3]' + ' '.repeat(size)
-    expect(withoutExitLine(make(100_000))).toBe('')
     expect(growth(make)).toBeLessThan(LINEAR_GROWTH_LIMIT)
+    expect(withoutExitLine(make(100_000))).toBe('')
   })
 })
 
