@@ -233,7 +233,7 @@ export class Fleet {
   private readonly live = new Map<string, LiveEntry>();
   private readonly pending = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly startedAt: number;
-  /** The day (server's zone) the daily rollups were last written on, null before the first run (#1665). */
+  /** The day (server's zone) the daily rollups were last written on (#1665). Null when they are due whatever the day is: before the first run, and once a new session has started on a day already written (#1716). */
   private rolledDay: string | null = null;
   private readonly clockSkew = new Map<string, number>();
   private costMinuteCache: { at: number; rows: { m: number; v: number }[] } | null = null;
@@ -640,6 +640,8 @@ export class Fleet {
     // The stored session, read once: the Stored activity table and a recording's carry-over start from it, and so does the live set below.
     const row = await this.db.getSession(res.sessionId);
     const meta = metaOfRow(row);
+    // A reported start is believed up to two minutes back, so just after midnight a new session can have started yesterday, which the rollups already hold without it (#1716).
+    if (res.created && row && localDay(row.started_at) < localDay(row.last_seen_at)) this.rolledDay = null;
     // The report is already saved: a failure of the second file (a full disk, say) is logged and must not refuse the report.
     try {
       if (this.activityHistory.enabled()) await this.activityHistory.ingest(report, res.clockSkewMs, meta ?? { name: report.session.name, project: null, owner });
@@ -1464,10 +1466,11 @@ export class Fleet {
 
   /**
    * Before a report reads: writes the rollups when none have been written since midnight (#1665). A report takes every day before today from them, so without this
-   * what yesterday added after its last hourly run is in no report until the next one. The run at start writes the first ones, so before it there is nothing to bring up to date.
+   * what yesterday added after its last hourly run is in no report until the next one. At start they are due until the first run is done, so a report waits for it: a server that
+   * was stopped has whole days no run has written (#1716).
    */
   async rollUpNewDay(): Promise<void> {
-    const due = () => this.rolledDay !== null && this.rolledDay !== localDay(this.now());
+    const due = () => this.rolledDay !== localDay(this.now());
     if (due()) await this.serial.exclusive(async () => void (due() && (await this.rollUp())));
   }
 

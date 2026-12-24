@@ -62,7 +62,8 @@ Files: `server/src/fleet/rollups.ts`, `reports.ts`, `reportRoutes.ts`, `reportDe
   since the sessions left would lower its figures. Rollup rows past `RETAIN_ROLLUP_MS` (395 days) go.
 - Today has no rollup yet. `buildRollups` makes the same rows from the live tables on every request, so a report is
   rollups for earlier days plus the live day. When the day has changed since the rollups were written, `Fleet.rollUpNewDay()`
-  writes them before the report reads (#1665), so yesterday is not cut off at the last hourly run.
+  writes them before the report reads (#1665), so yesterday is not cut off at the last hourly run. It does the same before the first
+  run at start is done, and after a session first heard of today turns out to have started yesterday (#1716).
 - `reports.ts` holds the queries and the envelope (`from`, `to`, `by`, `tz`, `basedOn`, `oldestDay`, `partial`, `columns`,
   `rows`, `total`), the projection and the spend breakdown. The breakdown uses `sessionSpendSince` in `db.ts`, the same
   per-session since-midnight figure that makes `kpis.costTodayByOwner`, so its parts add up to the table row.
