@@ -2371,6 +2371,40 @@ describe('an Admin reading a conversation (#1034)', () => {
     expect(await store(w).threads('')).toHaveLength(1);
   });
 
+  // Something said since the Admin last read is a read of something else (DECISIONS 98): a new record line and a new callout.
+  it.each([
+    ['a page of My group', 'group:', `${CH}/channels/group/messages?owner=Ed`],
+    ['a look at the person’s list', 'list:', `${CH}?owner=Ed`],
+    ['a page of a Direct Message', 'dm:', `${AB}/messages`],
+    ['Traffic’s conversation route', 'dm:', '/api/fleet/respond/peers/conversations/sess-dev/sess-tester'],
+  ])('records and tells again when an Admin comes back to %s with something newer in it (#1458)', async (_name, prefix, url) => {
+    const w = await world();
+    await say(w.edB, 'group', 'for the admin');
+    await linkedConversation(w);
+    const admin = await signedIn(w, 'Admin', SECRET);
+    const records = async () => (await store(w).under(prefix)).length;
+    const newer = async () => {
+      w.tick(1000);
+      await say(w.edB, 'group', 'more for the admin');
+      expect((await request(w.app).post('/api/fleet/sessions/sess-dev/peers/messages').set('X-Podium-Token', w.ed.token).send({ to: 'Tester@ci-runner-01', text: 'more' })).status).toBe(202);
+    };
+    await admin.get(url).expect(200);
+    w.tick(5 * MIN);
+    await admin.get(url).expect(200);
+    expect(await records()).toBe(1);
+    // While the read is live, what arrives is part of it, and the Admin's console reading it again makes no record of its own.
+    await newer();
+    await admin.get(url).expect(200);
+    await admin.get(url).expect(200);
+    expect(await records()).toBe(1);
+    w.tick(5 * MIN);
+    await newer();
+    w.tick(5 * MIN);
+    await admin.get(url).expect(200);
+    await admin.get(url).expect(200);
+    expect(await records()).toBe(2);
+  });
+
   it('lets only an Admin ping a reading, and answers it with nothing but ok', async () => {
     const w = await world();
     await linkedConversation(w);

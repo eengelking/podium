@@ -105,6 +105,23 @@ describe('a background shell\'s command and output ride the same guarded route (
   });
 });
 
+describe('an agent whose words changed since the Admin read them (#1458)', () => {
+  it('tells the owner again when the answer has arrived, and not for the same words', async () => {
+    const s = await setup();
+    const boss = await signedIn(s.app, 'Boss', s.boss.token);
+    expect((await boss.get(s.text())).status).toBe(200);
+    expect((await boss.get(s.text())).status).toBe(200);
+    expect(await s.reads('text')).toHaveLength(1);
+    const more = report(SID, 'Ed');
+    more.agents[0]!.answerText = `${ANSWER} and more`;
+    expect((await s.send(s.ed.token, more)).status).toBe(200);
+    expect((await boss.get(s.text())).body.answer).toBe(`${ANSWER} and more`);
+    expect(await s.reads('text')).toHaveLength(2);
+    expect(await s.logRows('text_admin_read')).toHaveLength(2);
+    expect(await s.notices()).toHaveLength(2);
+  });
+});
+
 describe.each([
   { kind: 'text' as const, log: 'text_admin_read', words: (n: string) => `is reading the whole prompt and answer of an agent in ${n}` },
   { kind: 'live' as const, log: 'live_admin_read', words: (n: string) => `is watching the live activity of an agent in ${n}` },

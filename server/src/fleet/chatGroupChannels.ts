@@ -18,7 +18,7 @@ import { messageView, sameMentions, storedAddresses, type ChannelMessageView } f
 import { approvalWords, changeRefusal, copiesOf, heldIn, outcomePatch, sentWords, type AcrossUpdate, type ChangeRefusal, type ChangeWords, type ChatCore, type ChatLimits } from './chatCore.js';
 import { parseMentions, type ParsedMention } from './chatMentions.js';
 import type { ChatPins, PinPlace } from './chatPins.js';
-import { fail, gchGlobalScope, gchPersonScope, groupChannelAddress, groupChannelOfThread, groupChannelThreadOf, noConversation, type AdminReading, type ChatViewer, type Fail, type PersonRef } from './chatTypes.js';
+import { fail, gchGlobalScope, gchPersonScope, groupChannelAddress, groupChannelOfThread, groupChannelThreadOf, newestOf, noConversation, type AdminReading, type ChatViewer, type Fail, type PersonRef } from './chatTypes.js';
 
 const HOUR_MS = 3_600_000;
 /** A read for an agent is cut at about this many characters; the cursor gets the rest. */
@@ -353,8 +353,10 @@ export class GroupChannelChat {
     } else if (body.confirm !== true) return fail(409, 'Reading a group channel asks first: it tells every member. Confirm the warning to read it.', 'confirm');
     const subject = await this.subjectOf(id, viewer);
     if (!subject) return noConversation();
+    // What the answer will hold is looked at first, so the record says what the read included; nothing is answered before the record is made.
+    const newest = ping ? undefined : await this.newestRead(id, root, body);
     try {
-      await this.reads.note(viewer, subject, ping);
+      await this.reads.note(viewer, subject, ping, ping ? undefined : { newest });
     } catch (err) {
       this.core.host.warn('an Admin read of a group channel could not be recorded', err);
       return fail(503, 'This channel cannot be read here: the read cannot be recorded, so it was not made.', 'not-recorded');
@@ -363,6 +365,17 @@ export class GroupChannelChat {
     const page = await read('admin');
     if ('status' in page) return page;
     return { ...page, read: { channel: subject.channel as string, told: subject.people.length, empty: subject.empty === true, unreachable: subject.unreachable === true, sole: subject.sole === true } };
+  }
+
+  /** The time of the newest message of the page, or the thread, an Admin is about to be answered; undefined for none, and for a request the read itself will refuse. */
+  private async newestRead(id: number, root: string | null, body: { before: string | null; limit: number }): Promise<number | undefined> {
+    const at = (m: ChannelMessage) => m.createdAt;
+    try {
+      if (root !== null) return newestOf((await this.gc.threadPage(id, 'admin', root, body))?.messages ?? [], at);
+      return newestOf(((await this.gc.page(id, 'admin', body))?.items ?? []).flatMap((i) => (i.kind === 'message' ? [i.message] : [])), at);
+    } catch {
+      return undefined;
+    }
   }
 
   /**
@@ -384,7 +397,7 @@ export class GroupChannelChat {
    * searched as a member, with no record. Returns the channels to search as an Admin, by id. Only a named Admin; nothing is searched unless every record was made.
    * `ping` keeps the search's reads live while its results are open: only the picked channels this Admin has a live read of are kept, and none at all answers `confirm`, so the console asks again.
    */
-  async noteSearch(viewer: ChatViewer, picked: readonly number[], ping = false): Promise<{ ok: true; channels: number[] } | Fail> {
+  async noteSearch(viewer: ChatViewer, picked: readonly number[], ping = false, search?: string): Promise<{ ok: true; channels: number[] } | Fail> {
     if (!viewer.admin) return noConversation();
     if (viewer.personId === null) return fail(403, 'The admin secret cannot search group channels. Sign in with your name and token, as an Admin.', 'needs-named-admin');
     const mine = new Set((await this.gc.listFor(viewer.personId)).map((c) => c.id));
@@ -398,7 +411,8 @@ export class GroupChannelChat {
     }
     if (ping && ids.length > 0 && subjects.length === 0) return fail(409, 'This search is not open any more. Search again and confirm the warning.', 'confirm');
     try {
-      for (const s of subjects) await this.reads.note(viewer, s, ping);
+      // A different search is a different read of the channel (DECISIONS 98); the same one, and paging its results, is not.
+      for (const s of subjects) await this.reads.note(viewer, s, ping, search === undefined ? undefined : { items: [search] });
     } catch (err) {
       this.core.host.warn('an Admin search of group channels could not be recorded', err);
       return fail(503, 'The group channels cannot be searched here: the search cannot be recorded, so it was not made.', 'not-recorded');

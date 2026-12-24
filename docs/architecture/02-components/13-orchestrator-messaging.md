@@ -215,7 +215,7 @@ A group channel read by an Admin who is not a member (#1490) is allowed only to 
 **An Admin reading (#1034).** An Admin never reads a person's content in silence (PROJECT.md). `AdminReads` (`chatAdminReads.ts`) is where it is kept:
 `note` runs whenever an Admin reads a My group or a Direct Message that is not theirs (the channel page, the conversation page and the ping routes
 all end in it; never for General or a public channel, which are public, DECISIONS 69), and writes one `chat_admin_reads` row for each Admin and reading session (a read less than 30 minutes after the last one is the same
-row; `touch` returns whether it started a new one). A new session writes `chat_admin_read` to the Admin log (`chatRoutes.ts`) and tells each live
+row; `touch` returns whether it started a new one). A read also says what it included (`ReadContent`: ids, hashes and the newest thing's time), and `touch` starts another row inside the session when that is something the row's `covered` does not hold (DECISIONS 98, `coverRead` in `storage/chatRows.ts`). A new session writes `chat_admin_read` to the Admin log (`chatRoutes.ts`) and tells each live
 reporter session of the people in the thread; a reading that came back after more than 30 seconds raises the content-free `chat` signal for
 those people, so their page shows the red banner at once. A reading is live for 30 seconds after the last read (`LIVE_MS`), which `liveFor` reports as
 `adminReading` (`since`, `until`) on the overview, so a reading whose time passed is never shown. The Admin's page pings

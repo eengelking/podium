@@ -10,9 +10,9 @@ import { GroupChannels, groupChannelsApi } from './groupChannels.js';
 import { chunksOf } from '../batches.js';
 import { decodeCursor, encodeCursor, pageSize } from '../peerText.js';
 import {
-  CHANNEL_COLS, CHAT_SCOPE_KEY, GENERAL_CHANNEL, MAX_PUBLIC_CHANNELS, adminKeyOf, channelKey, channelRefusal, chatSettingsOver, checkAuthorKind, checkDescription, checkNewChannel, bumpAnswers, emptyReadState, foldBumps, heldLikes, holdsHeld, holdsMention, idList, idText, mentionLike, mentionsOf, newChannelId, newServerScope, newlyNamed, OWED_CAP_MS, refuseChange, threadPageOf, toChannelMessage, toPublicChannel, toReplyCounts, toState, withMentionState, type DbChannelRow, type DbPublicChannel, type DbReadState, type DbReplyCount,
+  CHANNEL_COLS, CHAT_SCOPE_KEY, GENERAL_CHANNEL, MAX_PUBLIC_CHANNELS, adminKeyOf, channelKey, channelRefusal, chatSettingsOver, checkAuthorKind, checkDescription, checkNewChannel, bumpAnswers, emptyReadState, foldBumps, heldLikes, holdsHeld, holdsMention, idList, idText, mentionLike, mentionsOf, newChannelId, newServerScope, newlyNamed, coverRead, OWED_CAP_MS, refuseChange, threadPageOf, toChannelMessage, toPublicChannel, toReplyCounts, toState, withMentionState, type DbChannelRow, type DbPublicChannel, type DbReadState, type DbReplyCount,
 } from '../chatRows.js';
-import type { AdminReadKind, AdminReadRow, ChannelChange, ChannelMessage, ChannelPage, ChannelPostInput, ChannelStoreApi, ChannelThreadPage, ChatAdminReadsApi, ChatReadStateApi, ChatStoreApi, ChatStoreOptions, GroupScope, MentionState, NewPublicChannel, PublicChannel, PublicChannelOutcome, PublicChannelsApi, PublicStoreApi, ReadBump, ReplyCounts, ThreadReadState } from '../types.js';
+import type { AdminReadKind, AdminReadRow, ChannelChange, ChannelMessage, ChannelPage, ChannelPostInput, ChannelStoreApi, ChannelThreadPage, ChatAdminReadsApi, ChatReadStateApi, ChatStoreApi, ChatStoreOptions, GroupScope, MentionState, NewPublicChannel, PublicChannel, PublicChannelOutcome, PublicChannelsApi, PublicStoreApi, ReadBump, ReadContent, ReplyCounts, ThreadReadState } from '../types.js';
 
 const GROUP_COLS = 'id, owner_id, author_kind, author_ref, author_name, text, created_at, issue, project, milestone, reply_to, thread_of, mentions_json, seq, author_id, edited_at, deleted_at';
 const PUBLIC_COLS = 'id, channel, author_kind, author_ref, author_name, text, created_at, issue, project, milestone, reply_to, thread_of, mentions_json, seq, author_id, edited_at, deleted_at';
@@ -338,13 +338,14 @@ class AdminReads {
     owe(this.db, thread, adminKey, startedAt, people);
   }
 
-  touch(thread: string, admin: string, adminId: number | null, gapMs: number, people: number[] = []): { record: AdminReadRow; started: boolean; previousSeenAt: number | null } {
+  touch(thread: string, admin: string, adminId: number | null, gapMs: number, people: number[] = [], read?: ReadContent): { record: AdminReadRow; started: boolean; previousSeenAt: number | null } {
     const now = this.now();
     const key = adminKeyOf(admin, adminId);
-    const last = this.db.prepare("SELECT thread, admin, started_at, last_seen_at, kind, detail, people FROM chat_admin_reads WHERE thread = ? AND admin_key = ? AND kind = 'read' ORDER BY last_seen_at DESC, started_at DESC LIMIT 1").get(thread, key) as unknown as (DbAdminRead & { people: string }) | undefined;
-    if (last && now - last.last_seen_at <= gapMs) {
+    const last = this.db.prepare("SELECT thread, admin, started_at, last_seen_at, kind, detail, people, covered FROM chat_admin_reads WHERE thread = ? AND admin_key = ? AND kind = 'read' ORDER BY last_seen_at DESC, started_at DESC LIMIT 1").get(thread, key) as unknown as (DbAdminRead & { people: string; covered: string }) | undefined;
+    const cover = last && now - last.last_seen_at <= gapMs ? coverRead(last.covered, read, now - last.last_seen_at) : null;
+    if (last && cover && !cover.fresh) {
       const seen = Math.max(now, last.last_seen_at);
-      this.db.prepare("UPDATE chat_admin_reads SET last_seen_at = ? WHERE thread = ? AND admin_key = ? AND started_at = ? AND kind = 'read'").run(seen, thread, key, last.started_at);
+      this.db.prepare("UPDATE chat_admin_reads SET last_seen_at = ?, covered = ? WHERE thread = ? AND admin_key = ? AND started_at = ? AND kind = 'read'").run(seen, cover.covered, thread, key, last.started_at);
       const more = newlyNamed(last.people, people);
       if (more) {
         this.db.prepare("UPDATE chat_admin_reads SET people = ? WHERE thread = ? AND admin_key = ? AND started_at = ? AND kind = 'read'").run(more.people, thread, key, last.started_at);
@@ -352,7 +353,7 @@ class AdminReads {
       }
       return { record: { admin: last.admin, startedAt: last.started_at, lastSeenAt: seen, kind: 'read' }, started: false, previousSeenAt: last.last_seen_at };
     }
-    const row = this.insert(thread, key, admin, now, 'read', people);
+    const row = this.insert(thread, key, admin, now, 'read', people, '', cover?.covered ?? coverRead('', read, 0).covered);
     return { record: row, started: true, previousSeenAt: null };
   }
 
@@ -381,10 +382,10 @@ class AdminReads {
   }
 
   /** One record at `at`, or the first free millisecond after it, since (thread, admin, time) is the key. */
-  private insert(thread: string, key: string, admin: string, at: number, kind: AdminReadKind, people: number[], detail = ''): AdminReadRow {
+  private insert(thread: string, key: string, admin: string, at: number, kind: AdminReadKind, people: number[], detail = '', covered = ''): AdminReadRow {
     let t = at;
     while (this.db.prepare('SELECT 1 AS x FROM chat_admin_reads WHERE thread = ? AND admin_key = ? AND started_at = ?').get(thread, key, t)) t++;
-    this.db.prepare('INSERT INTO chat_admin_reads (thread, admin_key, admin, started_at, last_seen_at, kind, people, detail) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(thread, key, admin, t, t, kind, idText(people), detail);
+    this.db.prepare('INSERT INTO chat_admin_reads (thread, admin_key, admin, started_at, last_seen_at, kind, people, detail, covered) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run(thread, key, admin, t, t, kind, idText(people), detail, covered);
     this.owe(thread, key, t, idList(idText(people)));
     return { admin, startedAt: t, lastSeenAt: t, kind, ...(detail ? { detail } : {}) };
   }
@@ -483,7 +484,7 @@ export function chatStoreOver(db: DatabaseSync, lock: AsyncLock, opts: ChatStore
     threads: (prefix) => step(() => state.threads(prefix)),
   };
   const adminReads: ChatAdminReadsApi = {
-    touch: (thread, admin, adminId, gapMs, people) => step(() => reads.touch(thread, admin, adminId, gapMs, people)),
+    touch: (thread, admin, adminId, gapMs, people, read) => step(() => reads.touch(thread, admin, adminId, gapMs, people, read)),
     mark: (thread, admin, adminId, kind, people, detail) => step(() => reads.mark(thread, admin, adminId, kind, people, detail)),
     extend: (thread, admin, adminId, since) => step(() => reads.extend(thread, admin, adminId, since)),
     under: (prefix) => step(() => reads.under(prefix)),

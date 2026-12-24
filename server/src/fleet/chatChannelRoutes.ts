@@ -141,7 +141,7 @@ export function mountChatChannelRoutes(browser: Router, d: ChatBrowserDeps): voi
     const got = await channels().page(t.v, t.channel, t.owner, page);
     if ('status' in got) return void d.refuse(req, res, got);
     // An Admin's read of another person's group is recorded before it is answered, so none goes unrecorded; if recording fails the read fails. General is public and never is.
-    const adminReads = await channels().readRecord(t.v, t.channel, t.owner);
+    const adminReads = await channels().readRecord(t.v, t.channel, t.owner, got.page.messages);
     const owners = await channels().ownersOf(got.page.messages);
     const pins = await channels().pinMarks(got.page.messages);
     const counts = await channels().replyCounts(t.channel, t.owner, got.page.messages);
@@ -161,8 +161,8 @@ export function mountChatChannelRoutes(browser: Router, d: ChatBrowserDeps): voi
     // The request is checked first (the root and the cursor are, by reading the page), so a refused read records nothing and tells no one.
     const got = await channels().replies(t.channel, t.owner, String(req.params.id), page);
     if ('status' in got) return void d.refuse(req, res, got);
-    const adminReads = await channels().readRecord(t.v, t.channel, t.owner);
     const all = [got.root, ...got.page.messages];
+    const adminReads = await channels().readRecord(t.v, t.channel, t.owner, all);
     const owners = await channels().ownersOf(all);
     const pins = await channels().pinMarks(all);
     const counts = await channels().replyCounts(t.channel, t.owner, [got.root]);

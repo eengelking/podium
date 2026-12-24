@@ -4,7 +4,7 @@
 import { type Request, type Response, type Router } from 'express';
 import { checkSearchRequest, PICKED_MAX } from '../brain/chatSearch.js';
 import { answerSearch, pageOf, pinPageOf, pinStripOf, searchReader, searchRequestOf, type ChatBrowserDeps } from './chatChannelRoutes.js';
-import { fail, groupChannelIdOf, noConversation, type ChatViewer } from './chatTypes.js';
+import { contentHash, fail, groupChannelIdOf, noConversation, type ChatViewer } from './chatTypes.js';
 
 /**
  * The group channels an Admin picked to search (#1036, D14): absent or empty for none, else each by its id (`12` or `gch:12`), at most PICKED_MAX, each once. Null for anything else.
@@ -22,6 +22,9 @@ function pickedOf(raw: unknown): number[] | null {
 }
 
 const BAD_PICKED = `picked must be a list of at most ${PICKED_MAX} group channels, by id.`;
+
+/** What one search is, for the Admin's read record: a hash of its words and filters, never the words, and not which page of the results was asked. */
+const searchItem = ({ offset: _offset, limit: _limit, ...search }: ReturnType<typeof searchRequestOf>): string => `q:${contentHash(JSON.stringify(search))}`;
 
 export function mountChatGroupChannelRoutes(browser: Router, d: ChatBrowserDeps): void {
   const chatHandler = d.fleet.chat.handler;
@@ -141,7 +144,7 @@ export function mountChatGroupChannelRoutes(browser: Router, d: ChatBrowserDeps)
     if (body.confirm !== true) return void d.refuse(req, res, fail(409, 'Searching group channels you are not in asks first: it tells every member. Confirm the warning to search them.', 'confirm'));
     // Nothing to search for reads nothing, so it is not recorded: the search answers its empty page.
     if (checked.empty) return void answerSearch(d, req, res, await d.fleet.chatSearch.searchGroupChannels(searchReader(v), search));
-    const noted = await gc().noteSearch(v, picked);
+    const noted = await gc().noteSearch(v, picked, false, searchItem(search));
     if ('status' in noted) return void d.refuse(req, res, noted);
     answerSearch(d, req, res, await d.fleet.chatSearch.searchGroupChannels(searchReader(v), search, { pickedByAdmin: noted.channels }));
   }));

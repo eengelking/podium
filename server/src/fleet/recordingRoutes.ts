@@ -17,6 +17,7 @@ import { sizeText } from './sizeText.js';
 import { MAIN_LOOP, RECORDING_LIMITS, shortId, validateRecordingBatch, validateRecordingStart, type RecordingPage } from './protocol.js';
 import type { Logger } from '../logging/logger.js';
 import { asyncHandler } from './asyncHandler.js';
+import { newestOf } from './chatTypes.js';
 
 /** The mod's batch is at most 480,000 bytes of JSON; the router's body limit is the report's. */
 const BATCH_BODY_LIMIT = '512kb';
@@ -144,7 +145,7 @@ export function mountRecordingBrowserRoutes(browser: Router, d: PeerDeps, h: Bro
     const page = await fleet.recordings.page(got.row.id, before, Math.min(limit ?? RECORDING_LIMITS.page, RECORDING_LIMITS.page), loop);
     // Opening a replay is a read of everything the session did: the Admin log hears of it, the owner's own included. Paging back is not another read.
     // An Admin's replay of someone else's session is recorded and the owner is told (#1075): in their reporter session through the record, and on their console. Paging back keeps the reading live.
-    if (got.v.admin && (await fleet.chat.adminReads.noteReplay(got.v, got.row))) fleet.replayChanged();
+    if (got.v.admin && (await fleet.chat.adminReads.noteReplay(got.v, got.row, { newest: newestOf(page.entries, (e) => e.at) }))) fleet.replayChanged();
     if (before === null) await audit(req, got.v, got.row, 'recording_read', `${got.v.name} opened the replay${loop ? ` of ${loop === MAIN_LOOP ? 'the orchestrator' : 'one agent'}` : ''}`, { entries: page.entries.length });
     const body: RecordingPage = { ...page, grant: await fleet.recordings.grant(got.row.id), loops, owner: got.row.owner, ownerId: got.row.owner_id };
     res.json(body);

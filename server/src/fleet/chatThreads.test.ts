@@ -675,6 +675,41 @@ describe('an Admin repeats the read of a thread after it stopped being live (#14
     expect(signals()).toBe(first + 1);
   };
 
+  it('records a new read when a reply or a message arrived since the last one, for a group channel and a conversation', async () => {
+    const w = await world();
+    const post = (text: string, extra: Record<string, unknown> = {}) => w.b.ed.post(`${w.gch}/messages`).set(H).send({ text, ...extra });
+    const root = (await post('crew root')).body.message;
+    const c = (await w.b.ed.post(`${CH}/conversations`).set(H).send({ members: [{ kind: 'agent', sessionId: 'sess-tester' }], text: 'run the suite' })).body;
+    const id = c.conversation.id as string;
+    const page = () => w.b.root.post(`${w.gch}/read`).set(H).send({ confirm: true });
+    const thread = () => w.b.root.post(`${w.gch}/messages/${root.id}/thread/read`).set(H).send({ confirm: true });
+    const conv = () => w.b.root.get(`${CH}/conversations/${id}/messages`);
+    const convThread = () => w.b.root.get(`${CH}/conversations/${id}/messages/${c.message.id}/thread`);
+    const records = async (prefix: string) => (await w.fleet.chat.core.store.adminReads.under(prefix)).length;
+    await page().expect(200);
+    await conv().expect(200);
+    w.tick(1000);
+    await post(PRIVATE, { threadOf: root.id }).expect(201);
+    await w.b.ed.post(`${CH}/conversations/${id}/messages`).set(H).send({ text: PRIVATE, threadOf: c.message.id });
+    w.tick(5 * 60_000);
+    await thread().expect(200);
+    await convThread().expect(200);
+    expect([await records('gch:'), await records('convo:')]).toEqual([2, 2]);
+    w.tick(5 * 60_000);
+    await thread().expect(200);
+    await convThread().expect(200);
+    await page().expect(200);
+    await conv().expect(200);
+    expect([await records('gch:'), await records('convo:')]).toEqual([2, 2]);
+    w.tick(1000);
+    await post('newer').expect(201);
+    await w.b.ed.post(`${CH}/conversations/${id}/messages`).set(H).send({ text: 'newer' });
+    w.tick(5 * 60_000);
+    await page().expect(200);
+    await conv().expect(200);
+    expect([await records('gch:'), await records('convo:')]).toEqual([3, 3]);
+  });
+
   it('tells the open console for a thread of My group', async () => {
     const w = await world();
     const root = (await say(w.b.ed, 'group', 'root of mine')).body.message;

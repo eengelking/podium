@@ -221,7 +221,8 @@ An Admin can read your My group and your Direct Messages with agents, and you ar
   see each one and when they started. The row and the header carry a red **Admin reading** tag. The banner clears about 30 seconds after the
   last Admin stops.
 - **Afterward**, a line stays in the conversation: "Root (an Admin) read this conversation on Nov 6 at 14:20." There is one for each Admin and
-  each visit (visits less than 30 minutes apart are one). It is not a message and never holds text. It stays until the conversation is
+  each visit (visits less than 30 minutes apart are one, unless the Admin reads something else: newer messages after they had stopped
+  reading, or a different search, adds a line and a new callout). It is not a message and never holds text. It stays until the conversation is
   deleted or its days run out.
 - **In your terminal**, `podium-reporter` shows a one-line callout from Podium: a toast that stays up for a minute, and on Claude Code a line in
   the transcript as well. On OpenCode it is a toast, and a board above the prompt that shows up to 5 lines (more when warning or critical lines need the room, because only information lines leave it) for as long as the reading lasts (10 minutes at most). It is shown even when messaging is off for that reporter, and your agent never

@@ -12,7 +12,7 @@ import { resolveTargets, type TargetMember } from './chatConversationTargets.js'
 import { changeRefusal, changeState, endedNotice, type ChangeWords, type ChatCore, type ChatLimits, type DeliveryOutcome } from './chatCore.js';
 import type { LiveOrchestrator } from './peerTypes.js';
 import type { ChatPins, PinMark, PinPlace } from './chatPins.js';
-import { fail, noConversation, type AdminReading, type ChatViewer, type Fail } from './chatTypes.js';
+import { fail, newestOf, noConversation, type AdminReading, type ChatViewer, type Fail } from './chatTypes.js';
 
 /** The thread a conversation's counts and Admin records are kept under. */
 const conversationThread = (id: string): string => `convo:${id}`;
@@ -373,7 +373,7 @@ export class ConversationChat {
       return fail(400, (err as Error).message);
     }
     // An Admin's read is recorded before it is answered, so no conversation is read without a record, and its people are told.
-    if (role === 'admin') await this.reads.noteConversation(viewer, this.subject(c), this.agentSessionsOf(c));
+    if (role === 'admin') await this.reads.noteConversation(viewer, this.subject(c), this.agentSessionsOf(c), false, { newest: newestOf(page.messages, (m) => m.createdAt) });
     const thread = conversationThread(id);
     const adminReads = await this.reads.list(thread);
     if (role === 'member' && viewer.personId !== null) await this.reads.seen(thread, viewer.personId);
@@ -406,7 +406,7 @@ export class ConversationChat {
       return fail(400, (err as Error).message);
     }
     // An Admin's read is recorded before it is answered, and its people are told, as for a page of the conversation.
-    if (role === 'admin') await this.reads.noteConversation(viewer, this.subject(c), this.agentSessionsOf(c));
+    if (role === 'admin') await this.reads.noteConversation(viewer, this.subject(c), this.agentSessionsOf(c), false, { newest: newestOf([found as ConversationMessage, ...page.messages], (m) => m.createdAt) });
     const thread = conversationThread(id);
     const adminReads = await this.reads.list(thread);
     if (role === 'member' && viewer.personId !== null) await this.reads.seen(thread, viewer.personId);
