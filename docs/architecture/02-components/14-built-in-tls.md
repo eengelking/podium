@@ -36,8 +36,9 @@ starts. It checks at start, before the first connection, and then every day on a
 fewer than `tls.serving.renewBeforeDays` remain. A certificate made less than a day ago is left alone, so a renew-before
 longer than the lifetime renews once a day and not at every check. `renewServing` (`tlsCa.ts`) makes the new pair in a
 `.new-*` folder, copies the old pair to `previous/` (certificate and key, keys 0600, the last 3 kept), then renames the
-new one in; `setSecureContext` puts it on the running server. Only one renewal runs at a time. A failure is logged as
-`tls.renew_failed`, kept as `lastFailure` and retried by the next daily check. The two settings are `settings` rows
+new one in; `setSecureContext` puts it on the running server. Only one renewal runs at a time. `stop()` ends the
+timer at once and resolves when the renewal or rotation under way is done, since openssl writes in the folder until then
+(#1507). A failure is logged as `tls.renew_failed`, kept as `lastFailure` and retried by the next daily check. The two settings are `settings` rows
 named by their SPEC keys (`TlsSettingsStore`). `adminRouter.ts` serves `GET` and `PUT /api/admin/certificates` and
 `POST /api/admin/certificates/renew`. They answer from the running listener's renewer: the server does not start without TLS (DECISIONS 87), so there is no
 TLS-off answer, and `GET /api/tls/status` answers the header pill's fields with no `enabled` flag.
