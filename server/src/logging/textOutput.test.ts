@@ -6,24 +6,14 @@
 import { describe, it, expect } from 'vitest';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
-import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fixtureReport } from '../fleet/testing.js';
 import { REPORTER_NEEDS_CERTIFICATE } from '../tlsHttp.js';
+import { freePorts } from '../tlsTesting.js';
 
 const SERVER_DIR = path.resolve(__dirname, '..', '..');
 const TOKEN = 'text-output-secret-0123456789';
-
-function freePort(): Promise<number> {
-  return new Promise((resolve) => {
-    const s = net.createServer();
-    s.listen(0, '127.0.0.1', () => {
-      const { port } = s.address() as net.AddressInfo;
-      s.close(() => resolve(port));
-    });
-  });
-}
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -31,7 +21,7 @@ describe('the default text output', () => {
   it('is the same lines as before the logger, for startup, reports, refusals, sweeps and shutdown', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'podium-text-'));
     const db = path.join(dir, 'podium.sqlite');
-    const port = await freePort();
+    const [port, tlsPort] = await freePorts(2);
     const env = {
       ...process.env,
       PORT: String(port),
@@ -39,7 +29,7 @@ describe('the default text output', () => {
       PODIUM_DB: db,
       PODIUM_TOKEN: TOKEN,
       // TLS is always on (#683); its own lines are filtered out below, since these are the HTTP server's, and its port must be free.
-      PODIUM_TLS_PORT: String(await freePort()),
+      PODIUM_TLS_PORT: String(tlsPort),
       PODIUM_TLS: 'off', // a leftover setting, which is not read
       // A session goes stale and is dropped within the test; an ended one leaves at once.
       STALE_AFTER_MS: '300',
@@ -55,9 +45,16 @@ describe('the default text output', () => {
     let out = '';
     child.stdout.on('data', (d) => (out += d));
     child.stderr.on('data', (d) => (out += d));
-    const exited = new Promise<number | null>((r) => child.on('exit', (code) => r(code)));
+    // 'close' comes after the child's output streams end, so `out` then holds everything it wrote.
+    let gone = false;
+    const exited = new Promise<number | null>((r) => child.on('close', (code) => {
+      gone = true;
+      r(code);
+    }));
     try {
-      for (let i = 0; i < 100 && !out.includes('Podium fleet console'); i++) await sleep(100);
+      // Wait for the console line, or stop at once if the server exits (#1632), so a start that failed shows the server's own reason.
+      for (let i = 0; i < 100 && !gone && !out.includes('Podium fleet console'); i++) await sleep(100);
+      expect(out).toContain('Podium fleet console');
       const base = `http://127.0.0.1:${port}/api/fleet`;
       const send = (method: string, route: string, token = TOKEN, body?: unknown) =>
         fetch(`${base}${route}`, { method, headers: { 'Content-Type': 'application/json', 'X-Podium-Token': token }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
