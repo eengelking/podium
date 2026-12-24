@@ -56,5 +56,5 @@ Work on a branch in a worktree, as for any change (`.claude/CLAUDE.md`, "Always 
 - **A report carries the reporter's options.** `cy.reportAgain` starts from the seed's report, so an option a test turns off must be passed again with each later report.
 - **Cypress cannot start a real fullscreen**, and the headless window must be at least as wide as the viewport (`--window-size` in `e2e/cypress.config.cjs`); an element past the window counts as covered.
 - **A menu that closes on scroll** (Admin > People's Actions) is chosen with `click({ force: true })` after it is checked open, because Cypress scrolls to reach it.
-- **Cypress 16 has no `Cypress.env()`.** Use `cy.env(['NAME'])`; the admin secret reaches the browser side only that way.
+- **Cypress 16 has no `Cypress.env()`.** A spec that needs the admin secret itself uses `cy.adminSecret()`, never `cy.env`, which gives up after a fixed 4 s that no Cypress setting changes (#1519; `npm run e2e:map` fails on one).
 - **No secrets anywhere.** The admin secret is per run, in a mode-600 file and an env file, and never in a log, a screenshot or an artifact. Seed tokens are fake and new for each database.
