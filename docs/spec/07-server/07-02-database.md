@@ -1021,6 +1021,13 @@ database settings are (`PODIUM_DB`, `PODIUM_DATA_DIR`), with the `_FILE` ending 
 - A `PODIUM_DB` URL that holds a password while the setting is set stops the server at start and says to give the password one way.
   The setting with a SQLite `PODIUM_DB` stops the server at start too.
 - Without the setting, a URL that holds its password works as before.
+- A PostgreSQL or MariaDB URL with an `@` (or `%40`) in its database name stops the server at start, with a message that does not
+  repeat the URL. Three slashes, or a `/` in the password that is not written as `%2F`, make such a URL.
+- A value that is not a `kind://` URL but starts with `postgres:`, `postgresql:` or `mariadb:` in any case, or has a `:` and then an
+  `@` before any `/`, is a mistyped URL and not a SQLite file. It stops the server at start, and its label is
+  `sqlite://<unparseable>`. A SQLite file with such a name is written with `./` before it.
+- A label shows `<kind>://<unparseable>` when the URL cannot be read, or holds an `@` after the host, where a piece of the password
+  could be.
 - The password is never logged, returned by `/health` or put in an error, whichever way it came.
 
 **The check before start.** Before it migrates and before it opens any port, the server connects to its database and checks
