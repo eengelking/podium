@@ -165,6 +165,7 @@ jobs:
           # What each container of a run may use (scripts/e2e-up.sh limits its database, server and Cypress containers with it). A job container
           # the runner starts through the host engine is not under the runner own --cpus, so this is the only limit it gets. It only throttles:
           # a lower AT_ONCE lowers the load, this stops one run from taking the host. Change the repository variable E2E_CPUS after a measured trial.
+          # 2 is measured (#1656): below it the browser is held back often and specs get slower. Each run's log says what its Cypress container got.
           E2E_CPUS: ${{ inputs.cpus || vars.E2E_CPUS || 2 }}
           # The runner's /tmp is not the host's /tmp, and the engine resolves a bind mount on the host, so the script's temp folder goes in
           # the runner's temp folder, which is the same path on both. (The runner context is not available in a job-level env.)

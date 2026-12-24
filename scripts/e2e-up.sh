@@ -49,7 +49,9 @@ Environment:
   E2E_CPUS / E2E_MEMORY
                     Limit the database, server and Cypress containers (for example E2E_CPUS=2 E2E_MEMORY=4g, the size of a GitHub
                     runner), to reproduce a slow machine or to keep one run from taking a shared host (the E2E workflow sets
-                    E2E_CPUS=2). Default: unlimited. A tmpfs data folder (up to 1g, about 400 MB used) counts against a
+                    E2E_CPUS=2). Default: unlimited. The run ends with a line that says the CPU limit the Cypress container was
+                    really under, what it used and how often the limit held it back; below 2 it is held back often and specs get
+                    slower (#1656). A tmpfs data folder (up to 1g, about 400 MB used) counts against a
                     container's memory limit, so give E2E_MEMORY at least 2g with a database server.
   E2E_DB            One of: @DB_KINDS@ (default sqlite; the list is scripts/db-adapters.mjs). With a database server (postgres,
                     mariadb) its container runs beside the server on the same private network, the server gets PODIUM_DB=<kind>://...
@@ -495,14 +497,32 @@ say "server is $VERSION and seeded"
 controller &
 CTL_PID=$!
 
+# What the Cypress container used of the CPU, and how often its limit held it back (#1656), from the copy of its own cgroup files it leaves
+# in $CTL/cpu. It is the limit in force, not the one asked for: an engine that cannot limit CPU may ignore --cpus. $1 is the run's seconds.
+cpu_report() {
+  [[ -s "$CTL/cpu" ]] || { say "Cypress container CPU: not known (no cgroup v2 counters)"; return; }
+  say "$(awk -v secs="$1" -v asked="${E2E_CPUS:-}" '
+    NR == 1 { capped = $1 != "max"; limit = capped ? "limit " $1 / $2 " CPUs" : "no limit" (asked ? ", although E2E_CPUS=" asked " was asked for" : ""); next }
+    { v[$1] = $2 }
+    END {
+      printf "Cypress container CPU: %s, used %.1f CPU-seconds in %ds", limit, v["usage_usec"] / 1e6, secs
+      if (capped && v["nr_periods"]) printf ", held back in %d of %d periods (%.1f%%)", v["nr_throttled"], v["nr_periods"], 100 * v["nr_throttled"] / v["nr_periods"]
+    }' "$CTL/cpu")"
+}
+
 say "running Cypress $CYPRESS_IMAGE"
+cypress_start=$SECONDS
+# The container is gone when Cypress ends (--rm), so a loop in it copies its CPU limit and counters to /ctl every 2 seconds for cpu_report.
+# Cypress stays PID 1 (exec), so an interrupt still reaches it, and the loop ends with it.
 $E run --rm --name "$CYC" --label "$LABEL=$RUN" "${PODIUM_LABELS[@]}" --network "$NET" --shm-size=1g ${LIMITS[@]+"${LIMITS[@]}"} --env-file "$WORK/cypress.env" \
   -v "$ROOT/e2e:/e2e-src:ro" -v "$ROOT/scripts:/repo/scripts:ro" -v "$ROOT/plugin/core:/repo/plugin/core:ro" -v "$ROOT/package.json:/repo/package.json:ro" \
   -v "$ROOT/node_modules/axe-core/axe.min.js:/repo/axe.min.js:ro" -v "$CTL:/ctl" -v "$OUT:/out" \
   --entrypoint sh -w / "$CYPRESS_IMAGE" -c \
-  'mkdir -p /e2e && cp -R /e2e-src/cypress /e2e-src/support /e2e-src/cypress.config.cjs /e2e/ && cd /e2e && exec cypress run --project . --config-file cypress.config.cjs --browser chrome "$@"' sh ${REST[@]+"${REST[@]}"} \
+  '(cd /sys/fs/cgroup && while cat cpu.max cpu.stat >/ctl/cpu.tmp && mv /ctl/cpu.tmp /ctl/cpu; do sleep 2; done) >/dev/null 2>&1 &
+  mkdir -p /e2e && cp -R /e2e-src/cypress /e2e-src/support /e2e-src/cypress.config.cjs /e2e/ && cd /e2e && exec cypress run --project . --config-file cypress.config.cjs --browser chrome "$@"' sh ${REST[@]+"${REST[@]}"} \
   | tee "$WORK/cypress.log"
 code=$?
+cpu_report $((SECONDS - cypress_start))
 # Cypress exits with the number of failed tests, which can be any number, so the code alone cannot tell a spec failure from a container
 # the engine could not start (125 to 127) or that was killed (137, out of memory). Cypress prints "(Run Finished)" and its summary
 # only when it got through the run: a failure with that line is a spec failure (1), and one without it never finished, a setup error (2).
