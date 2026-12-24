@@ -27,7 +27,7 @@ const ids = {};
 
 const admin = (method, url) => cy.request({ method, url: `/api/admin${url}`, headers: ADMIN, failOnStatusCode: false, log: false });
 /** Unlocks Admin as the admin secret with a request, which leaves the open page as it is. */
-const unlock = () => cy.env(['ADMIN_SECRET']).then(({ ADMIN_SECRET }) => cy.request({ method: 'POST', url: '/api/admin/unlock', headers: ADMIN, body: { name: 'Admin', token: ADMIN_SECRET }, log: false }));
+const unlock = () => cy.adminSecret().then((ADMIN_SECRET) => cy.request({ method: 'POST', url: '/api/admin/unlock', headers: ADMIN, body: { name: 'Admin', token: ADMIN_SECRET }, log: false }));
 const personId = (name) => cy.request({ url: '/api/admin/people?pageSize=100', log: false }).its('body.rows', { log: false }).then((rows) => rows.find((r) => r.name === name).id);
 const call = (method, url, body) => cy.request({ method, url: `${API}${url}`, headers: H, body, failOnStatusCode: false, log: false });
 /** Acknowledges what the person is owed, so a notice left in the lower-right corner never covers what a test clicks. */

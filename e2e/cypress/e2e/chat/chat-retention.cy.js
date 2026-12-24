@@ -8,7 +8,7 @@ const KEEP = '#keep';
 let maya;
 
 /** Unlocks Admin with a request, not cy.session, which would blank the page the test has open. */
-const unlock = () => cy.env(['ADMIN_SECRET']).then(({ ADMIN_SECRET }) => cy.request({ method: 'POST', url: '/api/admin/unlock', headers: ADMIN, body: { name: 'Admin', token: ADMIN_SECRET }, log: false }));
+const unlock = () => cy.adminSecret().then((ADMIN_SECRET) => cy.request({ method: 'POST', url: '/api/admin/unlock', headers: ADMIN, body: { name: 'Admin', token: ADMIN_SECRET }, log: false }));
 const setDays = (n) => {
   unlock();
   return cy.request({ method: 'PUT', url: '/api/admin/settings', headers: ADMIN, body: { chat: { retainDays: n } }, log: false }).its('status').should('eq', 200);

@@ -15,7 +15,7 @@ describe('admin: the idle lock', () => {
     cy.get('table').should('not.exist');
 
     // One test, because Cypress clears the page between tests and the lock screen is what is being unlocked.
-    cy.env(['ADMIN_SECRET']).then(({ ADMIN_SECRET }) => {
+    cy.adminSecret().then((ADMIN_SECRET) => {
       cy.get('#admin-name').clear().type('Admin');
       cy.get('#admin-secret').type(ADMIN_SECRET, { log: false });
     });

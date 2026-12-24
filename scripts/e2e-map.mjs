@@ -121,6 +121,7 @@ export function mapProblems(root) {
     const lines = readFileSync(join(root, s), "utf8").split("\n");
     lines.forEach((line, i) => {
       if (/\bcy\.wait\(\s*(?!['"`]@)(?=\S)/.test(line)) problems.push(`${s}:${i + 1} waits on something other than a named request: use a retrying assertion, never cy.wait(<time>) (#1056)`);
+      if (/\bcy\.env\(/.test(line)) problems.push(`${s}:${i + 1} calls cy.env, which gives up after a fixed 4 s: use cy.adminSecret() (#1519)`);
     });
   }
   return problems;
@@ -128,7 +129,7 @@ export function mapProblems(root) {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   if (process.argv.includes("-h") || process.argv.includes("--help")) {
-    console.log("Usage: node scripts/e2e-map.mjs\nChecks docs/e2e/COVERAGE.md against the repository: every file, route and test id it names exists, every spec is named, and no spec calls cy.wait with a time.");
+    console.log("Usage: node scripts/e2e-map.mjs\nChecks docs/e2e/COVERAGE.md against the repository: every file, route and test id it names exists, every spec is named, and no spec calls cy.wait with a time, or cy.env.");
     process.exit(0);
   }
   const root = join(dirname(fileURLToPath(import.meta.url)), "..");
