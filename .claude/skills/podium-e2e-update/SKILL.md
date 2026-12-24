@@ -5,7 +5,7 @@ description: Keep the Podium end-to-end suite (e2e/, Cypress in a container, doc
 
 # Updating the Podium end-to-end suite
 
-The suite is Cypress, run in the pinned `cypress/included` container against Podium's own image on a private container network (decision 48). `docs/e2e/COVERAGE.md` is its map and its how-to; read it first. This skill is the procedure for keeping the two true as the console changes.
+The suite is Cypress, run in the pinned `cypress/included` container against Podium's own image on a private container network (decision 49). `docs/e2e/COVERAGE.md` is its map and its how-to; read it first. This skill is the procedure for keeping the two true as the console changes.
 
 ## Does this change need an e2e update?
 
@@ -56,5 +56,5 @@ Work on a branch in a worktree, as for any change (`.claude/CLAUDE.md`, "Always 
 - **A report carries the reporter's options.** `cy.reportAgain` starts from the seed's report, so an option a test turns off must be passed again with each later report.
 - **Cypress cannot start a real fullscreen**, and the headless window must be at least as wide as the viewport (`--window-size` in `e2e/cypress.config.cjs`); an element past the window counts as covered.
 - **A menu that closes on scroll** (Admin > People's Actions) is chosen with `click({ force: true })` after it is checked open, because Cypress scrolls to reach it.
-- **Cypress 16 has no `Cypress.env()`.** A spec that needs the admin secret itself uses `cy.adminSecret()`, never `cy.env`, which gives up after a fixed 4 s that no Cypress setting changes (#1519; `npm run e2e:map` fails on one).
+- **Cypress 16 has no `Cypress.env()`.** A spec or a helper that needs the admin secret uses `cy.adminSecret()` (the one caller of `cy.env`), never `cy.env` itself, which gives up after a fixed 4 s that no Cypress setting changes (#1519; `npm run e2e:map` fails on a spec that calls it).
 - **No secrets anywhere.** The admin secret is per run, in a mode-600 file and an env file, and never in a log, a screenshot or an artifact. Seed tokens are fake and new for each database.
