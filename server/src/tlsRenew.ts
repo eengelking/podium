@@ -159,9 +159,14 @@ export class ServingRenewer {
     this.timer.unref();
   }
 
-  stop(): void {
+  /**
+   * Ends the timer at once. Resolves when the renewal or rotation under way is done, because until then openssl still
+   * writes in the folder (#1507). Never rejects.
+   */
+  async stop(): Promise<void> {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
+    await this.chain;
   }
 
   /**
