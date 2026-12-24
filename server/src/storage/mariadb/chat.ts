@@ -5,7 +5,7 @@
 import { chunksOf } from '../batches.js';
 import { decodeCursor, encodeCursor, pageSize } from '../peerText.js';
 import {
-  CHANNEL_COLS, CHAT_SCOPE_KEY, GENERAL_CHANNEL, MAX_PUBLIC_CHANNELS, adminKeyOf, channelKey, channelRefusal, chatSettingsOver, checkAuthorKind, checkDescription, checkNewChannel, bumpAnswers, emptyReadState, foldBumps, heldLikes, holdsHeld, holdsMention, idList, idText, mentionLike, mentionsOf, newChannelId, newServerScope, OWED_CAP_MS, refuseChange, threadPageOf, toChannelMessage, toPublicChannel, toReplyCounts, toState, withMentionState, type DbChannelRow, type DbPublicChannel, type DbReadState, type DbReplyCount,
+  CHANNEL_COLS, CHAT_SCOPE_KEY, GENERAL_CHANNEL, MAX_PUBLIC_CHANNELS, adminKeyOf, channelKey, channelRefusal, chatSettingsOver, checkAuthorKind, checkDescription, checkNewChannel, bumpAnswers, emptyReadState, foldBumps, heldLikes, holdsHeld, holdsMention, idList, idText, mentionLike, mentionsOf, newChannelId, newServerScope, newlyNamed, OWED_CAP_MS, refuseChange, threadPageOf, toChannelMessage, toPublicChannel, toReplyCounts, toState, withMentionState, type DbChannelRow, type DbPublicChannel, type DbReadState, type DbReplyCount,
 } from '../chatRows.js';
 import type { AdminReadKind, AdminReadRow, ChannelChange, ChannelMessage, ChannelPage, ChannelPostInput, ChannelStoreApi, ChannelThreadPage, ChatAdminReadsApi, ChatReadStateApi, ChatStoreApi, ChatStoreOptions, GroupScope, MentionState, NewPublicChannel, PublicChannel, PublicChannelOutcome, PublicChannelsApi, PublicStoreApi, ReadBump, ReplyCounts, ThreadReadState } from '../types.js';
 import type { MariaDbConn } from './conn.js';
@@ -331,10 +331,15 @@ class MariaAdminReads {
   async touch(thread: string, admin: string, adminId: number | null, gapMs: number, people: number[] = []): Promise<{ record: AdminReadRow; started: boolean; previousSeenAt: number | null }> {
     const now = this.now();
     const key = adminKeyOf(admin, adminId);
-    const last = await this.db.get<DbAdminRead>("SELECT thread, admin, started_at, last_seen_at, kind, detail FROM chat_admin_reads WHERE thread = ? AND admin_key = ? AND kind = 'read' ORDER BY last_seen_at DESC, started_at DESC LIMIT 1", [thread, key]);
+    const last = await this.db.get<DbAdminRead & { people: string }>("SELECT thread, admin, started_at, last_seen_at, kind, detail, people FROM chat_admin_reads WHERE thread = ? AND admin_key = ? AND kind = 'read' ORDER BY last_seen_at DESC, started_at DESC LIMIT 1", [thread, key]);
     if (last && now - last.last_seen_at <= gapMs) {
       const seen = Math.max(now, last.last_seen_at);
       await this.db.run("UPDATE chat_admin_reads SET last_seen_at = ? WHERE thread = ? AND admin_key = ? AND started_at = ? AND kind = 'read'", [seen, thread, key, last.started_at]);
+      const more = newlyNamed(last.people, people);
+      if (more) {
+        await this.db.run("UPDATE chat_admin_reads SET people = ? WHERE thread = ? AND admin_key = ? AND started_at = ? AND kind = 'read'", [more.people, thread, key, last.started_at]);
+        await owe(this.db, thread, key, last.started_at, more.added);
+      }
       return { record: { admin: last.admin, startedAt: last.started_at, lastSeenAt: seen, kind: 'read' }, started: false, previousSeenAt: last.last_seen_at };
     }
     const row = await this.insert(thread, key, admin, now, 'read', people);

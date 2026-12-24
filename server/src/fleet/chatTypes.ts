@@ -110,6 +110,8 @@ export type ChatEvent =
   | { kind: 'admin_read'; by: string; scope: 'group' | 'dm' | 'gch'; thread: string; owners: string[]; channel?: string; empty?: true; unreachable?: true; sole?: true; search?: true }
   // `owners` are the names the Admin log shows; who is told is found by id (#1284).
   | { kind: 'admin_browse'; by: string; person: string }
+  // An Admin's read of a group channel refused while orchestrator messaging is off (DECISIONS 88, #1458): the channel by id and the name it has now.
+  | { kind: 'admin_read_refused'; by: string; id: number; channel: string }
   | { kind: 'conversation_opened'; by: string; conversation: string; members: number }
   | { kind: 'conversation_sent'; by: string; conversation: string; messageId: string }
   | { kind: 'conversation_message_edited' | 'conversation_message_deleted'; by: string; conversation: string; messageId: string }

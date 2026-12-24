@@ -12,6 +12,8 @@ export interface ChatBrowserDeps {
   fleet: Fleet;
   viewer: (req: Request, res: Response) => Promise<ChatViewer | null>;
   refuse: (req: Request, res: Response, f: Fail) => void;
+  /** Who is signed in while orchestrator messaging is off, when `viewer` refuses them: for the record of a refused Admin read. Null while it is on, or with no sign-in. */
+  offViewer: (req: Request) => Promise<ChatViewer | null>;
 }
 
 const PAGE_DEFAULT = 50;

@@ -880,7 +880,7 @@ ALTER TABLE sessions ADD COLUMN resume_window_days INTEGER;   -- the days the ha
 
 It is read from the report's `resumeWindowDays` ([6.2](../06-reporter-protocol/06-02-the-report.md)) and decides how long a hidden Direct Message is kept ([7.5](07-05-lifecycle-timers.md)).
 
-A reading is one row for the reads of one thread by one Admin less than 30 minutes apart; `last_seen_at` moves on each read or ping. The other kinds
+A reading is one row for the reads of one thread by one Admin less than 30 minutes apart; `last_seen_at` moves on each read or ping, and a person a later read names that `people` does not hold is added to it and owed the row (#1458). The other kinds
 are one row for each stop (an Admin's remove all messages, pause or resume), never a session. A look at a person's list of conversations is a reading of the
 thread `list:<id>` (the person's `people.id`, #1284). A row is protected until every person in `people` is in `seen`; after that it goes by retention. A person has seen a row when Podium sent it to their console: they loaded the
 group or conversation it is about, or, for a look at their list, their own overview. The row of a conversation they can no longer open is not seen on a thread,

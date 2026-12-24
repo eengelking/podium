@@ -287,6 +287,16 @@ export function idList(raw: string | null | undefined): number[] {
 export const idText = (ids: readonly number[]): string => JSON.stringify([...new Set(ids)]);
 
 /**
+ * A read repeated inside one reading names `people`: the ones the record (`raw`, its `people` column) does not name yet, and the list it keeps with them added (#1458). Null when it names them all, so
+ * a person who has seen the record is not owed it again.
+ */
+export function newlyNamed(raw: string, people: readonly number[]): { added: number[]; people: string } | null {
+  const had = idList(raw);
+  const added = [...new Set(people)].filter((p) => !had.includes(p));
+  return added.length ? { added, people: idText([...had, ...added]) } : null;
+}
+
+/**
  * What deleting the person `id` does to an Admin record (#1051): `drop` when only they were owed it (it can never be seen), `keep` with the people without them
  * when others are owed it too, and `none` for a record that does not name them (including one that names nobody, which goes by retention alone).
  */
