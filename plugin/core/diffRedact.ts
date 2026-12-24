@@ -17,8 +17,6 @@ interface Count {
   n: number
   /** Filled with the name of each rule that found something, when the caller wants names (secretPatternNames). */
   names?: Set<string>
-  /** The check's second reading, of the text with Markdown taken off. Set only by secretPatternNames. */
-  strict?: boolean
 }
 const mark = (c: Count): string => {
   c.n++
@@ -63,8 +61,12 @@ const PEM_END = /-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----/
 const KEYWORD = 'password|passwd|pwd|pw|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|credential|salt|auth(?:[_-]?token)?'
 // keyword, suffix, then an optional `?`/`!`, an optional quote, the operator, and the value (quoted or bare). What comes before
 // the keyword in the same name (`DB_` in `DB_PASSWORD`) is not part of the match: matching it made the cost grow with the cube of
-// a long run of name characters.
-const KEYED = new RegExp(`(${KEYWORD})([A-Za-z0-9_.-]*)([?!]?["'\\]]?\\s*(?::=|=|:)\\s*)("[^"]*"|'[^']*'|\`[^\`]*\`|[^\\s"'\`,;&)}\\]]+)`, 'gi')
+// a long run of name characters. Markdown that closes a label is read as part of the suffix (`**Password**:`), and Markdown
+// after the operator counts only when a space follows it (`**Password:** x`). Both forms add no step to the backtracking over a
+// long name, and there is one `\s*` after the operator, so that a long run of spaces is not split many ways.
+const KEYED = new RegExp(`(${KEYWORD})([A-Za-z0-9_.*\`-]*)([?!]?["'\\]]?\\s*(?::=|=|:)(?:[*_\`]{1,3}(?=\\s))?\\s*)("[^"]*"|'[^']*'|\`[^\`]*\`|[^\\s"'\`,;&)}\\]]+)`, 'gi')
+// A value in bold (`**$PASSWORD**`): what it stands for is judged without the emphasis.
+const EMPHASIZED = /^(\*{1,3}|_{2,3})(.+)\1$/
 const FLAG = /(--(?:password|passwd|pass|passphrase|passin|passout|(?:http|ftp|proxy)-password|token|secret|api-?key|auth(?:-token)?|access-key|secret-access-key|session-token|client-secret)(?:=|\s+))([^\s$<-]\S*)/gi
 const MYSQL = /\b(mysql|mysqldump|mariadb)\b([^\n]*?\s-p)([^\s]+)/g
 const SSHPASS = /(\bsshpass\b[^\n]*?\s-p\s*)(\S+)/g
@@ -106,7 +108,8 @@ function keyed(text: string, c: Count): string {
     if (suffix && /^[a-z0-9]/.test(suffix)) return whole
     const quoted = /^["'`]/.test(value)
     const inner = quoted ? value.slice(1, -1) : value
-    if (inner.length < 4 || looksLikeReference(inner, quoted)) return whole
+    const emphasized = EMPHASIZED.exec(inner)
+    if (inner.length < 4 || looksLikeReference(inner, quoted) || (emphasized && looksLikeReference(emphasized[2]!, quoted))) return whole
     const q = quoted ? value[0]! : ''
     return `${whole.slice(0, whole.length - value.length)}${q}${mark(c)}${q}`
   })
@@ -114,21 +117,25 @@ function keyed(text: string, c: Count): string {
 
 // A header whose value is a variable or a template holds no secret.
 const REFERENCE = /\$|\{\{|\[redacted\]/
-const SCHEME = /^(?:bearer|basic|token|digest|apikey)\s+/i
+const SCHEME = /^(?:bearer|basic|token|digest|api-?key|bot|key|oauth|jwt|splunk|ssws|geniekey|sharedkey|hmac|aws4-hmac-sha256)\s+/i
+// Markdown or a template's backtick in front of the value.
+const LEADING_MARKS = /^[`*_]+\s*/
+const COOKIE_ATTRIBUTE = /^(?:path|domain|expires|max-age|samesite|priority)=/i
 
 /**
- * For the check's second reading. The credential is the first word after any scheme, and it has to be the reference. A later
- * `name=value` of 8 characters or more (a second cookie) has to be a reference too.
+ * The credential is the first word after any scheme, and it has to be the reference: a `$` further along the line says
+ * nothing about it. A later `name=value` of 8 characters or more (a second cookie) has to be a reference too, unless it is
+ * one of a cookie's attributes.
  */
 function headerIsReference(value: string): boolean {
   return value.split(';').every((part, i) => {
-    const word = part.trim().replace(SCHEME, '').split(/\s/, 1)[0]!
-    return REFERENCE.test(word) || (i > 0 && !/=[^=]{8}/.test(word))
+    const word = part.trim().replace(LEADING_MARKS, '').replace(SCHEME, '').split(/\s/, 1)[0]!
+    return REFERENCE.test(word) || (i > 0 && (COOKIE_ATTRIBUTE.test(word) || !/=[^=]{8}/.test(word)))
   })
 }
 
 function header(text: string, c: Count): string {
-  return text.replaceAll(HEADER, (whole, name: string, sep: string, value: string) => ((c.strict ? headerIsReference(value) : REFERENCE.test(value)) ? whole : `${name}${sep}${mark(c)}`))
+  return text.replaceAll(HEADER, (whole, name: string, sep: string, value: string) => (headerIsReference(value) ? whole : `${name}${sep}${mark(c)}`))
 }
 
 function entropy(s: string): number {
@@ -156,11 +163,12 @@ function randomLooking(t: string): boolean {
   return t.length >= 40 && h >= 4.3
 }
 
-// An integrity hash (`sha512-...`, which randomLooking passes over) is not a secret. The check's second reading passes over it
-// also when it is written `integrity=sha512-...`.
+// An integrity hash (`sha512-...`, which randomLooking passes over) is not a secret, also when it is written
+// `integrity=sha512-...`. Only the hash itself is passed over, not the rest of its line.
+const INTEGRITY_LABEL = /^[\w-]{0,40}integrity=/i
+
 function longValues(text: string, c: Count): string {
-  if (!c.strict && /integrity/i.test(text)) return text
-  return text.replaceAll(LONG_VALUE, (t) => (randomLooking(c.strict ? t.replace(/^integrity=/i, '') : t) ? mark(c) : t))
+  return text.replaceAll(LONG_VALUE, (t) => (randomLooking(t.replace(INTEGRITY_LABEL, '')) ? mark(c) : t))
 }
 
 type Rule = [name: string, apply: (s: string, c: Count) => string]
@@ -230,7 +238,8 @@ export function redactDiff(diff: string): Redacted {
     }
     if (PEM_BEGIN.test(content) && !PEM_INLINE_ONCE.test(content)) {
       inKey = true
-      return p + content.slice(0, content.search(PEM_BEGIN)) + mark(c)
+      // What stands before the marker is read by the rules like any other text.
+      return p + redactContent(content.slice(0, content.search(PEM_BEGIN)), c) + mark(c)
     }
     return p + redactContent(content, c)
   })
@@ -333,13 +342,12 @@ function withoutMarkdown(text: string): string {
  */
 export function secretPatternNames(text: string): string[] {
   const names = new Set<string>()
-  const asRedaction: Count = { n: 0, names }
-  const strict: Count = { n: 0, names, strict: true }
+  const count: Count = { n: 0, names }
   for (const line of text.split('\n')) {
     if (PEM_BEGIN.test(line)) names.add(PEM_NAME)
     for (const piece of windows(line)) {
-      redactContent(piece, asRedaction)
-      redactContent(withoutMarkdown(piece), strict)
+      redactContent(piece, count)
+      redactContent(withoutMarkdown(piece), count)
     }
   }
   return SECRET_PATTERN_NAMES.filter((name) => names.has(name))
