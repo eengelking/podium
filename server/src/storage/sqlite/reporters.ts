@@ -7,7 +7,7 @@ import { checkReporter } from '../../fleet/compat.js';
 import { chunksOf } from '../batches.js';
 import { clampPage, likeTerm } from './people.js';
 import type { PeerReporterLookup, ReporterRef } from '../../fleet/peerTypes.js';
-import { checkTime, keyOf, apartKeyOf, SOURCE_MAX, canonicalReporterName, storedReporterNames, REPORTING_MS, IDLE_MS, type ReporterState, REPORTER_STATES, type ReporterSort, ADMIN_SECRET, sameAccount, type ReporterSeen, type ReporterRow, type ReporterList, type ReporterDetail, type ReporterVersionCount, type ReporterPlatformCount, type IgnoreKind, IGNORE_KINDS, type IgnoreRule, type IgnoreTarget, type ForgetSetting } from '../rows.js';
+import { checkTime, keyOf, REFUSED_TOKEN_RETAIN_MS, type CredentialKind, type RefusedTokenReporter, apartKeyOf, SOURCE_MAX, canonicalReporterName, storedReporterNames, REPORTING_MS, IDLE_MS, type ReporterState, REPORTER_STATES, type ReporterSort, ADMIN_SECRET, sameAccount, type ReporterSeen, type ReporterRow, type ReporterList, type ReporterDetail, type ReporterVersionCount, type ReporterPlatformCount, type IgnoreKind, IGNORE_KINDS, type IgnoreRule, type IgnoreTarget, type ForgetSetting } from '../rows.js';
 const MAX_REJECTED = 200;
 const SHOWN_REJECTED = 20;
 const DAY_MS = 24 * 60 * 60_000;
@@ -28,7 +28,10 @@ interface DbReporter {
   owner: string | null;
   owner_id: number | null;
   credential: string | null;
+  credential_kind: CredentialKind | null;
   reporter_version: string;
+  reporter_build: string | null;
+  reporter_nightly: string | null;
   engine_version: string | null;
   first_seen_at: number;
   last_seen_at: number;
@@ -40,11 +43,11 @@ interface DbReporter {
   project: string | null;
 }
 
-type DbPeerRef = Pick<DbReporter, 'key' | 'machine_name' | 'owner' | 'owner_id' | 'credential' | 'os' | 'peers' | 'reporter_version' | 'reporter_name'>;
+type DbPeerRef = Pick<DbReporter, 'key' | 'machine_name' | 'owner' | 'owner_id' | 'credential' | 'credential_kind' | 'os' | 'peers' | 'reporter_version' | 'reporter_build' | 'reporter_nightly' | 'reporter_name'>;
 
-/** The state, in SQL, from the last report, the time the server started and now. */
+/** The state, in SQL, from the last report, the time the server started, now and the store's reporting threshold (`:reportingMs`, #1623). */
 const STATE_SQL = `CASE WHEN r.last_seen_at < :started THEN 'restart'
-  WHEN :now - r.last_seen_at < ${REPORTING_MS} THEN 'reporting'
+  WHEN :now - r.last_seen_at < :reportingMs THEN 'reporting'
   WHEN :now - r.last_seen_at < ${IDLE_MS} THEN 'idle' ELSE 'silent' END`;
 /** The project of the newest session a reporter reported: what an unnamed reporter is called. */
 const PROJECT_SQL = `SELECT COALESCE(s.repo_name, s.name) FROM reporter_sessions x JOIN sessions s ON s.id = x.session_id
@@ -71,7 +74,14 @@ export class ReporterStore {
     readonly db: DatabaseSync,
     /** When the server started: a reporter last heard before this has not reported since the restart. */
     private readonly startedAt: number,
+    /** How long a reporter heard from stays "reporting" (`REPORTING_MS` unless the store was opened with another, #1623). */
+    private readonly reportingMs: number = REPORTING_MS,
   ) {}
+
+  /** The values STATE_SQL reads besides `:now`. */
+  private get stateParams() {
+    return { started: this.startedAt, reportingMs: this.reportingMs };
+  }
 
   private stmt(sql: string): StatementSync {
     let s = this.stmts.get(sql);
@@ -143,11 +153,12 @@ export class ReporterStore {
     this.takeover(key, s);
     const peers = s.peers === undefined || s.peers === null ? null : Number(s.peers);
     this.stmt(
-      `INSERT INTO reporters (key, kind, reporter_name, machine_id, machine_name, source_address, owner, owner_id, credential, reporter_version, engine_version, first_seen_at, last_seen_at, os, peers)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO reporters (key, kind, reporter_name, machine_id, machine_name, source_address, owner, owner_id, credential, credential_kind, reporter_version, engine_version, first_seen_at, last_seen_at, reporter_build, reporter_nightly, os, peers)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(key) DO UPDATE SET kind = excluded.kind, reporter_name = excluded.reporter_name, machine_name = excluded.machine_name, source_address = excluded.source_address,
-         owner = excluded.owner, owner_id = excluded.owner_id, credential = excluded.credential, reporter_version = excluded.reporter_version,
+         owner = excluded.owner, owner_id = excluded.owner_id, credential = excluded.credential, credential_kind = excluded.credential_kind, reporter_version = excluded.reporter_version,
          engine_version = excluded.engine_version, last_seen_at = excluded.last_seen_at,
+         reporter_build = excluded.reporter_build, reporter_nightly = excluded.reporter_nightly,
          os = COALESCE(excluded.os, os), peers = COALESCE(excluded.peers, peers)`,
     ).run(
       key,
@@ -159,10 +170,13 @@ export class ReporterStore {
       s.owner,
       s.ownerId ?? null,
       s.credential,
+      s.credentialKind ?? null,
       s.version.slice(0, 64),
       s.engineVersion?.slice(0, 64) ?? null,
       now,
       now,
+      s.build ?? null,
+      s.nightly ?? null,
       s.os?.slice(0, 80) ?? null,
       peers,
     );
@@ -170,6 +184,10 @@ export class ReporterStore {
       `INSERT INTO reporter_sessions (reporter_key, session_id, peers) VALUES (?, ?, ?)
        ON CONFLICT(reporter_key, session_id) DO UPDATE SET peers = COALESCE(excluded.peers, peers)`,
     ).run(key, s.sessionId, peers);
+    // A person's reporter that now connects with a certificate is no longer a refused token reporter (#684): its record goes, by machine name when the record has one, and by source address only when it has none (two machines behind one address do not clear each other).
+    if (s.credentialKind === 'certificate' && s.ownerId !== undefined && s.ownerId !== null) {
+      this.stmt('DELETE FROM reporter_refusals WHERE person_id = ? AND ((machine_name IS NOT NULL AND machine_name = ?) OR (machine_name IS NULL AND source_address = ?))').run(s.ownerId, s.machineName?.slice(0, 64) ?? null, s.source?.slice(0, SOURCE_MAX) ?? null);
+    }
     // The reporter takes part while any live session does (#838): a session that reports false (a `claude -p` run) leaves it On.
     if (peers === 0) {
       this.stmt(
@@ -192,12 +210,15 @@ export class ReporterStore {
       owner: r.owner,
       ownerId: r.owner_id,
       adminSecret: r.credential === ADMIN_SECRET,
+      credentialKind: r.credential_kind,
       os: r.os,
       peers: r.peers === null ? null : r.peers === 1,
       version: r.reporter_version,
+      build: r.reporter_build,
+      nightly: r.reporter_nightly,
       reporterName: canonicalReporterName(r.reporter_name),
     });
-    const cols = 'key, machine_name, owner, owner_id, credential, os, peers, reporter_version, reporter_name';
+    const cols = 'key, machine_name, owner, owner_id, credential, credential_kind, os, peers, reporter_version, reporter_build, reporter_nightly, reporter_name';
     // A person's reporters are the rows that carry the person's id (#1284): a row with none (the admin secret's, or one whose person was deleted) is nobody's.
     const mine = `owner_id = :ownerId AND kind = 'mod' ORDER BY lower(COALESCE(machine_name, key)), key`;
     return {
@@ -205,7 +226,7 @@ export class ReporterStore {
       ofOwnerSeen: (ownerId, now) =>
         ownerId === null
           ? []
-          : (this.stmt(`SELECT ${cols}, last_seen_at, ${STATE_SQL} AS state FROM reporters r WHERE ${mine}`).all({ ownerId, now, started: this.startedAt }) as unknown as (DbPeerRef & Pick<DbReporter, 'last_seen_at' | 'state'>)[]).map(
+          : (this.stmt(`SELECT ${cols}, last_seen_at, ${STATE_SQL} AS state FROM reporters r WHERE ${mine}`).all({ ownerId, now, ...this.stateParams }) as unknown as (DbPeerRef & Pick<DbReporter, 'last_seen_at' | 'state'>)[]).map(
               (r) => ({ ...ref(r), state: r.state, lastSeenAt: r.last_seen_at, compat: checkReporter(r.reporter_version, canonicalReporterName(r.reporter_name)) }),
             ),
       get: (key) => {
@@ -251,6 +272,26 @@ export class ReporterStore {
     if (this.rejections.length > MAX_REJECTED) this.rejections.splice(0, this.rejections.length - MAX_REJECTED);
   }
 
+  /** Remembers a token reporter refused over HTTP, by person and source address (#684). */
+  noteRefusedToken(r: { personId: number; source: string; reason: string }, now: number): void {
+    checkTime(now, 'A refusal time');
+    const source = r.source.slice(0, SOURCE_MAX);
+    this.stmt('DELETE FROM reporter_refusals WHERE last_at < ?').run(now - REFUSED_TOKEN_RETAIN_MS);
+    const machine = this.stmt('SELECT machine_name FROM reporters WHERE owner_id = ? AND source_address = ? AND machine_name IS NOT NULL ORDER BY last_seen_at DESC, key LIMIT 1').get(r.personId, source) as { machine_name: string } | undefined;
+    this.stmt(
+      `INSERT INTO reporter_refusals (person_id, source_address, machine_name, reason, first_at, last_at, refusals) VALUES (?, ?, ?, ?, ?, ?, 1)
+       ON CONFLICT(person_id, source_address) DO UPDATE SET machine_name = COALESCE(excluded.machine_name, reporter_refusals.machine_name), reason = excluded.reason, last_at = excluded.last_at, refusals = reporter_refusals.refusals + 1`,
+    ).run(r.personId, source, machine?.machine_name ?? null, r.reason.slice(0, 200), now, now);
+  }
+
+  /** The person's refused token reporters, newest refusal first (#684). */
+  refusedTokenReporters(personId: number, now: number): RefusedTokenReporter[] {
+    const rows = this.stmt('SELECT source_address AS source, machine_name, reason, first_at, last_at, refusals FROM reporter_refusals WHERE person_id = ? AND last_at > ? ORDER BY last_at DESC, source_address').all(personId, now - REFUSED_TOKEN_RETAIN_MS) as {
+      source: string; machine_name: string | null; reason: string; first_at: number; last_at: number; refusals: number;
+    }[];
+    return rows.map((x) => ({ source: x.source, machineName: x.machine_name, reason: x.reason, firstAt: x.first_at, lastAt: x.last_at, count: Number(x.refusals) }));
+  }
+
   private toRow(r: DbReporter): ReporterRow {
     return {
       key: r.key,
@@ -261,7 +302,10 @@ export class ReporterStore {
       whoId: r.owner_id ?? null,
       credential: r.credential,
       adminSecret: r.credential === ADMIN_SECRET,
+      credentialKind: r.credential_kind,
       version: r.reporter_version,
+      build: r.reporter_build,
+      nightly: r.reporter_nightly,
       reporterName: canonicalReporterName(r.reporter_name),
       compat: checkReporter(r.reporter_version, canonicalReporterName(r.reporter_name)),
       firstSeenAt: r.first_seen_at,
@@ -277,7 +321,7 @@ export class ReporterStore {
   private view(opts: { q?: string; state?: string; admin?: boolean }, now: number) {
     const q = (opts.q ?? '').trim().slice(0, 100);
     const state = REPORTER_STATES.find((s) => s === opts.state);
-    const base = { now, started: this.startedAt };
+    const base = { now, ...this.stateParams };
     const where: string[] = [];
     const params: Record<string, string | number> = { ...base };
     if (opts.admin) {
@@ -327,7 +371,7 @@ export class ReporterStore {
   get(key: string, now: number, opts: { page?: number; pageSize?: number } = {}): ReporterDetail | undefined {
     const r = this.stmt(
       `SELECT r.*, ${STATE_SQL} AS state, (${SESSIONS_SQL}) AS sessions, (${LIVE_SQL}) AS live, (${PROJECT_SQL}) AS project FROM reporters r WHERE r.key = :key`,
-    ).get({ key, now, started: this.startedAt }) as unknown as DbReporter | undefined;
+    ).get({ key, now, ...this.stateParams }) as unknown as DbReporter | undefined;
     if (!r) return undefined;
     const { page, pageSize } = clampPage(opts);
     const recentTotal = (
@@ -383,10 +427,11 @@ export class ReporterStore {
 
   versionCounts(since: number): ReporterVersionCount[] {
     const rows = this.stmt(
-      `SELECT reporter_name AS name, reporter_version AS version, COUNT(DISTINCT COALESCE(machine_id, key)) AS machines
-       FROM reporters WHERE kind = 'mod' AND last_seen_at >= :since GROUP BY reporter_name, reporter_version ORDER BY reporter_name, reporter_version`,
-    ).all({ since }) as { name: string; version: string; machines: number }[];
-    return rows.map((r) => ({ reporterName: r.name, version: r.version, machines: Number(r.machines) }));
+      `SELECT reporter_name AS name, reporter_version AS version, reporter_build AS build, reporter_nightly AS nightly, COUNT(DISTINCT COALESCE(machine_id, key)) AS machines
+       FROM reporters WHERE kind = 'mod' AND last_seen_at >= :since GROUP BY reporter_name, reporter_version, reporter_build, reporter_nightly
+       ORDER BY reporter_name, reporter_version, COALESCE('a' || reporter_build, ''), COALESCE('a' || reporter_nightly, '')`,
+    ).all({ since }) as { name: string; version: string; build: string | null; nightly: string | null; machines: number }[];
+    return rows.map((r) => ({ reporterName: r.name, version: r.version, build: r.build, nightly: r.nightly, machines: Number(r.machines) }));
   }
 
   platformCounts(since: number): ReporterPlatformCount[] {
@@ -400,7 +445,7 @@ export class ReporterStore {
   /** Removes every reporter in one state ("Not since restart", say). Returns how many went. */
   removeState(state: ReporterState, now: number): number {
     return Number(
-      this.stmt(`DELETE FROM reporters WHERE key IN (SELECT r.key FROM reporters r WHERE ${STATE_SQL} = :state)`).run({ now, started: this.startedAt, state }).changes,
+      this.stmt(`DELETE FROM reporters WHERE key IN (SELECT r.key FROM reporters r WHERE ${STATE_SQL} = :state)`).run({ now, ...this.stateParams, state }).changes,
     );
   }
 

@@ -13,6 +13,8 @@
 import { COLLATION, type MariaDbConn } from './conn.js';
 import { flagScopeWithId, listWithIds, OWED_FILLED_KEY, owedIds, peerPersonKey, personKey, threadWithId, type PersonIndex } from '../chatRows.js';
 import { CHAT_IDS_DONE_KEY, keepOwnerSettings, OWNED_PEER_TABLES, OWNER_EVIDENCE_TABLES, PEER_IDS_DONE_KEY, PERSON_END_COLUMNS, personEndRewrite, personFirstDay, renameLinkEnd } from '../peerOwnerIds.js';
+import { readShownLog, SHOWN_BACKFILL_IDS, SHOWN_BACKFILL_PAGE, shownOfNamed, type ShownLogRow } from '../brainShownBackfill.js';
+import { GROUP_RENAMED_KIND, UPGRADE_ACTOR, groupIdForName, isNewServer, planGroupRenames, renameLogDetail } from '../groupNames.js';
 import { nameKey } from '../rows.js';
 
 type DB = MariaDbConn;
@@ -204,6 +206,21 @@ async function fillDailyOwnerIds(db: DB): Promise<void> {
   }
 }
 
+/** The daily tables that carry a group (#1505): a row names the group it was counted in by `group_id`, 0 for none, beside the name kept as text. */
+const GROUPED_DAILY = ['usage_daily', 'person_sessions_daily', 'person_places_daily'] as const;
+
+/** Gives the daily rows that exist the id of the group their name is (#1505). See SQLite's `fillDailyGroupIds`. Only rows with no id and a name are written, so a step run again adds nothing. */
+async function fillDailyGroupIds(db: DB): Promise<void> {
+  const groups = (await db.all<{ id: number; name_lower: string }>('SELECT id, name_lower FROM groups ORDER BY id')).map((g) => ({ id: Number(g.id), nameLower: g.name_lower }));
+  const renames = (await db.all<{ seq: number; group_id: number; old_name: string }>('SELECT seq, group_id, old_name FROM group_renames ORDER BY seq')).map((r) => ({ seq: Number(r.seq), groupId: Number(r.group_id), oldName: r.old_name }));
+  for (const table of GROUPED_DAILY) {
+    for (const r of await db.all<{ group_name: string }>(`SELECT DISTINCT group_name FROM ${table} WHERE group_id = 0 AND group_name <> '' ORDER BY group_name`)) {
+      const id = groupIdForName(r.group_name, groups, renames);
+      if (id !== 0) await db.run(`UPDATE ${table} SET group_id = ? WHERE group_name = ? AND group_id = 0`, [id, r.group_name]);
+    }
+  }
+}
+
 /** `TXT` is long text; `K(n)` is text of at most n characters that can be a key; `INT` is a 64-bit integer (times are milliseconds); `REAL` a double. */
 const typed = (sql: string): string =>
   sql
@@ -237,6 +254,49 @@ async function fillOwed(db: DB): Promise<void> {
     for (const p of owedIds(r)) await db.run('INSERT INTO chat_admin_owed (person_id, thread, admin_key, started_at) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE person_id = person_id', [p, r.thread, r.admin_key, Number(r.started_at)]);
   }
   await db.run('INSERT INTO settings (key, value) VALUES (?, ?) ON DUPLICATE KEY UPDATE value = value', [OWED_FILLED_KEY, '1']);
+}
+
+/**
+ * Once, converts every group's name to the channel naming format (#1504, DECISIONS 88 rule 2), as SQLite's `convertGroupNames` does: see it for the rules. The renames and their records are one transaction, so a run that stopped half way leaves nothing and a run that committed finds every name converted and writes nothing.
+ */
+async function convertGroupNames(db: DB): Promise<void> {
+  const body = async (): Promise<void> => {
+    const groups = (await db.all<{ id: number; name: string; built_in: number }>('SELECT id, name, built_in FROM "groups" ORDER BY id')).map((g) => ({ id: Number(g.id), name: g.name, builtIn: Number(g.built_in) === 1 }));
+    const channels = (await db.all<{ name: string }>('SELECT name FROM public_channels ORDER BY name')).map((c) => c.name);
+    const tell = !isNewServer(groups.length, Number((await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM people'))!.n));
+    const now = Date.now();
+    const renames = planGroupRenames(groups, channels);
+    // Every group to be renamed lets go of its key first, because a new name can be the key another group still holds (`Gold Team` and `Gold-Team` both fold to `gold-team`).
+    for (const r of renames) await db.run('UPDATE "groups" SET name_lower = ? WHERE id = ?', [`~upgrade-converting-group-${r.id}`, r.id]);
+    for (const r of renames) {
+      await db.run('UPDATE "groups" SET name = ?, name_lower = ? WHERE id = ?', [r.to, r.to, r.id]);
+      if (!tell) continue;
+      await db.run('INSERT INTO group_renames (t, group_id, old_name, new_name) VALUES (?, ?, ?, ?)', [now, r.id, r.from, r.to]);
+      await db.run('INSERT INTO admin_log (t, kind, detail, source, actor) VALUES (?, ?, ?, ?, ?)', [now, GROUP_RENAMED_KIND, renameLogDetail(r), 'upgrade', UPGRADE_ACTOR]);
+    }
+  };
+  await db.tx(body);
+}
+
+/** Fills `brain_shown` from the memory log (#1406), as SQLite's `fillShown` does; a step that stopped half way runs again and adds nothing twice. */
+async function fillShown(db: DB): Promise<void> {
+  let after = 0;
+  for (;;) {
+    const rows = await db.all<ShownLogRow>("SELECT seq, t, act, memory_id, project_id, session_id, loaded FROM brain_log WHERE seq > ? AND session_id IS NOT NULL AND (act = 'open' OR loaded IS NOT NULL) ORDER BY seq LIMIT ?", [after, SHOWN_BACKFILL_PAGE]);
+    if (rows.length === 0) return;
+    after = Number(rows[rows.length - 1]!.seq);
+    const { opens, named } = readShownLog(rows);
+    const ids = [...new Set(named.map((n) => n.id))];
+    const projects = new Map<string, number>();
+    for (let i = 0; i < ids.length; i += SHOWN_BACKFILL_IDS) {
+      const part = ids.slice(i, i + SHOWN_BACKFILL_IDS);
+      // order-insensitive: the projects are read into a map by memory id.
+      for (const m of await db.all<{ id: string; project_id: number }>(`SELECT id, project_id FROM brain_memories WHERE kind = 'project' AND project_id IS NOT NULL AND id IN (${part.map(() => '?').join(', ')}) ORDER BY id`, part)) projects.set(m.id, Number(m.project_id));
+    }
+    for (const r of [...opens, ...shownOfNamed(named, projects)]) {
+      await db.run('INSERT INTO brain_shown (session_id, project_id, memory_id, t) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE t = t', [r.session_id, r.project_id, r.memory_id, r.t]);
+    }
+  }
 }
 
 export const MAIN_STEPS: Step[] = [
@@ -818,6 +878,709 @@ ALTER TABLE peer_owner_settings MODIFY owner_id INT NOT NULL, DROP PRIMARY KEY, 
     version: 37,
     // An Admin's stop on a person's links or public channel keeps its words with its record (#1328). See SQLite migration 62.
     statements: steps(`ALTER TABLE chat_admin_reads ADD COLUMN IF NOT EXISTS detail TXT NOT NULL DEFAULT '';`),
+  },
+  {
+    version: 38,
+    // A person can be in several groups, and every membership added or removed is recorded (#1390). See SQLite migration 63. A step that stopped half way runs again: the tables are made only if
+    // missing, `group_id` is put back empty where it had already gone so the copy can still read it, a membership that is there is left, and the column and its key go only if they are there.
+    statements: steps(`
+CREATE TABLE IF NOT EXISTS person_groups (
+  person_id INT NOT NULL, group_id INT NOT NULL, added_at INT NOT NULL,
+  PRIMARY KEY (person_id, group_id),
+  CONSTRAINT fk_person_groups_person FOREIGN KEY (person_id) REFERENCES people(id) ON DELETE CASCADE,
+  CONSTRAINT fk_person_groups_group FOREIGN KEY (group_id) REFERENCES "groups"(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS person_groups_group ON person_groups(group_id, person_id);
+ALTER TABLE people ADD COLUMN IF NOT EXISTS group_id INT;
+INSERT INTO person_groups (person_id, group_id, added_at) SELECT id, group_id, created_at FROM people WHERE group_id IS NOT NULL ON DUPLICATE KEY UPDATE person_id = person_groups.person_id;
+ALTER TABLE people DROP FOREIGN KEY IF EXISTS fk_people_group, DROP INDEX IF EXISTS fk_people_group, DROP COLUMN IF EXISTS group_id;
+CREATE TABLE IF NOT EXISTS group_changes (
+  id AUTO_ID, t INT NOT NULL, person_id INT NOT NULL, group_id INT NOT NULL, group_name TXT NOT NULL,
+  action K(16) NOT NULL, by_id INT, by_name TXT NOT NULL
+) TABLE_OPTIONS;
+`),
+  },
+  {
+    version: 39,
+    // The label of a development or nightly build is put together from its version, its commit and, for a nightly, its day (#1394, DECISIONS 84). A reporter row keeps the build and the day beside its version, and a session keeps the day beside its build, so a console can label what it lists. A row stored before holds none of them: it is null, and a later report sets it. See SQLite migration 64. A step that stopped half way runs again: each column is added only if it is missing.
+    statements: steps(`
+ALTER TABLE reporters ADD COLUMN IF NOT EXISTS reporter_build TXT;
+ALTER TABLE reporters ADD COLUMN IF NOT EXISTS reporter_nightly TXT;
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS reporter_nightly TXT;
+`),
+  },
+  {
+    version: 40,
+    // A reporter row keeps how it last proved who it is, `certificate` or `token`, and a token reporter the server refused over HTTP is remembered by the person it belongs to (#684, DECISIONS 86). See SQLite migration 65. A step that stopped half way runs again: the column, the table and the index are made only if missing.
+    statements: steps(`
+ALTER TABLE reporters ADD COLUMN IF NOT EXISTS credential_kind TXT;
+CREATE TABLE IF NOT EXISTS reporter_refusals (
+  person_id INT NOT NULL, source_address K(255) NOT NULL, machine_name TXT, reason TXT NOT NULL,
+  first_at INT NOT NULL, last_at INT NOT NULL, refusals INT NOT NULL,
+  PRIMARY KEY (person_id, source_address),
+  CONSTRAINT fk_reporter_refusals_person FOREIGN KEY (person_id) REFERENCES people(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS reporter_refusals_last ON reporter_refusals(last_at);
+`),
+  },
+  {
+    version: 41,
+    // Projects of the brain, their names, groups, maintainers, sessions, directory rules and the record of changes of access (#1396). See SQLite migration 66. A step that stopped half way runs again: each table and index is made only if missing.
+    statements: steps(`
+CREATE TABLE IF NOT EXISTS projects (id AUTO_ID, name TXT NOT NULL, created_at INT NOT NULL) TABLE_OPTIONS;
+CREATE TABLE IF NOT EXISTS project_names (
+  name_key K(100) PRIMARY KEY, name TXT NOT NULL, project_id INT NOT NULL, added_at INT NOT NULL,
+  CONSTRAINT fk_project_names_project FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS project_names_project ON project_names(project_id, added_at);
+CREATE TABLE IF NOT EXISTS project_groups (
+  project_id INT NOT NULL, group_id INT NOT NULL, assigned_at INT NOT NULL,
+  PRIMARY KEY (project_id, group_id),
+  CONSTRAINT fk_project_groups_project FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE,
+  CONSTRAINT fk_project_groups_group FOREIGN KEY (group_id) REFERENCES "groups"(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS project_groups_group ON project_groups(group_id, project_id);
+CREATE TABLE IF NOT EXISTS project_maintainers (
+  project_id INT NOT NULL, person_id INT NOT NULL, appointed_at INT NOT NULL, by_id INT, by_name TXT NOT NULL,
+  PRIMARY KEY (project_id, person_id),
+  CONSTRAINT fk_project_maintainers_project FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE,
+  CONSTRAINT fk_project_maintainers_person FOREIGN KEY (person_id) REFERENCES people(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE TABLE IF NOT EXISTS session_projects (
+  session_id ${ID} PRIMARY KEY, project_id INT, owner_id INT, machine_id K(255) NOT NULL, root TXT NOT NULL, origin TXT, started_at INT NOT NULL,
+  CONSTRAINT fk_session_projects_session FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE CASCADE,
+  CONSTRAINT fk_session_projects_project FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE SET NULL
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS session_projects_owner ON session_projects(owner_id, machine_id);
+CREATE TABLE IF NOT EXISTS directory_rules (
+  person_id INT NOT NULL, machine_id K(255) NOT NULL, directory K(255) NOT NULL, project_name TXT NOT NULL, created_at INT NOT NULL,
+  PRIMARY KEY (person_id, machine_id, directory),
+  CONSTRAINT fk_directory_rules_person FOREIGN KEY (person_id) REFERENCES people(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE TABLE IF NOT EXISTS project_changes (
+  id AUTO_ID, t INT NOT NULL, kind K(32) NOT NULL, project_id INT NOT NULL, project_name TXT NOT NULL, group_id INT, group_name TXT,
+  person_id INT, person_name TXT, by_id INT, by_name TXT NOT NULL
+) TABLE_OPTIONS;
+`),
+  },
+  {
+    version: 42,
+    // What a person decides about the brain for each of their reporters (#1395): the mode, and the permission for a reporter's agents to act as maintainer in one project. See SQLite migration 67. A step that stopped half way runs again: each table and index is made only if missing.
+    statements: steps(`
+CREATE TABLE IF NOT EXISTS brain_reporters (
+  reporter_key ${REPORTER_KEY} PRIMARY KEY, person_id INT NOT NULL, mode K(16) NOT NULL, enabled INT NOT NULL, updated_at INT NOT NULL,
+  CONSTRAINT fk_brain_reporters_person FOREIGN KEY (person_id) REFERENCES people(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS brain_reporters_person ON brain_reporters(person_id, reporter_key);
+CREATE TABLE IF NOT EXISTS brain_agent_maintainers (
+  reporter_key ${REPORTER_KEY} NOT NULL, project_id INT NOT NULL, person_id INT NOT NULL, granted_at INT NOT NULL,
+  PRIMARY KEY (reporter_key, project_id),
+  CONSTRAINT fk_brain_agent_maintainers_project FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE,
+  CONSTRAINT fk_brain_agent_maintainers_person FOREIGN KEY (person_id) REFERENCES people(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS brain_agent_maintainers_person ON brain_agent_maintainers(person_id, reporter_key, project_id);
+`),
+  },
+  {
+    version: 43,
+    // The record of replaced credentials (#1434): one row for each Rotate token, Issue new token and Reissue config, and the people told of each. See SQLite migration 68. A step that stopped half way runs again: each table and index is made only if missing.
+    statements: steps(`
+CREATE TABLE IF NOT EXISTS credential_replacements (
+  seq AUTO_ID, id K(36) NOT NULL, person_id INT NOT NULL, kind K(32) NOT NULL, t INT NOT NULL, by_name K(255) NOT NULL, by_id INT,
+  fingerprint_replaced K(128), first_used_at INT, first_used_detail K(255),
+  CONSTRAINT uq_credential_replacements_id UNIQUE (id),
+  CONSTRAINT fk_credential_replacements_person FOREIGN KEY (person_id) REFERENCES people(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS credential_replacements_person ON credential_replacements(person_id, t, seq);
+CREATE INDEX IF NOT EXISTS credential_replacements_fingerprint ON credential_replacements(fingerprint_replaced);
+CREATE TABLE IF NOT EXISTS credential_replacement_told (
+  replacement_id K(36) NOT NULL, person_id INT NOT NULL,
+  PRIMARY KEY (replacement_id, person_id),
+  CONSTRAINT fk_credential_told_replacement FOREIGN KEY (replacement_id) REFERENCES credential_replacements(id) ON DELETE CASCADE,
+  CONSTRAINT fk_credential_told_person FOREIGN KEY (person_id) REFERENCES people(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS credential_replacement_told_person ON credential_replacement_told(person_id, replacement_id);
+`),
+  },
+  {
+    version: 44,
+    // Group names follow the channel naming format (#1504, DECISIONS 88 rule 2). See SQLite migration 69. A step that stopped half way runs again: the column and the table are made only if missing, flagging the group is the same write twice, and `convertGroupNames` finds every name converted.
+    statements: steps(`
+ALTER TABLE "groups" ADD COLUMN IF NOT EXISTS built_in INT NOT NULL DEFAULT 0;
+UPDATE "groups" SET built_in = 1 WHERE name_lower = 'administrators';
+CREATE TABLE IF NOT EXISTS group_renames (
+  seq AUTO_ID, t INT NOT NULL, group_id INT NOT NULL, old_name K(255) NOT NULL, new_name K(255) NOT NULL
+) TABLE_OPTIONS;
+`),
+    after: convertGroupNames,
+  },
+  {
+    version: 45,
+    // Group channels (#1486, DECISIONS 88). See SQLite migration 70. A step that stopped half way runs again: the column, the tables and the indexes are made only if missing, and the channels are inserted only where there is none (a row is never skipped with an INSERT IGNORE).
+    statements: steps(`
+ALTER TABLE "groups" ADD COLUMN IF NOT EXISTS archived_at INT;
+CREATE TABLE IF NOT EXISTS gchannels (
+  id INT NOT NULL PRIMARY KEY, name K(255) NOT NULL, created_at INT NOT NULL, archived_at INT, archived_by_id INT, archived_by_name K(255),
+  unarchived_at INT, unarchived_by_id INT, unarchived_by_name K(255)
+) TABLE_OPTIONS;
+CREATE TABLE IF NOT EXISTS gchannel_messages (
+  id K(255) NOT NULL PRIMARY KEY, channel_id INT NOT NULL, author_kind TXT NOT NULL, author_ref TXT NOT NULL, author_name TXT NOT NULL, text TXT NOT NULL, created_at INT NOT NULL,
+  issue TXT, project TXT, milestone TXT, reply_to TXT, mentions_json TXT NOT NULL DEFAULT '[]', seq INT NOT NULL, author_id INT, edited_at INT, deleted_at INT
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS gchannel_messages_channel ON gchannel_messages(channel_id, created_at, seq);
+CREATE INDEX IF NOT EXISTS gchannel_messages_created ON gchannel_messages(created_at);
+CREATE INDEX IF NOT EXISTS gchannel_messages_counter ON gchannel_messages(seq);
+CREATE TABLE IF NOT EXISTS gchannel_agents (
+  channel_id INT NOT NULL, session_id K(255) NOT NULL, owner_id INT NOT NULL, added_at INT NOT NULL, PRIMARY KEY (channel_id, session_id)
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS gchannel_agents_owner ON gchannel_agents(owner_id);
+CREATE INDEX IF NOT EXISTS group_changes_group ON group_changes(group_id, t, id);
+INSERT INTO gchannels (id, name, created_at)
+  SELECT g.id, g.name, (SELECT o.added_at FROM person_groups o JOIN people op ON op.id = o.person_id WHERE o.group_id = g.id AND op.revoked_at IS NULL ORDER BY o.added_at, o.person_id LIMIT 1 OFFSET 1)
+  FROM "groups" g WHERE (SELECT COUNT(*) FROM person_groups c JOIN people cp ON cp.id = c.person_id WHERE c.group_id = g.id AND cp.revoked_at IS NULL) >= 2 AND NOT EXISTS (SELECT 1 FROM gchannels x WHERE x.id = g.id) ORDER BY g.id;
+`),
+  },
+  {
+    version: 46,
+    // The daily rows that name a group are bound to the group by id (#1505). See SQLite migration 71. `group_id` is `groups.id`, which is never reused (an AUTO_INCREMENT counter is kept across a restart on MariaDB 11.4), and 0 is no group. A step that stopped half way runs again: the columns are added only if missing, and `fillDailyGroupIds` writes only rows that have no id.
+    statements: steps(`
+ALTER TABLE usage_daily ADD COLUMN IF NOT EXISTS group_id INT NOT NULL DEFAULT 0;
+ALTER TABLE person_sessions_daily ADD COLUMN IF NOT EXISTS group_id INT NOT NULL DEFAULT 0;
+ALTER TABLE person_places_daily ADD COLUMN IF NOT EXISTS group_id INT NOT NULL DEFAULT 0;
+`),
+    after: fillDailyGroupIds,
+  },
+  {
+    version: 47,
+    // Who is told of a change to a group's channel, stored with the change (#1488). See SQLite migration 72. The table starts empty: a line already there is told to nobody. A step that stopped half way runs again: the table and the index are made only if missing.
+    statements: steps(`
+CREATE TABLE IF NOT EXISTS group_change_told (
+  change_id INT NOT NULL, group_id INT NOT NULL, person_id INT NOT NULL, kind K(16) NOT NULL, acked_at INT,
+  PRIMARY KEY (change_id, person_id)
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS group_change_told_person ON group_change_told(person_id, change_id);
+`),
+  },
+  {
+    version: 48,
+    // The built-in Administrators group's channel always exists (#1493). See SQLite migration 73. One a step before made (a group of two or more Admins) is kept as it is. A step that stopped half way runs again: the row is made only if missing.
+    statements: steps(`
+INSERT INTO gchannels (id, name, created_at) SELECT g.id, g.name, g.created_at FROM "groups" g WHERE g.built_in = 1 AND NOT EXISTS (SELECT 1 FROM gchannels x WHERE x.id = g.id);
+`),
+  },
+  {
+    version: 49,
+    // The permanent delete of an archived group channel (#1496). See SQLite migration 74. A step that stopped half way runs again: the columns and the tables and indexes are made only if missing.
+    statements: steps(`
+ALTER TABLE "groups" ADD COLUMN IF NOT EXISTS deleted_at INT;
+ALTER TABLE group_changes ADD COLUMN IF NOT EXISTS detail TXT;
+CREATE TABLE IF NOT EXISTS channel_delete_requests (
+  group_id INT NOT NULL PRIMARY KEY, requested_at INT NOT NULL, requested_by_id INT NOT NULL, requested_by_name TXT NOT NULL, expires_at INT NOT NULL, state K(16) NOT NULL,
+  ended_at INT, ended_by_id INT, ended_by_name TXT, admins_at_start INT NOT NULL
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS channel_delete_requests_state ON channel_delete_requests(state, expires_at);
+CREATE TABLE IF NOT EXISTS channel_delete_answers (
+  group_id INT NOT NULL, person_id INT NOT NULL, person_name TXT NOT NULL, answer K(16) NOT NULL, answered_at INT, PRIMARY KEY (group_id, person_id)
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS channel_delete_answers_person ON channel_delete_answers(person_id, group_id);
+`),
+  },
+  {
+    version: 50,
+    // The memory of the brain (#1397): the memories without their text, their versions with the tags, references and resources that hang on each, the edges, the requests, a person's stored queries and the change ids. See SQLite migration 75. A step that stopped half way runs again: each table and index is made only if missing.
+    statements: steps(`
+CREATE TABLE IF NOT EXISTS brain_memories (
+  seq AUTO_ID, id K(36) NOT NULL, kind K(16) NOT NULL, owner_id INT, project_id INT, type K(16) NOT NULL, state K(16) NOT NULL, version_id K(36),
+  written_by TXT NOT NULL, written_by_name TXT NOT NULL, approved_by TXT, approved_at INT, source_memory K(36), source_version K(36), created_at INT NOT NULL, updated_at INT NOT NULL,
+  last_used INT, trashed_at INT, trashed_by TXT, trashed_by_name TXT, trashed_from K(16), deleted_at INT, deleted_by TXT, deleted_by_name TXT, delete_reason K(16),
+  rev INT NOT NULL, last_change K(36) NOT NULL, versions_checked_at INT NOT NULL,
+  CONSTRAINT uq_brain_memories_id UNIQUE (id)
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS brain_memories_owner ON brain_memories(owner_id, state, updated_at, seq);
+CREATE INDEX IF NOT EXISTS brain_memories_project ON brain_memories(project_id, state, updated_at, seq);
+CREATE INDEX IF NOT EXISTS brain_memories_trashed ON brain_memories(state, trashed_at);
+CREATE INDEX IF NOT EXISTS brain_memories_deleted ON brain_memories(state, deleted_at);
+CREATE INDEX IF NOT EXISTS brain_memories_checked ON brain_memories(versions_checked_at, id);
+CREATE TABLE IF NOT EXISTS brain_versions (
+  seq AUTO_ID, id K(36) NOT NULL, memory_id K(36) NOT NULL, parent_id K(36), parent2_id K(36),
+  author_kind K(16) NOT NULL, author_id K(255) NOT NULL, author_name TXT NOT NULL, asked_by TXT, approved_by TXT, t INT NOT NULL, hash K(64) NOT NULL,
+  type K(16) NOT NULL, name TXT NOT NULL, description TXT NOT NULL, body TXT NOT NULL,
+  CONSTRAINT uq_brain_versions_id UNIQUE (id),
+  CONSTRAINT fk_brain_versions_memory FOREIGN KEY (memory_id) REFERENCES brain_memories(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS brain_versions_memory ON brain_versions(memory_id, t, seq);
+CREATE TABLE IF NOT EXISTS brain_version_tags (
+  version_id K(36) NOT NULL, tag K(40) NOT NULL, PRIMARY KEY (version_id, tag),
+  CONSTRAINT fk_brain_version_tags_version FOREIGN KEY (version_id) REFERENCES brain_versions(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE TABLE IF NOT EXISTS brain_version_refs (
+  version_id K(36) NOT NULL, pos INT NOT NULL, kind K(16) NOT NULL, value TXT NOT NULL, PRIMARY KEY (version_id, pos),
+  CONSTRAINT fk_brain_version_refs_version FOREIGN KEY (version_id) REFERENCES brain_versions(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE TABLE IF NOT EXISTS brain_resources (
+  version_id K(36) NOT NULL, id K(36) NOT NULL, pos INT NOT NULL, name TXT NOT NULL, description TXT NOT NULL, content TXT NOT NULL,
+  PRIMARY KEY (version_id, id),
+  CONSTRAINT fk_brain_resources_version FOREIGN KEY (version_id) REFERENCES brain_versions(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE TABLE IF NOT EXISTS brain_edges (
+  seq AUTO_ID, id K(36) NOT NULL, kind K(16) NOT NULL, from_id K(36) NOT NULL, to_id K(36) NOT NULL, created_at INT NOT NULL, created_by TXT NOT NULL,
+  CONSTRAINT uq_brain_edges_id UNIQUE (id),
+  CONSTRAINT uq_brain_edges_link UNIQUE (kind, from_id, to_id),
+  CONSTRAINT fk_brain_edges_from FOREIGN KEY (from_id) REFERENCES brain_memories(id) ON DELETE CASCADE,
+  CONSTRAINT fk_brain_edges_to FOREIGN KEY (to_id) REFERENCES brain_memories(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS brain_edges_to ON brain_edges(to_id, seq);
+CREATE TABLE IF NOT EXISTS brain_requests (
+  seq AUTO_ID, id K(36) NOT NULL, action K(16) NOT NULL, memory_id K(36), project_id INT NOT NULL, requester_id INT NOT NULL, requester_name TXT NOT NULL,
+  base_version K(36), content_json TXT, state K(16) NOT NULL, created_at INT NOT NULL, decided_at INT, decided_by TXT,
+  CONSTRAINT uq_brain_requests_id UNIQUE (id)
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS brain_requests_memory ON brain_requests(memory_id, created_at, seq);
+CREATE INDEX IF NOT EXISTS brain_requests_requester ON brain_requests(requester_id, state);
+CREATE INDEX IF NOT EXISTS brain_requests_decided ON brain_requests(decided_at, seq);
+CREATE TABLE IF NOT EXISTS brain_queries (
+  id K(36) PRIMARY KEY, owner_id INT NOT NULL, t INT NOT NULL, session_id TXT NOT NULL, project_id INT, text TXT NOT NULL, result_ids TXT NOT NULL, ms INT NOT NULL,
+  CONSTRAINT fk_brain_queries_owner FOREIGN KEY (owner_id) REFERENCES people(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS brain_queries_owner ON brain_queries(owner_id, t);
+CREATE INDEX IF NOT EXISTS brain_queries_t ON brain_queries(t, id);
+CREATE TABLE IF NOT EXISTS brain_changes (
+  seq AUTO_ID, id K(36) NOT NULL, memory_id K(36) NOT NULL, t INT NOT NULL, kind K(16) NOT NULL, rev INT NOT NULL,
+  CONSTRAINT uq_brain_changes_id UNIQUE (id)
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS brain_changes_t ON brain_changes(t, seq);
+CREATE INDEX IF NOT EXISTS brain_changes_memory ON brain_changes(memory_id, rev);
+`),
+  },
+  {
+    version: 51,
+    // The memory log (#1427): one row for each touch of a memory, never any text. See SQLite migration 76. A step that stopped half way runs again: each table and index is made only if missing.
+    statements: steps(`
+CREATE TABLE IF NOT EXISTS brain_log (
+  seq AUTO_ID, t INT NOT NULL, act K(16) NOT NULL, memory_id K(36), owner_id INT, project_id INT, person_id INT, agent_id TXT, agent_name TXT, session_id TXT, loaded TXT
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS brain_log_project ON brain_log(project_id, t, seq);
+CREATE INDEX IF NOT EXISTS brain_log_owner ON brain_log(owner_id, t, seq);
+CREATE INDEX IF NOT EXISTS brain_log_memory ON brain_log(memory_id, t, seq);
+CREATE INDEX IF NOT EXISTS brain_log_act ON brain_log(act, t, seq);
+`),
+  },
+  {
+    version: 52,
+    // Weight, votes and flags (#1400): the weight columns of a memory, the votes, the weight history and the marks of a counted use. See SQLite migration 77. A step that stopped half way runs again: each column, table and index is made only if missing.
+    statements: steps(`
+ALTER TABLE brain_memories ADD COLUMN IF NOT EXISTS weight_use REAL NOT NULL DEFAULT 0;
+ALTER TABLE brain_memories ADD COLUMN IF NOT EXISTS weight_vote REAL NOT NULL DEFAULT 0;
+ALTER TABLE brain_memories ADD COLUMN IF NOT EXISTS weight_at INT NOT NULL DEFAULT 0;
+CREATE INDEX IF NOT EXISTS brain_memories_weight ON brain_memories(weight_at, id);
+CREATE TABLE IF NOT EXISTS brain_votes (
+  memory_id K(36) NOT NULL, person_id INT NOT NULL, vote_id K(36) NOT NULL, agent_id TXT NOT NULL, reason K(16) NOT NULL, amount REAL NOT NULL, t INT NOT NULL,
+  PRIMARY KEY (memory_id, person_id),
+  CONSTRAINT fk_brain_votes_memory FOREIGN KEY (memory_id) REFERENCES brain_memories(id) ON DELETE CASCADE,
+  CONSTRAINT fk_brain_votes_person FOREIGN KEY (person_id) REFERENCES people(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS brain_votes_person ON brain_votes(person_id);
+CREATE INDEX IF NOT EXISTS brain_votes_t ON brain_votes(t, memory_id, person_id);
+CREATE TABLE IF NOT EXISTS brain_vote_events (
+  seq AUTO_ID, vote_id K(36) NOT NULL, memory_id K(36) NOT NULL, event K(16) NOT NULL, reason K(16) NOT NULL, amount REAL NOT NULL, t INT NOT NULL,
+  CONSTRAINT fk_brain_vote_events_memory FOREIGN KEY (memory_id) REFERENCES brain_memories(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS brain_vote_events_memory ON brain_vote_events(memory_id, seq);
+CREATE TABLE IF NOT EXISTS brain_use_days (
+  memory_id K(36) NOT NULL, day INT NOT NULL, kind K(16) NOT NULL, n INT NOT NULL, PRIMARY KEY (memory_id, day, kind),
+  CONSTRAINT fk_brain_use_days_memory FOREIGN KEY (memory_id) REFERENCES brain_memories(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE TABLE IF NOT EXISTS brain_use_marks (
+  seq AUTO_ID, memory_id K(36) NOT NULL, person_id INT NOT NULL, day INT NOT NULL, kind K(16) NOT NULL,
+  CONSTRAINT uq_brain_use_marks UNIQUE (memory_id, person_id, day, kind),
+  CONSTRAINT fk_brain_use_marks_memory FOREIGN KEY (memory_id) REFERENCES brain_memories(id) ON DELETE CASCADE,
+  CONSTRAINT fk_brain_use_marks_person FOREIGN KEY (person_id) REFERENCES people(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS brain_use_marks_day ON brain_use_marks(day, seq);
+CREATE INDEX IF NOT EXISTS brain_use_marks_person ON brain_use_marks(person_id);
+`),
+  },
+  {
+    version: 53,
+    // The checked mark of a memory (#1398): three nullable columns. See SQLite migration 78. A step that stopped half way runs again: each column is made only if missing.
+    statements: steps(`
+ALTER TABLE brain_memories ADD COLUMN IF NOT EXISTS checked_at INT;
+ALTER TABLE brain_memories ADD COLUMN IF NOT EXISTS checked_by TXT;
+ALTER TABLE brain_memories ADD COLUMN IF NOT EXISTS checked_by_name TXT;
+`),
+  },
+  {
+    version: 54,
+    // The join, read and leave alert (#1433): the open windows of access an Admin's act gave, the alerts raised and who is told of each. See SQLite migration 79. A step that stopped half way runs again: each table and index is made only if missing.
+    statements: steps(`
+CREATE TABLE IF NOT EXISTS access_windows (
+  person_id INT NOT NULL, project_id INT NOT NULL, via K(16) NOT NULL, group_id INT, group_name TXT, by_id INT, by_name TXT NOT NULL, gained_at INT NOT NULL,
+  PRIMARY KEY (person_id, project_id),
+  CONSTRAINT fk_access_windows_person FOREIGN KEY (person_id) REFERENCES people(id) ON DELETE CASCADE,
+  CONSTRAINT fk_access_windows_project FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS access_windows_gained ON access_windows(gained_at, person_id, project_id);
+CREATE TABLE IF NOT EXISTS access_alerts (
+  seq AUTO_ID, t INT NOT NULL, person_id INT NOT NULL, person_name TXT NOT NULL, project_id INT NOT NULL, project_name TXT NOT NULL, via K(16) NOT NULL,
+  group_id INT, group_name TXT, by_id INT, by_name TXT NOT NULL, gained_at INT NOT NULL, read_count INT NOT NULL, memory_count INT NOT NULL
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS access_alerts_project ON access_alerts(project_id, t, seq);
+CREATE INDEX IF NOT EXISTS access_alerts_t ON access_alerts(t, seq);
+CREATE TABLE IF NOT EXISTS access_alert_told (
+  alert_seq INT NOT NULL, person_id INT NOT NULL, kind K(16) NOT NULL,
+  PRIMARY KEY (alert_seq, person_id),
+  CONSTRAINT fk_access_alert_told_alert FOREIGN KEY (alert_seq) REFERENCES access_alerts(seq) ON DELETE CASCADE,
+  CONSTRAINT fk_access_alert_told_person FOREIGN KEY (person_id) REFERENCES people(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS access_alert_told_person ON access_alert_told(person_id, alert_seq);
+`),
+  },
+  {
+    version: 55,
+    // The notices of a change to who can read a project (#1433): the change to one project and who is told of it. See SQLite migration 80. A step that stopped half way runs again: each table and index is made only if missing.
+    statements: steps(`
+CREATE TABLE IF NOT EXISTS access_notices (
+  seq AUTO_ID, t INT NOT NULL, action K(32) NOT NULL, project_id INT NOT NULL, project_name TXT NOT NULL, group_id INT, group_name TXT, person_id INT, person_name TXT,
+  by_id INT, by_name TXT NOT NULL, affected INT NOT NULL, kept INT NOT NULL, keeps_name TXT, change_id INT
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS access_notices_project ON access_notices(project_id, t, seq);
+CREATE TABLE IF NOT EXISTS access_notice_told (
+  notice_seq INT NOT NULL, person_id INT NOT NULL, kind K(16) NOT NULL, keeps_name TXT,
+  PRIMARY KEY (notice_seq, person_id),
+  CONSTRAINT fk_access_notice_told_notice FOREIGN KEY (notice_seq) REFERENCES access_notices(seq) ON DELETE CASCADE,
+  CONSTRAINT fk_access_notice_told_person FOREIGN KEY (person_id) REFERENCES people(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS access_notice_told_person ON access_notice_told(person_id, notice_seq);
+`),
+  },
+  {
+    version: 56,
+    // The pin of a memory (#1402): one nullable column. See SQLite migration 81. A step that stopped half way runs again: the column is made only if missing.
+    statements: steps(`
+ALTER TABLE brain_memories ADD COLUMN IF NOT EXISTS pinned_at INT;
+`),
+  },
+  {
+    version: 57,
+    // What a reporter's agents may do with the brain, `read` or `readwrite` (#1401). See SQLite migration 82. A step that stopped half way runs again: the column is made only if missing.
+    statements: steps(`
+ALTER TABLE brain_reporters ADD COLUMN IF NOT EXISTS access K(16) NOT NULL DEFAULT 'read';
+`),
+  },
+  {
+    version: 58,
+    // The reason an Admin typed for a delete or a purge (#1584): one nullable column. See SQLite migration 83. A step that stopped half way runs again: the column is made only if missing.
+    statements: steps(`
+ALTER TABLE brain_memories ADD COLUMN IF NOT EXISTS trash_reason TXT;
+`),
+  },
+  {
+    version: 59,
+    // Project memories, their requests and their flags (#1404): eleven nullable columns on a request, two indexes, the flags table and the notices table. See SQLite migration 84. A step that stopped half way runs again: each is made only if missing.
+    statements: steps(`
+ALTER TABLE brain_requests ADD COLUMN IF NOT EXISTS source_memory K(36);
+ALTER TABLE brain_requests ADD COLUMN IF NOT EXISTS target_memory K(36);
+ALTER TABLE brain_requests ADD COLUMN IF NOT EXISTS link_kind K(16);
+ALTER TABLE brain_requests ADD COLUMN IF NOT EXISTS outcome_seen_at INT;
+ALTER TABLE brain_requests ADD COLUMN IF NOT EXISTS decision_reason TXT;
+ALTER TABLE brain_requests ADD COLUMN IF NOT EXISTS request_reason TXT;
+ALTER TABLE brain_requests ADD COLUMN IF NOT EXISTS memory_name TXT;
+ALTER TABLE brain_requests ADD COLUMN IF NOT EXISTS requested_by_agent TXT;
+ALTER TABLE brain_requests ADD COLUMN IF NOT EXISTS requested_by_agent_name TXT;
+ALTER TABLE brain_requests ADD COLUMN IF NOT EXISTS decided_by_agent TXT;
+ALTER TABLE brain_requests ADD COLUMN IF NOT EXISTS decided_by_agent_name TXT;
+CREATE INDEX IF NOT EXISTS brain_requests_source ON brain_requests(source_memory);
+CREATE INDEX IF NOT EXISTS brain_requests_project ON brain_requests(project_id, state, created_at, seq);
+CREATE TABLE IF NOT EXISTS brain_flags (
+  memory_id K(36) NOT NULL, person_id INT NOT NULL, t INT NOT NULL,
+  PRIMARY KEY (memory_id, person_id),
+  CONSTRAINT fk_brain_flags_memory FOREIGN KEY (memory_id) REFERENCES brain_memories(id) ON DELETE CASCADE,
+  CONSTRAINT fk_brain_flags_person FOREIGN KEY (person_id) REFERENCES people(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS brain_flags_person ON brain_flags(person_id);
+CREATE TABLE IF NOT EXISTS brain_maintainer_asks (
+  id K(36) PRIMARY KEY, project_id INT NOT NULL, person_id INT NOT NULL, created_at INT NOT NULL, ended_at INT, how_ended K(16), made_when_no_maintainer INT NOT NULL,
+  CONSTRAINT fk_brain_maintainer_asks_project FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE,
+  CONSTRAINT fk_brain_maintainer_asks_person FOREIGN KEY (person_id) REFERENCES people(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS brain_maintainer_asks_project ON brain_maintainer_asks(project_id, ended_at, created_at);
+CREATE INDEX IF NOT EXISTS brain_maintainer_asks_person ON brain_maintainer_asks(person_id, project_id);
+CREATE TABLE IF NOT EXISTS brain_project_notices (
+  id K(36) PRIMARY KEY, kind K(40) NOT NULL, project_id INT NOT NULL, person_id INT NOT NULL, memory_id K(36), severity K(16) NOT NULL, head TXT NOT NULL, rest TXT NOT NULL, terminal TXT, link_json TXT, notice_key K(64),
+  created_at INT NOT NULL, acknowledged_at INT,
+  CONSTRAINT fk_brain_project_notices_project FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE,
+  CONSTRAINT fk_brain_project_notices_person FOREIGN KEY (person_id) REFERENCES people(id) ON DELETE CASCADE,
+  CONSTRAINT fk_brain_project_notices_memory FOREIGN KEY (memory_id) REFERENCES brain_memories(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS brain_project_notices_person ON brain_project_notices(person_id, created_at);
+CREATE INDEX IF NOT EXISTS brain_project_notices_key ON brain_project_notices(notice_key, person_id);
+CREATE INDEX IF NOT EXISTS brain_project_notices_created ON brain_project_notices(created_at);
+CREATE INDEX IF NOT EXISTS brain_project_notices_memory ON brain_project_notices(memory_id);
+CREATE INDEX IF NOT EXISTS brain_project_notices_project ON brain_project_notices(project_id);
+`),
+  },
+  {
+    version: 60,
+    // The pins of Chat (#1036): `chat_pins`, `chat_pin_notices` and `chat_pin_notice_acks`, with their indexes. See SQLite migration 85. A step that stopped half way runs again: each is made only if missing.
+    statements: steps(`
+CREATE TABLE IF NOT EXISTS chat_pins (
+  message_id K(255) PRIMARY KEY, thread K(255) NOT NULL, pinned_by_id INT, pinned_by_name TXT NOT NULL, pinned_at INT NOT NULL, seq INT NOT NULL
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS chat_pins_thread ON chat_pins(thread, pinned_at, seq);
+CREATE INDEX IF NOT EXISTS chat_pins_seq ON chat_pins(seq);
+CREATE TABLE IF NOT EXISTS chat_pin_notices (
+  id INT PRIMARY KEY, thread K(255) NOT NULL, message_id K(255) NOT NULL, by_id INT, by_name TXT NOT NULL, by_admin INT NOT NULL, person_id INT, created_at INT NOT NULL
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS chat_pin_notices_thread ON chat_pin_notices(thread, created_at);
+CREATE INDEX IF NOT EXISTS chat_pin_notices_person ON chat_pin_notices(person_id, created_at);
+CREATE INDEX IF NOT EXISTS chat_pin_notices_created ON chat_pin_notices(created_at);
+CREATE TABLE IF NOT EXISTS chat_pin_notice_acks (
+  notice_id INT NOT NULL, person_id INT NOT NULL, acknowledged_at INT NOT NULL,
+  PRIMARY KEY (notice_id, person_id)
+) TABLE_OPTIONS;
+`),
+  },
+  {
+    version: 61,
+    // Sync of the brain on the server (#1408): the sync direction on `brain_reporters`, and the mirrors, trash marks, sync uploads with their items and conflicts. See SQLite migration 86. A step that stopped half way runs again: each is made only if missing.
+    statements: steps(`
+ALTER TABLE brain_reporters ADD COLUMN IF NOT EXISTS sync_direction K(8) NOT NULL DEFAULT 'off';
+CREATE TABLE IF NOT EXISTS brain_mirrors (
+  reporter_key ${REPORTER_KEY} NOT NULL, harness K(32) NOT NULL, folder_id K(64) NOT NULL, memory_id K(36) NOT NULL, base_version K(36) NOT NULL, synced_at INT NOT NULL,
+  PRIMARY KEY (reporter_key, harness, folder_id, memory_id),
+  CONSTRAINT fk_brain_mirrors_memory FOREIGN KEY (memory_id) REFERENCES brain_memories(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS brain_mirrors_memory ON brain_mirrors(memory_id, synced_at);
+CREATE INDEX IF NOT EXISTS brain_mirrors_synced ON brain_mirrors(synced_at);
+CREATE TABLE IF NOT EXISTS brain_trash_marks (
+  reporter_key ${REPORTER_KEY} NOT NULL, memory_id K(36) NOT NULL, t INT NOT NULL,
+  PRIMARY KEY (reporter_key, memory_id)
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS brain_trash_marks_t ON brain_trash_marks(t);
+CREATE TABLE IF NOT EXISTS brain_sync_uploads (
+  id K(36) PRIMARY KEY, person_id INT NOT NULL, reporter_key ${REPORTER_KEY} NOT NULL, harness K(32) NOT NULL, folder_id K(64) NOT NULL, kind K(16) NOT NULL, created_at INT NOT NULL,
+  CONSTRAINT fk_brain_sync_uploads_person FOREIGN KEY (person_id) REFERENCES people(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS brain_sync_uploads_person ON brain_sync_uploads(person_id, created_at);
+CREATE INDEX IF NOT EXISTS brain_sync_uploads_created ON brain_sync_uploads(created_at);
+CREATE TABLE IF NOT EXISTS brain_sync_upload_items (
+  upload_id K(36) NOT NULL, pos INT NOT NULL, name TXT NOT NULL, memory_id K(36), hash K(64) NOT NULL, scan TXT, approved INT NOT NULL, content_json TXT NOT NULL,
+  PRIMARY KEY (upload_id, pos),
+  CONSTRAINT fk_brain_sync_upload_items_upload FOREIGN KEY (upload_id) REFERENCES brain_sync_uploads(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS brain_sync_upload_items_hash ON brain_sync_upload_items(hash);
+CREATE INDEX IF NOT EXISTS brain_sync_upload_items_memory ON brain_sync_upload_items(memory_id);
+CREATE TABLE IF NOT EXISTS brain_conflicts (
+  id K(36) PRIMARY KEY, memory_id K(36) NOT NULL, reporter_key ${REPORTER_KEY} NOT NULL, harness K(32) NOT NULL, folder_id K(64) NOT NULL, base_version K(36) NOT NULL,
+  side_version K(36) NOT NULL, server_version K(36) NOT NULL, created_at INT NOT NULL, resolved_at INT, resolution K(16), resolved_version K(36),
+  CONSTRAINT fk_brain_conflicts_memory FOREIGN KEY (memory_id) REFERENCES brain_memories(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS brain_conflicts_memory ON brain_conflicts(memory_id, created_at);
+CREATE INDEX IF NOT EXISTS brain_conflicts_mirror ON brain_conflicts(reporter_key, harness, folder_id, memory_id);
+CREATE INDEX IF NOT EXISTS brain_conflicts_resolved ON brain_conflicts(resolved_at);
+`),
+  },
+  {
+    version: 62,
+    // The record of which project memories a session was shown (#1406): one row for each session, project and memory, never any text, filled from the memory log by `fillShown`. See SQLite migration 87. A step that stopped half way runs again: each table and index is made only if missing and a row is written once.
+    statements: steps(`
+CREATE TABLE IF NOT EXISTS brain_shown (
+  session_id ${ID} NOT NULL, project_id INT NOT NULL, memory_id K(36) NOT NULL, t INT NOT NULL, PRIMARY KEY (session_id, project_id, memory_id)
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS brain_shown_t ON brain_shown(t);
+`),
+    after: fillShown,
+  },
+  {
+    version: 63,
+    // A pin makes a memory (#1515): the memory or request of a pin and whether its conversation shares it, the kind of a notice, when a message was unpinned, the releases of pins whose chat went, and a memory's
+    // source in Chat, the pin that holds it and the conversation that reads it. See SQLite migration 88. A step that stopped half way runs again: each column, table and index is made only if missing.
+    statements: steps(`
+ALTER TABLE chat_pins ADD COLUMN IF NOT EXISTS memory_id K(36);
+ALTER TABLE chat_pins ADD COLUMN IF NOT EXISTS request_id K(36);
+ALTER TABLE chat_pins ADD COLUMN IF NOT EXISTS shared INT NOT NULL DEFAULT 0;
+CREATE INDEX IF NOT EXISTS chat_pins_request ON chat_pins(request_id);
+CREATE INDEX IF NOT EXISTS chat_pins_person ON chat_pins(pinned_by_id, pinned_at, seq);
+ALTER TABLE chat_pin_notices ADD COLUMN IF NOT EXISTS kind K(16) NOT NULL DEFAULT 'removed';
+CREATE TABLE IF NOT EXISTS chat_unpins (
+  message_id ${ID} PRIMARY KEY, unpinned_at INT NOT NULL
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS chat_unpins_at ON chat_unpins(unpinned_at);
+CREATE TABLE IF NOT EXISTS chat_pin_releases (
+  message_id ${ID} PRIMARY KEY, thread K(255) NOT NULL, memory_id K(36), request_id K(36), pinned_by_id INT, pinned_by_name TXT NOT NULL
+) TABLE_OPTIONS;
+ALTER TABLE brain_memories ADD COLUMN IF NOT EXISTS source_message K(255);
+ALTER TABLE brain_memories ADD COLUMN IF NOT EXISTS source_thread K(255);
+ALTER TABLE brain_memories ADD COLUMN IF NOT EXISTS source_at INT;
+ALTER TABLE brain_memories ADD COLUMN IF NOT EXISTS source_removed_at INT;
+ALTER TABLE brain_memories ADD COLUMN IF NOT EXISTS pin_message K(255);
+ALTER TABLE brain_memories ADD COLUMN IF NOT EXISTS share_thread K(255);
+CREATE INDEX IF NOT EXISTS brain_memories_share ON brain_memories(share_thread);
+`),
+  },
+  {
+    version: 64,
+    // The console's side of the sync of memory files (#1411): the folders a reporter planned a sync for with the person's choices for each, the memory a sync merged by itself and its person has not looked at, and a
+    // reporter asked to list its memory files once. See SQLite migration 89. A step that stopped half way runs again: each table and index is made only if missing.
+    statements: steps(`
+CREATE TABLE IF NOT EXISTS brain_sync_folders (
+  reporter_key ${REPORTER_KEY} NOT NULL, harness K(32) NOT NULL, folder_id K(64) NOT NULL, person_id INT NOT NULL, label K(255) NOT NULL, files INT NOT NULL, present INT NOT NULL,
+  seen_project_id INT, project_id INT, include_global INT NOT NULL, pinned_only INT NOT NULL, settings_at INT, adopt_from K(64), seen_at INT NOT NULL,
+  PRIMARY KEY (reporter_key, harness, folder_id),
+  CONSTRAINT fk_brain_sync_folders_person FOREIGN KEY (person_id) REFERENCES people(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS brain_sync_folders_person ON brain_sync_folders(person_id, label, folder_id);
+CREATE TABLE IF NOT EXISTS brain_merge_notices (
+  memory_id K(36) PRIMARY KEY, version_id K(36) NOT NULL, created_at INT NOT NULL,
+  CONSTRAINT fk_brain_merge_notices_memory FOREIGN KEY (memory_id) REFERENCES brain_memories(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE TABLE IF NOT EXISTS brain_import_asks (
+  reporter_key ${REPORTER_KEY} PRIMARY KEY, person_id INT NOT NULL, asked_at INT NOT NULL,
+  CONSTRAINT fk_brain_import_asks_person FOREIGN KEY (person_id) REFERENCES people(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+`),
+  },
+  {
+    version: 65,
+    // An Admin's search of a project's memories keeps the words searched for (#1587): `brain_log.query_text`, NULL for every entry that exists. See SQLite migration 90. A step that stopped half way runs again: the column is made only if missing.
+    statements: steps(`
+ALTER TABLE brain_log ADD COLUMN IF NOT EXISTS query_text TXT;
+`),
+  },
+  {
+    version: 66,
+    // Threads (#1608): `thread_of`, the id of the root a reply belongs to, NULL for every row that exists, in the five message tables, with an index for the replies of one root. See SQLite migration 91. A step that stopped half way runs again: each column and index is made only if missing.
+    statements: steps(`
+ALTER TABLE public_messages ADD COLUMN IF NOT EXISTS thread_of ${ID};
+CREATE INDEX IF NOT EXISTS public_messages_thread ON public_messages(thread_of, created_at, seq);
+ALTER TABLE group_messages ADD COLUMN IF NOT EXISTS thread_of ${ID};
+CREATE INDEX IF NOT EXISTS group_messages_thread ON group_messages(thread_of, created_at, seq);
+ALTER TABLE gchannel_messages ADD COLUMN IF NOT EXISTS thread_of ${ID};
+CREATE INDEX IF NOT EXISTS gchannel_messages_thread ON gchannel_messages(thread_of, created_at, seq);
+ALTER TABLE conversation_messages ADD COLUMN IF NOT EXISTS thread_of ${ID};
+CREATE INDEX IF NOT EXISTS conversation_messages_thread ON conversation_messages(thread_of, created_at, seq);
+ALTER TABLE peer_messages ADD COLUMN IF NOT EXISTS thread_of ${ID};
+CREATE INDEX IF NOT EXISTS peer_messages_thread ON peer_messages(thread_of, sent_at, seq);
+`),
+  },
+  {
+    version: 67,
+    // The reason an agent gives when it flags a memory is kept with the flag (#1586): `brain_flags.reason`, NULL for every flag that exists. See SQLite migration 92. A step that stopped half way runs again: the column is made only if missing.
+    statements: steps(`
+ALTER TABLE brain_flags ADD COLUMN IF NOT EXISTS reason TXT;
+`),
+  },
+  {
+    version: 68,
+    // The reviewer a project member runs by hand (#1407, SPEC 13.6, 13.9 and 13.11): the Reviewer switch, the runs, what a run was shown and the review log of proposals. See SQLite migration 93. A step that stopped half way runs again: each table and index is made only if missing.
+    statements: steps(`
+CREATE TABLE IF NOT EXISTS brain_reviewers (
+  person_id INT NOT NULL PRIMARY KEY, enabled INT NOT NULL, updated_at INT NOT NULL,
+  CONSTRAINT fk_brain_reviewers_person FOREIGN KEY (person_id) REFERENCES people(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE TABLE IF NOT EXISTS brain_review_runs (
+  id K(36) PRIMARY KEY, starter_id INT NOT NULL, starter_name TXT NOT NULL, session_id ${ID} NOT NULL, project_id INT NOT NULL, started_at INT NOT NULL, ended_at INT, ended_how K(16), agent_id TXT, agent_name TXT,
+  CONSTRAINT fk_brain_review_runs_person FOREIGN KEY (starter_id) REFERENCES people(id) ON DELETE CASCADE,
+  CONSTRAINT fk_brain_review_runs_project FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS brain_review_runs_session ON brain_review_runs(session_id, ended_at);
+CREATE INDEX IF NOT EXISTS brain_review_runs_starter ON brain_review_runs(starter_id, project_id, ended_at);
+CREATE INDEX IF NOT EXISTS brain_review_runs_ended ON brain_review_runs(ended_at);
+CREATE TABLE IF NOT EXISTS brain_review_reads (
+  run_id K(36) NOT NULL, memory_id K(36) NOT NULL, t INT NOT NULL, PRIMARY KEY (run_id, memory_id),
+  CONSTRAINT fk_brain_review_reads_run FOREIGN KEY (run_id) REFERENCES brain_review_runs(id) ON DELETE CASCADE,
+  CONSTRAINT fk_brain_review_reads_memory FOREIGN KEY (memory_id) REFERENCES brain_memories(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS brain_review_reads_memory ON brain_review_reads(memory_id, t);
+CREATE TABLE IF NOT EXISTS brain_review_proposals (
+  id K(36) PRIMARY KEY, run_id K(36) NOT NULL, starter_id INT NOT NULL, starter_name TXT NOT NULL, project_id INT NOT NULL, memory_id K(36) NOT NULL, memory_kind K(16) NOT NULL, memory_name TXT, base_version K(36) NOT NULL, change_kind K(16) NOT NULL, reason TXT, note TXT,
+  content_json TXT, target_memory K(36), state K(16) NOT NULL, created_at INT NOT NULL, decided_at INT, decided_by INT, decision_reason TXT, request_id K(36), agent_id TXT, agent_name TXT,
+  CONSTRAINT fk_brain_review_proposals_run FOREIGN KEY (run_id) REFERENCES brain_review_runs(id) ON DELETE CASCADE,
+  CONSTRAINT fk_brain_review_proposals_memory FOREIGN KEY (memory_id) REFERENCES brain_memories(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS brain_review_proposals_run ON brain_review_proposals(run_id, created_at);
+CREATE INDEX IF NOT EXISTS brain_review_proposals_starter ON brain_review_proposals(starter_id, state, created_at);
+CREATE INDEX IF NOT EXISTS brain_review_proposals_project ON brain_review_proposals(project_id, state, created_at);
+CREATE INDEX IF NOT EXISTS brain_review_proposals_memory ON brain_review_proposals(memory_id, created_at);
+CREATE INDEX IF NOT EXISTS brain_review_proposals_target ON brain_review_proposals(target_memory);
+CREATE INDEX IF NOT EXISTS brain_review_proposals_decided ON brain_review_proposals(state, decided_at);
+`),
+  },
+  {
+    version: 69,
+    // A memory offered to one member (#1405, SPEC 13.3, 13.9 and 13.11): the offers and a person's blocks of a sender. See SQLite migration 94. A step that stopped half way runs again: each table and index is made only if missing.
+    statements: steps(`
+CREATE TABLE IF NOT EXISTS brain_offers (
+  id K(36) PRIMARY KEY, memory_id K(36) NOT NULL, version_id K(36) NOT NULL, project_id INT NOT NULL, sender_id INT NOT NULL, sender_name TXT NOT NULL, recipient_id INT NOT NULL, recipient_name TXT NOT NULL,
+  content_json TXT, state K(16) NOT NULL, created_at INT NOT NULL, expires_at INT NOT NULL, answered_at INT,
+  CONSTRAINT fk_brain_offers_memory FOREIGN KEY (memory_id) REFERENCES brain_memories(id) ON DELETE CASCADE,
+  CONSTRAINT fk_brain_offers_project FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE,
+  CONSTRAINT fk_brain_offers_sender FOREIGN KEY (sender_id) REFERENCES people(id) ON DELETE CASCADE,
+  CONSTRAINT fk_brain_offers_recipient FOREIGN KEY (recipient_id) REFERENCES people(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS brain_offers_recipient ON brain_offers(recipient_id, state, created_at);
+CREATE INDEX IF NOT EXISTS brain_offers_sender ON brain_offers(sender_id, state, created_at);
+CREATE INDEX IF NOT EXISTS brain_offers_memory ON brain_offers(memory_id);
+CREATE INDEX IF NOT EXISTS brain_offers_project ON brain_offers(project_id);
+CREATE INDEX IF NOT EXISTS brain_offers_lapse ON brain_offers(state, expires_at);
+CREATE TABLE IF NOT EXISTS brain_offer_blocks (
+  person_id INT NOT NULL, blocked_id INT NOT NULL, blocked_name TXT NOT NULL, created_at INT NOT NULL, PRIMARY KEY (person_id, blocked_id),
+  CONSTRAINT fk_brain_offer_blocks_person FOREIGN KEY (person_id) REFERENCES people(id) ON DELETE CASCADE,
+  CONSTRAINT fk_brain_offer_blocks_blocked FOREIGN KEY (blocked_id) REFERENCES people(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS brain_offer_blocks_blocked ON brain_offer_blocks(blocked_id);
+`),
+  },
+  {
+    version: 70,
+    // When a person last opened the Overview of My memories (#1673): `seen_at` is the last open (slid on every open) and `since_at` is the end of the visit before this one, which the page shows as "since your last visit" (null for a first visit). One row for each person, which goes with the person. A new table: no row of any table is rewritten, so no upgrade case is needed. The same step is SQLite migration 95, PostgreSQL step 70 and MariaDB step 70. A step that stopped half way runs again: the table is made only if missing.
+    statements: steps(`
+CREATE TABLE IF NOT EXISTS brain_visits (
+  person_id INT NOT NULL PRIMARY KEY, seen_at INT NOT NULL, since_at INT,
+  CONSTRAINT fk_brain_visits_person FOREIGN KEY (person_id) REFERENCES people(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+`),
+  },
+  {
+    version: 71,
+    // Where an upload item's text comes from, and what the approval of a first sync left out (#1678). See SQLite migration 96. A step that stopped half way runs again: each column is added only if missing.
+    statements: steps(`
+ALTER TABLE brain_sync_upload_items ADD COLUMN IF NOT EXISTS origin_json TXT;
+ALTER TABLE brain_sync_folders ADD COLUMN IF NOT EXISTS first_sync_json TXT;
+`),
+  },
+  {
+    version: 72,
+    // The memory log names the memory (#1680). See SQLite migration 97. A step that stopped half way runs again: each part is added only if missing, and the names are read again.
+    statements: steps(`
+ALTER TABLE brain_log ADD COLUMN IF NOT EXISTS memory_name TXT;
+ALTER TABLE brain_log ADD COLUMN IF NOT EXISTS request_id K(36);
+ALTER TABLE brain_log ADD COLUMN IF NOT EXISTS detail_json TXT;
+CREATE INDEX IF NOT EXISTS brain_log_request ON brain_log(request_id, t, seq);
+UPDATE brain_log SET memory_name = (SELECT v.name FROM brain_memories m JOIN brain_versions v ON v.id = m.version_id WHERE m.id = brain_log.memory_id) WHERE memory_id IS NOT NULL;
+`),
+  },
+  {
+    version: 73,
+    // Who asked for a memory made from a request is kept on the memory (#1738). See SQLite migration 98. A step that stopped half way runs again: the column is added only if missing, and the people are read again.
+    statements: steps(`
+ALTER TABLE brain_memories ADD COLUMN IF NOT EXISTS requested_by TXT;
+UPDATE brain_memories SET requested_by = COALESCE(
+  (SELECT MIN(v.asked_by) FROM brain_versions v WHERE v.memory_id = brain_memories.id AND v.author_kind = 'request' AND brain_memories.written_by = CONCAT('request:', v.author_id)),
+  (SELECT CONCAT('person:', r.requester_id) FROM brain_requests r WHERE brain_memories.written_by = CONCAT('request:', r.id))
+) WHERE written_by LIKE 'request:%';
+`),
+  },
+  {
+    version: 74,
+    // What each person's reporter last said of its brain (#1693). See SQLite migration 99. A step that stopped half way runs again: the table and the index are made only if missing.
+    statements: steps(`
+CREATE TABLE IF NOT EXISTS brain_reporter_status (
+  reporter_key ${REPORTER_KEY} PRIMARY KEY, person_id INT NOT NULL, status TXT NOT NULL, reported_at INT NOT NULL,
+  CONSTRAINT fk_brain_reporter_status_person FOREIGN KEY (person_id) REFERENCES people(id) ON DELETE CASCADE
+) TABLE_OPTIONS;
+CREATE INDEX IF NOT EXISTS brain_reporter_status_person ON brain_reporter_status(person_id, reporter_key);
+`),
   },
 ];
 

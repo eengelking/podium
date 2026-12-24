@@ -160,6 +160,37 @@ async function build(td: TestDatabase, rows: LegacyRequest[], reporters: LegacyR
         await old.run(sql, args);
       }
     }
+    if (extras.members?.length) {
+      // A person's one group was kept in `people.group_id` from the first step; step 38 moved it into `person_groups` (#1390).
+      await migrate(old, MAIN_SCHEMA, MAIN_STEPS.filter((s) => s.version <= 37));
+      for (const m of extras.members) {
+        const group = m.group === null ? null : nameKey(m.group);
+        if (group !== null && !(await old.get('SELECT 1 AS x FROM groups WHERE name_lower = ?', [group]))) await old.run('INSERT INTO groups (name, name_lower, created_at) VALUES (?, ?, 1000)', [m.group, group]);
+        const id = group === null ? null : (await old.get<{ id: number }>('SELECT id FROM groups WHERE name_lower = ?', [group]))!.id;
+        await old.run('INSERT INTO people (name, name_lower, key_id, token_hash, group_id, created_at, revoked_at) VALUES (?, ?, ?, ?, ?, ?, ?)', [m.name, nameKey(m.name), `key${nameKey(m.name).replace(/\W/g, '')}`, '0'.repeat(64), id, m.createdAt, m.revoked ? m.createdAt + 1 : null]);
+      }
+    }
+    if (extras.brainLog) {
+      // The memory log is step 51 and the record of what a session was shown step 62 (#1406), which fills it from the log, so the rows go in at the schema before it.
+      await migrate(old, MAIN_SCHEMA, MAIN_STEPS.filter((s) => s.version <= 61));
+      for (const m of extras.brainLog.memories) {
+        await old.run("INSERT INTO brain_memories (id, kind, owner_id, project_id, type, state, written_by, written_by_name, created_at, updated_at, rev, last_change, versions_checked_at) VALUES (?, ?, ?, ?, 'project', 'active', ?, 'w', 0, 0, 1, 'c', 0)", [m.id, m.kind, m.ownerId, m.projectId, m.writtenBy ?? 'agent:1']);
+        if (m.name === undefined) continue;
+        const [kind, author] = m.askedBy === undefined ? ['agent', '1'] : ['request', m.writtenBy!.slice('request:'.length)];
+        await old.run("INSERT INTO brain_versions (id, memory_id, author_kind, author_id, author_name, asked_by, t, hash, type, name, description, body) VALUES (?, ?, ?, ?, 'w', ?, 0, 'h', 'project', ?, 'd', 'b')", [`v-${m.id}`, m.id, kind!, author!, m.askedBy ?? null, m.name]);
+        await old.run('UPDATE brain_memories SET version_id = ? WHERE id = ?', [`v-${m.id}`, m.id]);
+      }
+      for (const r of extras.brainLog.log) {
+        await old.run('INSERT INTO brain_log (t, act, memory_id, owner_id, project_id, person_id, agent_id, agent_name, session_id, loaded) VALUES (?, ?, ?, NULL, ?, NULL, NULL, NULL, ?, ?)', [r.t, r.act, r.memoryId, r.projectId, r.sessionId, r.loaded === null ? null : JSON.stringify(r.loaded)]);
+      }
+    }
+    if (extras.brainRequests?.length) {
+      // The memory of the brain is older; step 59 gave a request the memory it was copied from, the other end of a link and when its outcome was seen (#1404), so the rows go in at the schema before it.
+      await migrate(old, MAIN_SCHEMA, MAIN_STEPS.filter((s) => s.version <= 58));
+      for (const r of extras.brainRequests) {
+        await old.run('INSERT INTO brain_requests (id, action, memory_id, project_id, requester_id, requester_name, base_version, content_json, state, created_at, decided_at, decided_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [r.id, r.action, r.memoryId, r.projectId, r.requesterId, r.requesterName, r.baseVersion, r.contentJson, r.state, r.createdAt, r.decidedAt, r.decidedBy]);
+      }
+    }
   } finally {
     await old.close();
   }

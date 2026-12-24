@@ -69,7 +69,7 @@ describe('respond: answering', () => {
     dialog().contains('button', 'Next').click();
     dialog().contains('label.opt', 'The page number').click();
     dialog().contains('button', 'Next').click();
-    dialog().contains('Submitting sends all three at once, as Claude Code does.');
+    dialog().contains('Submitting sends all three at once.');
     // Exact: the Activity modal's Background tab (#897) also contains the word.
     dialog().contains('button', /^Back$/).click();
     dialog().contains('What should Back restore?');
@@ -137,7 +137,10 @@ describe('respond: answering', () => {
 
   it('shows another person\'s message as "<Name>, from Podium:" in the owner\'s open feed, once the owner has allowed an Admin to respond (#1251)', () => {
     cy.adminMayRespond(true);
+    cy.intercept('GET', '**/sessions/e2e-s-turn-ended/agents/*/activity*').as('feed');
     open('idle');
+    // The feed's first fetch takes the lease, and the server keeps a message from Podium only while a lease is held, so one sent before it is lost (#1572, #1582).
+    cy.wait('@feed');
     cy.task('respond:as', { as: 'Admin', path: '/sessions/e2e-s-turn-ended/messages', body: { text: 'from the admin' } }).its('status').should('eq', 202);
     dialog().contains('Admin, from Podium: from the admin', { timeout: 20000 });
   });

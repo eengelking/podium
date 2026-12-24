@@ -456,11 +456,15 @@ export function AnswerBack({ a, b, onAnswer }: { a: string; b: string; onAnswer:
   );
 }
 
-/** Text from an orchestrator, drawn as text nodes. The only element inside it is Podium's own `[redacted]` marker. */
-export function QuotedText({ text }: { text: string }) {
+/**
+ * Text from an orchestrator, drawn as text nodes. The only element inside it is Podium's own `[redacted]` marker. It can be long, so where it is capped it is a
+ * labelled region that takes the focus, and the keyboard scrolls it: name it with `label` or `labelledBy`.
+ */
+export function QuotedText({ text, className = "", id, label, labelledBy }: { text: string; className?: string; id?: string; label?: string; labelledBy?: string }) {
   const parts = text.split("[redacted]");
+  const region = label !== undefined || labelledBy !== undefined;
   return (
-    <div className="pm-quote">
+    <div className={`pm-quote${className ? ` ${className}` : ""}`} id={id} role={region ? "region" : undefined} tabIndex={region ? 0 : undefined} /* NOSONAR S6845: a focusable scroll region, by design */ aria-label={label} aria-labelledby={labelledBy}>
       {parts.map((p, i) => (
         <span key={i}>
           {p}

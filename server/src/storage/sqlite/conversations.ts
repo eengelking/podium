@@ -4,11 +4,14 @@
 import type { DatabaseSync } from 'node:sqlite';
 import type { AsyncLock } from '../lock.js';
 import { decodeCursor, encodeCursor, pageSize } from '../peerText.js';
+import { chunksOf } from '../batches.js';
+import { threadPageOf, toReplyCounts, type DbReplyCount } from '../chatRows.js';
+import { NOT_KEPT, dropPinsOf, isPinned, orphanReplies, orphanWhere } from './chatPins.js';
 import {
   DELIVERY_COLS, MAX_CONVERSATION_MEMBERS, MEMBER_COLS, MESSAGE_COLS, checkAuthor, checkMembers, checkNewMembers, checkTargets, firstDeliveryState, nextDeliveryState, membersKey, newConversationId, newConversationMessageId, refuseConversationChange, toConversation, toConversationMessage, toConversations,
   type DbConversation, type DbConversationMessage, type DbDelivery, type DbMember,
 } from '../conversationRows.js';
-import type { Conversation, ConversationChange, ConversationDeliveryState, ConversationMemberInput, ConversationMemberKind, ConversationMessage, ConversationPage, ConversationPostInput, ConversationsApi } from '../types.js';
+import type { Conversation, ConversationChange, ConversationDeliveryState, ConversationMemberInput, ConversationMemberKind, ConversationMessage, ConversationPage, ConversationPostInput, ConversationsApi, ConversationThreadPage, ReplyCounts } from '../types.js';
 
 type MemberRef = { kind: ConversationMemberKind; ref: string };
 
@@ -41,7 +44,7 @@ class Conversations {
   private load(id: string): Conversation | null {
     const r = this.row(id);
     if (!r) return null;
-    const m = this.db.prepare('SELECT MAX(created_at) AS last, COUNT(*) AS n FROM conversation_messages WHERE conversation_id = ?').get(id) as unknown as { last: number | null; n: number };
+    const m = this.db.prepare('SELECT MAX(created_at) AS last, COUNT(CASE WHEN thread_of IS NULL THEN 1 END) AS n FROM conversation_messages WHERE conversation_id = ?').get(id) as unknown as { last: number | null; n: number };
     return toConversation(r, this.membersOf(id), m.last, m.n);
   }
 
@@ -90,7 +93,7 @@ class Conversations {
       // order-insensitive: the rows are folded into one conversation each by `toConversations`, which sorts them.
       this.db.prepare(`SELECT ${MEMBER_COLS} FROM conversation_members WHERE conversation_id IN (${mine})`).all(...args) as unknown as DbMember[],
       // order-insensitive: the rows are folded into one conversation each by `toConversations`, which sorts them.
-      this.db.prepare(`SELECT conversation_id, MAX(created_at) AS last, COUNT(*) AS n FROM conversation_messages WHERE conversation_id IN (${mine}) GROUP BY conversation_id`).all(...args) as unknown as { conversation_id: string; last: number | null; n: number }[],
+      this.db.prepare(`SELECT conversation_id, MAX(created_at) AS last, COUNT(CASE WHEN thread_of IS NULL THEN 1 END) AS n FROM conversation_messages WHERE conversation_id IN (${mine}) GROUP BY conversation_id`).all(...args) as unknown as { conversation_id: string; last: number | null; n: number }[],
     );
   }
 
@@ -137,10 +140,10 @@ class Conversations {
     this.tx(() => {
       this.db
         .prepare(
-          `INSERT INTO conversation_messages (id, conversation_id, author_kind, author_ref, author_name, author_id, text, created_at, reply_to, seq)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(seq), 0) + 1 FROM conversation_messages))`,
+          `INSERT INTO conversation_messages (id, conversation_id, author_kind, author_ref, author_name, author_id, text, created_at, reply_to, thread_of, seq)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(seq), 0) + 1 FROM conversation_messages))`,
         )
-        .run(mid, id, kind, input.authorRef, input.authorName, kind === 'person' ? (input.authorId ?? null) : null, input.text, at, input.replyTo ?? null);
+        .run(mid, id, kind, input.authorRef, input.authorName, kind === 'person' ? (input.authorId ?? null) : null, input.text, at, input.replyTo ?? null, input.threadOf ?? null);
       for (const t of targets) {
         const state = firstDeliveryState(t.kind);
         this.db
@@ -175,14 +178,39 @@ class Conversations {
     const rows = (
       before
         ? this.db
-            .prepare(`SELECT ${MESSAGE_COLS} FROM conversation_messages WHERE conversation_id = ? AND (created_at < ? OR (created_at = ? AND seq < ?)) ORDER BY created_at DESC, seq DESC LIMIT ?`)
+            .prepare(`SELECT ${MESSAGE_COLS} FROM conversation_messages WHERE conversation_id = ? AND thread_of IS NULL AND (created_at < ? OR (created_at = ? AND seq < ?)) ORDER BY created_at DESC, seq DESC LIMIT ?`)
             .all(id, before.at, before.at, before.seq, limit + 1)
-        : this.db.prepare(`SELECT ${MESSAGE_COLS} FROM conversation_messages WHERE conversation_id = ? ORDER BY created_at DESC, seq DESC LIMIT ?`).all(id, limit + 1)
+        : this.db.prepare(`SELECT ${MESSAGE_COLS} FROM conversation_messages WHERE conversation_id = ? AND thread_of IS NULL ORDER BY created_at DESC, seq DESC LIMIT ?`).all(id, limit + 1)
     ) as unknown as DbConversationMessage[];
     const kept = rows.slice(0, limit).reverse();
     const oldest = kept[0];
     const deliveries = this.deliveriesOf(kept.map((r) => r.id));
     return { messages: kept.map((r) => toConversationMessage(r, deliveries)), older: rows.length > limit && oldest ? encodeCursor(Number(oldest.created_at), Number(oldest.seq)) : null };
+  }
+
+  threadPage(id: string, root: string, opts: { before?: string | null; limit: number }): ConversationThreadPage {
+    const before = opts.before === undefined || opts.before === null ? null : decodeCursor(opts.before);
+    const limit = pageSize(opts.limit);
+    const rows = (
+      before
+        ? this.db
+            .prepare(`SELECT ${MESSAGE_COLS} FROM conversation_messages WHERE conversation_id = ? AND thread_of = ? AND (created_at < ? OR (created_at = ? AND seq < ?)) ORDER BY created_at DESC, seq DESC LIMIT ?`)
+            .all(id, root, before.at, before.at, before.seq, limit + 1)
+        : this.db.prepare(`SELECT ${MESSAGE_COLS} FROM conversation_messages WHERE conversation_id = ? AND thread_of = ? ORDER BY created_at DESC, seq DESC LIMIT ?`).all(id, root, limit + 1)
+    ) as unknown as DbConversationMessage[];
+    const total = Number((this.db.prepare('SELECT COUNT(*) AS n FROM conversation_messages WHERE conversation_id = ? AND thread_of = ?').get(id, root) as { n: number }).n);
+    const kept = rows.slice(0, limit).reverse();
+    const deliveries = this.deliveriesOf(kept.map((r) => r.id));
+    return threadPageOf(rows, limit, (r) => Number(r.created_at), (r) => Number(r.seq), (r) => toConversationMessage(r, deliveries), total);
+  }
+
+  replyCounts(id: string, roots: readonly string[]): ReplyCounts {
+    const rows: DbReplyCount[] = [];
+    for (const part of chunksOf([...new Set(roots)])) {
+      // order-insensitive: `toReplyCounts` puts the rows into a map by root.
+      rows.push(...(this.db.prepare(`SELECT thread_of, COUNT(*) AS n, MAX(created_at) AS last FROM conversation_messages WHERE conversation_id = ? AND thread_of IN (${part.map(() => '?').join(', ')}) GROUP BY thread_of ORDER BY thread_of`).all(id, ...part) as unknown as DbReplyCount[]));
+    }
+    return toReplyCounts(rows);
   }
 
   getMessage(id: string, messageId: string): ConversationMessage | null {
@@ -199,6 +227,7 @@ class Conversations {
   deleteMessage(id: string, messageId: string, x: { author: number; now: number }): ConversationChange {
     const refused = refuseConversationChange(this.raw(id, messageId), x.author);
     if (refused) return refused;
+    if (isPinned(this.db, messageId)) return { ok: false, reason: 'pinned' };
     this.db.prepare("UPDATE conversation_messages SET text = '', deleted_at = ? WHERE id = ?").run(x.now, messageId);
     return { ok: true, message: this.message(id, messageId) as ConversationMessage };
   }
@@ -220,6 +249,7 @@ class Conversations {
 
   /** Deletes the conversation, its members, its messages and their deliveries. Returns how many messages. */
   private erase(id: string): number {
+    dropPinsOf(this.db, 'conversation_messages', 'conversation_id = ?', id);
     this.db.prepare('DELETE FROM conversation_deliveries WHERE message_id IN (SELECT id FROM conversation_messages WHERE conversation_id = ?)').run(id);
     const n = Number(this.db.prepare('DELETE FROM conversation_messages WHERE conversation_id = ?').run(id).changes);
     this.db.prepare('DELETE FROM conversation_members WHERE conversation_id = ?').run(id);
@@ -239,8 +269,12 @@ class Conversations {
 
   purge(olderThan: number): number {
     return this.tx(() => {
-      this.db.prepare('DELETE FROM conversation_deliveries WHERE message_id IN (SELECT id FROM conversation_messages WHERE created_at < ?)').run(olderThan);
-      return Number(this.db.prepare('DELETE FROM conversation_messages WHERE created_at < ?').run(olderThan).changes);
+      // A pinned message is kept, with its deliveries, until it is unpinned (#1036).
+      this.db.prepare(`DELETE FROM conversation_deliveries WHERE message_id IN (SELECT id FROM conversation_messages WHERE created_at < ? AND ${NOT_KEPT})`).run(olderThan, olderThan);
+      const roots = Number(this.db.prepare(`DELETE FROM conversation_messages WHERE created_at < ? AND ${NOT_KEPT}`).run(olderThan, olderThan).changes);
+      // A reply whose root went with them goes too, with its deliveries (#1608).
+      this.db.prepare(`DELETE FROM conversation_deliveries WHERE message_id IN (SELECT id FROM conversation_messages WHERE ${orphanWhere('conversation_messages')})`).run(olderThan);
+      return roots + Number(this.db.prepare(orphanReplies('conversation_messages')).run(olderThan).changes);
     });
   }
 }
@@ -260,6 +294,7 @@ export function removePersonOf(db: DatabaseSync, personId: number): number {
     const now = left.filter((m) => m.left_at == null);
     if (now.some((m) => m.member_kind === 'person')) db.prepare('UPDATE conversations SET members_key = ? WHERE id = ?').run(membersKey(now.map((m) => ({ kind: m.member_kind, ref: m.member_ref }))), id);
     else {
+      dropPinsOf(db, 'conversation_messages', 'conversation_id = ?', id);
       db.prepare('DELETE FROM conversation_deliveries WHERE message_id IN (SELECT id FROM conversation_messages WHERE conversation_id = ?)').run(id);
       db.prepare('DELETE FROM conversation_messages WHERE conversation_id = ?').run(id);
       db.prepare('DELETE FROM conversation_members WHERE conversation_id = ?').run(id);
@@ -284,6 +319,8 @@ export function conversationsOver(db: DatabaseSync, lock: AsyncLock, scope: () =
     leave: (id, member, at) => step(() => c.leave(id, member, at)),
     post: (id, input, at) => step(() => c.post(id, input, at)),
     page: (id, o) => step(() => c.page(id, o)),
+    threadPage: (id, root, o) => step(() => c.threadPage(id, root, o)),
+    replyCounts: (id, roots) => step(() => c.replyCounts(id, roots)),
     getMessage: (id, messageId) => step(() => c.getMessage(id, messageId)),
     editMessage: (id, messageId, x) => step(() => c.editMessage(id, messageId, x)),
     deleteMessage: (id, messageId, x) => step(() => c.deleteMessage(id, messageId, x)),

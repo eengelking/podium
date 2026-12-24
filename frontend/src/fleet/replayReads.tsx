@@ -7,6 +7,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { adminWho, stamp, type AdminRead, type AdminReading } from "./chatData";
 import { RespondError } from "./respondApi";
 import { readJson, writeJson } from "./storage";
+import { useResetForSignIn, useSignInTurnNow } from "./signInTurn";
 import { useRespond } from "./useRespond";
 
 /** The browser key the dismissed readings are kept under: one entry per reading, `session|admin|start`. */
@@ -37,6 +38,12 @@ export function ReplayReadsProvider({ rev, children }: { rev: number; children: 
   const skew = useRef(0);
   const [tick, setTick] = useState(0);
   const [tries, setTries] = useState(0);
+  // The readers are of one person's sessions: another sign-in drops them and asks again.
+  const turn = useSignInTurnNow();
+  useResetForSignIn(turn, () => {
+    setSessions({});
+    setTries(0);
+  });
   useEffect(() => {
     if (!on || !api?.recordingReads) {
       setSessions({});
@@ -60,7 +67,7 @@ export function ReplayReadsProvider({ rev, children }: { rev: number; children: 
     return () => {
       live = false;
     };
-  }, [on, api, rev, tick]);
+  }, [on, api, rev, tick, turn]);
   // The earliest reading's end moves the read on (its Admin's pings have extended it, or it really ended).
   useEffect(() => {
     if (!on) return;

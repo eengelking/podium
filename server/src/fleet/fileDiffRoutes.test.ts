@@ -5,6 +5,7 @@ import request from 'supertest';
 import { openSqliteStorage } from '../storage/sqlite/index.js';
 import { DEFAULT_CONFIG, Fleet } from './fleet.js';
 import { createFleetRouter } from './routes.js';
+import { standIn } from './testCertificates.js';
 import { Lockout } from './lockout.js';
 import { createRespondBridge } from './respondBridge.js';
 import { FILE_DIFF_LIMITS, type Report } from './protocol.js';
@@ -27,13 +28,13 @@ async function setup(opts: { secret?: string | null; fileDiff?: boolean } = {}) 
   await fleet.init();
   const people = storage.people;
   const app = express();
-  app.use('/api/fleet', createFleetRouter(fleet, { token: secret, people, lockout: new Lockout(fleet.now), respondBridge: createRespondBridge(), log: () => {} }));
+  app.use('/api/fleet', createFleetRouter(fleet, { ...standIn(app, storage), token: secret, people, lockout: new Lockout(fleet.now), respondBridge: createRespondBridge(), log: () => {} }));
   closers.push(() => fleet.close());
   if (opts.fileDiff !== false) await fleet.features.setFeature('file-diff', true);
   const ed = await people.createPerson('Ed');
   const alex = await people.createPerson('Alex');
   const boss = await people.createPerson('Boss');
-  await people.setGroup(boss.person.id, await people.administratorsGroupId());
+  await people.addToGroup(boss.person.id, (await people.administratorsGroupId())!);
   return { app, fleet, people, db, ed, alex, boss };
 }
 
@@ -62,9 +63,10 @@ describe('the switches', () => {
   it('refuses with the flag off, and with authentication off', async () => {
     const off = await setup({ fileDiff: false });
     await send(off.app, off.ed.token, report('Ed'));
-    const a = await signedIn(off.app, 'Ed', off.ed.token).catch(() => null);
-    // Sign-in itself is closed while neither feature is on.
-    expect(a).toBeNull();
+    // A person signs in all the same (#684); the flag gates the diff, not the sign-in.
+    const a = await signedIn(off.app, 'Ed', off.ed.token);
+    const refused = await a.get(DIFF_URL);
+    expect([refused.status, refused.body.error]).toEqual([403, 'file diff is off']);
     const noAuth = await setup({ secret: null });
     expect((await request(noAuth.app).get(DIFF_URL)).status).toBe(403);
   });
@@ -109,19 +111,6 @@ describe('who may open a diff', () => {
       expect(res.status).toBe(403);
       expect(res.body).toMatchObject({ error: 'not your session', owner: 'Ed' });
     }
-  });
-  it('lets the admin secret open a session owned by Admin, and nobody else', async () => {
-    const { app, ed } = await setup();
-    await send(app, SECRET, report(null, { id: 'sess-ed' }));
-    const admin = await signedIn(app, 'Admin', SECRET);
-    const waiting = admin.get(DIFF_URL).then((r) => r);
-    await new Promise((r) => setTimeout(r, 30));
-    const listed = (await send(app, SECRET, report(null, { id: 'sess-ed' }))).body.diffs;
-    expect(listed).toHaveLength(1);
-    await request(app).put(`/api/fleet/sessions/sess-ed/diffs/${listed[0].id}`).set('X-Podium-Token', SECRET).send(okReply);
-    expect((await waiting).status).toBe(200);
-    const e = await signedIn(app, 'Ed', ed.token);
-    expect((await e.get(DIFF_URL)).status).toBe(403);
   });
   it('has no one who can open a session with no owner', async () => {
     const { app, ed } = await setup({ secret: SECRET });

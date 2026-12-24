@@ -6,7 +6,10 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import type { DatabaseSync, StatementSync } from 'node:sqlite';
 import { cleanBinds } from './bind.js';
+import { mainGroupName } from './mainGroup.js';
 import { flagScopeWithId, listWithIds, OWED_FILLED_KEY, owedIds, peerPersonKey, personKey, threadWithId, type PersonIndex } from '../chatRows.js';
+import { readShownLog, SHOWN_BACKFILL_IDS, SHOWN_BACKFILL_PAGE, shownOfNamed, type ShownLogRow } from '../brainShownBackfill.js';
+import { GROUP_RENAMED_KIND, UPGRADE_ACTOR, groupIdForName, isNewServer, planGroupRenames, renameLogDetail } from '../groupNames.js';
 import { CHAT_IDS_DONE_KEY, keepOwnerSettings, OWNED_PEER_TABLES, OWNER_EVIDENCE_TABLES, PEER_IDS_DONE_KEY, PERSON_END_COLUMNS, personEndRewrite, personFirstDay, renameLinkEnd } from '../peerOwnerIds.js';
 import { type SessionRow, type SessionWaitRow, type AgentRow, type EventRow, type BlowoutRow, type SampleRow, SAME_USAGE, type CostRow, type CostOf, type SessionSpend, type RetentionPolicy, type StorageInfo, ADMIN_LOG_KEEP, nameKey } from '../rows.js';
 
@@ -233,6 +236,28 @@ function fillDailyOwnerIds(db: DatabaseSync): void {
   }
 }
 
+/** The daily tables that carry a group (#1505): a row names the group it was counted in by `group_id`, 0 for none, beside the name kept as text. */
+const GROUPED_DAILY = ['usage_daily', 'person_sessions_daily', 'person_places_daily'] as const;
+
+/**
+ * Gives the daily rows that exist the id of the group their name is (#1505), by `groupIdForName`: the group with that name without regard to case, else the group the upgrade to the channel format renamed from it. A row
+ * that matches no group keeps 0 and its text. Only rows with no id and a name are written, so a run that is repeated adds nothing.
+ */
+function fillDailyGroupIds(db: DatabaseSync): void {
+  // order-insensitive: the groups are only looked up by name.
+  const groups = (db.prepare('SELECT id, name_lower FROM groups ORDER BY id').all() as unknown as { id: number; name_lower: string }[]).map((g) => ({ id: g.id, nameLower: g.name_lower }));
+  // order-insensitive: `groupIdForName` takes the newest rename of a name by its `seq`, whatever order they come in.
+  const renames = (db.prepare('SELECT seq, group_id, old_name FROM group_renames ORDER BY seq').all() as unknown as { seq: number; group_id: number; old_name: string }[]).map((r) => ({ seq: Number(r.seq), groupId: r.group_id, oldName: r.old_name }));
+  for (const table of GROUPED_DAILY) {
+    const set = db.prepare(`UPDATE ${table} SET group_id = ? WHERE group_name = ? AND group_id = 0`);
+    // order-insensitive: each name is written on its own rows, whatever the order.
+    for (const r of db.prepare(`SELECT DISTINCT group_name FROM ${table} WHERE group_id = 0 AND group_name <> '' ORDER BY group_name`).all() as unknown as { group_name: string }[]) {
+      const id = groupIdForName(r.group_name, groups, renames);
+      if (id !== 0) set.run(id, r.group_name);
+    }
+  }
+}
+
 /**
  * Once, fills `chat_admin_owed` from the `people` and `seen` lists of the Admin records made before it (#1061), because SQL cannot split a JSON list the same way on every database. It is a step of its own, so that
  * `chat_admin_reads.seen`, which only this reads, can go in the step after (#1296). A mark in `settings` is written last, so a fill that stopped runs again and adds nothing twice.
@@ -245,6 +270,54 @@ function fillOwed(db: DatabaseSync): void {
     for (const p of owedIds(r)) add.run(p, r.thread, r.admin_key, r.started_at);
   }
   db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING').run(OWED_FILLED_KEY, '1');
+}
+
+/**
+ * Once, converts every group's name to the channel naming format (#1504, DECISIONS 88 rule 2), by `planGroupRenames`: the built-in group takes `administrators`, a name that clashes with another group or a public channel takes a
+ * numeric suffix, and each rename is kept in `group_renames` (which Admin > Groups reads so every Admin is told) and written to the Admin log. Run again it finds every name converted and writes nothing. A server that is new has
+ * no one to tell, so its built-in group is renamed without a record (`isNewServer`).
+ */
+function convertGroupNames(db: DatabaseSync): void {
+  // order-insensitive: `planGroupRenames` sorts the groups by id itself.
+  const groups = (db.prepare('SELECT id, name, built_in FROM groups ORDER BY id').all() as unknown as { id: number; name: string; built_in: number }[]).map((g) => ({ id: g.id, name: g.name, builtIn: g.built_in === 1 }));
+  // order-insensitive: the names are folded into a set.
+  const channels = (db.prepare('SELECT name FROM public_channels ORDER BY name').all() as unknown as { name: string }[]).map((c) => c.name);
+  const tell = !isNewServer(groups.length, Number((db.prepare('SELECT COUNT(*) AS n FROM people').get() as { n: number }).n));
+  const now = Date.now();
+  const renames = planGroupRenames(groups, channels);
+  // Every group to be renamed lets go of its key first, because a new name can be the key another group still holds (`Gold Team` and `Gold-Team` both fold to `gold-team`).
+  for (const r of renames) db.prepare('UPDATE groups SET name_lower = ? WHERE id = ?').run(`~upgrade-converting-group-${r.id}`, r.id);
+  for (const r of renames) {
+    db.prepare('UPDATE groups SET name = ?, name_lower = ? WHERE id = ?').run(r.to, r.to, r.id);
+    if (!tell) continue;
+    db.prepare('INSERT INTO group_renames (t, group_id, old_name, new_name) VALUES (?, ?, ?, ?)').run(now, r.id, r.from, r.to);
+    db.prepare('INSERT INTO admin_log (t, kind, detail, source, actor) VALUES (?, ?, ?, ?, ?)').run(now, GROUP_RENAMED_KIND, renameLogDetail(r), 'upgrade', UPGRADE_ACTOR);
+  }
+}
+
+/**
+ * Fills `brain_shown`, the record of what a session was shown (#1406), from the memory log, so a session that was shown project memories before the upgrade is still read with its maintainers told: the opens
+ * under the project the log named and the ids of loads and searches under the project the memory belongs to now (`brainShownBackfill.ts` says what is and is not made). Written with a conflict-ignoring
+ * insert, so a step that stopped half way runs again and adds nothing twice.
+ */
+function fillShown(db: DatabaseSync): void {
+  const add = db.prepare('INSERT INTO brain_shown (session_id, project_id, memory_id, t) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING');
+  let after = 0;
+  for (;;) {
+    // order-insensitive: a page of the log by `seq`, each row of which is written under its own key, whatever the order.
+    const rows = db.prepare("SELECT seq, t, act, memory_id, project_id, session_id, loaded FROM brain_log WHERE seq > ? AND session_id IS NOT NULL AND (act = 'open' OR loaded IS NOT NULL) ORDER BY seq LIMIT ?").all(after, SHOWN_BACKFILL_PAGE) as unknown as ShownLogRow[];
+    if (rows.length === 0) return;
+    after = rows[rows.length - 1]!.seq;
+    const { opens, named } = readShownLog(rows);
+    const ids = [...new Set(named.map((n) => n.id))];
+    const projects = new Map<string, number>();
+    for (let i = 0; i < ids.length; i += SHOWN_BACKFILL_IDS) {
+      const part = ids.slice(i, i + SHOWN_BACKFILL_IDS);
+      // order-insensitive: the projects are read into a map by memory id.
+      for (const m of db.prepare(`SELECT id, project_id FROM brain_memories WHERE kind = 'project' AND project_id IS NOT NULL AND id IN (${part.map(() => '?').join(', ')})`).all(...part) as unknown as { id: string; project_id: number }[]) projects.set(m.id, Number(m.project_id));
+    }
+    for (const r of [...opens, ...shownOfNamed(named, projects)]) add.run(r.session_id, r.project_id, r.memory_id, r.t);
+  }
 }
 
 /** The migrations, in order. Exported so a test can run a step's `after` hook a second time. */
@@ -1113,6 +1186,691 @@ ALTER TABLE peer_owner_settings_new RENAME TO peer_owner_settings;`,
     // An Admin's stop on a person's messaging links or on a public channel they opened keeps its words with its record (#1328), so the person's reporter session can be shown it from the record until they have seen it, across a restart. The words name a reporter or a channel and never hold message text. The same step is PostgreSQL step 37 and MariaDB step 37.
     sql: `ALTER TABLE chat_admin_reads ADD COLUMN detail TEXT NOT NULL DEFAULT '';`,
   },
+  {
+    version: 63,
+    // A person can be in several groups (#1390). `person_groups` holds each membership with the time it was added, and `people.group_id` goes, so a membership is kept once. A membership that
+    // exists has no recorded time, so it takes the person's own `created_at`, which is earlier than any membership added later. `group_changes` records every membership added or removed, by the
+    // person's and the group's id with the group's name at the time and who did it; it has no foreign key, so it outlives both. The same step is PostgreSQL step 38 and MariaDB step 38.
+    sql: `
+CREATE TABLE person_groups (
+  person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE, group_id INTEGER NOT NULL REFERENCES groups(id) ON DELETE CASCADE, added_at INTEGER NOT NULL,
+  PRIMARY KEY (person_id, group_id)
+);
+CREATE INDEX person_groups_group ON person_groups(group_id, person_id);
+INSERT INTO person_groups (person_id, group_id, added_at) SELECT id, group_id, created_at FROM people WHERE group_id IS NOT NULL;
+ALTER TABLE people DROP COLUMN group_id;
+CREATE TABLE group_changes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, t INTEGER NOT NULL, person_id INTEGER NOT NULL, group_id INTEGER NOT NULL, group_name TEXT NOT NULL,
+  action TEXT NOT NULL, by_id INTEGER, by_name TEXT NOT NULL
+);`,
+  },
+  {
+    version: 64,
+    // The label of a development or nightly build is put together from its version, its commit and, for a nightly, its day (#1394, DECISIONS 84). A reporter row keeps the build and the day beside its version, and a session keeps the day beside its build, so a console can label what it lists. A row stored before holds none of them: it is null, and a later report sets it. The same step is PostgreSQL step 39 and MariaDB step 39.
+    sql: `
+ALTER TABLE reporters ADD COLUMN reporter_build TEXT;
+ALTER TABLE reporters ADD COLUMN reporter_nightly TEXT;
+ALTER TABLE sessions ADD COLUMN reporter_nightly TEXT;`,
+  },
+  {
+    version: 65,
+    // A reporter row keeps how it last proved who it is, `certificate` or `token`, and a token reporter the server refused over HTTP is remembered by the person it belongs to (#684, DECISIONS 86).
+    // A row stored before holds no kind: it is null until the reporter reports again. `reporter_refusals` holds one row per person and source address, never a token, and goes with the person.
+    // The same step is PostgreSQL step 40 and MariaDB step 40.
+    sql: `
+ALTER TABLE reporters ADD COLUMN credential_kind TEXT;
+CREATE TABLE reporter_refusals (
+  person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE, source_address TEXT NOT NULL, machine_name TEXT, reason TEXT NOT NULL,
+  first_at INTEGER NOT NULL, last_at INTEGER NOT NULL, refusals INTEGER NOT NULL,
+  PRIMARY KEY (person_id, source_address)
+);
+CREATE INDEX reporter_refusals_last ON reporter_refusals(last_at);`,
+  },
+  {
+    version: 66,
+    // Projects of the brain (#1396, SPEC 13.3). A project has a shown name and is found by its repository names (`project_names`, one row per name key, so a name belongs to one project; the key is the name folded to lower case
+    // in code, which is ASCII only). A group assigned to a project makes its people members (`project_groups`); an Admin appoints maintainers (`project_maintainers`). `session_projects` keeps the project a session
+    // started in, with the folder and the repository name its first report gave, and `directory_rules` a person's name for a folder with no remote on one machine. `project_changes` records every group assigned or removed and
+    // every maintainer appointed or removed, with the names at the time and no foreign key, so it outlives them (the notices of #1433 read it). All are new, so no row is rewritten. The same step is PostgreSQL step 41 and MariaDB step 41.
+    sql: `
+CREATE TABLE projects (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, created_at INTEGER NOT NULL);
+CREATE TABLE project_names (
+  name_key TEXT PRIMARY KEY, name TEXT NOT NULL, project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE, added_at INTEGER NOT NULL
+);
+CREATE INDEX project_names_project ON project_names(project_id, added_at);
+CREATE TABLE project_groups (
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE, group_id INTEGER NOT NULL REFERENCES groups(id) ON DELETE CASCADE, assigned_at INTEGER NOT NULL,
+  PRIMARY KEY (project_id, group_id)
+);
+CREATE INDEX project_groups_group ON project_groups(group_id, project_id);
+CREATE TABLE project_maintainers (
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE, person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+  appointed_at INTEGER NOT NULL, by_id INTEGER, by_name TEXT NOT NULL,
+  PRIMARY KEY (project_id, person_id)
+);
+CREATE TABLE session_projects (
+  session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE, project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL,
+  owner_id INTEGER, machine_id TEXT NOT NULL, root TEXT NOT NULL, origin TEXT, started_at INTEGER NOT NULL
+);
+CREATE INDEX session_projects_owner ON session_projects(owner_id, machine_id);
+CREATE TABLE directory_rules (
+  person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE, machine_id TEXT NOT NULL, directory TEXT NOT NULL, project_name TEXT NOT NULL, created_at INTEGER NOT NULL,
+  PRIMARY KEY (person_id, machine_id, directory)
+);
+CREATE TABLE project_changes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, t INTEGER NOT NULL, kind TEXT NOT NULL, project_id INTEGER NOT NULL, project_name TEXT NOT NULL, group_id INTEGER, group_name TEXT,
+  person_id INTEGER, person_name TEXT, by_id INTEGER, by_name TEXT NOT NULL
+);`,
+  },
+  {
+    version: 67,
+    // What a person decides about the brain for each of their reporters (#1395, SPEC 13.1 and 13.3). `brain_reporters` holds the mode the person chose (`sync` or `memory`), whether the brain is on for the reporter (`enabled`; a reporter with no row is off) and the person who set it. Since #1689, turning it off sets the mode back to `sync` and the folder sync to `off`.
+    // `brain_agent_maintainers` holds the permission, off by default, for a reporter's agents to act as maintainer in one project. A reporter key is the key of the `reporters` table, with no foreign key to it: a reporter taken
+    // off the list keeps what its person set, and comes back with it if it reports again. Both are new, so no row is rewritten. The same step is PostgreSQL step 42 and MariaDB step 42.
+    sql: `
+CREATE TABLE brain_reporters (
+  reporter_key TEXT PRIMARY KEY, person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE, mode TEXT NOT NULL, enabled INTEGER NOT NULL, updated_at INTEGER NOT NULL
+);
+CREATE INDEX brain_reporters_person ON brain_reporters(person_id, reporter_key);
+CREATE TABLE brain_agent_maintainers (
+  reporter_key TEXT NOT NULL, project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE, person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE, granted_at INTEGER NOT NULL,
+  PRIMARY KEY (reporter_key, project_id)
+);
+CREATE INDEX brain_agent_maintainers_person ON brain_agent_maintainers(person_id, reporter_key, project_id);`,
+  },
+  {
+    version: 68,
+    // The record of replaced credentials (#1434, SPEC 13.13). `credential_replacements` has one row for each Rotate token, Issue new token and Reissue config: who did it (`by_name` as it was then, `by_id` the Admin's person,
+    // null for the admin secret), when, the fingerprint of the certificate a reissue replaced, and the first console sign-in or reporter connection with the new credential (`first_used_*`, filled once). `id` is made by the
+    // server, so every database has the same key, and `seq` is the database's own insertion order, which every list ends on, because a generated id is no order for two rows at one time. `credential_replacement_told` names the people told of each: the person and the maintainers of their projects. Both go with their person. Both are new, so no row is
+    // rewritten. The same step is PostgreSQL step 43 and MariaDB step 43.
+    sql: `
+CREATE TABLE credential_replacements (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE, kind TEXT NOT NULL, t INTEGER NOT NULL, by_name TEXT NOT NULL, by_id INTEGER,
+  fingerprint_replaced TEXT, first_used_at INTEGER, first_used_detail TEXT
+);
+CREATE INDEX credential_replacements_person ON credential_replacements(person_id, t, seq);
+CREATE INDEX credential_replacements_fingerprint ON credential_replacements(fingerprint_replaced);
+CREATE TABLE credential_replacement_told (
+  replacement_id TEXT NOT NULL REFERENCES credential_replacements(id) ON DELETE CASCADE, person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+  PRIMARY KEY (replacement_id, person_id)
+);
+CREATE INDEX credential_replacement_told_person ON credential_replacement_told(person_id, replacement_id);`,
+  },
+  {
+    version: 69,
+    // Group names follow the channel naming format (#1504, DECISIONS 88 rule 2). `groups.built_in` flags the built-in administrators group, so it is found by the flag and never by its name: the one group called
+    // Administrators (since #172) is adopted here, by the name it has until this step renames it, and nothing reads a name after it. `group_renames` keeps every group the conversion renamed, for the Admins to be told, with no
+    // foreign key so it outlives the group. `convertGroupNames` then renames the groups that exist. The same step is PostgreSQL step 44 and MariaDB step 44.
+    sql: `
+ALTER TABLE groups ADD COLUMN built_in INTEGER NOT NULL DEFAULT 0;
+UPDATE groups SET built_in = 1 WHERE name_lower = 'administrators';
+CREATE TABLE group_renames (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT, t INTEGER NOT NULL, group_id INTEGER NOT NULL, old_name TEXT NOT NULL, new_name TEXT NOT NULL
+);`,
+    after: convertGroupNames,
+  },
+  {
+    version: 70,
+    // Group channels (#1486, DECISIONS 88): the private channel of a group of two or more, a fifth audience with its own tables, none of them named `group_*` (My group's name). `gchannels.id` is the id of its group,
+    // for life; the channel keeps its own name, which is the group's while it is live and the name to restore while the group is archived, because archiving a group renames it `<name>-<archiveEpoch>` to free the name
+    // (`groups.archived_at` is set in the same transaction as `gchannels.archived_at`, and a group with no channel is archived the same way). `gchannel_messages` has the shape of `public_messages` with the channel's
+    // id; `gchannel_agents` holds the agents a person joined, by session and owner. Membership lines are not stored here: they are read from `group_changes` (the archive and unarchive of a channel are rows of it with no
+    // person, `person_id` 0), which gets an index on its group. Every group that has two members or more gets a channel, made at the time its second member was added. No foreign key, as the other Chat tables have none.
+    // The same step is PostgreSQL step 45 and MariaDB step 45.
+    sql: `
+ALTER TABLE groups ADD COLUMN archived_at INTEGER;
+CREATE TABLE gchannels (
+  id INTEGER PRIMARY KEY, name TEXT NOT NULL, created_at INTEGER NOT NULL, archived_at INTEGER, archived_by_id INTEGER, archived_by_name TEXT,
+  unarchived_at INTEGER, unarchived_by_id INTEGER, unarchived_by_name TEXT
+);
+CREATE TABLE gchannel_messages (
+  id TEXT PRIMARY KEY, channel_id INTEGER NOT NULL, author_kind TEXT NOT NULL, author_ref TEXT NOT NULL, author_name TEXT NOT NULL, text TEXT NOT NULL, created_at INTEGER NOT NULL,
+  issue TEXT, project TEXT, milestone TEXT, reply_to TEXT, mentions_json TEXT NOT NULL DEFAULT '[]', seq INTEGER NOT NULL, author_id INTEGER, edited_at INTEGER, deleted_at INTEGER
+);
+CREATE INDEX gchannel_messages_channel ON gchannel_messages(channel_id, created_at, seq);
+CREATE INDEX gchannel_messages_created ON gchannel_messages(created_at);
+CREATE INDEX gchannel_messages_counter ON gchannel_messages(seq);
+CREATE TABLE gchannel_agents (
+  channel_id INTEGER NOT NULL, session_id TEXT NOT NULL, owner_id INTEGER NOT NULL, added_at INTEGER NOT NULL, PRIMARY KEY (channel_id, session_id)
+);
+CREATE INDEX gchannel_agents_owner ON gchannel_agents(owner_id);
+CREATE INDEX group_changes_group ON group_changes(group_id, t, id);
+INSERT INTO gchannels (id, name, created_at)
+  SELECT g.id, g.name, (SELECT o.added_at FROM person_groups o JOIN people op ON op.id = o.person_id WHERE o.group_id = g.id AND op.revoked_at IS NULL ORDER BY o.added_at, o.person_id LIMIT 1 OFFSET 1)
+  FROM groups g WHERE (SELECT COUNT(*) FROM person_groups c JOIN people cp ON cp.id = c.person_id WHERE c.group_id = g.id AND cp.revoked_at IS NULL) >= 2 ORDER BY g.id;`,
+  },
+  {
+    version: 71,
+    // The daily rows that name a group are bound to the group by id (#1505, DECISIONS 88 rule 13, as owner_id binds a person, #1284): `group_id` is `groups.id`, never reused (the key is AUTOINCREMENT), and 0 is no group.
+    // The key does not change, so each table only gains the column. `group_name` stays as the name kept with the row, for a row with no group and for a group that no longer exists; reports look the name up by the id.
+    // Existing rows are given the group of their name by `fillDailyGroupIds`; the rest keep 0 and their
+    // text. A rename, an archive or an unarchive of a group changes no row. The same step is PostgreSQL step 46 and MariaDB step 46.
+    sql: `
+ALTER TABLE usage_daily ADD COLUMN group_id INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE person_sessions_daily ADD COLUMN group_id INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE person_places_daily ADD COLUMN group_id INTEGER NOT NULL DEFAULT 0;`,
+    after: fillDailyGroupIds,
+  },
+  {
+    version: 72,
+    // Who is told of a change to a group's channel is stored with the change (#1488, DECISIONS 88 rule 9). `group_change_told` has one row for each person told of one `group_changes` line, by the line's id and
+    // the group's and the person's id (never a name), with why (`member`, `removed` for the person who was removed or revoked, `admin` for an Admin who is not a member told of an archive) and when they acknowledged it
+    // (null until they do). It is written in the step that writes the line, has no foreign key (as `group_changes` has none, so it outlives the group and the person's name), and is found by the person. A line already
+    // there is told to nobody: the table starts empty and nothing becomes owed. The same step is PostgreSQL step 47 and MariaDB step 47.
+    sql: `
+CREATE TABLE group_change_told (
+  change_id INTEGER NOT NULL, group_id INTEGER NOT NULL, person_id INTEGER NOT NULL, kind TEXT NOT NULL, acked_at INTEGER,
+  PRIMARY KEY (change_id, person_id)
+);
+CREATE INDEX group_change_told_person ON group_change_told(person_id, change_id);`,
+  },
+  {
+    version: 73,
+    // The built-in Administrators group's channel always exists (#1493, DECISIONS 88 rules 6, 7 and 11), whatever the number of Admins: the two-member rule of step 70 left it out while the group held fewer than two.
+    // It is made here, with the id of the group (found by `built_in`, never by name) and its name, and dated as the group is; one made by step 70 is kept as it is. From now on `ensureChannel` makes it too, so a
+    // group the flag marks never lacks one. The same step is PostgreSQL step 48 and MariaDB step 48.
+    sql: `
+INSERT INTO gchannels (id, name, created_at) SELECT g.id, g.name, g.created_at FROM groups g WHERE g.built_in = 1 AND NOT EXISTS (SELECT 1 FROM gchannels x WHERE x.id = g.id);`,
+  },
+  {
+    version: 74,
+    // The permanent delete of an archived group channel (#1496, DECISIONS 88). `groups.deleted_at` is set when the delete has run: the row stays (its id is never given out again, and the spend rows keep it) under a name that
+    // is no group's. `channel_delete_requests` holds one request for each group, with when it lapses (seven days) and its state (`open`, `refused` or `expired`; an ended one stays until a new request replaces it),
+    // and `channel_delete_answers` one row for each Admin named when it was asked, with whether they have approved. Neither has a foreign key, as the Chat tables have none. `group_changes.detail` holds the counts
+    // of a request's notices (JSON, never a name). All are new, so no row is rewritten. The same step is PostgreSQL step 49 and MariaDB step 49.
+    sql: `
+ALTER TABLE groups ADD COLUMN deleted_at INTEGER;
+ALTER TABLE group_changes ADD COLUMN detail TEXT;
+CREATE TABLE channel_delete_requests (
+  group_id INTEGER PRIMARY KEY, requested_at INTEGER NOT NULL, requested_by_id INTEGER NOT NULL, requested_by_name TEXT NOT NULL, expires_at INTEGER NOT NULL, state TEXT NOT NULL,
+  ended_at INTEGER, ended_by_id INTEGER, ended_by_name TEXT, admins_at_start INTEGER NOT NULL
+);
+CREATE INDEX channel_delete_requests_state ON channel_delete_requests(state, expires_at);
+CREATE TABLE channel_delete_answers (
+  group_id INTEGER NOT NULL, person_id INTEGER NOT NULL, person_name TEXT NOT NULL, answer TEXT NOT NULL, answered_at INTEGER, PRIMARY KEY (group_id, person_id)
+);
+CREATE INDEX channel_delete_answers_person ON channel_delete_answers(person_id, group_id);`,
+  },
+  {
+    version: 75,
+    // The memory of the brain (#1397, SPEC 13.2 and 13.9, DECISIONS 82). `brain_memories` holds a memory without its text: personal (`owner_id` is a `people.id`) or the project's (no owner), its state, its current version, the change counter
+    // (`rev`) and the random id of its last change. `owner_id` has no foreign key, so a project memory and every history outlive a person; a deleted person's personal memories are purged by the store. `brain_versions` holds each version with its
+    // content, and `brain_version_tags`, `brain_version_refs` and `brain_resources` hold what hangs on it, all by the version's random id and none with a foreign key to a person; they go with their version. `brain_edges` links two memories.
+    // `brain_requests` holds a request bound to the version it was made from, and its proposed text only while it is open. `brain_queries` holds what a person searched for, for them alone, and goes with them (a foreign key). `brain_changes`
+    // holds the random id of each change, for the tombstone retention. `seq` is the database's own insertion order, which every list ends on. All are new, so no row is rewritten. The same step is PostgreSQL step 50 and MariaDB step 50.
+    sql: `
+CREATE TABLE brain_memories (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, kind TEXT NOT NULL, owner_id INTEGER, project_id INTEGER, type TEXT NOT NULL, state TEXT NOT NULL, version_id TEXT,
+  written_by TEXT NOT NULL, written_by_name TEXT NOT NULL, approved_by TEXT, approved_at INTEGER, source_memory TEXT, source_version TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+  last_used INTEGER, trashed_at INTEGER, trashed_by TEXT, trashed_by_name TEXT, trashed_from TEXT, deleted_at INTEGER, deleted_by TEXT, deleted_by_name TEXT, delete_reason TEXT,
+  rev INTEGER NOT NULL, last_change TEXT NOT NULL, versions_checked_at INTEGER NOT NULL
+);
+CREATE INDEX brain_memories_owner ON brain_memories(owner_id, state, updated_at, seq);
+CREATE INDEX brain_memories_project ON brain_memories(project_id, state, updated_at, seq);
+CREATE INDEX brain_memories_trashed ON brain_memories(state, trashed_at);
+CREATE INDEX brain_memories_deleted ON brain_memories(state, deleted_at);
+CREATE INDEX brain_memories_checked ON brain_memories(versions_checked_at, id);
+CREATE TABLE brain_versions (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, memory_id TEXT NOT NULL REFERENCES brain_memories(id) ON DELETE CASCADE, parent_id TEXT, parent2_id TEXT,
+  author_kind TEXT NOT NULL, author_id TEXT NOT NULL, author_name TEXT NOT NULL, asked_by TEXT, approved_by TEXT, t INTEGER NOT NULL, hash TEXT NOT NULL,
+  type TEXT NOT NULL, name TEXT NOT NULL, description TEXT NOT NULL, body TEXT NOT NULL
+);
+CREATE INDEX brain_versions_memory ON brain_versions(memory_id, t, seq);
+CREATE TABLE brain_version_tags (
+  version_id TEXT NOT NULL REFERENCES brain_versions(id) ON DELETE CASCADE, tag TEXT NOT NULL, PRIMARY KEY (version_id, tag)
+);
+CREATE TABLE brain_version_refs (
+  version_id TEXT NOT NULL REFERENCES brain_versions(id) ON DELETE CASCADE, pos INTEGER NOT NULL, kind TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY (version_id, pos)
+);
+CREATE TABLE brain_resources (
+  version_id TEXT NOT NULL REFERENCES brain_versions(id) ON DELETE CASCADE, id TEXT NOT NULL, pos INTEGER NOT NULL, name TEXT NOT NULL, description TEXT NOT NULL, content TEXT NOT NULL,
+  PRIMARY KEY (version_id, id)
+);
+CREATE TABLE brain_edges (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, kind TEXT NOT NULL, from_id TEXT NOT NULL REFERENCES brain_memories(id) ON DELETE CASCADE,
+  to_id TEXT NOT NULL REFERENCES brain_memories(id) ON DELETE CASCADE, created_at INTEGER NOT NULL, created_by TEXT NOT NULL, UNIQUE (kind, from_id, to_id)
+);
+CREATE INDEX brain_edges_to ON brain_edges(to_id, seq);
+CREATE TABLE brain_requests (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, action TEXT NOT NULL, memory_id TEXT, project_id INTEGER NOT NULL, requester_id INTEGER NOT NULL, requester_name TEXT NOT NULL,
+  base_version TEXT, content_json TEXT, state TEXT NOT NULL, created_at INTEGER NOT NULL, decided_at INTEGER, decided_by TEXT
+);
+CREATE INDEX brain_requests_memory ON brain_requests(memory_id, created_at, seq);
+CREATE INDEX brain_requests_requester ON brain_requests(requester_id, state);
+CREATE INDEX brain_requests_decided ON brain_requests(decided_at, seq);
+CREATE TABLE brain_queries (
+  id TEXT PRIMARY KEY, owner_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE, t INTEGER NOT NULL, session_id TEXT NOT NULL, project_id INTEGER, text TEXT NOT NULL,
+  result_ids TEXT NOT NULL, ms INTEGER NOT NULL
+);
+CREATE INDEX brain_queries_owner ON brain_queries(owner_id, t);
+CREATE INDEX brain_queries_t ON brain_queries(t, id);
+CREATE TABLE brain_changes (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, memory_id TEXT NOT NULL, t INTEGER NOT NULL, kind TEXT NOT NULL, rev INTEGER NOT NULL
+);
+CREATE INDEX brain_changes_t ON brain_changes(t, seq);
+CREATE INDEX brain_changes_memory ON brain_changes(memory_id, rev);`,
+  },
+  {
+    version: 76,
+    // The memory log (#1427, SPEC 13.13, DECISIONS 82): one row for each touch of a memory, with who (`person_id`, and the agent and session when one acted), when, the memory and the act, and never any text.
+    // `owner_id` is the person whose log the row shows in (the owner of a personal memory, and for a `session-load` the person whose session it was) and `project_id` the project's log it shows in. A `session-load` names
+    // no memory and holds the JSON list of the ids it loaded in `loaded`. There is no foreign key: a row outlives the person and is removed by the store's sweep with the memory's tombstone, never by the memory's delete.
+    // The table is new, so no row is rewritten. The same step is PostgreSQL step 51 and MariaDB step 51.
+    sql: `
+CREATE TABLE brain_log (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT, t INTEGER NOT NULL, act TEXT NOT NULL, memory_id TEXT, owner_id INTEGER, project_id INTEGER, person_id INTEGER, agent_id TEXT, agent_name TEXT, session_id TEXT, loaded TEXT
+);
+CREATE INDEX brain_log_project ON brain_log(project_id, t, seq);
+CREATE INDEX brain_log_owner ON brain_log(owner_id, t, seq);
+CREATE INDEX brain_log_memory ON brain_log(memory_id, t, seq);
+CREATE INDEX brain_log_act ON brain_log(act, t, seq);`,
+  },
+  {
+    version: 77,
+    // Weight, votes and flags (#1400, SPEC 13.4 and 13.9, DECISIONS 82). `brain_memories` gets the use part, the vote part and when both were last faded to (`weight_at`); a memory that exists has 0 and 0, which is no weight, so no row is
+    // rewritten and no upgrade case is needed. `brain_votes` holds one current vote for each person and memory: the key holds the person's id and neither part of it can be NULL, because a NULL in a unique key lets duplicates through on
+    // all three databases. `brain_vote_events` and `brain_use_days` are the weight history and hold no person at all (a vote id pairs a withdrawal with its vote and leads to none). `brain_use_marks` says a person's use of a memory
+    // was counted on a UTC day, so a second one is not, and is removed once the day is two days old. A person's votes and marks go with the person; every row goes with its memory. The same step is PostgreSQL step 52 and MariaDB step 52.
+    sql: `
+ALTER TABLE brain_memories ADD COLUMN weight_use REAL NOT NULL DEFAULT 0;
+ALTER TABLE brain_memories ADD COLUMN weight_vote REAL NOT NULL DEFAULT 0;
+ALTER TABLE brain_memories ADD COLUMN weight_at INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX brain_memories_weight ON brain_memories(weight_at, id);
+CREATE TABLE brain_votes (
+  memory_id TEXT NOT NULL REFERENCES brain_memories(id) ON DELETE CASCADE, person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE, vote_id TEXT NOT NULL, agent_id TEXT NOT NULL,
+  reason TEXT NOT NULL, amount REAL NOT NULL, t INTEGER NOT NULL, PRIMARY KEY (memory_id, person_id)
+);
+CREATE INDEX brain_votes_person ON brain_votes(person_id);
+CREATE INDEX brain_votes_t ON brain_votes(t, memory_id, person_id);
+CREATE TABLE brain_vote_events (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT, vote_id TEXT NOT NULL, memory_id TEXT NOT NULL REFERENCES brain_memories(id) ON DELETE CASCADE, event TEXT NOT NULL, reason TEXT NOT NULL, amount REAL NOT NULL, t INTEGER NOT NULL
+);
+CREATE INDEX brain_vote_events_memory ON brain_vote_events(memory_id, seq);
+CREATE TABLE brain_use_days (
+  memory_id TEXT NOT NULL REFERENCES brain_memories(id) ON DELETE CASCADE, day INTEGER NOT NULL, kind TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (memory_id, day, kind)
+);
+CREATE TABLE brain_use_marks (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT, memory_id TEXT NOT NULL REFERENCES brain_memories(id) ON DELETE CASCADE, person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE, day INTEGER NOT NULL, kind TEXT NOT NULL,
+  UNIQUE (memory_id, person_id, day, kind)
+);
+CREATE INDEX brain_use_marks_day ON brain_use_marks(day, seq);
+CREATE INDEX brain_use_marks_person ON brain_use_marks(person_id);`,
+  },
+  {
+    version: 78,
+    // The checked mark of a memory (#1398, SPEC 13.2): when someone last confirmed it is still true, and who (`kind:id`, with the name as it was then). It is part of no version. A memory that exists was never checked, which is
+    // NULL, so no row is rewritten and no upgrade case is needed. (`versions_checked_at` is another thing: when the sweep last looked at a memory's old versions.) The same step is PostgreSQL step 53 and MariaDB step 53.
+    sql: `
+ALTER TABLE brain_memories ADD COLUMN checked_at INTEGER;
+ALTER TABLE brain_memories ADD COLUMN checked_by TEXT;
+ALTER TABLE brain_memories ADD COLUMN checked_by_name TEXT;`,
+  },
+  {
+    version: 79,
+    // The join, read and leave alert (#1433, SPEC 13.13, DECISIONS 83). `access_windows` holds one open row for each person and project whose access an Admin's act gave (`via`: how, `by_*`: which Admin, the group when one is
+    // involved), from `gained_at`; it is deleted when the access is given up, and a row older than 24 hours is swept, because nothing can raise an alert from it. `access_alerts` holds one row for each alert raised: the person
+    // who held the access and read, the project, how it was gained, who did it, when, and how many reads and memories the memory log counted between. Its names are as they were then and it has no foreign key, so it is the permanent
+    // record line and outlives the person and the project. `access_alert_told` names who is told of it (`maintainer`, `admin` or `member`), and goes with the person and, after 30 days, with the sweep. All three are new,
+    // so no row is rewritten and no upgrade case is needed. The same step is PostgreSQL step 54 and MariaDB step 54.
+    sql: `
+CREATE TABLE access_windows (
+  person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE, project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE, via TEXT NOT NULL,
+  group_id INTEGER, group_name TEXT, by_id INTEGER, by_name TEXT NOT NULL, gained_at INTEGER NOT NULL,
+  PRIMARY KEY (person_id, project_id)
+);
+CREATE INDEX access_windows_gained ON access_windows(gained_at, person_id, project_id);
+CREATE TABLE access_alerts (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT, t INTEGER NOT NULL, person_id INTEGER NOT NULL, person_name TEXT NOT NULL, project_id INTEGER NOT NULL, project_name TEXT NOT NULL, via TEXT NOT NULL,
+  group_id INTEGER, group_name TEXT, by_id INTEGER, by_name TEXT NOT NULL, gained_at INTEGER NOT NULL, read_count INTEGER NOT NULL, memory_count INTEGER NOT NULL
+);
+CREATE INDEX access_alerts_project ON access_alerts(project_id, t, seq);
+CREATE INDEX access_alerts_t ON access_alerts(t, seq);
+CREATE TABLE access_alert_told (
+  alert_seq INTEGER NOT NULL REFERENCES access_alerts(seq) ON DELETE CASCADE, person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE, kind TEXT NOT NULL,
+  PRIMARY KEY (alert_seq, person_id)
+);
+CREATE INDEX access_alert_told_person ON access_alert_told(person_id, alert_seq);`,
+  },
+  {
+    version: 80,
+    // The notices of a change to who can read a project (#1433, SPEC 13.13, DECISIONS 83). `access_notices` holds one row for each change to one project: what changed (a person put in or taken out of a group or created in one, a project
+    // assigned to or taken off a group, a maintainer appointed or removed), the project, the group and the one person it was about with their names as they were then, who did it, how many people gained or lost access and how
+    // many of them kept it another way, and the `group_changes` line of the same act (`change_id`). It has no foreign key, so it is the permanent record and outlives the person, the group and the project. `access_notice_told` names
+    // who is told: `person` (the one whose access changed, with the group they keep access through), a `maintainer`, or a `member` or an `admin` when the project has none. It goes with the person and, after 30 days, with the sweep.
+    // Both are new, so no row is rewritten and no upgrade case is needed. The same step is PostgreSQL step 55 and MariaDB step 55.
+    sql: `
+CREATE TABLE access_notices (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT, t INTEGER NOT NULL, action TEXT NOT NULL, project_id INTEGER NOT NULL, project_name TEXT NOT NULL, group_id INTEGER, group_name TEXT, person_id INTEGER, person_name TEXT,
+  by_id INTEGER, by_name TEXT NOT NULL, affected INTEGER NOT NULL, kept INTEGER NOT NULL, keeps_name TEXT, change_id INTEGER
+);
+CREATE INDEX access_notices_project ON access_notices(project_id, t, seq);
+CREATE TABLE access_notice_told (
+  notice_seq INTEGER NOT NULL REFERENCES access_notices(seq) ON DELETE CASCADE, person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE, kind TEXT NOT NULL, keeps_name TEXT,
+  PRIMARY KEY (notice_seq, person_id)
+);
+CREATE INDEX access_notice_told_person ON access_notice_told(person_id, notice_seq);`,
+  },
+  {
+    version: 81,
+    // The pin of a memory (#1402, SPEC 13.8): when its person pinned it so that it leads their lists, NULL when it is not pinned. It is part of no version and not a change of the memory. A memory that exists was never pinned,
+    // which is NULL, so no row is rewritten and no upgrade case is needed. The same step is PostgreSQL step 56 and MariaDB step 56.
+    sql: `
+ALTER TABLE brain_memories ADD COLUMN pinned_at INTEGER;`,
+  },
+  {
+    version: 82,
+    // What a reporter's agents may do with the brain, chosen by the person in My reporters (#1401, SPEC 13.1): `read` or `readwrite`, `read` until they choose. A row that exists keeps its mode and gets `read`, the safe side; no
+    // value is rewritten from another, so no upgrade case is needed. The same step is PostgreSQL step 57 and MariaDB step 57.
+    sql: `
+ALTER TABLE brain_reporters ADD COLUMN access TEXT NOT NULL DEFAULT 'read';`,
+  },
+  {
+    version: 83,
+    // The reason an Admin typed for a delete or a purge (#1584, SPEC 13.3), kept on the memory so its owner or maintainers see it: nullable text, NULL for a memory nobody has given one to. A memory that exists has no such
+    // reason, which is NULL, so no row is rewritten and no upgrade case is needed. The Admin's changed limits need no step: they are a row of `settings`. The same step is PostgreSQL step 58 and MariaDB step 58.
+    sql: `
+ALTER TABLE brain_memories ADD COLUMN trash_reason TEXT;`,
+  },
+  {
+    version: 84,
+    // Project memories, their requests and their flags (#1404, SPEC 13.2 and 13.3). A request gets the personal memory a copy was made from (`source_memory`, indexed, so a purge of that memory finds the copies), the memory
+    // at the other end of a `link` and its kind, when the requester saw the outcome, the reason a maintainer gave for a rejection, the reason the requester gave, the memory's name and the agents that sent and decided it; all are NULL for a request that exists, which names none of them, so no row is rewritten and no upgrade case is needed beyond the
+    // one that opens a database holding requests. `brain_flags` holds one row for each person who flagged a memory: a memory is hidden when it has as many rows as the Admin's limit says, which is worked out and never stored.
+    // `brain_maintainer_asks` holds a member's ask to be a maintainer (one open ask for each project and person, kept by the store in its transaction, because MariaDB has no partial unique index).
+    // `brain_project_notices` keeps the notices of requests, flags and asks to maintain for 30 days, with a memory's name in the words and never its text (#1404).
+    // The same step is PostgreSQL step 59 and MariaDB step 59.
+    sql: `
+ALTER TABLE brain_requests ADD COLUMN source_memory TEXT;
+ALTER TABLE brain_requests ADD COLUMN target_memory TEXT;
+ALTER TABLE brain_requests ADD COLUMN link_kind TEXT;
+ALTER TABLE brain_requests ADD COLUMN outcome_seen_at INTEGER;
+ALTER TABLE brain_requests ADD COLUMN decision_reason TEXT;
+ALTER TABLE brain_requests ADD COLUMN request_reason TEXT;
+ALTER TABLE brain_requests ADD COLUMN memory_name TEXT;
+ALTER TABLE brain_requests ADD COLUMN requested_by_agent TEXT;
+ALTER TABLE brain_requests ADD COLUMN requested_by_agent_name TEXT;
+ALTER TABLE brain_requests ADD COLUMN decided_by_agent TEXT;
+ALTER TABLE brain_requests ADD COLUMN decided_by_agent_name TEXT;
+CREATE INDEX brain_requests_source ON brain_requests(source_memory);
+CREATE INDEX brain_requests_project ON brain_requests(project_id, state, created_at, seq);
+CREATE TABLE brain_flags (
+  memory_id TEXT NOT NULL REFERENCES brain_memories(id) ON DELETE CASCADE, person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE, t INTEGER NOT NULL, PRIMARY KEY (memory_id, person_id)
+);
+CREATE INDEX brain_flags_person ON brain_flags(person_id);
+CREATE TABLE brain_maintainer_asks (
+  id TEXT PRIMARY KEY, project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE, person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE, created_at INTEGER NOT NULL, ended_at INTEGER, how_ended TEXT,
+  made_when_no_maintainer INTEGER NOT NULL
+);
+CREATE INDEX brain_maintainer_asks_project ON brain_maintainer_asks(project_id, ended_at, created_at);
+CREATE INDEX brain_maintainer_asks_person ON brain_maintainer_asks(person_id, project_id);
+CREATE TABLE brain_project_notices (
+  id TEXT PRIMARY KEY, kind TEXT NOT NULL, project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE, person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+  memory_id TEXT REFERENCES brain_memories(id) ON DELETE CASCADE, severity TEXT NOT NULL, head TEXT NOT NULL, rest TEXT NOT NULL, terminal TEXT, link_json TEXT, notice_key TEXT, created_at INTEGER NOT NULL, acknowledged_at INTEGER
+);
+CREATE INDEX brain_project_notices_person ON brain_project_notices(person_id, created_at);
+CREATE INDEX brain_project_notices_key ON brain_project_notices(notice_key, person_id);
+CREATE INDEX brain_project_notices_created ON brain_project_notices(created_at);
+CREATE INDEX brain_project_notices_memory ON brain_project_notices(memory_id);
+CREATE INDEX brain_project_notices_project ON brain_project_notices(project_id);`,
+  },
+  {
+    version: 85,
+    // The pins of Chat (#1036). `chat_pins` has one row for each pinned message of any audience, keyed by the message id (unique across the audiences), with the read-state key of its thread, who pinned it
+    // (`pinned_by_id`, the person's id, NULL for the admin secret, and the name shown then) and when; `seq` is the insertion number (`MAX(seq) + 1`), so two pins at one time list the same on every database.
+    // `chat_pin_notices` has one row for each pin removed that someone is told of, with who removed it, whether as an Admin, and the person named (the pinner an Admin's removal tells); never a message's text.
+    // `chat_pin_notice_acks` is each person's acknowledgement of one. No foreign key: a pin and a notice name people by id, which is never reused, and outlive them like the messages do. All three are new, so
+    // no row is rewritten and no upgrade case is needed. The same step is PostgreSQL step 60 and MariaDB step 60.
+    sql: `
+CREATE TABLE chat_pins (
+  message_id TEXT PRIMARY KEY, thread TEXT NOT NULL, pinned_by_id INTEGER, pinned_by_name TEXT NOT NULL, pinned_at INTEGER NOT NULL, seq INTEGER NOT NULL
+);
+CREATE INDEX chat_pins_thread ON chat_pins(thread, pinned_at, seq);
+CREATE INDEX chat_pins_seq ON chat_pins(seq);
+CREATE TABLE chat_pin_notices (
+  id INTEGER PRIMARY KEY, thread TEXT NOT NULL, message_id TEXT NOT NULL, by_id INTEGER, by_name TEXT NOT NULL, by_admin INTEGER NOT NULL, person_id INTEGER, created_at INTEGER NOT NULL
+);
+CREATE INDEX chat_pin_notices_thread ON chat_pin_notices(thread, created_at);
+CREATE INDEX chat_pin_notices_person ON chat_pin_notices(person_id, created_at);
+CREATE INDEX chat_pin_notices_created ON chat_pin_notices(created_at);
+CREATE TABLE chat_pin_notice_acks (
+  notice_id INTEGER NOT NULL, person_id INTEGER NOT NULL, acknowledged_at INTEGER NOT NULL, PRIMARY KEY (notice_id, person_id)
+);`,
+  },
+  {
+    version: 86,
+    // Sync of the brain on the server (#1408, SPEC 13.5 and 13.9, DECISIONS 80). `brain_reporters` gets the sync direction (`off`, `pull` or `both`), `off` for every row that exists, so no row is rewritten and no upgrade case is needed.
+    // `brain_mirrors` holds one row for each reporter key, harness, folder id and memory: the base version both sides last agreed on, and when the mirror last synced. It goes with its memory (a foreign key), and the store removes it
+    // once it has not synced for the tombstone retention. `brain_trash_marks` is the rolling 24 hours of trashes a reporter made (one row for each reporter and memory, so a repeated delete counts once). `brain_sync_uploads` and
+    // `brain_sync_upload_items` hold what a first or paused sync uploaded for its person to approve (the person's own data, which goes with them), with the hash of each text so that a purge for an exposed secret finds it;
+    // `memory_id` has no foreign key, because an item may name a memory that is purged. `brain_conflicts` holds an open or resolved conflict: the version on the side branch that holds the local side, the base, and the server's
+    // version it was made against. All are new. The same step is PostgreSQL step 61 and MariaDB step 61.
+    sql: `
+ALTER TABLE brain_reporters ADD COLUMN sync_direction TEXT NOT NULL DEFAULT 'off';
+CREATE TABLE brain_mirrors (
+  reporter_key TEXT NOT NULL, harness TEXT NOT NULL, folder_id TEXT NOT NULL, memory_id TEXT NOT NULL REFERENCES brain_memories(id) ON DELETE CASCADE, base_version TEXT NOT NULL, synced_at INTEGER NOT NULL,
+  PRIMARY KEY (reporter_key, harness, folder_id, memory_id)
+);
+CREATE INDEX brain_mirrors_memory ON brain_mirrors(memory_id, synced_at);
+CREATE INDEX brain_mirrors_synced ON brain_mirrors(synced_at);
+CREATE TABLE brain_trash_marks (
+  reporter_key TEXT NOT NULL, memory_id TEXT NOT NULL, t INTEGER NOT NULL, PRIMARY KEY (reporter_key, memory_id)
+);
+CREATE INDEX brain_trash_marks_t ON brain_trash_marks(t);
+CREATE TABLE brain_sync_uploads (
+  id TEXT PRIMARY KEY, person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE, reporter_key TEXT NOT NULL, harness TEXT NOT NULL, folder_id TEXT NOT NULL, kind TEXT NOT NULL, created_at INTEGER NOT NULL
+);
+CREATE INDEX brain_sync_uploads_person ON brain_sync_uploads(person_id, created_at);
+CREATE INDEX brain_sync_uploads_created ON brain_sync_uploads(created_at);
+CREATE TABLE brain_sync_upload_items (
+  upload_id TEXT NOT NULL REFERENCES brain_sync_uploads(id) ON DELETE CASCADE, pos INTEGER NOT NULL, name TEXT NOT NULL, memory_id TEXT, hash TEXT NOT NULL, scan TEXT, approved INTEGER NOT NULL, content_json TEXT NOT NULL,
+  PRIMARY KEY (upload_id, pos)
+);
+CREATE INDEX brain_sync_upload_items_hash ON brain_sync_upload_items(hash);
+CREATE INDEX brain_sync_upload_items_memory ON brain_sync_upload_items(memory_id);
+CREATE TABLE brain_conflicts (
+  id TEXT PRIMARY KEY, memory_id TEXT NOT NULL REFERENCES brain_memories(id) ON DELETE CASCADE, reporter_key TEXT NOT NULL, harness TEXT NOT NULL, folder_id TEXT NOT NULL, base_version TEXT NOT NULL,
+  side_version TEXT NOT NULL, server_version TEXT NOT NULL, created_at INTEGER NOT NULL, resolved_at INTEGER, resolution TEXT, resolved_version TEXT
+);
+CREATE INDEX brain_conflicts_memory ON brain_conflicts(memory_id, created_at);
+CREATE INDEX brain_conflicts_mirror ON brain_conflicts(reporter_key, harness, folder_id, memory_id);
+CREATE INDEX brain_conflicts_resolved ON brain_conflicts(resolved_at);`,
+  },
+  {
+    version: 87,
+    // The record of which project memories a session was shown (#1406, SPEC 13.9, DECISIONS 82). One row for each session, project and memory, with the project the memory belonged to when it was shown (a later move
+    // of the memory does not change it, and shown again under the new project it is a second row) and when it was first shown. It holds ids and a time, never any text. No foreign key: a row outlives the memory (a
+    // purge, a tombstone) and the person, and is removed with its session by the store's `dropMissingShown`, never by the memory log's sweep. The primary key serves a session's lookup. A database that has a memory log is given the
+    // record of what its sessions were shown by `fillShown`, from the log: an open under the project the log row names and the ids of a load or a search under the project the memory belongs to NOW, which the log did not keep for each id. The same step is PostgreSQL step 62 and MariaDB step 62.
+    sql: `
+CREATE TABLE brain_shown (
+  session_id TEXT NOT NULL, project_id INTEGER NOT NULL, memory_id TEXT NOT NULL, t INTEGER NOT NULL, PRIMARY KEY (session_id, project_id, memory_id)
+);
+CREATE INDEX brain_shown_t ON brain_shown(t);`,
+    after: fillShown,
+  },
+  {
+    version: 88,
+    // A pin makes a memory (#1515, SPEC 13.2, DECISIONS 82). `chat_pins` gets the memory the pin made or the request it waits on, and whether the conversation's members read the memory (`shared`); `chat_pin_notices`
+    // gets what a notice is about (`kind`, `removed` for every row that exists, which is what each was). `chat_unpins` is when a message was last unpinned, so a retention sweep keeps it for a fresh period
+    // counted from the unpin. `chat_pin_releases` keeps a pin whose message went with its conversation, channel or person, when it held a memory or a request, until the server has released the memory and told the
+    // pinner. `brain_memories` gets its source in Chat (the message, its thread, when it was pinned, and when its chat was removed), the message whose pin holds it now (`pin_message`, NULL when nothing pins it),
+    // and the conversation whose current members read it (`share_thread`). Every new column is NULL or its default for a row that exists, which no pin had made, so no row is rewritten and no upgrade case is
+    // needed. The same step is PostgreSQL step 63 and MariaDB step 63.
+    sql: `
+ALTER TABLE chat_pins ADD COLUMN memory_id TEXT;
+ALTER TABLE chat_pins ADD COLUMN request_id TEXT;
+ALTER TABLE chat_pins ADD COLUMN shared INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX chat_pins_request ON chat_pins(request_id);
+CREATE INDEX chat_pins_person ON chat_pins(pinned_by_id, pinned_at, seq);
+ALTER TABLE chat_pin_notices ADD COLUMN kind TEXT NOT NULL DEFAULT 'removed';
+CREATE TABLE chat_unpins (
+  message_id TEXT PRIMARY KEY, unpinned_at INTEGER NOT NULL
+);
+CREATE INDEX chat_unpins_at ON chat_unpins(unpinned_at);
+CREATE TABLE chat_pin_releases (
+  message_id TEXT PRIMARY KEY, thread TEXT NOT NULL, memory_id TEXT, request_id TEXT, pinned_by_id INTEGER, pinned_by_name TEXT NOT NULL
+);
+ALTER TABLE brain_memories ADD COLUMN source_message TEXT;
+ALTER TABLE brain_memories ADD COLUMN source_thread TEXT;
+ALTER TABLE brain_memories ADD COLUMN source_at INTEGER;
+ALTER TABLE brain_memories ADD COLUMN source_removed_at INTEGER;
+ALTER TABLE brain_memories ADD COLUMN pin_message TEXT;
+ALTER TABLE brain_memories ADD COLUMN share_thread TEXT;
+CREATE INDEX brain_memories_share ON brain_memories(share_thread);`,
+  },
+  {
+    version: 89,
+    // The console's side of the sync of memory files (#1411, SPEC 13.5 and 13.8). `brain_sync_folders` is each memory folder a reporter has planned a sync for (what it is called, how many files it holds, whether it is
+    // there, the project its last plan resolved) and the person's own choices for it (the project they named, Include Global memories, Pinned only), with the folder a re-link says it came from until the reporter has
+    // taken its state over. `brain_merge_notices` is the memory whose current version a sync merged by itself and that its person has not looked at yet. `brain_import_asks` is a reporter whose person asked it to list its
+    // memory files once (memory mode's first import). All are new, so no row is rewritten and no upgrade case is needed. The same step is PostgreSQL step 64 and MariaDB step 64.
+    sql: `
+CREATE TABLE brain_sync_folders (
+  reporter_key TEXT NOT NULL, harness TEXT NOT NULL, folder_id TEXT NOT NULL, person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE, label TEXT NOT NULL, files INTEGER NOT NULL, present INTEGER NOT NULL,
+  seen_project_id INTEGER, project_id INTEGER, include_global INTEGER NOT NULL, pinned_only INTEGER NOT NULL, settings_at INTEGER, adopt_from TEXT, seen_at INTEGER NOT NULL,
+  PRIMARY KEY (reporter_key, harness, folder_id)
+);
+CREATE INDEX brain_sync_folders_person ON brain_sync_folders(person_id, label, folder_id);
+CREATE TABLE brain_merge_notices (
+  memory_id TEXT PRIMARY KEY REFERENCES brain_memories(id) ON DELETE CASCADE, version_id TEXT NOT NULL, created_at INTEGER NOT NULL
+);
+CREATE TABLE brain_import_asks (
+  reporter_key TEXT PRIMARY KEY, person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE, asked_at INTEGER NOT NULL
+);`,
+  },
+  {
+    version: 90,
+    // An Admin's search of a project's memories keeps the words searched for (#1587, SPEC 13.3 and 13.13, DECISIONS 82): `brain_log.query_text` is NULL for every entry that exists, which was written with no words, so no row is rewritten and no upgrade case is needed. It is set on the one `search` entry of an Admin's search of a project, which has no `owner_id`, so no person's own log holds it, and it is at most 200 characters, cut by the store. The same step is PostgreSQL step 64 and MariaDB step 64.
+    sql: `
+ALTER TABLE brain_log ADD COLUMN query_text TEXT;`,
+  },
+  {
+    version: 91,
+    // Threads (#1608): a reply to a chat message keeps the id of its root in `thread_of`, in each of the five message tables (`public_messages`, `group_messages`, `gchannel_messages`, `conversation_messages` and
+    // `peer_messages`). It is NULL for every row that exists, which is a message of the main chat, so no row is rewritten and no upgrade case beyond reading them as main-chat messages is needed. `reply_to` is a
+    // different thing (a quote of another message) and is unchanged. The index serves the replies of one root, oldest first. The same step is PostgreSQL step 66 and MariaDB step 66.
+    sql: `
+ALTER TABLE public_messages ADD COLUMN thread_of TEXT;
+CREATE INDEX public_messages_thread ON public_messages(thread_of, created_at, seq);
+ALTER TABLE group_messages ADD COLUMN thread_of TEXT;
+CREATE INDEX group_messages_thread ON group_messages(thread_of, created_at, seq);
+ALTER TABLE gchannel_messages ADD COLUMN thread_of TEXT;
+CREATE INDEX gchannel_messages_thread ON gchannel_messages(thread_of, created_at, seq);
+ALTER TABLE conversation_messages ADD COLUMN thread_of TEXT;
+CREATE INDEX conversation_messages_thread ON conversation_messages(thread_of, created_at, seq);
+ALTER TABLE peer_messages ADD COLUMN thread_of TEXT;
+CREATE INDEX peer_messages_thread ON peer_messages(thread_of, sent_at, seq);`,
+  },
+  {
+    version: 92,
+    // The reason an agent gives when it flags a memory is kept with the flag (#1586, SPEC 13.7 and 13.11): `brain_flags.reason` is NULL for every flag that exists, which was made with no words kept, so no row is rewritten and no upgrade case is needed. It is at most 500 characters, cut by the route and checked by the store, and never in a log. The same step is PostgreSQL step 67 and MariaDB step 67.
+    sql: `
+ALTER TABLE brain_flags ADD COLUMN reason TEXT;`,
+  },
+  {
+    version: 93,
+    // The reviewer a project member runs by hand (#1407, SPEC 13.6, 13.9 and 13.11). Four new tables, no row of any table rewritten, so no upgrade case is needed. `brain_reviewers` holds a person's Reviewer switch (a person with
+    // no row has it off). `brain_review_runs` holds a run, bound to one session id (no foreign key: a run outlives its session), for one project and the person who started it. `brain_review_reads` holds the memories a run was shown
+    // (the 500 limit, and the order of the queue by when each was last shown to any run); it goes with its run or its memory. `brain_review_proposals` is the review log: a proposal against a version of one memory, its change, the
+    // reason, an edit's new text while it is open, and how it ended; its text is blanked when the memory is purged, and the row goes with its run, its memory or after 90 days. The same step is PostgreSQL step 68 and MariaDB step 68.
+    sql: `
+CREATE TABLE brain_reviewers (
+  person_id INTEGER PRIMARY KEY REFERENCES people(id) ON DELETE CASCADE, enabled INTEGER NOT NULL, updated_at INTEGER NOT NULL
+);
+CREATE TABLE brain_review_runs (
+  id TEXT PRIMARY KEY, starter_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE, starter_name TEXT NOT NULL, session_id TEXT NOT NULL, project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  started_at INTEGER NOT NULL, ended_at INTEGER, ended_how TEXT, agent_id TEXT, agent_name TEXT
+);
+CREATE INDEX brain_review_runs_session ON brain_review_runs(session_id, ended_at);
+CREATE INDEX brain_review_runs_starter ON brain_review_runs(starter_id, project_id, ended_at);
+CREATE INDEX brain_review_runs_ended ON brain_review_runs(ended_at);
+CREATE TABLE brain_review_reads (
+  run_id TEXT NOT NULL REFERENCES brain_review_runs(id) ON DELETE CASCADE, memory_id TEXT NOT NULL REFERENCES brain_memories(id) ON DELETE CASCADE, t INTEGER NOT NULL, PRIMARY KEY (run_id, memory_id)
+);
+CREATE INDEX brain_review_reads_memory ON brain_review_reads(memory_id, t);
+CREATE TABLE brain_review_proposals (
+  id TEXT PRIMARY KEY, run_id TEXT NOT NULL REFERENCES brain_review_runs(id) ON DELETE CASCADE, starter_id INTEGER NOT NULL, starter_name TEXT NOT NULL, project_id INTEGER NOT NULL, memory_id TEXT NOT NULL REFERENCES brain_memories(id) ON DELETE CASCADE,
+  memory_kind TEXT NOT NULL, memory_name TEXT, base_version TEXT NOT NULL, change_kind TEXT NOT NULL, reason TEXT, note TEXT, content_json TEXT, target_memory TEXT, state TEXT NOT NULL, created_at INTEGER NOT NULL, decided_at INTEGER, decided_by INTEGER,
+  decision_reason TEXT, request_id TEXT, agent_id TEXT, agent_name TEXT
+);
+CREATE INDEX brain_review_proposals_run ON brain_review_proposals(run_id, created_at);
+CREATE INDEX brain_review_proposals_starter ON brain_review_proposals(starter_id, state, created_at);
+CREATE INDEX brain_review_proposals_project ON brain_review_proposals(project_id, state, created_at);
+CREATE INDEX brain_review_proposals_memory ON brain_review_proposals(memory_id, created_at);
+CREATE INDEX brain_review_proposals_target ON brain_review_proposals(target_memory);
+CREATE INDEX brain_review_proposals_decided ON brain_review_proposals(state, decided_at);`,
+  },
+  {
+    version: 94,
+    // A memory offered to one member (#1405, SPEC 13.3, 13.9 and 13.11). Two new tables, no row of any table rewritten, so no upgrade case is needed. `brain_offers` holds an offer: the sender's personal memory and the version it is bound to,
+    // the project (both people are members of it), the two people by id and the name they had, a copy of the version's text for the offer's life (`content_json`, removed when the offer is answered, lapses, is voided, is purged with its memory,
+    // or when it never was readable), its state, and when it lapses (30 days after it was made). It goes with the memory, the project or either person. `brain_offer_blocks` holds a person's block of one sender. The same step is PostgreSQL step 69 and MariaDB step 69.
+    sql: `
+CREATE TABLE brain_offers (
+  id TEXT PRIMARY KEY, memory_id TEXT NOT NULL REFERENCES brain_memories(id) ON DELETE CASCADE, version_id TEXT NOT NULL, project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  sender_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE, sender_name TEXT NOT NULL, recipient_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE, recipient_name TEXT NOT NULL,
+  content_json TEXT, state TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, answered_at INTEGER
+);
+CREATE INDEX brain_offers_recipient ON brain_offers(recipient_id, state, created_at);
+CREATE INDEX brain_offers_sender ON brain_offers(sender_id, state, created_at);
+CREATE INDEX brain_offers_memory ON brain_offers(memory_id);
+CREATE INDEX brain_offers_project ON brain_offers(project_id);
+CREATE INDEX brain_offers_lapse ON brain_offers(state, expires_at);
+CREATE TABLE brain_offer_blocks (
+  person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE, blocked_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE, blocked_name TEXT NOT NULL, created_at INTEGER NOT NULL,
+  PRIMARY KEY (person_id, blocked_id)
+);
+CREATE INDEX brain_offer_blocks_blocked ON brain_offer_blocks(blocked_id);`,
+  },
+  {
+    version: 95,
+    // When a person last opened the Overview of My memories (#1673): `seen_at` is the last open (slid on every open) and `since_at` is the end of the visit before this one, which the page shows as "since your last visit" (null for a first visit). One row for each person, which goes with the person. A new table: no row of any table is rewritten, so no upgrade case is needed. The same step is SQLite migration 95, PostgreSQL step 70 and MariaDB step 70.
+    sql: `
+CREATE TABLE brain_visits (
+  person_id INTEGER PRIMARY KEY REFERENCES people(id) ON DELETE CASCADE, seen_at INTEGER NOT NULL, since_at INTEGER
+);`,
+  },
+  {
+    version: 96,
+    // The Import page's review (#1678, SPEC 13.5): `brain_sync_upload_items.origin_json` says where an item's text comes from (a memory the sync writes, or a file the person edited), and `brain_sync_folders.first_sync_json`
+    // what the approval of a first sync left out and writes back. Two nullable columns, NULL for every row that exists, so no row is rewritten and no upgrade case is needed. The same step is PostgreSQL step 71 and MariaDB step 71.
+    sql: `
+ALTER TABLE brain_sync_upload_items ADD COLUMN origin_json TEXT;
+ALTER TABLE brain_sync_folders ADD COLUMN first_sync_json TEXT;`,
+  },
+  {
+    version: 97,
+    // The memory log names the memory (#1680, SPEC 13.13): `memory_name` as it was at the touch, `request_id` for a request's entry and `detail_json` for its version and request words. Every row there is takes the memory's current name; a tombstone has no text, so its rows stay without one, and no row gets request words, which were never written. The same step is PostgreSQL step 72 and MariaDB step 72.
+    sql: `
+ALTER TABLE brain_log ADD COLUMN memory_name TEXT;
+ALTER TABLE brain_log ADD COLUMN request_id TEXT;
+ALTER TABLE brain_log ADD COLUMN detail_json TEXT;
+CREATE INDEX brain_log_request ON brain_log(request_id, t, seq);
+UPDATE brain_log SET memory_name = (SELECT v.name FROM brain_memories m JOIN brain_versions v ON v.id = m.version_id WHERE m.id = brain_log.memory_id) WHERE memory_id IS NOT NULL;
+`,
+  },
+  {
+    version: 98,
+    // Who asked for a memory made from a request is kept on the memory (#1738), because trimming removes the version that says it (SPEC 13.9) and a decided request is swept. Every memory `request:<id>` wrote takes the person from its first version, or else from the request; where both are gone nothing says who, and it stays NULL. The same step is PostgreSQL step 73 and MariaDB step 73.
+    sql: `
+ALTER TABLE brain_memories ADD COLUMN requested_by TEXT;
+UPDATE brain_memories SET requested_by = COALESCE(
+  (SELECT MIN(v.asked_by) FROM brain_versions v WHERE v.memory_id = brain_memories.id AND v.author_kind = 'request' AND brain_memories.written_by = 'request:' || v.author_id),
+  (SELECT 'person:' || r.requester_id FROM brain_requests r WHERE brain_memories.written_by = 'request:' || r.id)
+) WHERE written_by LIKE 'request:%';
+`,
+  },
+  {
+    version: 99,
+    // What each person's reporter last said of its brain, for that person's own Status tab (#1693): one row for a reporter, the values as one JSON text that no query looks inside. It holds memory names, so only its owner reads it. A new table, so no row is rewritten. The same step is PostgreSQL step 74 and MariaDB step 74.
+    sql: `
+CREATE TABLE brain_reporter_status (
+  reporter_key TEXT PRIMARY KEY, person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE, status TEXT NOT NULL, reported_at INTEGER NOT NULL
+);
+CREATE INDEX brain_reporter_status_person ON brain_reporter_status(person_id, reporter_key);
+`,
+  },
 ];
 const storedCost: CostOf = (r) => r.cost_usd;
 
@@ -1284,12 +2042,12 @@ export class FleetDb {
    */
   private spendSince(since: number, cost: CostOf): SessionSpend[] {
     const rows = this.stmt(
-      `SELECT s.id AS id, s.name AS name, s.model AS model, s.owner AS owner, g.name AS grp, s.cost_usd AS cost_usd, s.usage_json AS usage_json, s.started_at AS started_at, s.last_seen_at AS last_seen_at,
+      `SELECT s.id AS id, s.name AS name, s.model AS model, s.owner AS owner, ${mainGroupName('s.owner_id')} AS grp, s.cost_usd AS cost_usd, s.usage_json AS usage_json, s.started_at AS started_at, s.last_seen_at AS last_seen_at,
          COALESCE(
            (SELECT m.cost_usd FROM samples m WHERE m.session_id = s.id AND m.t < :sec AND m.cost_usd IS NOT NULL ORDER BY m.t DESC LIMIT 1),
            (SELECT m.cost_usd FROM samples m WHERE m.session_id = s.id AND m.cost_usd IS NOT NULL ORDER BY m.t ASC LIMIT 1)
          ) AS base
-       FROM sessions s LEFT JOIN people p ON p.id = s.owner_id LEFT JOIN groups g ON g.id = p.group_id
+       FROM sessions s
        WHERE s.started_at >= :since OR s.ended_at IS NULL OR s.ended_at >= :since
        ORDER BY s.id`,
     ).all({ since, sec: Math.floor(since / 1000) }) as unknown as (CostRow & {
@@ -1394,10 +2152,10 @@ export class FleetDb {
     return [...by.values()].sort((a, b) => b.costUsd - a.costUsd || (a.owner ?? '').localeCompare(b.owner ?? ''));
   }
 
-  /** The group a session's owner is in, by the owner's `people.id` (#1284); null for the admin secret, a person who was deleted (no id) or a person with no group. */
+  /** The one group of a session's owner (`mainGroupName`), by the owner's `people.id` (#1284); null for the admin secret, a person who was deleted (no id) or a person with no group. */
   groupOfOwner(ownerId: number | null): string | null {
     if (ownerId === null) return null;
-    const r = this.stmt('SELECT g.name AS grp FROM people p JOIN groups g ON g.id = p.group_id WHERE p.id = ?').get(ownerId) as { grp: string } | undefined;
+    const r = this.stmt(`SELECT ${mainGroupName('p.id')} AS grp FROM people p WHERE p.id = ?`).get(ownerId) as { grp: string | null } | undefined;
     return r?.grp ?? null;
   }
 
@@ -1406,8 +2164,19 @@ export class FleetDb {
     const out = new Map<number | null, string | null>(ownerIds.map((o) => [o, null]));
     for (const part of pieces([...new Set(ownerIds.filter((o): o is number => o !== null))])) {
       // order-insensitive: the rows are put in a map by the owner's id.
-      const rows = this.many(`SELECT p.id AS id, g.name AS grp FROM people p JOIN groups g ON g.id = p.group_id WHERE p.id IN (${marks(part.length)})`, part) as unknown as { id: number; grp: string }[];
+      const rows = this.many(`SELECT p.id AS id, ${mainGroupName('p.id')} AS grp FROM people p WHERE p.id IN (${marks(part.length)})`, part) as unknown as { id: number; grp: string | null }[];
       for (const r of rows) out.set(r.id, r.grp);
+    }
+    return out;
+  }
+
+  /** Every group of each owner that is not archived, in the order `mainGroupName` takes the first from (#1491). */
+  allGroupsOfOwners(ownerIds: number[]): Map<number, { id: number; name: string }[]> {
+    const ids = [...new Set(ownerIds)];
+    const out = new Map<number, { id: number; name: string }[]>(ids.map((o) => [o, []]));
+    for (const part of pieces(ids)) {
+      const rows = this.many(`SELECT pg.person_id AS pid, g.id AS gid, g.name AS gname FROM person_groups pg JOIN groups g ON g.id = pg.group_id WHERE g.archived_at IS NULL AND pg.person_id IN (${marks(part.length)}) ORDER BY pg.person_id, pg.added_at, pg.group_id`, part) as unknown as { pid: number; gid: number; gname: string }[];
+      for (const r of rows) out.get(r.pid)!.push({ id: r.gid, name: r.gname });
     }
     return out;
   }
@@ -1593,7 +2362,7 @@ export class FleetDb {
   }
 
   /**
-   * How many times Claude Code compacted the session on its own (any loop): its stored `compact` events with trigger auto (#805).
+   * How many times the session's harness compacted it on its own (any loop): its stored `compact` events with trigger auto (#805).
    * Counted in code over the compact events, so the query uses no database's JSON functions (#808); a row whose data is missing,
    * is not JSON or has no string `auto` trigger is not counted.
    */

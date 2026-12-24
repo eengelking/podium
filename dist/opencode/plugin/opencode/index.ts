@@ -6,22 +6,26 @@ import { readFile } from 'node:fs/promises';
 import { homedir, hostname } from 'node:os';
 import type { Plugin } from '@opencode/plugin';
 import type { Runner } from '../core/git.ts';
+import { sharedPodiumDir } from '../core/machine.ts';
 import { settingsPath } from '../core/settings.ts';
+import { nodeOfflineFs } from './offlineFs.ts';
 import { Attachments, tuiId } from './attachment.ts';
 import { BRIDGE, type AnswerEvent, type NoticeEvent, type StatusEvent } from './bridge.ts';
 import { configEvent, openConfigWindow, type ConfigEvent } from './configWindow.ts';
-import { makeHost, promptVia, servicePath, type Api } from './host.ts';
+import { makeHost, promptVia, servicePath, wasSubmitted, type Api } from './host.ts';
 import { readMachine, readSettingsFile } from './machine.ts';
 import { runContext } from './contextVerb.ts';
-import { buildOf, packageRoot } from './build.ts';
-import { argsOf, runPodium } from './command.ts';
+import { buildOf, nightlyOf, packageRoot } from './build.ts';
+import { argsOf, runPodium, startReview } from './command.ts';
 import { dedupe, deliver, podiumText, StatusRelay, StatusWatcher, type Notice } from './notice.ts';
 import { optionsOf } from './options.ts';
 import { Reporter } from './reporter.ts';
 import { MESSAGING_TOOLS, podiumTools } from './tools.ts';
+import { BRAIN_TOOL_NAMES } from '../core/brainTools.ts';
 import type { FetchLike } from '../core/transport.ts';
 import { EVENT_TYPES, type BusEvent } from './state.ts';
-import { homeOf, openLink, withLink, type TlsLink } from './tls.ts';
+import { hasConfigFile, homeOf, openLink, withLink, type TlsLink } from './tls.ts';
+import { NO_CONFIG_PROBLEM } from '../core/tls/problems.ts';
 import { explainWith } from './explainModel.ts';
 import { windowFromList } from './window.ts';
 
@@ -75,23 +79,22 @@ const apiOf = (ctx: Plugin.Context): Api => ({
   compact: (i) => ctx.session.compact({ sessionID: i.sessionID, id: i.id, delivery: 'queue' }),
 });
 
-/** The plain fetch the reporter uses when there is no reporter config file: the token goes in a header to the configured server. */
-const plainFetch: FetchLike = async (url, init) => {
-  const r = await fetch(url, init);
-  return { status: r.status, ok: r.ok, text: await r.text() };
-};
+/** What the reporter uses when the look for a reporter config file failed outright: nothing is sent, and never over plain HTTP (#683). */
+const noConnection: FetchLike = () => Promise.reject(new Error(NO_CONFIG_PROBLEM.text));
 
 /** One reporter for a location: its options, the secure connection when a reporter config file is found, and the flush timer. */
 async function createHolder(ctx: Plugin.Context): Promise<Holder> {
   const settings = readSettingsFile();
-  // The token is in that file: say once per location when anyone but the owner can read it. The message holds no secret.
+  // The file holds the person's consent choices and the reporter config's path: say once per location when anyone but the owner can read it. The message holds no secret.
   if (settings.open) console.warn('podium-reporter: ~/.podium/config.env can be read by other users; run chmod 600 on it.');
   const trusted = optionsOf(ctx.options, null, process.env, settings.text);
   // A reporter config file (#948) is found from the environment and ~/.podium only, never from the project's options.
   const link = await openLink({ options: trusted, env: process.env, home: homeOf(process.env), now: () => Date.now() });
   // A dev build says so in every report (#987): the commit `npm run plugin:build` stamped into the built folder.
-  const build = await buildOf(packageRoot(import.meta.url), runIn(process.cwd()), (path) => readFile(path, 'utf8').catch(() => null));
-  const options = { ...(await withMachine(withLink(trusted, link))), build };
+  const read = (path: string) => readFile(path, 'utf8').catch(() => null);
+  const build = await buildOf(packageRoot(import.meta.url), runIn(process.cwd()), read);
+  const nightly = build ? await nightlyOf(packageRoot(import.meta.url), read) : null;
+  const options = { ...(await withMachine(withLink(trusted, link))), build, nightly };
   const bridge = {
     tuis: new Attachments(),
     emit: undefined as undefined | ((e: AnswerEvent) => Promise<void>),
@@ -119,17 +122,31 @@ async function createHolder(ctx: Plugin.Context): Promise<Holder> {
         }),
       }
     : undefined;
+  const podiumDir = sharedPodiumDir(homeOf(process.env));
   // Everything sent to Podium, the answering calls included, goes through the link when there is one, and never falls back to http.
   const reporter = new Reporter(
     {
-      fetch: link ? link.fetch : plainFetch,
+      fetch: link ? link.fetch : noConnection,
       now: () => Date.now(),
       runIn,
       log: dedupe((line) => console.warn(line)),
       // The TUI part says it is attached every ATTACH_EVERY_MS; an idle session stays open (and reachable) while it does (#984).
       attached: () => !!bridge.emit && bridge.tuis.attached(Date.now()),
-      notify: (line, o) => void show({ title: 'Podium', message: line, variant: 'info', ...(o?.durationMs ? { duration: o.durationMs } : {}), ...(o?.id ? { id: o.id } : {}), ...(o?.admin ? { admin: true } : {}) }),
+      notify: (line, o) => void show({ title: 'Podium', message: line, variant: 'info', ...(o?.durationMs ? { duration: o.durationMs } : {}), ...(o?.id ? { id: o.id } : {}), ...(o?.admin ? { admin: true } : {}), ...(o?.severity ? { severity: o.severity } : {}) }),
       problem: link?.problem,
+      // The brain's offline copy and outbox live in the reporter's own folder, ~/.podium/brain, never in OpenCode's (#1432).
+      ...(podiumDir ? { offline: { fs: nodeOfflineFs(), dir: podiumDir } } : {}),
+      // `memory` mode (#1431): what OpenCode says of a session (whose child it is) and does for the reporter (a synthetic message the person is not shown).
+      memory: {
+        parentOf: async (sessionID) => {
+          const s = await ctx.session.get({ sessionID }).catch(() => undefined);
+          return s ? ((s as { parentID?: string }).parentID ?? null) : undefined;
+        },
+        synthetic: async (sessionID, text) => void (await ctx.session.synthetic({ sessionID, text, resume: false })),
+        submitted: wasSubmitted,
+        // The status words follow the last answer: the footer is drawn at once and not at the next tick.
+        changed: () => bridge.status.push(bridge.reporter?.slotText() ?? null),
+      },
       answering,
       loadName: async (id) => { const v = await ctx.storage.get(`name:${id}`).catch(() => undefined); return typeof v === 'string' && v ? v : null; },
       loadTitle: async (id) => { const v = await ctx.storage.get(`title:${id}`).catch(() => undefined); return typeof v === 'string' && v ? v : null; },
@@ -168,7 +185,7 @@ async function createHolder(ctx: Plugin.Context): Promise<Holder> {
   void ctx.command.transform((editor) =>
     editor.add({
       name: 'podium',
-      description: 'Show where Podium reports go and how the connection is; open the settings window (config); name this session (name <text>); choose the Podium server (context); answer a messaging request with allow, decline or deliver and its id',
+      description: 'Show where Podium reports go and how the connection is; open the settings window (config); ask this session to run the memory review (review); name this session (name <text>); choose the Podium server (context); answer a messaging request with allow, decline or deliver and its id',
       execute: async (invocation) => {
         const sessionID = invocation.sessionID;
         const message = await runPodium(argsOf(invocation?.prompt?.text), {
@@ -179,6 +196,7 @@ async function createHolder(ctx: Plugin.Context): Promise<Holder> {
             await ctx.storage.set(`name:${id}`, name).catch(() => undefined);
             return `Podium: this session is now named "${name}".`;
           },
+          review: () => startReview({ sessionID, brain: reporter.offersBrain, submit: (id, text) => promptVia(apiOf(ctx), () => Date.now())(id, `review-${Date.now()}`, text) }),
           context: (args) => runContext(args, homeOf(process.env), process.env.PODIUM_REPORTER_CONTEXT || undefined),
           // `/podium config` (#1001): the TUI part draws the window from the live settings; with none attached, where the settings are.
           config: async () => {
@@ -197,8 +215,10 @@ async function createHolder(ctx: Plugin.Context): Promise<Holder> {
               tls: link ? (link.problem()?.text ?? `connected over HTTPS with the certificate in ${link.configPath}`) : null,
               version: options.version,
               build: options.build,
-              signIn: { configPath: link?.configPath ?? null, tokenSet: options.token.trim() !== '' },
-              signedIn: !!link || (!!options.userName?.trim() && options.token.trim() !== ''),
+              nightly: options.nightly,
+              // A link that stands in for an unusable config file carries the path it was told, but holds no credentials: signed out, as in Claude Code.
+              signIn: { configPath: hasConfigFile(link) ? link!.configPath : null },
+              signedIn: hasConfigFile(link),
               context: link?.context ?? null,
             });
             const waiting = reporter.waitingRequests();
@@ -213,15 +233,22 @@ async function createHolder(ctx: Plugin.Context): Promise<Holder> {
   // The messaging tools come and go with Podium's word that the session takes part (#987): the list is built again on each `reload`.
   void ctx.tool.transform((editor) => {
     const offered = podiumTools(reporter);
-    for (const name of MESSAGING_TOOLS) if (!offered.some((t) => t.name === name)) editor.remove(name);
+    for (const name of [...MESSAGING_TOOLS, ...BRAIN_TOOL_NAMES]) if (!offered.some((t) => t.name === name)) editor.remove(name);
     for (const t of offered) editor.add({ name: t.name, description: t.description, input: t.input, execute: (input, context) => t.execute(input, context) });
   }).catch(() => undefined);
-  let offering = reporter.offersMessaging;
+  let offering = `${reporter.offersMessaging}/${reporter.offersBrain}`;
   const reloadTools = (): void => {
-    if (reporter.offersMessaging === offering) return;
-    offering = reporter.offersMessaging;
+    const now = `${reporter.offersMessaging}/${reporter.offersBrain}`;
+    if (now === offering) return;
+    offering = now;
     void ctx.tool.reload().catch(() => undefined);
   };
+  // `memory` mode (#1431): the brain is the memory. The load goes in front of each request's messages (a message of its own, not an instruction), and a prompt's matches as a synthetic message. OpenCode's hooks have no time
+  // limit of their own, so each waits only as long as the reporter's budget allows (`memoryMode.ts`). With any other `brain` option no hook is added.
+  if (options.brain === 'memory') {
+    void ctx.session.hook('context', (c) => reporter.memoryContext({ sessionID: c.sessionID, messages: c.messages })).catch(() => undefined);
+    void ctx.session.hook('prompt', (p) => reporter.memoryPrompt({ sessionID: p.sessionID, messageID: p.messageID, text: p.prompt.text })).catch(() => undefined);
+  }
   // What a session that goes idle still runs (a shell, a subagent): reported as the wait, so it is not shown as waiting on the person (#987).
   void ctx.session.hook('experimental.idle', (idle) => reporter.background(idle.sessionID, idle.background)).catch(() => undefined);
   // The renewal check of the certificate (shared lock with Claude sessions), once per location.
@@ -229,7 +256,7 @@ async function createHolder(ctx: Plugin.Context): Promise<Holder> {
   // The timer is the only caller that talks to the server; the event loop below never awaits it.
   const watcher = new StatusWatcher();
   const timer = setInterval(
-    () => void reporter.tick().then(() => { reloadTools(); const text = reporter.statusText(); bridge.status.push(text); const n = watcher.poll(text); return n ? deliver(n, bridge.notify, () => undefined) : undefined; }).catch(() => undefined),
+    () => void reporter.tick().then(() => { reloadTools(); const text = reporter.statusText(); bridge.status.push(reporter.slotText()); const n = watcher.poll(text); return n ? deliver(n, bridge.notify, () => undefined) : undefined; }).catch(() => undefined),
     options.flushMs,
   );
   timer.unref?.();

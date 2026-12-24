@@ -150,8 +150,16 @@ describe("podium-peers-e2e.sh", () => {
     expect(run("up", "--sessions", "0", "--dry-run").stderr).toMatch(/--sessions must be a number from 1 to 20/);
     expect(run("up", "--port", "70000", "--dry-run").stderr).toMatch(/--port must be a number/);
     expect(run("up", "--port").stderr).toMatch(/--port needs a value/);
-    expect(run("up", "down").stderr).toMatch(/one of up or down/);
+    expect(run("up", "down").stderr).toMatch(/one of up, down or verify/);
     expect(run("up", "--tmux", "a b", "--dry-run").status).toBe(2);
+  });
+
+  it("has a verify step that needs the options file up wrote (#931)", () => {
+    const dir = tempDir();
+    const r = run("verify", "--dir", dir, "--port", "4999");
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toContain(`no ${dir}/options.json`);
+    expect(run("--help").stdout).toContain("podium-peers-e2e.sh verify");
   });
 
   it("says what up would do with --dry-run, and makes nothing", () => {
@@ -161,6 +169,7 @@ describe("podium-peers-e2e.sh", () => {
     expect(r.stdout).toContain(`would: make the work folder ${dir}`);
     expect(r.stdout).toContain("http://127.0.0.1:4999");
     expect(r.stdout).toContain("podium-peers-seed.mjs --talk");
+    expect(r.stdout).toContain("with every option set");
     for (const name of ["planner", "tester", "notes", "docs", "s5"]) expect(r.stdout).toContain(`as ${name} in ${dir}/proj-${name}`);
     expect(r.stdout).toContain("Claude Code (sonnet)");
     expect(r.stdout).toContain("tmux -L e2e-dry-test attach -t e2e-dry-test");
@@ -255,7 +264,7 @@ describe("podium-peers-e2e.sh", () => {
       const r = spawnSync("bash", ["-c", `
         set -e
         sed -n -e '/^init_project() {/,/^}/p' -e '/^start_opencode() {/,/^}/p' "${SCRIPT}" > "$WORK/fn.sh"
-        DRY=0; DIR="$WORK/run"; URL=http://127.0.0.1:1; SEED_FILE="$DIR/seed.out"; TMUX_NAME=t
+        DRY=0; DIR="$WORK/run"; URL=http://127.0.0.1:1; SEED_FILE="$DIR/seed.out"; CONFIG_FILE="$DIR/reporter-config.pem"; TMUX_NAME=t
         OC_DIST="$WORK/dist-oc"; OC_MODEL=lmstudio/m; OC_CONFIG="$OC_CONFIG"
         mkdir -p "$DIR" "$OC_DIST/plugin"; echo x > "$OC_DIST/plugin/index.ts"
         step() { :; }; tm() { :; }
@@ -270,9 +279,11 @@ describe("podium-peers-e2e.sh", () => {
       expect(fs.existsSync(path.join(work, "run/home-win/.config/opencode/plugins/podium/plugin/index.ts"))).toBe(true);
       const env = fs.readFileSync(path.join(work, "run/oc-env-win.sh"), "utf8");
       expect(env).toContain(`export HOME=${path.join(work, "run/home-win")}`);
-      expect(env).toContain("export PODIUM_SERVER=http://127.0.0.1:1");
       expect(env).toContain("PODIUM_FILE_DIFF=true");
-      expect(env).toContain("sed -n 's/^token=//p'");
+      // A reporter takes a certificate only (#683): the window is given the person's config, never a token.
+      expect(env).toContain(`export PODIUM_REPORTER_CONFIG=${path.join(work, "run/reporter-config.pem")}`);
+      expect(env).not.toContain("PODIUM_TOKEN");
+      expect(env).not.toContain("token=");
       expect(env).not.toMatch(/PODIUM_TOKEN=[^"]/);
     });
   });

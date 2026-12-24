@@ -2,7 +2,9 @@
 // the words and small rules the page uses, so each can be tested without drawing. Nothing here holds a token. The server
 // sends a `chat` event that carries no text; the page reads again on it, and message text only ever comes from the routes.
 import { call } from "./respondApi";
+import type { SearchBody, SearchPage, SearchRoute } from "./chatSearch";
 import { hm } from "./trafficData";
+import type { StateKind } from "./components/Chips";
 import { PEER_DROP_WORDS } from "../../../plugin/core/protocol";
 
 export type AgentStatus = "running" | "waiting" | "done";
@@ -30,16 +32,126 @@ export type AdminReadKind =
   | "person_deleted"
   | "reporter_removed"
   | "respond_refused"
+  | "group_renamed"
   | "links_paused"
   | "links_resumed"
   | "link_removed"
   | "channel_edited"
-  | "channel_removed";
+  | "channel_removed"
+  | "pin_removed"
+  | "pins_assigned";
+
+/** Who pinned a message and when (#1036): a person by id and the name shown at the time. Never any text. Absent from a server older than #1036. */
+export interface PinMark {
+  byId: number | null;
+  byName: string;
+  at: number;
+  /** What the pin holds (#1515): a memory, one shared with the conversation's members, a request a project's maintainers decide, or nothing. Absent from a server older than #1515. */
+  memory?: PinMemoryState;
+  /** The project of a project memory or of the request the pin waits on, by its shown name (#1515); null or absent otherwise. */
+  project?: string | null;
+  /** For a shared memory, how many people are in the conversation and read it (#1515); null or absent otherwise. */
+  people?: number | null;
+}
+
+/** What a pin holds (#1515). Never the memory itself. */
+export type PinMemoryState = "memory" | "shared" | "request" | null;
+
+/** What the unpin dialog is shown of a pin (#1515): what it holds, and for its pinner the counts of what the memory holds besides its text. Never any text. */
+export interface PinMemoryInfo {
+  ok: true;
+  holds: "personal" | "project" | "request" | "nothing";
+  project: string | null;
+  maintainer: boolean;
+  shared: boolean;
+  counts: { versions: number; resources: number; links: number; references: number } | null;
+  related: boolean;
+  pinnedBy: { id: number | null; name: string };
+}
+
+/** What a pin's memory became on an unpin (#1515). */
+export type UnpinOutcome = "kept" | "deleted" | "asked" | "withdrawn" | "pin-only";
+/** The pinner's choice for the memory on an unpin: keep it, delete it, or ask a project's maintainers to remove it. */
+export type UnpinChoice = "keep" | "delete" | "ask";
+
+/** A person a departed person's pins may go to (#1515), and whether they read every conversation the pins are in; the places they cannot read, by name among those the Admin reads, and how many others (#1647). */
+export interface PinRecipient {
+  id: number;
+  name: string;
+  canRead: boolean;
+  cannot?: string[];
+  cannotElsewhere?: number;
+}
+
+/** A place pins are in, by its name and kind (#1515). */
+export interface PinPlaceName {
+  name: string;
+  kind: "public" | "group" | "conversation";
+}
+
+/** A person who left with pins standing (#1515), for an Admin: counts, and the places the pins are in that this Admin reads, by name, with how many others (#1647). */
+export interface DepartedPinner {
+  personId: number;
+  name: string;
+  why: "deleted" | "left";
+  pins: number;
+  memories: number;
+  places?: PinPlaceName[];
+  elsewhere?: number;
+}
+
+/** One row of the Pinned list or the strip: the pin and its message as the conversation's own read shows it, or null when the message is gone. */
+export interface PinItem<V> {
+  messageId: string;
+  pinnedBy: { id: number | null; name: string };
+  pinnedAt: number;
+  /** What the pin holds (#1515); absent from an older server. */
+  memory?: PinMemoryState;
+  /** The project the pin names (#1515); absent from an older server. */
+  project?: string | null;
+  /** For a shared memory, how many people read it (#1515); absent from an older server. */
+  people?: number | null;
+  message: V | null;
+}
+
+/** A page of the Pinned list, newest pin first. `page` counts from 1; `size` is 25, 50 or 100. */
+export interface PinPage<V> {
+  ok: true;
+  items: PinItem<V>[];
+  total: number;
+  page: number;
+  size: number;
+}
+
+/** The strip at the top of a conversation: its newest pins and how many there are. */
+export interface PinStrip<V> {
+  ok: true;
+  items: PinItem<V>[];
+  total: number;
+}
+
+/** A notice of a pin removed (#1036), as the person's lower-right notice shows it: ids, names and the server's words, never a message's text. `yours` is a pin of the person's that an Admin removed. */
+export interface PinNoticeView {
+  id: number;
+  /** What the notice is about (#1515): a pin removed, released with its chat, a request that ended, or pins given to the person. Absent from an older server. */
+  kind?: "removed" | "released" | "request-ended" | "assigned";
+  thread: string;
+  messageId: string;
+  where: string;
+  byName: string;
+  byAdmin: boolean;
+  yours: boolean;
+  severity: "warning" | "info";
+  text: string;
+  at: number;
+}
 export interface AdminRead {
   admin: string;
   startedAt: number;
   lastSeenAt: number;
   kind?: AdminReadKind;
+  /** The record's own sentence, for a read the words below do not cover (an Admin reading a held message, #1389). */
+  line?: string;
 }
 
 /** A channel as the overview lists it. `can` says what the viewer may do to it; the page offers nothing else. */
@@ -92,7 +204,7 @@ export const PEOPLE_PER_PAGE = 10;
 export interface PeopleEntry {
   key: string;
   name: string;
-  /** A running agent, or anyone this person has unread messages or mentions from. */
+  /** A running, delegating or waiting-for-you agent, or anyone this person has unread messages or mentions from. */
   needs: boolean;
   /** The last message with this person or agent, 0 when there is no conversation. */
   last: number;
@@ -100,9 +212,10 @@ export interface PeopleEntry {
 
 /**
  * What a person or an agent sorts by in People and agents (#1272): whether they need this person (unread messages or mentions in a Direct Message with them,
- * or a running agent) and the time of the last message in a Direct Message with them. `match` says whether a Direct Message's party is this one.
+ * or an agent that is running, delegating or waiting for you, #1338) and the time of the last message in a Direct Message with them. `match` says whether a Direct Message's party is this one.
+ * `state` is the agent's state kind (`running`, `deleg`, `waiting`, `bg`, `stale`, `done`), or `null` for a person; `leaving` forces needs (#1110).
  */
-export function peopleSort(directs: readonly DirectInfo[], match: (p: Party) => boolean, running: boolean): Pick<PeopleEntry, "needs" | "last"> {
+export function peopleSort(directs: readonly DirectInfo[], match: (p: Party) => boolean, state: StateKind | null, leaving = false): Pick<PeopleEntry, "needs" | "last"> {
   let last = 0;
   let unread = 0;
   for (const d of directs) {
@@ -110,7 +223,7 @@ export function peopleSort(directs: readonly DirectInfo[], match: (p: Party) => 
     last = Math.max(last, d.lastAt);
     unread += d.unread + d.mentions;
   }
-  return { needs: running || unread > 0, last };
+  return { needs: leaving || state === "running" || state === "deleg" || state === "waiting" || unread > 0, last };
 }
 
 /** Rows that need the person first, then the newest last message, then the name. Returns a new array. */
@@ -278,6 +391,13 @@ export interface ConversationMessage {
   changeWhy: string | null;
   /** Who it went to or named (#1282); empty for a message with no agent to hand it to and for one written before this was kept. */
   deliveries: ConversationDelivery[];
+  /** Who pinned it (#1036), or null; a pinned message cannot be deleted until it is unpinned. */
+  pinned?: PinMark | null;
+  /** The id of the message this one replies to in a thread (#1608), or null for a message of the main chat. Absent from an older server. */
+  threadOf?: string | null;
+  /** How many replies a message that is a root has, and when the last came (#1608). Absent from an older server. */
+  replyCount?: number;
+  lastReplyAt?: number | null;
 }
 
 export interface ConversationPageRead {
@@ -354,6 +474,13 @@ export interface ChannelMessage {
   canChange?: boolean;
   /** In words, why the author cannot change it now; null otherwise. */
   changeWhy?: string | null;
+  /** Who pinned it (#1036), or null; a pinned message cannot be deleted until it is unpinned. */
+  pinned?: PinMark | null;
+  /** The id of the message this one replies to in a thread (#1608), or null for a message of the main chat. Absent from an older server. */
+  threadOf?: string | null;
+  /** How many replies a message that is a root has, and when the last came (#1608). Absent from an older server. */
+  replyCount?: number;
+  lastReplyAt?: number | null;
 }
 
 type DirectState =
@@ -401,6 +528,13 @@ export interface DirectMessage {
   canChange?: boolean;
   /** In words, why the author cannot change it now; null otherwise. */
   changeWhy?: string | null;
+  /** Who pinned it (#1036), or null; a pinned message cannot be deleted until it is unpinned. */
+  pinned?: PinMark | null;
+  /** The id of the message this one replies to in a thread (#1608), or null for a message of the main chat. Absent from an older server. */
+  threadOf?: string | null;
+  /** How many replies a message that is a root has, and when the last came (#1608). Absent from an older server. */
+  replyCount?: number;
+  lastReplyAt?: number | null;
 }
 
 export interface ChannelPageRead {
@@ -431,6 +565,27 @@ export interface DirectPageRead {
   adminReads?: AdminRead[];
 }
 
+/**
+ * The replies of one message, the root (#1608), as each audience's thread route answers: the root as the main chat shows it (with its reply count), the replies oldest first within a page,
+ * the newest page first, and `total` every reply. A Direct Message's carries `thread` and a group channel's `read` (an Admin's read).
+ */
+export interface ThreadPageRead<M> {
+  ok: true;
+  root: M;
+  messages: M[];
+  older: string | null;
+  total: number;
+  adminReads?: AdminRead[];
+  /** For an Admin's read of a group channel's thread (#1490): who was told. */
+  read?: GroupChannelReadNote | null;
+}
+
+/** The reply count a root shows, in words: "1 reply", "7 replies". */
+export const repliesWord = (n: number): string => `${n} ${n === 1 ? "reply" : "replies"}`;
+
+/** Whether a message is a reply in a thread; a message of the main chat has no `threadOf`. */
+export const isReply = (m: { threadOf?: string | null }): boolean => typeof m.threadOf === "string" && m.threadOf !== "";
+
 export interface Address {
   typed: string;
   label: string;
@@ -438,6 +593,128 @@ export interface Address {
   sessionId: string | null;
   disabled?: boolean;
   why?: string;
+}
+
+// ---- Group channels (#1492, DECISIONS 88) ---------------------------------------------------------------------------------------
+
+/** An agent a person joined to a group channel, as the channel's list gives it. `active` is false while its person is out of the group. */
+interface GroupChannelAgent {
+  sessionId: string;
+  name: string;
+  /** Its person, as the session was last stored. */
+  owner: string | null;
+  mine: boolean;
+  active: boolean;
+  live: boolean;
+}
+
+/**
+ * The private channel of an Admin group of two or more people, as the viewer (a current member) lists it. It is named by `gch:<groupId>`, never by a name. The list holds only
+ * the channels the viewer is in: an archived channel, a channel the viewer left and one they never had are not in it.
+ */
+export interface GroupChannelInfo {
+  /** `gch:<groupId>`. */
+  id: string;
+  groupId: number;
+  name: string;
+  thread: string;
+  unread: number;
+  mentions: number;
+  paused: boolean;
+  pausedByAdmin: string | null;
+  pausedForEveryone: boolean;
+  disconnected: boolean;
+  disconnectedForEveryone: boolean;
+  agents: GroupChannelAgent[];
+  /** The current members of the group, with the viewer marked. */
+  people: { name: string; you: boolean }[];
+  /** The Admins reading it now, whom its members see named in a red notice (#1490). Hide an entry once its `until` has passed. */
+  adminReading?: AdminReading[];
+  can: { pause: boolean; disconnect: boolean; stopEveryone: boolean };
+}
+
+/** A group channel an Admin is not a member of (#1490): the Admin's list shows its name and how many members a read would tell, never a message. */
+export interface GroupChannelOther {
+  /** `gch:<groupId>`. */
+  id: string;
+  groupId: number;
+  name: string;
+  /** Its current members, the people a read tells. Zero: the other Admins are told. */
+  members: number;
+  adminReading: AdminReading[];
+}
+
+/** What the server says of an Admin's read it just made: who it told. `sole` is that the reader is the only Admin, so no other Admin could be told, with members or without. `unreachable` is that and no member, so no one else could be told at all. */
+export interface GroupChannelReadNote {
+  channel: string;
+  told: number;
+  empty: boolean;
+  unreachable: boolean;
+  sole: boolean;
+}
+
+/** A line in a group channel that is not a message: a person added or removed, or the channel archived or unarchived. It is permanent. */
+export interface GroupChannelLine {
+  id: number;
+  t: number;
+  action: "added" | "removed" | "revoked" | "restored" | "archived" | "unarchived" | "renamed";
+  /** The person added or removed; null for an archive and an unarchive, and for a person since deleted. */
+  person: string | null;
+  /** The Admin who did it. */
+  by: string;
+  /** A rename: the group's name before and after. */
+  from?: string;
+  to?: string;
+}
+
+export type GroupChannelItem = { kind: "message"; message: ChannelMessage } | { kind: "line"; line: GroupChannelLine };
+
+export interface GroupChannelPageRead {
+  ok: true;
+  channel: string;
+  /** Oldest first within the page: the messages and the lines merged by time. */
+  items: GroupChannelItem[];
+  older: string | null;
+  /** Who read the channel and when, never any text: the permanent record lines. */
+  adminReads?: AdminRead[];
+  /** For an Admin's read (#1490): who was told. Null when the Admin reads as a member, and absent from a member's own read. */
+  read?: GroupChannelReadNote | null;
+}
+
+/** The sentence of a record of an Admin's read of a group channel, drawn among its lines (never any text). */
+export function groupChannelRecordLine(r: AdminRead): string {
+  const what: Record<string, string> = { paused: "paused the agents in this channel", resumed: "resumed the agents in this channel", disconnected: "disconnected the agents in this channel", reconnected: "reconnected the agents in this channel" };
+  return `${adminWho(r.admin)} ${(r.kind && what[r.kind]) || "read this channel"} on ${onDay(r.startedAt)}.`;
+}
+
+/** The sentence a membership or archive line says, as the thread draws it (the time is drawn beside it). */
+export function groupChannelLineWords(l: GroupChannelLine, channel: string): string {
+  // The admin secret is recorded as "Admin", which would read "Admin (an Admin)".
+  const by = l.by === "Admin" ? "an Admin" : adminWho(l.by);
+  const who = l.person ?? "A person since deleted";
+  if (l.action === "archived") return `Archived on ${onDay(l.t)} by ${by}.`;
+  if (l.action === "unarchived") return `Unarchived on ${onDay(l.t)} by ${by}.`;
+  const lead = by.charAt(0).toUpperCase() + by.slice(1);
+  if (l.action === "renamed") return l.from !== undefined && l.to !== undefined ? `${lead} renamed the group from ${l.from} to ${l.to}, and this channel with it.` : `${lead} renamed the group to ${channel}, and this channel with it.`;
+  if (l.action === "revoked") return `${lead} revoked ${who}'s token. ${who} is not a member while it is revoked, and has no access.`;
+  if (l.action === "restored") return `${lead} restored ${who}. ${who} is a member again and can read everything in this channel.`;
+  if (l.action === "added") return `${lead} added ${who} to the group ${channel}, so ${who} is in this channel.`;
+  return `${lead} removed ${who} from the group ${channel}. ${who} lost access, and ${who}'s messages stay.`;
+}
+
+/** The line under a group channel's name in the list. */
+export function groupChannelSub(c: Pick<GroupChannelInfo, "people" | "agents">): string {
+  const n = c.people.length;
+  const a = c.agents.filter((x) => x.active).length;
+  return `${n} ${n === 1 ? "person" : "people"}${a ? `, ${a} ${a === 1 ? "agent" : "agents"}` : ""}`;
+}
+
+/** What `@` can mean in a group channel: its people and the agents joined to it that the viewer may reach, and nobody else. */
+export function groupChannelAddresses(c: Pick<GroupChannelInfo, "people" | "agents">): Address[] {
+  return [
+    ...c.people.filter((p) => !p.you).map((p): Address => ({ typed: `${p.name}@console`, label: "Person in this channel", role: "person", sessionId: null })),
+    ...c.agents.filter((a) => a.active).map((a): Address => (a.live ? { typed: a.name, label: "Orchestrator in this channel", role: "orchestrator", sessionId: a.sessionId } : { typed: a.name, label: "Orchestrator in this channel", role: "orchestrator", sessionId: a.sessionId, disabled: true, why: "Is not running, so it cannot take a message." })),
+  ];
 }
 
 export const PAGE_SIZE = 50;
@@ -501,12 +778,15 @@ export const chatApi = {
       "GET",
       `${BASE}/channels/${enc(channel)}/messages${qs(o)}`,
     ),
-  post: (channel: string, text: string) =>
+  post: (channel: string, text: string, threadOf?: string | null) =>
     call<{ ok: true; message: ChannelMessage; warnings: string[] }>(
       "POST",
       `${BASE}/channels/${enc(channel)}/messages`,
-      { text },
+      threadOf ? { text, threadOf } : { text },
     ),
+  /** The replies of one message of a channel (#1608). An Admin reading a person's group names the person with `owner`. */
+  channelThread: (channel: string, id: string, o: { before?: string | null; limit?: number; owner?: string | null } = {}) =>
+    call<ThreadPageRead<ChannelMessage> & { channel: string }>("GET", `${BASE}/channels/${enc(channel)}/messages/${enc(id)}/thread${qs(o)}`),
   pause: (
     channel: string,
     paused: boolean,
@@ -547,19 +827,22 @@ export const chatApi = {
       "GET",
       `${BASE}/dm/${enc(a)}/${enc(b)}/messages${qs(o)}`,
     ),
-  sendDm: (a: string, b: string, text: string) =>
+  /** The replies of one message of a Direct Message (#1608). */
+  dmThread: (a: string, b: string, id: string, o: { before?: string | null; limit?: number } = {}) =>
+    call<ThreadPageRead<DirectMessage> & { thread: string }>("GET", `${BASE}/dm/${enc(a)}/${enc(b)}/messages/${enc(id)}/thread${qs(o)}`),
+  sendDm: (a: string, b: string, text: string, threadOf?: string | null) =>
     call<{
       ok: true;
       message: DirectMessage;
       skipped: { name: string; why: string }[];
       errors: { name: string; error: string }[];
-    }>("POST", `${BASE}/dm/${enc(a)}/${enc(b)}/messages`, { text }),
+    }>("POST", `${BASE}/dm/${enc(a)}/${enc(b)}/messages`, threadOf ? { text, threadOf } : { text }),
   deleteDm: (a: string, b: string) =>
     call<{ ok: true; removed: number }>(
       "DELETE",
       `${BASE}/dm/${enc(a)}/${enc(b)}`,
     ),
-  /** Edits or deletes the viewer's own message (#1269). A refusal is a RespondError whose `message` is the server's words and whose body has its `reason` (`locked`, `deleted` or `approval` for a 409). The answer is the message as it now stands, to replace the row by its id. */
+  /** Edits or deletes the viewer's own message (#1269). A refusal is a RespondError whose `message` is the server's words and whose body has its `code` (`locked`, `message-deleted` or `approval` for a 409). The answer is the message as it now stands, to replace the row by its id. */
   editChannelMessage: (channel: string, id: string, text: string) =>
     call<{ ok: true; message: ChannelMessage }>(
       "PATCH",
@@ -592,7 +875,7 @@ export const chatApi = {
   removeLink: (a: string, b: string) =>
     call<{ ok: true }>("DELETE", "/api/fleet/respond/peers/links", { a, b }),
   /** Pause, resume, remove or open again the link of a conversation across owners (the two ids of the conversation, `person:<name>` included). */
-  /** Opens a public channel (#1035). A refusal is a RespondError whose body has the server's `error` and its `reason`. */
+  /** Opens a public channel (#1035). A refusal is a RespondError whose body has the server's `error` and its `code`. */
   createChannel: (
     name: string,
     description: string,
@@ -635,8 +918,11 @@ export const chatApi = {
     ),
   conversationMessages: (id: string, o: { before?: string | null; limit?: number } = {}) =>
     call<ConversationPageRead>("GET", `${BASE}/conversations/${enc(id)}/messages${qs(o)}`),
-  sendConversation: (id: string, text: string) =>
-    call<{ ok: true; message: ConversationMessage; skipped: string[] }>("POST", `${BASE}/conversations/${enc(id)}/messages`, { text }),
+  /** The replies of one message of a conversation of people (#1608). */
+  conversationThread: (id: string, messageId: string, o: { before?: string | null; limit?: number } = {}) =>
+    call<ThreadPageRead<ConversationMessage> & { conversation: ConversationInfo }>("GET", `${BASE}/conversations/${enc(id)}/messages/${enc(messageId)}/thread${qs(o)}`),
+  sendConversation: (id: string, text: string, threadOf?: string | null) =>
+    call<{ ok: true; message: ConversationMessage; skipped: string[] }>("POST", `${BASE}/conversations/${enc(id)}/messages`, threadOf ? { text, threadOf } : { text }),
   editConversationMessage: (id: string, messageId: string, text: string) =>
     call<{ ok: true; message: ConversationMessage }>("PATCH", `${BASE}/conversations/${enc(id)}/messages/${enc(messageId)}`, { text }),
   deleteConversationMessage: (id: string, messageId: string) =>
@@ -645,12 +931,71 @@ export const chatApi = {
     call<{ ok: true; conversation: ConversationInfo }>("POST", `${BASE}/conversations/${enc(id)}/members`, { members }),
   leaveConversation: (id: string) => call<{ ok: true; deleted: boolean }>("DELETE", `${BASE}/conversations/${enc(id)}/members/me`),
   readingConversation: (id: string) => call<{ ok: true }>("POST", `${BASE}/conversations/${enc(id)}/reading`),
+  /** The group channels the viewer is a current member of (#1492). An archived one, and one the viewer left, is not in it. */
+  groupChannels: () => call<{ ok: true; channels: GroupChannelInfo[]; others?: GroupChannelOther[] }>("GET", `${BASE}/group-channels`),
+  /** An Admin's read of a channel they are not in, sent only after the warning (#1490): recorded and told before it is answered. A page, as `groupChannelMessages` is. */
+  readGroupChannel: (groupId: number, o: { before?: string | null; limit?: number } = {}) => call<GroupChannelPageRead>("POST", `${BASE}/group-channels/${groupId}/read${qs(o)}`, { confirm: true }),
+  /** The Admin's open read says it is still being read, so the members keep seeing it. */
+  readingGroupChannel: (groupId: number) => call<{ ok: true }>("POST", `${BASE}/group-channels/${groupId}/reading`, { confirm: true }),
+  /** Who read a channel and when, for an Admin who is not in it and is not reading it now. Never any text. */
+  groupChannelReads: (groupId: number) => call<{ ok: true; adminReads: AdminRead[] }>("GET", `${BASE}/group-channels/${groupId}/reads`),
+  groupChannelMessages: (groupId: number, o: { before?: string | null; limit?: number } = {}) => call<GroupChannelPageRead>("GET", `${BASE}/group-channels/${groupId}/messages${qs(o)}`),
+  /** The replies of one message of a group channel (#1608), for a member. */
+  groupChannelThread: (groupId: number, id: string, o: { before?: string | null; limit?: number } = {}) =>
+    call<ThreadPageRead<ChannelMessage> & { channel: string }>("GET", `${BASE}/group-channels/${groupId}/messages/${enc(id)}/thread${qs(o)}`),
+  /** An Admin's read of a thread of a channel they are not in (#1608), through the same warning as `readGroupChannel`: recorded and told before it is answered. */
+  readGroupChannelThread: (groupId: number, id: string, o: { before?: string | null; limit?: number } = {}) =>
+    call<ThreadPageRead<ChannelMessage> & { channel: string }>("POST", `${BASE}/group-channels/${groupId}/messages/${enc(id)}/thread/read${qs(o)}`, { confirm: true }),
+  sendGroupChannel: (groupId: number, text: string, threadOf?: string | null) => call<{ ok: true; message: ChannelMessage; warnings: string[] }>("POST", `${BASE}/group-channels/${groupId}/messages`, threadOf ? { text, threadOf } : { text }),
+  editGroupChannelMessage: (groupId: number, id: string, text: string) => call<{ ok: true; message: ChannelMessage }>("PATCH", `${BASE}/group-channels/${groupId}/messages/${enc(id)}`, { text }),
+  deleteGroupChannelMessage: (groupId: number, id: string) => call<{ ok: true; message: ChannelMessage }>("DELETE", `${BASE}/group-channels/${groupId}/messages/${enc(id)}`),
+  /** Joins one of the person's own agents to the channel (201, or 200 when it is already in). */
+  addGroupChannelAgent: (groupId: number, sessionId: string) => call<{ ok: true }>("POST", `${BASE}/group-channels/${groupId}/agents`, { sessionId }),
+  /** Takes one of the person's own agents out of the channel. */
+  removeGroupChannelAgent: (groupId: number, sessionId: string) => call<{ ok: true }>("DELETE", `${BASE}/group-channels/${groupId}/agents/${enc(sessionId)}`),
+  /** Pauses (or resumes) the person's own agents in the channel. */
+  pauseGroupChannel: (groupId: number, paused: boolean) => call<{ ok: true }>("PUT", `${BASE}/group-channels/${groupId}/pause`, { paused }),
+  /** Disconnects (or reconnects) the person's own agents from the channel. */
+  disconnectGroupChannel: (groupId: number, disconnected: boolean) => call<{ ok: true }>("PUT", `${BASE}/group-channels/${groupId}/disconnect`, { disconnected }),
   link: (a: string, b: string, op: LinkOp) =>
     call<{ ok: true; link: Cross["link"] }>(
       "PUT",
       `${BASE}/dm/${enc(a)}/${enc(b)}/link`,
       { op },
     ),
+  /**
+   * Pins (#1036). `place` is the conversation's own path under Chat (`/channels/general`, `/group-channels/3`, `/conversations/<id>`, `/dm/<a>/<b>`), so every audience keeps its own route and no
+   * answer holds the text of two. `owner` names another person's group for an Admin reading it, in the body of a change and the query of a read, as the messages do.
+   */
+  /** A pin makes a memory (#1515). In a channel `memory` is the project the request goes to, or "me" for Just me; elsewhere it is not sent. */
+  pin: (place: string, id: string, owner?: string | null, memory?: number | "me") =>
+    call<{ ok: true; pinned: boolean }>("PUT", `${BASE}${place}/messages/${enc(id)}/pin`, { ...(owner ? { owner } : {}), ...(memory === undefined ? {} : { memory }) }),
+  /** `memory` is the pinner's choice for the memory; without it the server deletes a memory that holds nothing more and asks (choose-memory) for one that does. */
+  unpin: (place: string, id: string, owner?: string | null, memory?: UnpinChoice) =>
+    call<{ ok: true; notice: number | null; told: number; memory?: UnpinOutcome | null }>("DELETE", `${BASE}${place}/messages/${enc(id)}/pin`, { ...(owner ? { owner } : {}), ...(memory ? { memory } : {}) }),
+  /** What a pin holds, for its pinner or an Admin: counts only (#1515). */
+  pinMemory: (id: string) => call<PinMemoryInfo>("GET", `${BASE}/pins/${enc(id)}/memory`),
+  /** Admin: the people who left with pins standing, and the assignment of their pins to another person (#1515). Counts only. */
+  departedPinners: () => call<{ ok: true; people: DepartedPinner[] }>("GET", `${BASE}/admin/pins/departed`),
+  /** The search-to-pick path of who may take a departed person's pins (#1515), for `SearchPick`. */
+  pinRecipientsPath: (from: number) => `${BASE}/admin/pins/departed/${from}/recipients`,
+  assignPins: (from: number, to: number) => call<{ ok: true; pins: number; memories: number }>("POST", `${BASE}/admin/pins/assign`, { from, to }),
+  /** The Pinned list: `page` from 1, `size` 25, 50 or 100. Each message is as its conversation's own read answers it, which differs by audience, so it is read with `pinnedOf`. */
+  pins: (place: string, page: number, size: number, owner?: string | null) =>
+    call<PinPage<unknown>>("GET", `${BASE}${place}/pins?${new URLSearchParams({ page: String(page), size: String(size), ...(owner ? { owner } : {}) })}`),
+  /** The strip at the top of a conversation: its newest `limit` pins and how many there are. */
+  pinStrip: (place: string, limit: number, owner?: string | null) =>
+    call<PinStrip<unknown>>("GET", `${BASE}${place}/pins/strip?${new URLSearchParams({ limit: String(limit), ...(owner ? { owner } : {}) })}`),
+  /** The notices of a pin removed the signed-in person is owed, for the lower-right notice. */
+  pinNotices: () => call<{ ok: true; serverTime: number; total: number; notices: PinNoticeView[] }>("GET", `${BASE}/pin-notices`),
+  acknowledgePinNotice: (id: number) => call<{ ok: true }>("POST", `${BASE}/pin-notices/${id}/acknowledge`),
+  /**
+   * Search (#1036): one route for each audience, so no answer holds the text of two (`chatSearch.ts` merges them). The query is in the body of a POST, never in the address. An Admin's
+   * search of group channels they are not in carries `picked` and, after the warning, `confirm`.
+   */
+  search: (route: SearchRoute, body: SearchBody) => call<SearchPage>("POST", `${BASE}/search/${route}`, body),
+  /** The Admin's open results of group channels they are not in say they are still open, so the members keep seeing it. A 409 `confirm` says the search is not open any more. */
+  searchReading: (picked: number[]) => call<{ ok: true; channels: number[] }>("POST", `${BASE}/search/group-channels/reading`, { picked }),
 };
 
 export type LinkOp = "pause" | "resume" | "remove" | "allow";
@@ -1192,7 +1537,10 @@ export const sameDay = (a: number, b: number): boolean => {
 export function authorKey(m: {
   channel: ChannelMessage | null;
   direct: DirectMessage | null;
+  convo?: ConversationMessage | null;
 }): string {
+  // A conversation of people: the kind and the name, as its own thread has always grouped a run (#1346).
+  if (m.convo) return `convo:${m.convo.author.kind}:${m.convo.author.name}`;
   const c = m.channel;
   if (c)
     return c.mine
@@ -1303,7 +1651,8 @@ export const LIST_READING_REST =
 /** What an Admin did in a conversation that has since been deleted, in the words after their name. */
 const GONE_WHAT: Record<AdminReadKind, string> = {
   read: "read",
-  cleared: "removed all messages in",
+  // A record from before pins removed every message, and one after keeps the pinned ones: these words are true of both.
+  cleared: "removed messages in",
   paused: "paused",
   resumed: "resumed",
   disconnected: "disconnected the agents in",
@@ -1316,11 +1665,14 @@ const GONE_WHAT: Record<AdminReadKind, string> = {
   person_deleted: "deleted your Podium account",
   reporter_removed: "removed one of your reporters from the Reporters list",
   respond_refused: "tried to respond to one of your sessions and was refused",
+  group_renamed: "renamed one of your groups",
   links_paused: "paused the messaging links of one of your reporters",
   links_resumed: "resumed the messaging links of one of your reporters",
   link_removed: "removed a messaging link of one of your reporters",
   channel_edited: "edited the description of a channel you opened",
   channel_removed: "removed a channel you opened",
+  pin_removed: "removed your pin of a message",
+  pins_assigned: "assigned the pins of a person who left",
 };
 
 /** An Admin's stop or delete of the person's own things (#1078): it has no conversation, so the line names no other party. */
@@ -1387,7 +1739,9 @@ export function onDay(t: number): string {
 /** The quiet line an Admin's visit leaves among the messages. */
 export function recordLine(r: AdminRead): string {
   const WHAT: Record<string, string> = {
-    cleared: "removed all messages",
+    // True of a record from before pins (every message went) and after (the pinned ones stay).
+    cleared: "removed messages",
+    pin_removed: "removed a pin",
     paused: "paused this link",
     resumed: "resumed this link",
     disconnected: "disconnected the agents in this group",

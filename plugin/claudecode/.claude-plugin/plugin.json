@@ -1,29 +1,19 @@
 {
   "name": "podium-reporter",
-  "version": "1.7.2",
+  "version": "1.8.0",
   "description": "Reports this Claude Code session (model, effort, plan, agents, context, cost, git, failures) to a local Podium fleet console.",
   "types": "./types/index.d.ts",
+  "agents": [
+    "./plugin/claudecode/agents/podium-brain-reviewer.md"
+  ],
   "author": {
     "name": "Ed Engelking"
   },
   "userConfig": {
-    "serverUrl": {
-      "type": "string",
-      "title": "Podium server URL",
-      "description": "Where the reporter posts session reports.",
-      "default": "http://127.0.0.1:4317"
-    },
-    "token": {
-      "type": "string",
-      "title": "Podium token",
-      "description": "Sent as X-Podium-Token. Use the token the server owner made for you in Podium Admin (it only works with your user name), or the server's admin secret on a single-user setup. Leave empty when the server has no token. A PODIUM_TOKEN environment variable set in the terminal overrides this at a session's first start (with PODIUM_USER).",
-      "default": "",
-      "sensitive": true
-    },
     "userName": {
       "type": "string",
       "title": "Your name in Podium",
-      "description": "The name the server owner gave you when they made your token. The server accepts your reports only when the token and this name match. Leave empty on a single-user setup. A PODIUM_USER environment variable set in the terminal overrides this at a session's first start (with PODIUM_TOKEN).",
+      "description": "The name in your reporter config file. Leave it empty and the session reports as the person the file was issued to; a name that is not the file's is refused. A PODIUM_USER environment variable set in the terminal overrides this at a session's first start.",
       "default": ""
     },
     "flushIntervalMs": {
@@ -47,7 +37,7 @@
     "showStatus": {
       "type": "boolean",
       "title": "Status line",
-      "description": "Show the reporter's state under the prompt: 'podium v<version> \u25cf N live', or '\u25cb offline', '\u25cb connecting' or '\u25cb token refused' after the version. A '\u00b7 update mod', '\u00b7 upgrade server' or '\u00b7 update available' hint follows when the versions do not match.",
+      "description": "Show the reporter's state under the prompt: 'podium v<version> \u25cf N live', or '\u25cb offline', '\u25cb connecting' or '\u25cb certificate refused' after the version. A '\u00b7 update mod', '\u00b7 upgrade server' or '\u00b7 update available' hint follows when the versions do not match.",
       "default": true
     },
     "explainFailures": {
@@ -115,6 +105,17 @@
       "title": "Allow session recording",
       "description": "Let this machine's sessions be recorded whole when the Podium Admin has turned recording on and someone with the right (you or an Admin) chooses to record a session. A recording keeps every prompt, what the model wrote, each tool call with its whole input, and each tool's whole result (file contents, command output), for the orchestrator and every agent under it, until the Admin's retention period ends. Anything that looks like a secret is replaced with [redacted] before it leaves this machine, and .env, key and credentials files are never sent, but this is best effort and not a guarantee: a secret of a shape the rules do not know, or personal data, is kept. The model's thinking text is never sent. Turning this off ends any recording of this machine at once. Off by default.",
       "default": false
+    },
+    "brain": {
+      "type": "string",
+      "title": "Allow the brain",
+      "description": "What this machine allows Podium's brain to do for its sessions. off: Nothing. The default. sync: Agents can search and save memories with tools, and memory files are synced, while Claude Code keeps its own memory. memory: The brain takes the place of Claude Code's own memory. Memories are loaded when a session starts and every prompt you submit is searched. A session does the lowest of this option, the Podium server's Brain switch, and the mode you set for this machine in Podium > My reporters, and one with no person behind it never has the brain. The nine podium_brain tools are offered while this is not off; file sync comes in a later release.",
+      "options": [
+        "off",
+        "sync",
+        "memory"
+      ],
+      "default": "off"
     }
   }
 }

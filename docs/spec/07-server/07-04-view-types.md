@@ -13,7 +13,7 @@ Server to UI. Defined once in `protocol.ts`, imported by the UI.
 ```ts
 interface SessionView {
   id: string; name: string; project: string; repoName: string | null; resumeCommand: string | null; forkCommand: string | null;
-  reporterVersion: string | null; reporterBuild: string | null; compat: 'ok' | 'outdated' | 'newer' | 'unknown';  // the mod's version and where it sits against the server's range (6.8)
+  reporterVersion: string | null; reporterBuild: string | null; reporterNightly: string | null; compat: 'ok' | 'outdated' | 'newer' | 'unknown';  // the mod's version and where it sits against the server's range (6.8)
   git: { branch: string | null; detached: boolean; isWorktree: boolean; worktreePath: string | null; ahead: number; behind: number; dirty: number } | null;
   model: string | null; modelFamily: 'opus'|'sonnet'|'haiku'|'fable'|'other'; effort: string | null;
   status: 'running' | 'waiting' | 'stale' | 'done'; waitNote: string | null; endReason: string | null;
@@ -27,7 +27,7 @@ interface SessionView {
   modelLabel: string | null; modelProvider: string | null;  // the model's name as the harness shows it, and the company behind it (#940); the chip reads the label, with `model` as its title
   blowouts: { orchestrator: number; agents: number; total: number; level: 0 | 1 | 2; loopsHit: number; loopsTotal: number;
               log: { t: number; agentId: string | null; kind: string; tokensBefore: number | null; tokensAfter: number | null }[] };
-  compactions: number;                  // times Claude Code compacted the session on its own, any loop: its stored `compact` events with data.trigger "auto" (#805). 0 from a reporter older than the one that sends them.
+  compactions: number;                  // times the harness compacted the session on its own, any loop: its stored `compact` events with data.trigger "auto" (#805). 0 from a reporter older than the one that sends them.
   plan: Plan | null;                    // each step also carries doneSeq?: number, added by the server (#454): 1 for the first step seen to finish, then 2, ...; absent when not done or done when first seen
   loop: LoopReport | null;              // the main loop's steps, tools and skills; null from a reporter older than 0.4.0 and for a settings-hooks session
   files: FilesReport | null;            // the files the session changed; null from a reporter older than 0.6.0 and for a settings-hooks session
@@ -36,7 +36,8 @@ interface SessionView {
   hideAt: number | null;                // epoch ms when a session nobody is attached to is set aside from the wall; null while attached or unknown (7.5)
   owner: string | null;                 // who the server decided the session belongs to from the token (7.7): a person's name, 'Admin', or null
   ownerId: number | null;               // the owner's people.id (#1284): what the console compares to decide whose a session is, never the name; null for Admin, no owner, or a person since deleted
-  ownerGroup: string | null;            // that person's group from Admin; null for Admin, no owner, or no group
+  ownerGroup: string | null;            // the group from Admin that person has been in longest (#1390, 7.2): their spend is counted once, in the group they have been in longest; null for Admin, no owner, or no group
+  ownerGroups: { id: number; name: string }[];  // every group that person is in and that is not archived (#1491), by id, the one `ownerGroup` names first; the wall lists the person under each. Empty for Admin, no owner, or no group
   machine: { name: string; id: string } | null;  // Report.machine as last sent; null when none was
   reporter: 'mod' | 'hooks';            // 'mod': the reporter (full detail); 'hooks': classic settings hooks only (no usage, cost, plan)
   reporterName: string;                 // the reporter that sent it (`podium-reporter-claudecode`, `podium-reporter-opencode`), which the version warning names (#852)

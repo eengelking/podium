@@ -3,17 +3,19 @@
 // takes only an archive, so every release carries one. CI (release.yml, nightly.yml) and a person run this same script after
 // `node scripts/plugin-build.mjs`. It writes the zip itself with node:zlib, so a runner needs no zip tool, and the same tree
 // gives the same bytes. It zips exactly the files the build wrote (the build already left out tests and .DS_Store).
+// A folder with a dev stamp is refused (#983), so a release's archive cannot be a developer's build. The one exception is the nightly,
+// which asks for it with --dev-stamped so its reporter names its commit and is not mistaken for a release (#1394, DECISIONS 84).
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { crc32, deflateRawSync } from "node:zlib";
-import { checkTree, HARNESSES, included, manifestPath, manifestVersion, walk } from "./plugin-build.mjs";
+import { checkTree, DEV_OUT, HARNESSES, included, manifestPath, manifestVersion, walk } from "./plugin-build.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 /** The archive's name stem for each harness. */
 const NAMES = { claudecode: "podium-reporter", opencode: "podium-opencode" };
 
-const USAGE = `Usage: node scripts/podium-reporter-zip.mjs [--harness <claudecode|opencode>] [--out <dir>] [--suffix <text>] [--expect-version <x.y.z>] [--src <dir>]
+const USAGE = `Usage: node scripts/podium-reporter-zip.mjs [--harness <claudecode|opencode>] [--out <dir>] [--suffix <text>] [--expect-version <x.y.z>] [--src <dir>] [--dev-stamped]
 
 Zips the built folder dist/<harness>/ into <dir>/<name>-<version>[<suffix>].zip and prints the path. Run
 \`node scripts/plugin-build.mjs\` first; this script fails when the folder is missing or not self-contained.
@@ -22,7 +24,9 @@ Zips the built folder dist/<harness>/ into <dir>/<name>-<version>[<suffix>].zip 
   --out <dir>      where to write the zip (default: the current directory; never inside the built folder)
   --suffix <text>  appended to the name before .zip, e.g. -nightly-2026-10-30
   --expect-version fail unless <version> equals this (a tag's number, without the v)
-  --src <dir>      zip this folder instead of dist/<harness>/ (for tests)
+  --src <dir>      zip this folder instead of dist/<harness>/
+  --dev-stamped    for the nightly only: zip a folder that carries the dev stamp (default folder dist-dev/<harness>/), and fail when
+                   it has none. Without this flag a stamped folder is refused, so a release never ships one.
 The claudecode archive has .claude-plugin/plugin.json and hooks/hooks.json at its root; the opencode one has package.json and plugin/ (unzip it into ~/.config/opencode/plugins/podium/).`;
 
 /** Every file under `dir` as a path relative to it with forward slashes, in a fixed order. */
@@ -81,14 +85,16 @@ export function zipBytes(files) {
 }
 
 /** The archive of the built folder `srcDir`: its name, version, file list and bytes. */
-export function buildReporterZip(srcDir, suffix = "", harness = "claudecode") {
-  const dir = srcDir ?? join(ROOT, "dist", harness);
+export function buildReporterZip(srcDir, suffix = "", harness = "claudecode", { devStamped = false } = {}) {
+  const dir = srcDir ?? join(ROOT, devStamped ? DEV_OUT : "dist", harness);
   if (!existsSync(join(dir, ...manifestPath(harness).split("/")))) {
     throw new Error(`${dir} has no ${manifestPath(harness)}. Build the plugin first: npm run plugin:build:release`);
   }
   const problems = checkTree(dir);
   if (problems.length) throw new Error(`${dir} is not a complete plugin folder:\n${problems.map((p) => `  - ${p}`).join("\n")}`);
-  if (existsSync(join(dir, ".claude-plugin", "dev-build.json"))) {
+  const stamped = existsSync(join(dir, ".claude-plugin", "dev-build.json"));
+  if (devStamped && !stamped) throw new Error(`${dir} has no .claude-plugin/dev-build.json, which --dev-stamped asks for. Build it with: node scripts/plugin-build.mjs --dev-stamp`);
+  if (!devStamped && stamped) {
     throw new Error(`${dir} carries .claude-plugin/dev-build.json, a dev stamp that must not be zipped. Rebuild without --dev-stamp: npm run plugin:build:release`);
   }
   const version = manifestVersion(dir, harness);
@@ -117,10 +123,11 @@ export function run(args, root = ROOT) {
   if (bad) return { code: 1, err: bad };
   const h = harness.value ?? "claudecode";
   if (!HARNESSES.includes(h)) return { code: 1, err: `Unknown harness "${h}". Known: ${HARNESSES.join(", ")}.` };
-  const srcDir = resolve(src.value ?? join(root, "dist", h));
+  const devStamped = args.includes("--dev-stamped");
+  const srcDir = resolve(src.value ?? join(root, devStamped ? DEV_OUT : "dist", h));
   let zip;
   try {
-    zip = buildReporterZip(srcDir, suffix.value ?? "", h);
+    zip = buildReporterZip(srcDir, suffix.value ?? "", h, { devStamped });
   } catch (e) {
     return { code: 1, err: e.message };
   }

@@ -23,7 +23,7 @@ pages, responding, the orchestrator page and the right panel.
 - History and Admin draw this same top bar (#452, #468), so their buttons, connection pill and Sign in match the
   other pages. Neither has a Hide top bar control or wall mode button, because they have no wall and the bar is one
   line; the `\` shortcut does nothing there. The Chat link shows while orchestrator messaging is on, signed in
-  or not, and the My reporters link while it is on and a person is signed in (#470). The My usage link (#726) sits beside it while the `my-usage` flag is on and a person is signed in, and is left off My usage itself.
+  or not, and the My reporters link while a person is signed in (#470, #684: with messaging off it counts nothing, but a revoked reporter and an Admin's reads are on its page). The My memories link (#1402) sits beside My reporters while the Admin's Brain flag is on and a person is signed in, and is left off My memories itself. The My usage link (#726) sits beside it while the `my-usage` flag is on and a person is signed in, and is left off My usage itself.
 - On Admin the bar's Sign in is the sign-in to respond, the same as everywhere. It does not unlock Admin: the
   Admin session is its own unlock, with its own form on the locked screen and Lock Admin at the bottom of the Admin
   menu. The locked, disabled and checking screens keep the same bar. There is no "Back to fleet" link; Fleet is
@@ -51,16 +51,23 @@ pages, responding, the orchestrator page and the right panel.
   the full description"; a click opens a modal, under the (i) and not in the middle of the page, titled "About" and
   the page's name, with the full description. The modal closes with its X, Esc or a click on the dimmed area and
   gives focus back to the (i). It is as wide as its text needs, with the same padding on all four sides.
-- The page body does not say the name or the description again where the pill and the row already say them: Chat,
-  My reporters, My usage and Traffic start at their content, with a visually hidden `h1`. A page whose body has a
-  title and description of its own that differ from the pill and the row (each Admin page) keeps them. My usage's
-  Export is a row at the top of its body.
+- The page body does not say the name or the description again where the pill and the row already say them: Chat and
+  Traffic start at their content, with a visually hidden `h1`. A page whose body has a title and description of its
+  own that differ from the pill and the row (each Admin page) keeps them.
+- **My usage and My reporters have a page header** (DECISIONS 97), the Admin pages' one: the page's name as its one
+  visible `h1`, and one description under it.
+  - My usage (`mockup/podium-my-usage.html`): "What your own sessions cost, how they ended and what failed. Only you can
+    see this page.", with Export beside the title. Signed out it says the first sentence only, with no Export. While it
+    loads, and before the server has said the page exists, the `h1` is visually hidden.
+  - My reporters (`mockup/podium-my-reporters.html`): "The machines that report your sessions to this server, and which
+    of them may message each other.", in every state, with "Only your own reporters are here." added where the person's
+    reporters are listed.
 - The Wall options drawer opens over the row and never makes it taller.
 
 **Wall options** (#1129, `mockup/podium-wall-options.html`)
 - The info row under the top bar ends in one drawer, Wall options (`WallOptions`), that holds the display controls:
   Refresh every, Shortcuts, Theme and Light / Dark / System, in that order. Every page that shows the row draws the
-  same drawer with all four controls: the wall, the Board, the orchestrator page, My reporters, Traffic, Chat,
+  same drawer with all four controls: the wall, the Board, the orchestrator page, My reporters, My memories, My usage, Chat,
   History ([8.5](08-05-history.md)) and Admin. No page builds the row itself.
 - Shut, the drawer is one `EdgeTab` pill (`.edge-tab-opts`) with a sliders glyph, named and tipped "Wall options",
   with `aria-expanded` and `aria-controls`. A click opens it: the same pill becomes the collapse button at the
@@ -93,14 +100,17 @@ pages, responding, the orchestrator page and the right panel.
 - It goes with the info row when the top bar is collapsed, and the red disconnect banners replace the info
   row, so it is absent then.
 
-**Legend**
-- The legend (what the agent squares mean, and the model colors) is a footer under the middle column, on the
-  wall and on the orchestrator page.
-- The content above it scrolls and the legend does not. The rail and the right panel keep their full height
-  beside it.
-- It has a background halfway between the card surface and the page background (so it stands out from the
-  cards) and a top border. Its items are centered and wrap on a narrow area. It stays visible in wall mode.
-- Below 1040 px the page scrolls as a whole and the legend is the last thing on it, with extra padding.
+**Notifications area** (#1547, `mockup/podium-notification-center.html`; it takes the place of the legend, which is gone)
+- A row under the middle column on the wall, the orchestrator page, a replay, the Board, Chat, My reporters, My memories and My
+  usage, and under the page on History and Admin. It says a bell, "N notices" and a count for each severity
+  ("1 critical", "2 warnings", "3 info"), each with its shape and word, or "No notices".
+- The line is one button, and an `EdgeTab` on the row's top edge ("Show notifications" / "Hide notifications") does the
+  same: both open and close the notification list ([Wall notices](#wall-notices-114-mockuppodium-wall-noticeshtml)).
+- The content above it scrolls and the area does not. The rail and the right panel keep their full height beside it.
+- It has a background halfway between the card surface and the page background and a top border. It stays in wall mode
+  and with the top bar hidden.
+- At 1040 px and below it is pinned to the bottom of the window, and the page leaves room under its last line for it and
+  for the popup notice while that shows.
 
 **Columns**
 - Three columns: left rail (252 px), main, right panel (340 px).
@@ -122,7 +132,7 @@ pages, responding, the orchestrator page and the right panel.
   hover, a pointer cursor and a focus ring) that opens the console's `Modal`, "Keyboard shortcuts" (#828). The modal
   lists every shortcut in two columns split by a 1px `--border` pipe, `\`, `[` and `]` on the left and `w` and `Esc`
   on the right, each key in the inline code chip, with a note where a key does nothing (`[` and `]` on Traffic, `w`
-  on Traffic or My reporters). The page switch ignores `w` on Chat and My usage too, which draw no wall, but the note names only the two pages above. Under 480 px the columns stack with a rule between them. The X, `Esc` and a press on
+  on Traffic or My reporters). The page switch ignores `w` on Chat, My memories and My usage too, which draw no wall, but the note names only the two pages above. Under 480 px the columns stack with a rule between them. The X, `Esc` and a press on
   the dimmed area close it, and focus returns to the word. While the switch is off the word is a plain label. One
   array, `SHORTCUTS`, feeds this list and the switch's hint. Mockup `mockup/podium-shortcuts-help.html`.
 - The shortcuts are ignored while typing in a field, with ctrl, meta or alt held, and on a resize handle.
@@ -154,7 +164,7 @@ pages, responding, the orchestrator page and the right panel.
 ## Kanban board (#346, `mockup/podium-kanban.html`)
 
 `#/board` (also with a query) is a page of the fleet console: the same top bar, info row, left rail, right
-activity panel and legend as the wall, with the board in the middle.
+activity panel and notifications area as the wall, with the board in the middle.
 
 - It is read-only. Nothing on it can be dragged or changed, and the mod sends nothing new.
 - It is built from the plan each session already carries ([5.6](../05-mod-api/05-06-what-the-engine-does-and-does-not-tell-you.md)),
@@ -195,20 +205,20 @@ activity panel and legend as the wall, with the board in the middle.
 - A session with no plan, an empty one, or a finished one, and not waiting on its person, is listed in the strip
   described below, with a link to its page. An (i) in the strip opens the note on how to get a plan
   (the task tools, with a link to the Gotcha). The note is not on the page until the (i) is clicked. It opens
-  as a popover above the strip, so it does not grow the strip or run into the legend, and Escape closes it.
-- The strip is pinned to the bottom of the page, directly above the legend, with 16 px of space from the page
-  edges and from the legend, so it reads as a panel and not as part of the legend. It overlays the board and
+  as a popover above the strip, so it does not grow the strip or run into the notifications area, and Escape closes it.
+- The strip is pinned to the bottom of the page, directly above the notifications area, with 16 px of space from the page
+  edges and from the area, so it reads as a panel and not as part of it. It overlays the board and
   does not move as cards come and go, whatever the height of the board. It stays in the page's flow, so the
   board always ends with room as tall as the strip and the last card can be scrolled clear of it; a focused card
   scrolls into view clear of it too. It is at most 200 px tall or 30% of the viewport, whichever is less: past
   that its chips scroll inside it, so it cannot cover most of the board. With no session in the strip nothing
   is pinned. In the stacked narrow layout, where the page scrolls as a whole, the strip is pinned to the bottom
-  of the viewport instead, above the legend. It keeps its label and its place in the tab order, after the
+  of the viewport instead, above the notifications area. It keeps its label and its place in the tab order, after the
   columns.
-- In wall mode the columns are as tall as the space between the Board header and the legend, and end at the
-  legend's top edge, so they follow the window as it is resized or goes fullscreen. A column with more cards
+- In wall mode the columns are as tall as the space between the Board header and the notifications area, and end at its
+  top edge, so they follow the window as it is resized or goes fullscreen. A column with more cards
   than fit scrolls inside itself and the page does not scroll. With the strip showing, the columns end above it,
-  which keeps its 16 px of space from the legend (#497).
+  which keeps its 16 px of space from the area (#497).
 - A finished session is one whose steps are all done and whose status is stale or done, so its Done cards
   leave the board. A running or waiting session whose steps are all done keeps them.
 - When no session has steps the board says "No plans on the board" and the pinned strip lists them all.
@@ -222,6 +232,9 @@ activity panel and legend as the wall, with the board in the middle.
 
 **Order, paging and layout**
 - The step that changed last is first in its column. The rest keep plan order, session by session.
+- **The words and the Admin pager (#1684).** Every pager and stepper says Back and Next. The Admin pager ("Showing N to M of T", Rows per page, Back,
+  "Page P of Q", Next), which most lists on this page use, is drawn only for a list of more than 25 rows, the smallest page size, and Back, the page
+  number and Next stay on one line. The count under a list that is not paged follows the same rule.
 - A column pages at 25 cards with the same footer as the Files and Plan tabs ("Showing 1-25 of N", page
   buttons, "25 per page" when there is one page) at the bottom of the column, and scrolls inside itself.
 - Mixed (default) shows every orchestrator's cards in each column with the orchestrator on the card. By
@@ -285,10 +298,10 @@ activity panel and legend as the wall, with the board in the middle.
 ## Left rail
 
 **Footer.** The bottom left corner of the rail holds a footer, one row each: "Theme credits" and "License"
-(links to `docs/THIRD_PARTY_NOTICES.md` and `LICENSE`), a Dev row, the version (`Podium v1.1.0`) and the
-copyright line at the very bottom. The Dev row, `Dev: a1b2c3d4` with the commit in the mono font, shows only
-when the server is a dev build (6.8, Builds) and is left out of a release. No version row shows when the server
-did not give one. It collapses with the rail.
+(links to `docs/THIRD_PARTY_NOTICES.md` and `LICENSE`), the version (`Podium v1.1.0`) and the
+copyright line at the very bottom. The version is the label (6.8, The label): the number alone for a release, `1.1.0-dev+a1b2c3d4` for a dev build,
+`.dirty` after the commit for local edits, and `1.1.0-nightly.20261201+a1b2c3d4` for a nightly; a long label breaks before the suffix and before the plus sign.
+There is no Dev row. No version row shows when the server did not give one. It collapses with the rail.
 
 **Rail items.** An "All orchestrators" item and one item per live session: status dot, name, blowout badge,
 model chip, plan bar and `done/total`, running/total agents.
@@ -305,7 +318,7 @@ one page of rows and a pager. When they fit there is no pager and no scrollbar, 
   than a short one, and a resize re-measures and keeps the reader at the first row they were on. A page always
   holds at least one row, so a window too short for one row scrolls instead.
 - The pager is the shared page footer (`PageNav`, the one the Files and Plan tabs use) in its compact form:
-  "Showing 1–8 of 24", Previous, "1 of 3", Next. It sits at the bottom of the rail directly above the footer,
+  "Showing 1–8 of 24", Back, "1 of 3", Next. It sits at the bottom of the rail directly above the footer,
   whatever the page's length. Its room (and the line below it) is reserved whether or not that line shows, so a
   page break never moves when the line appears.
 - Paging is by rows. With the people view grouped (People or Group), a band that continues onto the next page
@@ -314,7 +327,7 @@ one page of rows and a pager. When they fit there is no pager and no scrollbar, 
 - A selection on another page stays selected. The pager then carries "Selected: `<name>` is on page N", and N is a
   button that goes to that page. "All orchestrators" is not a row and shows on every page.
 - A page change is announced in a visually hidden `role="status"` region ("Page 2 of 3, showing 9 to 16 of 24
-  orchestrators"). The pager buttons are real buttons: "Previous page" and "Next page".
+  orchestrators"). The pager buttons are real buttons: "Back to the previous page" and "Next page".
 - When the list changes the page stays unless it no longer exists, then the last page shows.
 - Paging never touches the wall: every card stays on it.
 - **Stacked (#474).** At 1040 px and below the panes stack and the page scrolls as a whole, so the rail has no height
@@ -381,9 +394,9 @@ A card has four layers in a fixed order, divided by hairlines, with the content 
 3. **Cost and health.**
    - Four readouts in fixed columns: Cost, Tokens, Time and Context.
    - Context carries a thin bar and the blowout badge.
-   - A session Claude Code compacted on its own (`compactions` above 0) also gets the **Comp pill** after the badge: a compress mark and
+   - A session its harness compacted on its own (`compactions` above 0) also gets the **Comp pill** after the badge: a compress mark and
      the word Comp, in the delegation blue (`--deleg`), because it is information and not a warning. Its title and screen-reader text read
-     "Claude Code compacted this session automatically N times". It stays for the life of the session, since the count is of the stored
+     "<harness> compacted this session automatically N times", with the session's own harness name. It stays for the life of the session, since the count is of the stored
      events. The label row wraps, so in the narrow cell the pill drops to its own line instead of being clipped, with or without the
      blowout badge. The orchestrator panel shows it after the Context readout.
    - A level 2 blowout adds the red card edge and turns the context figure red. Its sentence ("Context
@@ -404,37 +417,47 @@ A card has four layers in a fixed order, divided by hairlines, with the content 
 
 Empty states have an instruction, never a blank panel.
 
+## Tables whose entries hold many items (#1390)
+
+- Where an entry can hold many items (a person's groups or machines, a group's people), its table cell does not list
+  them. It shows one control with the count, which opens a list of the items that is paged and searchable, with a way to
+  add where items can be added.
+- A table row is at most two lines.
+
 ## Admin layout (#143, `mockup/podium-admin.html`)
 
 Admin has a grouped side menu on the left that runs the full height and one page at a time on the right. The
 menu and the page scroll on their own.
 
 **The menu**
-- It is `<nav aria-label="Admin sections">` of buttons, the current one `aria-current="page"`, in four
+- It is `<nav aria-label="Admin sections">` of buttons, the current one `aria-current="page"`, in five
   groups:
-  - People and access: People, Groups, Reporters.
+  - People and access: People, Groups, Archived channels (#1511), Reporters.
   - Server: Settings, Model prices, Security, Certificates, Data, Stored activity (#432), About (#862).
   - Reporting (#484): Usage, Spend, People and groups, Sessions, Tools, Harness updates (#724), Failures, Admin activity.
+  - Memories (#1396, #1403): Memory projects, People's memories, Memory record, Memory settings ([13.8](../13-the-brain/13-08-the-console.md)).
   - Activity: Admin log.
 - The page that was "Reporting and security" is now **Security** (#484), so two entries do not both say
   "Reporting". Its content is unchanged.
 - **About** (#862) is the last page of the Server group: "What software this server and its reporters are running." Its header
   carries **Copy details**, which puts the whole page on the clipboard as plain text (the button reads Copied, or Copy failed
   when the browser refuses). It has four sections, read from the running server, with nothing collected from a machine:
-  **Podium server** (version, and the build when the server is not a tagged release; Running as Container or Stand-alone;
+  **Podium server** (the version label, which names the build when the server is not a tagged release; Running as Container or Stand-alone;
   Started and uptime; System), **Built with** (Node.js and Express as the server runs them, React and TypeScript as the
   console was built with), **Database** (the adapter in use, the database's version, the schema version reached, and the size
   when the database can say) and **Reporters** (one row for each reporter and version heard from in the last hour, with the
-  machines that run it, a version outside the range this server reads flagged, and the range shown). It reads again every
+  machines that run it, a version outside the range this server reads flagged, and the range shown; each is labelled with its build). It reads again every
   30 seconds.
 - Each group has a heading (#244, `mockup/podium-admin-menu.html`): a small outline icon, the group's name at
   18 px in the primary ink, and a rule under it, with the groups 24 px apart. The name is 16 px from 761 to
   1280 px of viewport, where the rail is 224 px and 18 px would wrap "People and access". No color is used,
   since color means model and status.
 - A list's page shows its count as a badge once it has loaded.
+- Activity is what the person does (#1389). A page that updates by itself does not hold the lock off: it locks at
+  the first refresh after 10 idle minutes, with the page still open.
 - Lock Admin and "Locks after 10 minutes without activity." sit at the bottom of the menu. Under them is the
-  left rail's footer (Theme credits, License, the Dev row for a dev build, the version and the copyright; the
-  version and the build come from `GET /api/admin/session`). The footer shows on the lock screen too.
+  left rail's footer (Theme credits, License, the version label and the copyright; the
+  version, the build and the nightly day come from `GET /api/admin/session`). The footer shows on the lock screen too.
 - Below 760 px the menu is a scrolling strip above the page, the group headings show only their icon and a
   hairline sits between groups, the footer moves to the bottom of the page, and tables scroll inside their
   panel.
@@ -444,19 +467,37 @@ menu and the page scroll on their own.
   panel.
 - A token shown once sits above the header of whichever page is open until the owner says it is saved.
 
-**People**
-- **Create user**: a Name field and a **Create user** button. The token it makes is shown once, and with TLS on
-  so is the person's reporter config file (see *The show-once box*).
-- **Reporting people**: a **Search people** label with its field to the right, the table, and the pager. A person
-  has two credentials, so the table has a **Reporter certificate** cell and a **Console token** cell, each with its
-  own badge (shape, word and color) and a note that opens on hover and on keyboard focus. The certificate's note
-  gives the date and what happens next; the token's is `pdm_<key id>`, as the Reporters page names it, and no
-  page ever shows any of the secret (#218). There is no Status column. The Group select sits under the person's
-  name and "created" under Last report (#587).
+**People** (`mockup/podium-several-groups.html`, #1390)
+- **Create user**: a Name field, a **Groups (optional)** search field and a **Create user** button. The token it makes
+  is shown once, and so is the person's reporter config file (see *The show-once box*). The groups field is
+  a search-to-pick: at most eight entries, "Showing N of M", an entry already picked greyed with "Already chosen". The
+  picks are one row of chips with an X each that never wraps, as many whole chips as fit and one **+N more** button
+  (**N groups** when not even the first fits beside it), which opens a list dialog titled "Groups for the new person"
+  with **Remove**. A pick of Administrators asks "Create `<name>` as an Administrator?" first. A taken or empty name
+  marks the field.
+- **Reporting people**: a **Search people** label with its field to the right, the table, and the pager. The columns
+  are the selection box, Person, Groups, Machines seen, Reporter certificate, Console token, Last report and Actions,
+  with widths set by the stylesheet, so a sort, a page or a search never moves them. Every column but the selection box
+  and Actions sorts the whole list on the server from its heading. A person has two credentials, so the table has a
+  **Reporter certificate** cell and a **Console token** cell, each with its own badge (shape, word and color) and a
+  note that opens on hover and on keyboard focus. The certificate's note gives the date and what happens next; the
+  token's is `pdm_<key id>`, as the Reporters page names it, and no page ever shows any of the secret (#218). There is
+  no Status column. "created" sits under Last report (#587). No group name is in the table.
+- **Count buttons**: the Groups cell is one button ("4 groups", "1 group" or "No group") and the Machines seen cell one
+  ("2 machines", or the words "none yet"). Each opens a list dialog: one fixed height, a search above the part that
+  scrolls, a sortable table, the pager and a footer with a status line and **Done**.
+- **A person's groups** ("Groups of `<name>`"): an **Add a group** search-to-pick, **Search existing groups**, the
+  columns Group, People and **Remove**. A change is saved at once, with "Added `<group>`. It is in the Admin log." or
+  "Removed …". Adding to or removing from Administrators asks first, and says what the person keeps; removing yourself
+  says this Admin session locks, and does so, back to the sign-in with "You are no longer in Administrators, so Admin
+  is locked." The server's refusal to remove the last active Administrator is shown in the dialog. A failure says
+  "Could not … (HTTP N). Nothing was changed." A revoked person's list is read-only and says why, and a person in every
+  group is told so in place of adding.
+- **A person's machines** ("Machines seen for `<name>`"): Machine and Last seen, read only. The line under the title is
+  "N machines, at most 10 kept", and the footer says a machine unseen for 30 days is dropped at their next report.
 - **The certificate badge** reads *valid*, *renewal due* (30 days or fewer left, or half the certificate's lifetime when that is shorter, the point where the reporter renews it itself),
   *lapses soon* (the certificate is close to its end and the reporter has not renewed it, so reissue the config in
-  time), *expired* (the reporter is refused and cannot renew: reissue the config), *revoked* or *none*. With TLS off the cell says "TLS is off" and the certificate actions
-  are disabled.
+  time), *expired* (the reporter is refused and cannot renew: reissue the config), *revoked* or *none*.
 - **The Actions menu**: each row has one menu, grouped Console token (Rotate token, Revoke token, or Issue new
   token for a revoked token), Reporter certificate (Download certificate, Reissue config…, Revoke certificate) and
   Person (Revoke all…, Delete…). An action that does not apply is disabled, not hidden. Up, Down, Home, End and
@@ -464,21 +505,33 @@ menu and the page scroll on their own.
   Reissue config and Issue new token each open a warning-bordered confirmation in a full-width row under the
   person that says what will happen; Delete opens the dialog. Revoke token's confirmation says the reporter is
   refused too, since revoking the token revokes the certificate ([7.7](../07-server/07-07-hardening.md), *Revocation*). Issue new
-  token's says, while TLS is on and the person's certificate is revoked, that their reporter stays refused until Reissue
+  token's says, while the person's certificate is revoked, that their reporter stays refused until Reissue
   config (#629).
   **Download certificate** gives the public certificate and the CA, never a key.
 - **The show-once box** (after Create user, Reissue config or a token rotation) is headed "Token and reporter
-  config for `<name>`" (or "Token for `<name>`" when TLS is off). It holds the token settings (`userName`, `token`,
-  `serverUrl`), and with TLS on the file `reporter-config-<name>-<epoch>.pem` with **Download reporter config**, the
+  config for `<name>`". It holds the token, which is for the person's console sign-in and which a reporter does not use,
+  and the file `reporter-config-<name>-<epoch>.pem` with **Download reporter config**, the
   two steps (save it in `~/.podium/`; optionally set `PODIUM_REPORTER_CONFIG`) and the note that a running
   session does not pick it up and podium-reporter needs Node.js on the PATH. A reissue shows only the file and a
-  rotation only the token. Its buttons are **Copy token settings**, **Download reporter config** and **I have saved
+  rotation only the token, headed "Token for `<name>`". When the certificate could not be made, the person is still
+  created and the box is headed "Token for `<name>`" with the error, and says that a reporter config comes from Reissue
+  config on this page. Its buttons are **Copy token** (the token alone), **Download reporter config** and **I have saved
   it**; none is primary, since Create user is the page's primary button. The file cannot be fetched again.
+- **Pins of people who left** (#1515): a section under the table lists people who were deleted, or can no longer read where they pinned, and gives their pins, and the memories the pins hold, to someone else. No message text is shown there. The rules are in [13.2](../13-the-brain/13-02-the-memory.md).
 
 **Groups**
 - Lead: "Arrange people into groups. The fleet wall shows a band per group."
-- **Create group** (help: "A person belongs to one group at most. Groups arrange the console, and the built-in Administrators group also lets its people open Admin with their own token."): a **Name** field (placeholder "For example Frontend, Backend or DevOps", at most 24 characters) and a primary **Create group** button.
-- **Manage groups** (help: "Deleting a group leaves its people without a group."): a table with the columns Group and People and a hidden Actions column, and a pager. With no group it says "No groups yet. Create one above, then pick it for a person on the People page." A group's People cell shows up to five member chips, then "and N more", then "N in total", or "No one yet. Pick this group for a person on the People page." The built-in **Administrators** group carries a "built in" tag and a dashed **Admin (secret)** chip (the admin secret is always a member), says how many people can also open Admin with their own token, and has a disabled **Delete** with "Built in. It cannot be renamed or deleted." Any other group's **Delete** opens an inline confirmation in its row (a danger **Delete** and **Cancel**).
+- **Create group** (help: "A person can be in any number of groups. Groups arrange the console, and the built-in Administrators group also lets its people open Admin with their own token."): a **Name** field (placeholder "For example frontend, backend or devops", at most 40 characters, with the format under it: 1 to 40 lowercase letters, digits or hyphens, starting with a letter or digit, and the server's reason when a name is refused, #1504) and a primary **Create group** button.
+- **Manage groups** (help: "Rename a group and its channel is renamed with it. Deleting a group archives it. Its people stay in it, and it gives them no access to its projects while it is archived."): a table with the columns Group and People, both sortable from their headings, and a hidden Actions column, with fixed widths (#1487: under each group's name a second line says what its channel is: "Private channel of the same name" with a lock, "Private channel, no one in it" once it is kept down to none, "Channel always on, cannot be archived or renamed" for the built-in group, or "No channel yet, it starts at two people"), then the lines "A person in several groups is in each one's People count and listed under each on the wall. Their spend is counted once, in the group they have been in longest." and "A group you delete is archived and listed in Archived channels, where an Admin can unarchive it. That holds for a group with no channel too. Each archive is one entry in the Admin log." and a pager. With no group it says "No groups yet. Create one above, then pick it for a person on the People page."
+- A group's People cell is one button ("12 people", "1 person" or "No one") that opens "People in `<group>`": an **Add a person** search-to-pick, **Search people in this group**, and the columns Person, Token and **Remove**, with the same Administrators questions as the person's dialog. For Administrators the dialog says how many people there can open Admin with their own token, and that the admin secret also opens it. The admin secret is a credential and is not listed as a member.
+- The built-in **administrators** group carries a "built in" tag, whose tip says a person in it can open Admin with their own token and that the admin secret also opens it. Its **Rename** and **Delete** are greyed with `aria-disabled`, so they keep hover and focus, and their tips say "administrators is built in. It cannot be renamed." and "administrators is built in. It cannot be renamed or deleted." Any other group's **Rename** opens a dialog, "Rename the group `<name>`" (#1487), with a **New name** field that lowercases what is typed, the name format, what happens (the channel is renamed with it, a line in the channel says who renamed it, the old name is free at once, everyone in the group is told) and each refusal's reason on the field (a name another group or a public channel has, an archived group), with **Cancel** and **Rename group**. Any other group's **Delete** opens a dialog, "Delete the group `<name>`?", that says deleting it archives it and its people stay in it, that while it is archived it gives them no access to its projects and how many of them are then in no group, and that the archive is one entry in the Admin log (#1433); for a group with a channel, that the channel is archived with it and an Admin can unarchive it from Archived channels (#1511), and for a group with people and no channel, that it can still be unarchived from Archived channels; with **Cancel** and **Delete group**.
+
+**Archived channels** (#1511, DECISIONS 88 rule 7, `mockup/podium-group-channels.html`)
+- Lead: "The channels of deleted groups. Each keeps its messages, and no one can post in it. No message text is shown here." Under People and access, after Groups, with the number of archived channels as its badge.
+- One section, "Archived channels" (help: "Retention never removes one. Unarchiving one brings it back to Chat, and reading it afterwards asks first and tells its members."), with a **Search by name** field (shown once any channel is archived; it runs from page one a moment after typing stops and matches part of the name it was archived under or its group's name), and a table with fixed widths and the columns **Name as archived**, **Group**, **Archived** (the time and "by" who), **People then** and **Messages** (numbers, right-aligned), all five sortable from their headings, newest first by default, and a hidden Actions column holding the row's **Actions** menu (#1496, DECISIONS 88 rule 7): under "Channel" **Unarchive**, and under "Permanent delete" **Request permanent delete** (**Delete permanently** when this Admin is the only named Admin), **Approve**, **Refuse** and **Cancel request**. An item that does not apply is disabled, never hidden, and its tooltip says why (a request is already open; no request is open; you already answered; only the Admin who asked can cancel; the admin secret cannot ask for or approve, because each approval is a named Admin's own). A row with a request shows it under the name as a badge with its status in words: **Pending** (who asked, how many of the Admins have approved and who has not, and when it lapses, with "Unarchive is off until it is answered, expires or is refused"), **Refused** (by whom and when) or **Expired** (after 7 days with no answer), and an ended request stays on the row until another replaces it. A row has names, a time and counts, never message text. A group with no channel is listed too (#1433): its Archived cell says "a group with no channel" in place of who archived it, and its Messages is 0. The paging is the Admin pager (Showing N to M of T, Rows per page, Back, Next). At 520 px or narrower only the name, the time and the button show.
+- Empty: "No archived channels." with "A group channel is archived when its group is deleted. It appears here, with no message text." A search with no match says "No archived channel matches “<text>”." with **Clear search**.
+- **Unarchive** opens "Unarchive `<name as archived>`?" with no name field. It says the channel comes back to Chat as `<group>` with its messages and membership lines, that nothing in it is shown here, and that an Admin who reads it afterwards sees the warning first and tells its members. "Who is told" says all Admins and the people who were in it, who get access again, each see a lower-right notice in the console and a callout in `podium-reporter` (never sent to the model), and that the Admin log records who, which channel and when, never any text. **Cancel** and **Unarchive channel** (primary). While another group or a public channel has the name the server refuses, and the dialog says "Cannot unarchive. The name `<group>` is used by another group or channel. Rename that group in Admin > Groups, or the channel that has the name in Chat, then try again." in a red alert, and the button stays inert. Nothing is renamed for the Admin.
+- **Request permanent delete** opens "Delete `<name>` permanently?" (#1496). It says the request asks every Admin to approve, that nothing is deleted until all of them have, and that the asker's request counts as their approval. For the only named Admin the dialog says their approval is enough, that it is deleted when they confirm and that the Admin log records that no other Admin existed, and its button reads **Delete permanently**. The dialog lists what is removed (the messages, the membership lines, the acknowledgements and the memberships), what stays (the group id and the spend history under it), that it cannot be undone or unarchived, how it ends (one refusal ends it, it lapses after 7 days and deletes nothing, and it can be asked again, and the channel cannot be unarchived while it is open) and who is told (every Admin, in a lower-right notice and in `podium-reporter`, never the model; the Admin log records who and when, never any text). **Cancel** and **Request permanent delete** (a red button). The Admin who asked reads "Pending" on the row. **Approve** acts at once, except the approval that completes the set, which opens "Approve deleting `<name>`?" naming who asked and who approved and ending in **Approve and delete**. **Refuse** acts at once and ends the request. **Cancel request** clears it and tells nobody. A refused or lapsed request leaves nothing deleted and the row can be asked about again.
 
 <a id="admin-reporting-484"></a>**Reporting (#484, `mockup/podium-admin-reporting.html`)**
 - A menu group of eight pages, all Administrator-only like the rest of Admin. Every page but Spend is the usual stack: a
@@ -587,15 +640,14 @@ menu and the page scroll on their own.
   - **Admin activity**: the Admin log filtered by kind and period, read from `admin_log` (90 days).
 - Names are untrusted text, drawn as text nodes. A CSV cell is neutralized as in [7.7](../07-server/07-07-hardening.md).
 
-**Security (#484)** (lead: "Control how reporters prove who they are, and what protects the tokens."; it is `admin/ReportingTab.tsx`, the page that was "Reporting and security")
-- *Reporting with the admin secret*: one switch row, **Allow reporters to use the admin secret**. On, its description says that reporters sending the admin secret show in the Admin band and that anyone who has the secret can also open Admin, so keep it to the Admin's own machine and give everyone else a token. Off, it says reporters that still send the admin secret are refused and a token should be created for them first. A failed load or save shows an error box.
-- *What protects this*: a plain list: tokens are stored hashed and cannot be shown again; Podium decides who a report is from by its token, not by the name in it; revoking takes effect on the next report; wrong guesses at the admin secret are limited and logged in the Admin log; tokens travel as they do today, so on a network use a trusted network or a TLS proxy.
+**Security (#484)** (lead: "What proves who a reporter is, and what protects the tokens and certificates."; it is `admin/ReportingTab.tsx`, the page that was "Reporting and security")
+- There is no switch for the admin secret: it is no reporter credential, because every reporter route takes a client certificate and nothing else (#683, DECISIONS 87), so the page has nothing to turn on or off for it.
+- *What protects this*: a plain list: tokens are stored hashed and cannot be shown again; a reporter connects with its client certificate, and Podium decides who a report is from by the person the certificate was made for, not by the name in it; revoking takes effect on the next report; wrong guesses at the admin secret are limited and logged in the Admin log; reporters connect over TLS on their own port, and the console is served over HTTP, so put a proxy in front of it for HTTPS.
 
 **Certificates (#586, `mockup/podium-tls-certificates.html`)** (Server group; lead: "Podium's own certificate authority (CA) and the certificates it signs. Reporters trust the CA and connect on the reporter port, which accepts only a valid reporter certificate. The console is served over HTTP; put a proxy in front of it for HTTPS.")
-- With built-in TLS off the page is one panel: "TLS is off. Start Podium with built-in TLS to manage certificates here." Otherwise it has these sections, in order, and the header's certificate pill (a warning when the CA or the serving certificate is close to expiring, or a renewal failed) opens it.
+- The page has these sections, in order, and the header's certificate pill (a warning when the CA or the serving certificate is close to expiring, or a renewal failed) opens it.
 - *Status*: a band when something needs attention, then a table (Certificate, Expires, Renewal, Status) with a row for the CA (valid for years, time left, renewed By hand, with its fingerprint as a button that copies it), a row for the old CA while a rotation overlaps (retiring, kept for the overlap, with the date its chain stays verified) and a row for the serving certificate (expiry, the date it renews itself, and a badge: valid, renewal due, lapses soon, expired, or "not trusted: the CA expired"). An expired CA or serving certificate adds a **To restore access** note. A **CA fingerprint** note says every reporter config carries this CA, so comparing fingerprints shows which CA signed a config. While an overlap runs, **Retire old CA…** ends it, after a confirmation ("Retire the old CA?"), and says how many reporters then need a new reporter config.
 - *Renewal and lifetimes* (help: the serving certificate renews itself and keeps the one it replaced as a backup, reporters renew their own, a change saves when the field is left or the switch flipped and is written to the Admin log): three number rows, **Serving certificate lifetime** (default 365 days, 30 to 825), **Renew when this many days remain** (7 to 90) and **Reporter certificate lifetime** (default 90 days, 30 to 365; a reporter renews its own certificate when 30 days remain, or half its lifetime when that is shorter), and the switch **Show the expiry countdown in the header** (a failed renewal and an expired certificate always show).
-- *Reporters over HTTP*: the switch **Allow reporters to connect over HTTP** (a reporter may still use its name and token on the console port, with no certificate), with how many of the reporters are connected over HTTP now and a warning bar. Turning it off first asks, in a warning-bordered confirmation ("Stop allowing reporters over HTTP?", **Stop allowing HTTP** and **Cancel**), and says that reporters connected over HTTP are refused at once until their person saves a reporter config and starts a new session, and that the console on the loopback address keeps working over HTTP so an Admin can always sign in.
 - *Rotate by hand* (help: for a change of host name, or if a private key may have been exposed): **Renew now** (a new serving certificate from the same CA, the old one kept as a backup, reporters need nothing; primary when the serving certificate has expired and the CA has not) and **Rotate CA…**, which opens a confirmation: **Rotate CA** (a new CA with an overlap of 120 days, during which the serving certificate chains to both CAs and each reporter picks up the new CA when it renews; disabled while a rotation is in progress, or when the CA was made before overlap was possible), **Rotate CA and end the overlap now** (every reporter then needs a new reporter config and open connections are closed) and **Cancel**, which has focus when the question opens. A result line says what happened.
 - *Previous certificates* (help: kept as a backup in `/data/tls/previous`, the last 3): a table of Certificate, Valid, Serial and Status ("kept"), or "No earlier certificate has been replaced yet."
 
@@ -604,7 +656,7 @@ menu and the page scroll on their own.
 
 **The lock screen**
 - Admin opens one of four ways. While it checks it says "Checking…". With no server token it says "Admin is off" and how to turn it back on (`podiumctl config unset PODIUM_TOKEN`, then `podiumctl restart`). Otherwise it is locked, or open.
-- Locked: a form headed **Admin** whose lead says to sign in with a name and token, and that an Administrator signed in to respond opens Admin without it unless they locked it with **Lock Admin**. A **Name** field, a **Token** password field (cleared after every try), a primary **Unlock Admin** and a hint: use your own name and token if you are in Administrators, or the name `Admin` with the admin secret, which `podiumctl token` prints on the server's machine; Admin locks again after 10 minutes without activity. A notice line above the form says why it is locked ("Admin is locked.", or "Admin locked after 10 minutes without activity. Sign in with your name and token to continue."). Empty fields say "Enter your name and your token."; a wrong pair says "That name and token do not open Admin."; too many tries says "Too many wrong tries. Try again in N minutes." The rail's footer shows on this screen too.
+- Locked: a form headed **Admin** whose lead says to sign in with a name and token, and that an Administrator signed in to respond opens Admin without it unless they locked it with **Lock Admin**. A **Name** field, a **Token** password field (cleared after every try), a primary **Unlock Admin** and a hint: use your own name and token if you are in Administrators, or the name `Admin` with the admin secret, which `podiumctl token` prints on the server's machine; Admin locks again after 10 minutes without activity. A notice line above the form says why it is locked ("Admin is locked.", "Admin locked after 10 minutes without activity. Sign in with your name and token to continue.", or, when another person's sign-in ended the session, "Someone else signed in to the console, so Admin is locked. Sign in with your name and token to continue."). When the words of someone's request were on screen as it locked (#1389), the line adds "The words you were reading were cleared, and the read has ended." Empty fields say "Enter your name and your token."; a wrong pair says "That name and token do not open Admin."; too many tries says "Too many wrong tries. Try again in N minutes." The rail's footer shows on this screen too.
 
 **Data and Stored activity (#432, `mockup/podium-activity-history.html`)**
 - **Data** (it was Data kept under Reporting, #484, and moved to the Server group because it now holds a setting
@@ -649,6 +701,10 @@ menu and the page scroll on their own.
 - A chart row is a monogram, the name, the person's group, a bar in a neutral ink (never a hue: hues mean model
   and status), the amount and the share.
 - The table has person (or group), group, live, spend and share, and a Total row.
+- A person in several groups has their spend counted once, in the group they have been in longest (DECISIONS 89), so
+  the group rows add up to the total. By group, a line under the pager says "A person in several groups is counted once,
+  in the group they have been in longest, so these rows add up to the total. The wall lists them under each of their
+  groups."
 - The total, the live count and the Total row cover everyone, whatever page or page size is showing.
 - The numbers are the fleet stream's (`kpis.costTodayByOwner` and the live sessions) paged in the browser. The
   page's Group by, Show as and rows per page are remembered in `localStorage` under `podium.adminSpend`, read
@@ -658,8 +714,8 @@ menu and the page scroll on their own.
 
 **Rules for every Admin page**
 - Names are untrusted text and drawn as text nodes.
-- Every search is a label with its field to its right, alone in the table's toolbar. Every list ends in the
-  pager (range, Rows per page, Previous, Next).
+- Every search is a label with its field to its right, alone in the table's toolbar. Every list of more than 25 rows ends in the
+  pager (range, Rows per page, Back, Next).
 - Every on/off setting is a switch row: name, id when it has one, a one-line description and On/Off.
 - Buttons are 30 px tall and 26 px in a table row. A panel has at most one primary button. A confirmation is
   inline in the row. An error says what failed.
@@ -715,10 +771,17 @@ features that can be switched off appear here."
     feed on, and the reporter's backgroundOutput option on the machine as well. Output is held in memory while the tab is
     open and is never stored, so an Admin who reads it is recorded and the person is told. Off, the tab still lists each
     item's state and times." Off by default.
+  - **Brain** (`brain`, #1395, [13.1](../13-the-brain/13-01-what-the-brain-is.md)): "Agents can keep and find memories. Nothing
+    happens until a person turns a mode on in My reporters, and the machine's own brain option (off, sync or memory) must
+    allow it too. A session does the lowest of the three. A session with no person behind it never has the brain. Turning
+    this off stops every brain call at once and keeps every memory. Needs sign-in on the server. Off by default." It sits
+    before the Release check. As in the mockup (`mockup/podium-admin-memories.html`), the switch asks before it turns the brain on or
+    off ("Turn the brain on?" or "Turn the brain off?"); no other flag asks. The mockup's sentence that the console
+    then asks everyone to sign in is not true since DECISIONS 86 and is not used.
   - **Release check** (`update-check`, #499, [6.8](../06-reporter-protocol/06-08-version-compatibility.md#the-release-check-499-mockuppodium-update-noticehtml-mockuppodium-update-check-adminhtml),
-    `mockup/podium-update-check-admin.html`): "Asks GitHub once a day for the latest Podium release and says at the
-    bottom of the wall when a newer one is out. Off, this server makes no request to GitHub." It is the last row.
-- Flags default to on, except `respond`, `file-diff`, `peer-messaging`, `chat-everyone`, `session-recording`, `activity-output`, `my-usage` and `background-output`, which are off by default.
+    `mockup/podium-update-check-admin.html`): "Asks GitHub once a day for the latest Podium release and shows a notice
+    when a newer one is out. Off, this server makes no request to GitHub." It is the last row.
+- Flags default to on, except `respond`, `file-diff`, `peer-messaging`, `chat-everyone`, `session-recording`, `activity-output`, `my-usage`, `background-output` and `brain`, which are off by default.
 - They live in the server's `settings` table (`feature.<id>`), apply to every browser, survive a restart, and
   each change is written to the admin log (`feature_changed`).
 - The console gets them in `StateBody.features` and a change as a fresh snapshot.
@@ -736,7 +799,7 @@ a map of it.
   page's status band, with the reply icon and, for a question, the number of questions in the ask.
 - It shows only while the session waits on its person with an open ask whose kind the session accepts (or,
   idle, with `message` in `accepts`), and only while `features.respond` and `features["activity-feed"]` are on
-  and `GET /respond/me` says `enabled` (a token is set and a feature that needs the sign-in is on; the flags
+  and `GET /respond/me` says `enabled` (a token is set: the sign-in is open whenever authentication is on, DECISIONS 86; the flags
   above are what make it mean responding).
 - It is never on a blue band (waiting on background work).
 - It is gone when responding is off and when the reporter can't answer (`respond` null, or the ask's kind
@@ -761,7 +824,7 @@ a map of it.
 - Signed out, Respond opens the modal with the feed and the sign-in form (Name, Token, Sign in) in the answer
   panel, and no message box.
 - The top bar's far end, after a divider that follows History, Chat, the wall mode button and Admin,
-  has **Sign in** (shown only while `GET /respond/me` says `enabled`), which opens a small Sign in dialog with the same form. Signed in, that spot shows "Signed in
+  has **Sign in** (shown while `GET /respond/me` says `enabled`, which is whenever authentication is on), which opens a small Sign in dialog with the same form. Signed in, that spot shows "Signed in
   as `<name>`" and **Sign out**.
 - These go after the spacer, at the end of the bar, so the controls before them don't move. Nothing is added
   next to the connection pill.
@@ -858,29 +921,46 @@ becomes a standard in the release-prep PR, not in the feature PR.
   a Reasoning row that reads "Thinking: text is not available" ([6.4](../06-reporter-protocol/06-04-failure-and-excerpt-rules.md#session-recording-opt-in-353)).
 - States: loading ("Loading…"), a failed load (the error box with Try again), nothing recorded yet, a delete asking
   first, a stopped recording, a recording that reached its limit, and a viewer who is not the owner (the empty-state
-  box with a plain refusal). A loop name too long for its row is cut with its full name as a title.
+  box with a plain refusal). When the person it was read for signs out or another signs in (#1547), the rows leave the page and "Open this recording
+  again" stands in their place with **Open recording**; nothing is read until it is pressed. A loop name too long for its row is cut with its full name as a title.
 - Confirmations: in Admin, the warning-bordered box with a button for each answer. Everywhere else, the Respond
   modal's confirmation box: a bold question, Cancel, and the critical-colored action button. Stop, Delete and Delete
   this recording all ask first and say what stays and what goes.
 
 ## Wall notices (#114, `mockup/podium-wall-notices.html`)
 
-Informational notes about the wall sit in one stack at the bottom of the wall, below the cards, one per row.
+The lower-right notice (#1506, `mockup/podium-group-channels.html`; #1547, `mockup/podium-notification-center.html`): every notice the console shows for the person is drawn in one place, the lower-right corner (`components/NoticeCorner.tsx`), and a place that has one hands it to `useCornerNotices`. The wall's notes are
+among them; the old stack at the bottom of the wall is gone (#1506, rule 14 of #1391). The places that raise them are mounted once, above the page switch (`Console.tsx`), so a notice shows on every page whether or not the page it concerns was ever opened. When who is signed in changes (a sign-out, an ended sign-in, another person, or a sign-in on a tab that had none), every notice raised or read before is dropped, with the confirmation of a closed one and the status line, the list closes, and what is owed is read again.
 
-- Each has an X (accessible name "Close notice: `<name>`"). Its action link, if it has one, stays in the note.
-- Closing a notice turns it off for everyone (`POST /api/fleet/notices/:id/close`) and shows a confirmation,
-  bottom right, that names the notice and links to `#/admin/settings`. The confirmation clears itself after
-  about 9 seconds and has its own X. It waits while the pointer is over it or focus is inside it, and the 9 seconds
-  start again when both have left.
+**What a page has open goes with the person it was read for (#1547).** My reporters, My usage and Chat start again for the new person. A full task prompt or answer and a file diff close, and so do the stored and live Activity entries; another person who signed in gets the stored entries by opening the page again. The Respond window closes when a different person signs in (the same person signing in again finds it as it was). In Admin, a person's words are cleared, the token shown once goes when a different person signs in to the console, and both go when another Administrator opens Admin in the same browser. Another person's sign-in also ends the Admin session on the server ([7.7](../07-server/07-07-hardening.md#the-admin-api-apiadmin)), so an open Admin page goes to its lock screen with nothing left on it and says "Someone else signed in to the console, so Admin is locked. Sign in with your name and token to continue." It does not reopen by itself as the newcomer, though an Administrator who loads Admin again opens it as themselves. No read is made again by itself, so none is recorded or told that nobody asked for; a read already made stays recorded.
+
+- **Severity.** There are three, each a shape, a word and a color, so none is shown by color alone: **Info** (a circle with an i, the ordinary notice), **Warning** (a triangle, the warning color) and **Critical**
+  (a circle with a cross, the critical color, announced as an alert). Each card is the severity's color on a 4 px edge, with the word and a time: the server's time where it gives one (group, credential and concluded notices), else when the console first saw it, with the day added when it is not today.
+- **Order and one at a time.** The most severe first, then the newest. The popup shows one notice. With two or more, a bar under it holds **Back**, "N of M" and **Next** and nothing else, and paging dismisses nothing; with one notice there is no bar. A new notice raises the count and leaves the shown one in place; a new critical notice, and the confirmation of what the person just closed, are shown at once. There is no Hide button (#1657): the X on every card is the one control that closes a notice. A Warning and a Critical notice stay until they are dealt with. The popup draws nothing while it has no notice to show.
+- **Where it sits (#1683, `mockup/podium-align-notices.html`).** 14 px from the right and 14 px above the bottom of the window, at every width, drawn over the notifications area. With a bar under it the bar is the lowest thing, and is as wide as the card.
+- **Folding (#1683).** About 10 seconds after an Info notice is on screen (in the popup or the open list, in a visible tab; the pointer or focus on it holds it, and the wait starts again when they leave) it folds: it leaves the corner and stays in the list and the area's count, not dismissed, and does not come back to the corner. A line along the card's bottom edge shows the wait, dashed while held. Info never folds while the person owes it something: an Acknowledge card, a live read, or a link to something to decide (a new request to a maintainer, an offer to the person, and an ask to maintain that an Admin can appoint from). For all of these the X only puts the card into the list.
+- **Confirmations (#1683).** What the person just did is confirmed by an Info notice. With nothing to press it goes entirely after its wait; with an action (Undo, Open it, Unpin, See sent offers, Open Admin > Settings) it folds, so the action stays reachable in the list. The word after a purge ("Purged. Now rotate the secret") asks something of the Admin, so it never folds or goes: it stays until its X. An Admin's other confirmations can name a memory or a person, so they also go when Admin locks.
+- **Yielding (#1683).** While a menu or dialog is open, or the focus is in a message box (a composer, a message being edited, or a text field of an answer), Info, Warning and the bar are hidden, the area still counts them and their wait does not run; a new notice is still announced and the focus is never moved. A Critical card is never hidden: it sits above the message box (in the resting corner when there is no room above it), under an open menu, and behind a modal dialog as at rest.
+- **The list.** The notifications area's line and edge tab open every notice not yet dismissed, under the heading "Notifications" with "N, most severe first". It rises over the page, which is blurred, and lies above any open modal. Esc, its X ("Close notifications"), the edge tab, the line or a press outside closes it; opening it puts the focus on its X, as for any modal, and so does dismissing a notice that held the focus; focus is held while it is open and goes back to what opened it; Esc closes only the list, not a modal under it, and does not leave wall mode. Closing it dismisses nothing. Empty it says "No notices. New ones appear here and in the lower-right corner."
+- **Announcing.** A notice that arrives in the popup is a status, a critical one an alert. One that arrives and is not shown is announced by its severity and name. Paging announces the position only.
+- **Controls (#1657).** Every card has an X in its upper right (accessible name "Close notice: `<name>`"). On a notice that needs no action from the person the X is a true dismissal. On one that still needs them (an Acknowledge card, a live Admin read) it only closes the popup: the notice stays in the list and the notifications area, comes back to the popup with the next new notice, and a live read is never silenced. A card may also have an **Acknowledge** button for an event the person is told of once, and actions of its own under the text: an in-app link on the left, directly under the note, and buttons right-aligned, with the same space under a last link as under a button. A notice that cannot be dismissed (a live Admin read) has the X, a line saying that it stays in the list, and no Acknowledge button. In the list the X follows the same rule, and closing a card that needs an action closes it for that opening of the list only. There is no Dismiss all.
+- **Where it is used today.** The wall's notices (below), the confirmation after one is closed, the notices of a replaced credential (#1434; the replacement a warning, the first use of the new
+  credential an Info notice) and an Admin's "Stopped reading" (it stays when the Admin moves to another page, until its wait ends, its X, another read, Admin locks or ten minutes pass). The group notices (#1488: a person added, removed, revoked or restored, and a group archived or unarchived) are built on it and show on every page while the person is signed in, from `GET /api/fleet/respond/group-notices` and read again on the `group-notices` stream event: each stays until dismissed (folding aside), a member's has **Acknowledge** and no X, and the notice to the person who was removed has an X only and is Critical (Info for an add or a restore, Warning for the rest). The notices of a change to who can read a project, the join, read and leave alert and an Admin's read of a group channel or of a project's memory (#1433, `AccessNotices.tsx`, from `GET /api/fleet/respond/access-notices` and `group-channel-reads`, read again on the `access-notices` stream event) are built on it too: an access notice has an X that hides it in that browser only; the alert is Critical with the line "Stays for 30 days. It cannot be dismissed." and no X; Admins who read one channel or one project at once are one Critical notice that clears about 30 seconds after the last stops, then an Info notice with an X; and a channel row in Chat carries a red **Admin reading** tag while a read is live ([13.8](../13-the-brain/13-08-the-console.md), mockup `mockup/podium-memory-notices.html`). An Admin's in-thread red notice, the record lines of an ended read,
+  the consent bands of a recording and the errors a page shows (the status message at the top of the main column) are not notices of this kind and keep their place.
+- The wall's notes keep their rules, with one change (#1657): the X of Update available and of Background sessions dismisses the note for this person only, in this browser, and tells the server nothing; their own buttons, **Skip** (the release, for everyone) and **Turn off** (the note, for everyone, with the confirmation that says where to switch it back on), act for everyone as the X did before. Each note's action stays in the note.
+- **Turn off** turns a notice off for everyone (`POST /api/fleet/notices/:id/close`) and shows a confirmation, an Info notice
+  in the same corner, that names the notice and links to `#/admin/settings`. The confirmation has its
+  own X and, having that link, folds into the list after its wait (above). It stays when its link to Admin > Settings is followed.
 - Errors and connection problems are not notices. They keep their place and have no X, and so does the short
-  status message at the top of the main column that clears itself after 6 seconds.
+  status message at the top of the main column that clears itself after 6 seconds. What a notice's own control could not
+  do is said there on every page, and in the list while it is open.
 - The switches live in Admin > Settings > Wall notices, one row per notice (name, one-line description,
   On/Off). They are stored in the server's `settings` table and sent to the wall in `StateBody.wall`, so they
   apply to every browser and survive a restart. A change reaches open tabs through the `wall` stream event.
 - All notices default to on.
 - The notices are the background-sessions note, the concluded-direct-messages note and the update notice. The first two are in
   `NOTICES`; the update notice is handled apart (below). A later notice that has its own switch adds one entry to
-  `NOTICES` in `server/src/storage/features.ts` and one to the stack in `Wall.tsx`.
+  `NOTICES` in `server/src/storage/features.ts` and one to `WallNotices` in `Console.tsx`.
 - **The concluded-direct-messages notice (#1283, `mockup/podium-chat-dm-ended.html`)** is in `NOTICES` as `concluded-direct-messages`
   ("Concluded direct messages", on by default). There is one row for each Direct Message that was concluded because an agent in it ended, for the people in it only. It reads
   `Tester ended.` then `Its direct message with dev was concluded and deleted. A conversation with two or more people stays.`, and adds `A message you wrote to it was not delivered.`
@@ -898,11 +978,12 @@ Informational notes about the wall sit in one stack at the bottom of the wall, b
   tag in the header, the thread ends with the line `Tester ended. This direct message has been concluded for Tester. You and Maya can keep writing here.`, and a message that would
   go to the agent is skipped with `it ended, so it did not get this message`. A conversation with two people and one agent shows this way. "Ended" is read from the session, so it holds after a restart.
 - **The update notice (#499, `mockup/podium-update-notice.html`)** is the one notice that is not in `NOTICES`. It reads
-  `Podium 0.15.0 is available`, in a green pill (`pill good`), then `You are running 0.14.3.` and a **Release notes**
-  link that opens the release in a new tab. It shows only while `StateBody.wall.update` is set
+  `Podium 0.15.0 is available` and a **Release notes**
+  button that opens the release in a new tab. The words are the notice's text; hovering it shows `You are running 0.14.3` and the running label (6.8, The label), and Admin > About shows the same on a screen with no hover. The offered release is a plain number. It shows only while `StateBody.wall.update` is set
   ([6.8](../06-reporter-protocol/06-08-version-compatibility.md#the-release-check-499-mockuppodium-update-noticehtml-mockuppodium-update-check-adminhtml)).
-  - Its X is "Close notice: Update available". It hides the release the notice names, for everyone
-    (`POST /api/fleet/update-notice/close`), not the notice: a newer release shows it again. The confirmation is titled
+  - Its X is "Close notice: Update available" and dismisses it for this person only, in this browser. Its
+    **Skip `<version>`** button hides the release the notice names, for everyone
+    (`POST /api/fleet/update-notice/close`), not the notice: a newer release shows it again. The confirmation after Skip is titled
     **Notice dismissed**, says `“Update available” will show again when a release newer than 0.15.0 comes out. You can turn the release check off in Admin > Settings.`, and
     links to Admin > Settings as the others do.
   - Its switch is the **Release check** flag under Feature flags, because turning the notice off for good means
@@ -979,7 +1060,12 @@ and the right panel are exactly as above.
     **Unassigned** band, always after the people.
   - Each card in a person's band gets a line with its machine (`machine.name`, plus the first four characters
     of `machine.id` when one person has two machines with the same name).
-- *Group*: one band per group from Admin holding every member's orchestrators, each card naming its owner.
+- *Group*: one band per group from Admin that is not archived, holding every member's orchestrators, each card naming its owner.
+  A person in several groups is under each of them (#1491), by the group's id, so a rename moves no one. A change of
+  membership, a rename, an archive or an unarchive reaches an open console with a fresh snapshot, with no refresh.
+  Spend is not counted twice: a person's spend is counted once, in the group they have been in longest (DECISIONS 89),
+  and another band that lists them says "N people are counted in another group", with the names in its tooltip. Picking a
+  group in the list leaves only its band.
   - A group with no live session has no band.
   - People with no group, Admin and Unassigned are under **No group**, last.
   - The viewer's group is marked "your group".
@@ -1055,14 +1141,12 @@ like the rest of Admin.
   - "no name set" under an unnamed reporter's name explains the same way and is also in the detail.
 - Under it, a **Search reporters** label with its field to the right, which searches machine, person, address,
   machine id and version after a 250 ms pause.
-- When any reporter uses the admin secret, a warning band under the strip says how many and has **Show only
-  these** (**Show all reporters** to undo; `aria-pressed`).
 - The table columns:
   - State.
   - Machine (with its machine id, or "no machine id, matched by address ...").
   - Person ("Admin" for the admin secret).
-  - Token: the token's key id, or an **Admin secret** badge with a warning icon, in the warning color and with
-    a focusable tooltip that says what is wrong and to make a token for the person in Admin > People.
+  - Token: the token's key id, or `admin secret` as plain text on a row an older Podium recorded with it (the admin
+    secret can no longer report, #683, so there is no warning, band or filter for it).
   - Reporter version: a warning with "outdated" or "newer" beside a version outside the supported range, "no
     mod" for the settings hooks.
   - Last report ("3 h ago", counted from the server's `serverTime`).
@@ -1101,28 +1185,52 @@ like the rest of Admin.
   anything happens, and its tooltip says so. It offers this reporter only, everything from its address, or
   every reporter on its version, and says its reports are turned away.
 - Admin > Settings has **Forget old reporters** (off by default) with a **Days** box (30 by default), in its **Reporters** section.
-- Admin > Settings holds, in order: Feature flags; Session recording limits and Recordings (only while `session-recording` is on); Orchestrator messaging limits (only while `peer-messaging` is on); Wall notices; The wall; Reporters.
+- Admin > Settings holds, in order: Feature flags; Session recording limits and Recordings (only while `session-recording` is on); Orchestrator messaging limits (only while `peer-messaging` is on); Chat (only while `peer-messaging` is on, #1495: one box, **Keep chat messages, in days**, default 90, 1 to 365; its line says it covers General, the public channels, My group and every group channel, that the lines about a group channel's members are never removed, and that an archived channel is never removed by it); Wall notices; The wall; Reporters.
 
 **Detail**
 - Selecting a row opens its detail in place with an **All reporters** link.
 - The header has the name, state and **Remove from list**, which asks "Remove X from the list? It comes back if
   it reports again. Its sessions are not touched." with **Remove reporter** and **Keep it**.
-- For a reporter on the admin secret, a warning callout, **This reporter is using the admin secret**, gives the
-  three steps to fix it: make a person in Admin > People, open the reporter's options (in Claude Code, run
-  `/plugin configure podium-reporter@eengelking-marketplace`; in the Claude desktop app, open Settings > Plugins >
-  Podium-Reporter > Settings), enter `token` and `userName`.
-- **Reporter** shows version, compatibility, Claude Code version, first seen, last report, and sessions seen
+- **Reporter** shows version, compatibility, the harness version (labelled with the reporter's own harness, Claude Code or OpenCode), first seen, last report, and sessions seen
   (with a tooltip).
 - **Where it comes from** shows machine, machine id, source address, person, and token as `pdm_<key id>` or
-  "admin secret" (with a tooltip saying the secret is never shown).
+  "admin secret" on an old row.
 - Below the details, **Recent sessions** and **Reports the server turned away** are each their own section with
   a title, a help line and a panel, like the other Admin pages (#188).
-  - Recent sessions has the shared pager (**Rows per page** 25, 50 or 100, 50 by default, **Previous**,
+  - Recent sessions has the shared pager (**Rows per page** 25, 50 or 100, 50 by default, **Back**,
     **Next**), so every session the server still holds for the reporter can be reached.
   - The turned-away list is not paged, since the server keeps at most 20 per reporter.
 - Explanations sit in tooltips (`title`), shown with a dotted underline.
 - A reporter removed while its detail is open shows "That reporter is no longer on the list."
 - Machine names, addresses and refusal reasons are untrusted text and drawn as text nodes.
+
+**Requests waiting for a person** (#1389, `mockup/podium-admin-request-read.html`). While orchestrator messaging is on, a reporter that has a person shows
+**Requests waiting for <person>** between its details and **Messaging**: the open requests between that person's own reporters, newest first, in the Admin pager
+(25, 50 or 100 a page, 50 by default). The server sends no held message's text and no agent's reason with the list.
+- Each row is **Held message** (who sent it to whom, on which machines, how long ago), **Access request** (who asks to see or send to which machine, and "It gave
+  no reason." when it gave none) or **Admin proposal** (which holds no words and has no control). A held message and a reason have **Read message…** or **Read
+  reason…**, whose accessible name starts with those words and adds who and when.
+- **Reading asks first**, in a small dialog, "Read this held message?" or "Read this reason?": a warning callout (the person is told, every time; the Admin log
+  records who, whose and when, never the text), **What they see** (In the console, In their session, If they are away, with the sentence the person gets under
+  the Admin's name, or "Admin secret"), how the read ends, then **Cancel**, focused, and **Read and tell <person>**. With a read already open it says that
+  reading this ends it.
+- **The words** open under their row as text nodes, in a labelled region ("The message, 214 characters. Only <person> can answer the request.") that is capped
+  and scrolls, and takes the focus. A red notice above the list says what is being read, that the person is told and that their notice clears about 30 seconds
+  after the read stops. **Stop reading** is in the notice and again under the words. Stopping says "Stopped reading" and gives the focus back to the row's
+  control. One read is open at a time, and the row being read stays in view if newer requests push it to the next page.
+- The page pings every 15 seconds, hidden or not, and again when the tab comes back. A read ends, and the words leave the page, on Stop reading, a change of page
+  or page size, leaving the reporter's page, closing the tab, Admin locking, a second read, and the console's signed-in person signing out or another signing in (#1547), which says in a plain note why. A ping answered "orchestrator messaging is off" clears the words,
+  takes messaging off the page and says so in a plain note; one answered "no longer waiting" says the request was answered or removed; one refused as too late
+  (409), or 30 seconds with no ping the server took, says "The read ended because Podium did not hear from this page for more than 30 seconds, so the words were
+  cleared. It stays recorded, and <person> still gets the line saying you read it."
+- While a read is out (asked for and not yet answered) every **Read message…**, **Read reason…**, **Show message** and **Show reason** button is disabled
+  (`aria-disabled`, so the one pressed keeps the focus): no second read can be confirmed and then dropped.
+- A request that had gone, or messaging switched off, when the Admin confirmed says nothing was read and the person was not told. Another refusal shows the
+  server's reason as an error.
+- **The Admin's own reporter** (by person id, never by name) has **Requests waiting for you** with **Show message** / **Hide message**: no dialog, notice, ping
+  or record. The admin secret is no person and is always told.
+- A person with no open request shows "No requests between <person>'s reporters", saying what would show and that a person's messages to their agents are not
+  listed here.
 
 ## My reporters page (#347, `mockup/podium-my-reporters.html`)
 
@@ -1131,9 +1239,29 @@ Built (#415). A console page, `#/me/reporters`, for a signed-in person. The rule
 
 - The top bar reads *Signed in as Ed*, then **My reporters · N waiting**, then **Sign out**, with 16 px between the
   name and the button (approved on #347). **My reporters** shows once a person (not the admin secret) is signed in
-  with messaging on, and "· N waiting" only while N is above 0: plain **My reporters** at 0 and before the first
+  (with messaging off it counts nothing), and "· N waiting" only while N is above 0: plain **My reporters** at 0 and before the first
   read. On the My reporters page the link is left off, since the pill names it. The page and the count
   share one read, every 10 seconds on the page and every 30 seconds elsewhere.
+- **A revoked reporter** (#684, SPEC 13.8, DECISIONS 83 and 86). A token reporter that the HTTP port refused is listed beside the live ones, with or without messaging on,
+  as a **Revoked** row (a red badge in the State column, the machine's name or its address, **Stopped** in the Messaging column, "Refused <time> ago", the Admin switch off and unavailable). Under the list a note reads
+  "<machine> is revoked, so nothing is sent or received on its links.", and a callout titled "To connect this machine again" ("these machines" for several) gives three steps: **Update the podium-reporter.** (with the harness's own
+  update line; for OpenCode, `opencode plugin update` then `opencode service restart`, or, for a reporter installed from the zip, unzip the newer one over the same folder and restart the service); **Install a reporter configuration file.** (save the file in `~/.podium/` on that machine and ensure its permissions are set to only allow you to read it; if you're unsure where your configuration file is, ask your Administrator for the file or request a new one);
+  and **Start a new agent harness session.** (a session already running does not pick the file up; the podium-reporter needs Node.js on the machine's PATH). It closes with "If any instructions are unclear, ask your Administrator or read the User Guide in the Podium documentation."
+  **Reissue config** stops the old file on every machine that has it. The row stays until that reporter connects with a certificate, and for 30 days after its
+  last refusal. The Admin page shows no token or certificate mark for it in this release (#683).
+- **An Admin's read of a request's words** (#1389, `mockup/podium-admin-request-read.html`; PROJECT.md "An Admin Never Reads in Silence"). While a read is live the
+  top bar button carries a red **Admin reading** tag, on every page that has the bar; otherwise "· N Admin reads" counts the reads whose lines the person has not
+  seen. With messaging off the button still shows for a signed-in person, so the machines Podium revoked (#684) and an Admin's reads can be found on its page; it counts nothing then. With every feature that uses a sign-in off, the console
+  still has **Sign in** whenever authentication is on (DECISIONS 86). Its dialog is the same in every case: the title "Sign in", no subtitle, the body "Use your username and token to sign into Podium. If you do not have a username or token, reach out to your Administrator.", and no footer hint;
+  a wrong pair reads "The username and token do not match. Please check the username and token and try again." and empty fields "Enter your username and token to sign in." It does not mention podium-reporter or its options. So the console asks `GET /respond/me` on every page with the top bar,
+  whatever the flags.
+  - On the page, above everything and with messaging on or off: a red notice with no X for each thing being read now ("Dana (an Admin) is reading a held message
+    in your Podium conversation between X and Y."; "Dana and Alex (Admins) are reading …" for one thing two Admins read), saying it clears about 30 seconds after
+    they stop. Then a quiet line for each read that ended ("Dana (an Admin) read … on Nov 30 at 14:02.", in local time), newest first, three before **Show N more
+    reads**, each with an X that hides it in that browser only.
+  - A read is marked seen only once its line has been drawn in a visible tab. The red notice alone marks nothing.
+  - The request being read carries the **Admin reading** tag on its box, and a quoted message or reason there is capped, scrolls and is a labelled region.
+  - A held message's reads also show on its Direct Message in Chat (the red notice, the tag on the row and the header, then a line among the messages).
 - The page mirrors Admin > Reporters for the person's own reporters only, in the Admin page layout under the top
   bar:
   - **Waiting for you**: one consent box (`.confirm`) per request, naming who asked and what changes, with a
@@ -1141,8 +1269,8 @@ Built (#415). A console page, `#/me/reporters`, for a signed-in person. The rule
     proposal is matched to its Grid cell and Board card by reporter key, not by machine name, and says what the
     pair has today. An orchestrator's request says what allowing gives, or that it changes nothing when the pair
     already has as much, since allowing never lowers a right.
-  - **Your reporters**: state, machine, system, Messaging (On, or Off on the machine, with how to turn it on
-    there in words, for both Claude Code and the Claude desktop app), version, last report, Admin may respond (#1251: a centered `.sw` switch in each row, off by default, "Admin may respond on <machine>: On" in the page's status line, a failed save put back with the page's own error), live orchestrators. State uses Admin > Reporters' badge, words and note
+  - **Your reporters**: machine, state, system, Messaging (On, or Off on the machine, with how to turn it on
+    there in words, for each harness seen on that machine, or every harness when none is known), Brain ([13.8](../13-the-brain/13-08-the-console.md)), version, last report, Admin may respond (#1251: a centered `.sw` switch in each row, off by default, "Admin may respond on <machine>: On" in the page's status line, a failed save put back with the page's own error), then the Memories button (#1698: the mockup's order, and no live orchestrators column; the Grid's row headings give each reporter's live count). State uses Admin > Reporters' badge, words and note
     (Reporting, Idle, Silent, Not since restart) from the server's `state`, and Last report is `lastSeenAt` counted
     from the server's `serverTime`. Version is drawn as on Admin > Reporters from the server's `compat`, so an
     outdated reporter is flagged whether or not it has a live session.
@@ -1194,12 +1322,12 @@ Built (#415). A console page, `#/me/reporters`, for a signed-in person. The rule
     reporters for the console, as it does from the Board.
   - The console's own messages, such as a failed Remove in the rail, show at the top of the page in the wall's
     `.callout.notice`.
-  - Unlike the Board it has no legend (approved on #446), no KPI tiles and no Wall mode button. With Shortcuts on, `[` and `]` open and
+  - Unlike the Board it has no KPI tiles and no Wall mode button (#446). With Shortcuts on, `[` and `]` open and
     close the panels and `\` the top bar; `w` does nothing, and Esc only leaves a wall left on from the fleet.
 
 ## My usage page (#726, `mockup/podium-my-usage.html`)
 
-`#/me/usage`, a page of the fleet console like My reporters (no wall, and its side panels start shut; its pane widths are kept under
+`#/me/usage`, a page of the fleet console like My reporters (no wall, and its side panels start shut; its collapsed flags are kept under
 their own key, `podium.collapsed.usage`). Its pill reads "My usage". It needs sign-in on the server and the Admin's **My usage page**
 switch (`my-usage`, off by default, above). With the switch off there is no top bar link and the address says the page was not found
 (the route answers 404). Signed out, it says how to sign in and shows nothing.
@@ -1230,7 +1358,7 @@ are in [7.7](../07-server/07-07-hardening.md#chat-1034) and the routes in [7.1](
   a later choice in the sidebar is not undone. Opening one's own conversation is not an Admin read and shows no Admin notice.
 - **Panes.** The page sits between the left rail and the Activity panel as the Board does, and opens with both side panels
   collapsed to their edge tabs, kept under `podium.collapsed.chat` apart from the others. The top bar starts open. It has no
-  legend and no Wall mode button. With Shortcuts on, `[` and `]` open and close the panels and `\` the top bar; `w` does nothing.
+  Wall mode button. With Shortcuts on, `[` and `]` open and close the panels and `\` the top bar; `w` does nothing.
 - **The chat fills the window** (#1230, `mockup/podium-chat-redesign.html`). Below the banners the chat is as tall as the window, with the same 16 px gutter on all four sides (8 px on a phone), and only the sidebar and the message list scroll; the page does not. At 1040 px and narrower the console stacks and has no window height to fill, so the chat is most of the window tall (never under 360 px) and the page scrolls as a whole, like every stacked page. The sidebar's width does not change.
 - **Sidebar.** Three lists (`mockup/podium-channels.html`, #1035), in a column `clamp(300px, 30%, 360px)` wide so that a channel's description and a long Direct Message name are not cut off: **Channels** (*General*, then every public channel by name with its description and unread count, then *My group* for a signed-in person),
   **Direct Messages** (every open or ongoing conversation, with the two agents and the person as the third) and **People and agents** (the person's own
@@ -1244,8 +1372,8 @@ are in [7.7](../07-server/07-07-hardening.md#chat-1034) and the routes in [7.1](
   done) in the same shape and color as the session cards, and a person shows the avatar below. A People and agents row takes its state's
   color when pointed at or focused. People and agents lists every live session of the person, including one the wall keeps off because it has
   done nothing yet, and a session that ends leaves it by the wall's own leave animation (one class, one time, and the same reduced-motion rule) (#1110).
-  **People and agents is paged ten at a time** (#1272, `mockup/podium-chat-people-cap.html`), with the footer the Files tab uses (`Showing 1–10 of 23`, then Previous, `1 of 3` and Next; with one page, `10 per page`). The page size is fixed. The order is
-  the rows that need the person first (a running agent, or one with unread messages or mentions in a Direct Message with it), then the newest last message in a Direct Message with the person or agent, then the name; a new message moves its sender up. The order and the
+  **People and agents is paged ten at a time** (#1272, `mockup/podium-chat-people-cap.html`), with the footer the Files tab uses (`Showing 1–10 of 23`, then Back, `1 of 3` and Next; with one page, `10 per page`). The page size is fixed. The order is
+  the rows that need the person first (an agent that is running, delegating or waiting for you, or one with unread messages or mentions in a Direct Message with it; a done, idle-on-background-work or heartbeat-lost agent does not need the person by its state), then the newest last message in a Direct Message with the person or agent, then the name; a new message moves its sender up. The order and the
   count come from the Direct Messages the console already holds, so nothing is stored for the page, and the page number is the console's own. A person who is not on the page is found with the **+** (New direct message), which searches everyone. A row opens with a click or Enter, and has a **...** button and a right-click that open its menu.
   Above the Direct Messages a notice row says how many messages from other people wait for the person's approval in My reporters,
   and links there.
@@ -1253,12 +1381,16 @@ are in [7.7](../07-server/07-07-hardening.md#chat-1034) and the routes in [7.1](
 - **The menu on a sender's avatar** (#1235). Right-clicking the avatar of another sender in a thread, or pressing Enter, the ContextMenu key or Shift+F10 on a focused message, opens the menu of that sender; the message list is one tab stop and the avatars take none. It opens at the pointer, or under the avatar from the keyboard, stays inside the window, closes on Escape with the focus back on the message and on Tab. A person's menu is **Message <name>** and **Mention <name>**; an agent's is **Message**, **Mention** and **Open orchestration page**. Message is offered on every person and agent in the thread, the members panel and the sidebar and is never hidden: it opens New direct message with the name searched, and when nothing can take it the dialog says why. Mention writes the address (`@Maya@console`) at the caret in the channel's message box and focuses it, and is offered only where a channel is open, so a Direct Message has none. Your own avatar has no menu. An Admin reading as a person gets no item that sends (a person's menu is a note that says so; an agent keeps Open orchestration page).
 - **A public channel's thread** (#1035). The header names the channel, says that everyone signed in to the server can read and post in it (every person, orchestrator and Admin; a subagent does not post, its orchestrator does; an orchestrator reads it when it chooses to or when its turn ends),
   shows its description, a link chip when it is linked ("Issue #1035", "Milestone v1.7", "Project podium") and "Opened by <name>" when the opener is still known. An orchestrator's messages name its person ("orchestrator of <name>") where the console knows whose it is.
+- **A group channel** (#1492, DECISIONS 88, `mockup/podium-group-channels.html`). Each group channel the person is a current member of is a row under **Channels**, after the public channels, with the channel icon and a lock on its corner, the word **Private** in its tag line, its people and agents, an unread or mention badge and a menu (**Pause my agents**, **Disconnect my agents**; its note says no one can remove its messages). It is read from `GET /respond/chat/group-channels` and again on the console's `chat` signal, so a channel the person left, or that was archived with its group, leaves the list and an open one falls back to General. Its thread has the channel's own view, as a conversation of people has: a header with the lock, its people and agents, a **Private** tag, a paused or disconnected tag for the person's agents (the box stays on, because a stop binds agents only), a line that says who can read it, the members panel (People, then the agents joined to it, with **Add my agents** above them: it lists the person's own running agents, each with **Add** or **Remove**, joining or taking out only their own and read again on the signal), and the messages with a line for each person added or removed and for a revoke, a restore, a rename, an archive and an unarchive (#1488), merged among them by time and drawn centred ("<Admin> added X to the group, so X is in this channel.", "Archived on <date> by <Admin>."). The person edits and deletes their own message as everywhere in Chat. There is no way to open an archived channel from Chat.
+- **The retention line** (#1495, `mockup/podium-group-channels.html`). At the foot of the sidebar, for everyone who has Chat, a note with a clock says **Chat keeps messages for N days.** (**1 day** at one), N being `settings.retainDays` of the overview, 90 until an Admin sets another. It is read with the overview, so it is read again on the console's `chat` signal, and saving the setting raises that signal: the number changes on an open page with no reload. A person is told that a group channel's membership lines are never removed. An Admin is also told that the setting is in Admin > Settings and that retention never removes an archived channel.
+  An Admin who is not in a channel sees it under **Group channels** (#1490), with its member count and a tag that says reading tells its members (**Needs a named Admin** for the admin secret, **Admin reading** while another Admin reads). Opening it reads nothing: the page says the Admin is not a member and offers **Read as an Admin…**, which opens a warning (it names who is told, in the console and in `podium-reporter`, that Podium logs who, whose and when and never the text, and shows what the members will see) with **Cancel** focused first. **Read and tell N members** reads the channel, as a thread with no message box and no members panel, under a red banner with **Stop reading**; a channel with no members says the other Admins are told, and an Admin who is the only Admin, whether or not the channel has members, sees a banner that says no other Admin was told. A member sees a red notice naming each Admin who reads, while the read is live, and a record line that stays. The admin secret is offered no read. Reading as another person (`?owner=`) shows none of the group channels.
 - **New channel** opens a modal: **Name** (lowercase letters, numbers and hyphens, at most 40, not changeable later), **Description** (at most 280, with a count), **About (optional)** (*Nothing*, *Issue*, *Milestone* or *Project*) and **Which one**, and a note that everyone signed in can read and post, Admins and orchestrators included.
   A refusal is shown in place in a red banner in the server's own words, with the focus moved to the field that is wrong: a name that is empty, malformed or taken, a link that another channel already has (the banner names that channel), a reference missing for a kind, and the 50-channel limit. **Edit description…** reuses the modal with the name and the link fixed.
 - **New direct message** opens a modal with a search (**Find an agent or person**), a list of **Your agents** and **Other people's agents** (each an orchestrator with its state; never a subagent, a fork or an ended session of another person), a **Message** box and **Send message**. An agent that cannot take a message now is shown disabled with the reason in words. Opened from a person (their row in People and agents, or a menu on them), it opens with their name searched and their orchestrator chosen when exactly one can take a message, the message box focused; with none or several it chooses nothing and the reasons are shown. **Cancel** and **Send message** stay at the bottom of the dialog while the form scrolls.
   Another person's agent says its owner approves before it is delivered, and after sending the page says the message waits for that approval. It starts the same conversation an `@` or the People and agents list does and keeps nothing new.
 - **Thread.** The header names the conversation, says who can read it, and shows who is in it as the members avatar stack (below), not as chips. The thread is anchored to the bottom (#1230): the newest message sits just above the message box, and a short or empty thread grows upward from there. A conversation with no messages opens with an introduction to it in place of "No messages yet". **Earlier messages** above
-  the oldest loaded one pages back, 50 at a time, keeping the reader's place.
+  the oldest loaded one pages back, 50 at a time, keeping the reader's place. The message box is always at the bottom of its pane, and the list above it fills the space and scrolls.
+  **Newest messages** (#1036, `.pn-jump`) floats over the bottom edge of the list, above the message box, once the reader has scrolled more than 160 px up from the newest message, and takes them back to it.
   - **Rows and the bubble** (#1232). A message is a flat row, and every message, yours included, is in the same bubble (the `--sel` surface, no border); only yours is on the right. A run from one sender (the same author within five minutes, on the same day) shares one avatar, name and time, and the rest hang under it with their time in the left gutter on hover. A day divider ("Today") separates days, and a red **New** line marks the first unread message. A fenced block in a message is drawn as text in a monospace block that scrolls sideways and takes focus so the arrow keys scroll it, with its language word and a **Copy** button (a refused clipboard says so); inline code is drawn as code. Nothing in a message is HTML.
   - **Keyboard and screen reader** (#1231, #1232). The message list is one tab stop and the arrow keys move between messages; avatars take no tab stop. The list is a polite live region, so a message that arrives while the conversation is open is announced, and the history that loads with it, the Earlier messages a person asks for and a message the person has just sent are not.
   - A message shows its author, the time, its text as text
@@ -1266,24 +1398,43 @@ are in [7.7](../07-server/07-07-hardening.md#chat-1034) and the routes in [7.1](
   channel is paused), not delivered or dropped (with why), or waiting for the owner's approval. A mention is a chip in the text. A
   person's message that went to both agents of a conversation is shown once.
 - **An @ in a Direct Message with an agent in it** (#1282, `mockup/podium-chat-dm-target.html`). In a conversation that has an agent in it, typing `@` (or the **Mention** button) opens the address list of a channel, narrowed to the members of that conversation: its agents and its people other than the writer, each with its state, and no `@group`, no `@everyone` and nobody outside it. An agent that has ended is listed and cannot be picked, with the reason in words. A message with no `@` goes to every agent in it; one that names members goes to those members only. Under a message that was handed to an agent, one muted line says who it was for with an icon and words ("For everyone in this conversation", "For Tester", "For Maya. No agent received it."), and the delivery line below it names only the agents it was handed to ("Delivered to Tester", "Waiting for infra-notes to take it", "infra-notes did not take it"). A message written before this was kept shows neither. A refusal (an `@name@location` that is not a member, `@group`, `@everyone`) is shown above the box in the server's words, nothing is sent and the text stays. The header of a conversation with an agent says who is in it ("You, Maya and 2 agents."); the members panel says an Admin can read it.
-- **Edit and delete your own message** (#1269). There is no button. A right-click (a long press on a touch screen) on one of your own messages opens a menu at the pointer with **Edit message** (hint E) and **Delete message** (hint Del), and Enter, the ContextMenu key or Shift+F10 on the focused message opens it beside the message. Up, Down, Home and End move in the menu and Escape closes it. A message that is locked keeps both items disabled with the reason under them. The same two items are offered in channels (My group, General, a public channel) and in Direct Messages, and never on another person's or an agent's message; an Admin is offered neither on anyone's.
+- **Edit and delete your own message** (#1269). There is no button. A right-click (a long press on a touch screen) on one of your own messages opens a menu at the pointer with **Edit message** (hint E) and **Delete message** (hint Del), and Enter, the ContextMenu key or Shift+F10 on the focused message opens it beside the message. Up, Down, Home and End move in the menu and Escape closes it. A message that is locked keeps both items disabled with the reason under them. The same two items are offered in channels (My group, General, a public channel) and in Direct Messages, and never on another person's or an agent's message; an Admin is offered neither on anyone's. The same menu holds **Pin message** or **Unpin message** (#1036, below), between Edit and Delete on your own message and first on another's, before its sender's items; a pinned message of yours keeps Edit and has Delete off ("This message is pinned, so it is a memory and cannot be removed. Unpin it first.").
   - **Edit** turns the text into a box with **Save** and **Cancel**. Enter saves, Shift+Enter adds a line and Escape cancels. A refusal is shown inside the box in the server's own words and the text is kept. A saved message shows "edited <time>".
   - **Delete** asks first: an alert dialog "Delete this message?" that quotes the message, says who loses it, and says "This cannot be undone.". **Cancel** has the focus first and the arrow keys move between **Cancel** and **Delete message**. Afterward the row reads "This message was deleted by <You or the name> at <time>." and has no text.
-  - **Keyboard from the box.** Up in an empty box goes to your latest message; Up and Down then move between your own messages; E edits, Delete or Backspace deletes, Enter, the ContextMenu key or Shift+F10 open the menu, and Escape goes back one step. A message that cannot be changed ignores E and Delete and says why.
+  - **Keyboard from the box.** Up in an empty box goes to your latest message; Up and Down then move between your own messages; E edits, Delete or Backspace deletes, Enter, the ContextMenu key or Shift+F10 open the menu, and Escape goes back one step. A message that cannot be changed ignores E and Delete and says why, and so does Delete on a pinned message.
   - **Locked.** A message is locked once it has been sent to an agent: in a channel, a mention of an agent that is waiting, working or done; in a Direct Message, a state of queued, handed or delivered, or approved by its owner. A message that is held (the channel is paused), waits for another person's approval, was not delivered, declined or dropped, or names no agent can still be changed; a mention of a person never locks. An edit may not add or remove an `@` and sends nothing again. A change shows at once in every console that has the thread open, including the earlier pages it holds ([7.6](../07-server/07-06-sse-stream.md)).
+- **Pins** (#1036, `mockup/podium-align-chat.html`, [DECISIONS 91](../../decisions/91-chat-pins-are-kept-from-retention-and-chat-search-is-a-second-in-process-index-searched-one-audience-at-a-time.md)). Anyone who reads a conversation as one of its people may pin a message in it: every signed-in person in General and a public channel, a current member in a group channel or a conversation of people, and the person in their own My group and Direct Messages. **Pin message** is in the message's menu (above); a pinned message has **Unpin message** in its place, on for the person who pinned it and for an Admin, and off for anyone else with "Only the person who pinned it, or an Admin, can unpin it." A deleted message cannot be pinned. A pin is one message, or a thread when the message is a root with replies (#1608): its menu then has **Pin message** and **Pin thread** (the same pin) and **Unpin thread** once pinned, and the strip and the Pinned tab say "Thread:" before its text and "N replies" after it, and open its thread when it is clicked. A reply cannot be pinned on its own.
+  - **The marker and the count.** A pinned message carries a marker that names who pinned it, with the date in its tip, and the header has a tag "N pinned" (none when nothing is pinned).
+  - **The strip.** At the top of the thread, under its banners, a strip shows the three newest pins, newest first: each the first line of its message (the whole text in its tip), its author, who pinned it and when, and **Unpin**. Its header says "Pinned N" and "Showing 3 of N" and has **Show all N**, which opens the right panel on the Pinned tab. A conversation with no pin has no strip.
+  - **The Pinned tab.** Every pin of the conversation, newest pin first, in the same rows, paged by the server with the compact footer of the Files and Plan tabs (`PageNav`, Back to the previous page and Next page as arrows) and **Rows per page** (25, 50 or 100; 50 until changed) on a row of its own. An empty list says "No pinned messages yet. Pin one from its menu." and has no footer, and a list that fits one page shows its count only. A pin whose message is gone says "This message is no longer here."
+  - **What a pin keeps.** A pinned message cannot be deleted (above) and can be edited. Chat's retention skips it until it is unpinned, and then counts from the message's own date, so it may go at the next sweep; **Remove all messages** leaves the pinned messages. Deleting a conversation, a channel or a Direct Message removes its pins with it ([7.2](../07-server/07-02-database.md#chat-pins-1036)).
+  - **Live.** A pin or an unpin by anyone shows on every console that has the conversation open, from the content-free `chat` signal, with no refresh ([7.6](../07-server/07-06-sse-stream.md)). A refused pin or unpin shows the server's words above the messages.
+  - **Who is told.** A pin removed in General, a public channel, a group channel or a conversation of people is told to everyone else who reads it, as an Info notice in the lower-right corner ("Sam Reyes unpinned a message in the channel ops."); the person who removed it gets none. A person who unpins their own pin in their My group or a Direct Message tells no one. When an Admin removes someone else's pin, wherever it is, that person gets a Warning that names the Admin ("Dana Whitlock (an Admin) removed your pin of a message in General."), the other readers get the Info notice with the Admin named, and the person is told in `podium-reporter` as well, a callout to the person that the model never gets ([7.7](../07-server/07-07-hardening.md#chat-1034)). One removal is one notice for each person. Each notice has **Acknowledge**, never holds the message's text, and is shown for 7 days.
+  - **An Admin and a person's pin.** An Admin who is not one of a conversation's people (a person's My group or Direct Message read as them, a group channel under its warned read) sees and removes its pins only inside the Admin read that already tells its people, and never pins there. The admin secret neither pins nor unpins.
+- **Search** (#1036, `mockup/podium-align-chat.html`, DECISIONS 91). A field at the top of the sidebar, above **Read as an Admin**: "Search all your chats". Enter shows the results in the thread's place (at 760 px and narrower, the thread's screen), with the focus on their heading. Before anything is asked the pane says what a search covers: General and the public channels; the group channels the person is in now (one they left, or an archived one, shows nothing); and their own Direct Messages and conversations, and their orchestrators' chats in My group. A search never returns what the person cannot read at that moment ([7.7](../07-server/07-07-hardening.md#chat-1034)).
+  - **Words.** A message matches when it holds every word asked (the first 12 are used); a word of 3 characters or more also matches the longer words it begins. Case does not matter.
+  - **Filters**, in one row under the header: **Conversation** ("Any you can read", a search box with suggestions; each one chosen is a chip, and several can be chosen), **Author** ("Anyone", a person or an agent, a search box with suggestions, chosen by id), **From** and **To** (dates, the To day included) and **Issue or milestone** ("1521 or v1.8", read from the message's text and from a channel post's own issue or milestone). Filters alone, with no words, are a search.
+  - **Results.** Pinned results first under "Pinned", then "Other results", each newest first. A result names its conversation, with its icon and kind, the author, the day, "edited" when it was, and "Pinned" when it is; then the part of the text around the words, the words in bold; the issue and milestone chips it names; and **Open the conversation**, which opens its conversation at the newest messages and says when the message was written. The header says how many results there are and "Pinned first", with **Clear search**. Results are paged with the compact footer and **Rows per page** (25, 50 or 100; 50 until changed); the first 1,000 are paged, and the footer says to narrow the search to reach the rest. When one audience could not be searched, the pane says which conversations the results leave out. Nothing found: "No message matches “…” with these filters." and what was searched.
+  - **Live and private.** The results are read again on the `chat` signal, so a pin, an edit or a delete shows without a refresh. The words go in the body of a `POST`, never in an address, a log or the browser's storage.
+  - **An Admin reading as a person** searches their own conversations, never that person's, and the pane says so; opening a result returns the Admin to their own lists first. **The admin secret** cannot search Chat: the pane says "The admin secret cannot search Chat." and why, with no filters.
+- **An Admin searches group channels they are not in** (#1036; #1490). A named Admin may choose, in the Conversation filter, a group channel they are not a member of: its suggestion and its chip say that searching it tells its members. Only the channels chosen are searched, never every group channel. The search first opens the warning of a group channel read in its search words ("Search <name> as an Admin?", what the members see, **Cancel** focused first and **Search and tell N members**, or **Search and tell the members** with no number when more than one channel is chosen, since one person may be in several); Cancel searches nothing, tells no one and says so. After it, a red banner over the results says "You are searching <names> as an Admin. You cannot send here.", that every member is told in the console and in the reporter while the Admin searches and that Podium logs the search and never the text, with **Stop**. The page keeps the read live every 15 seconds while the results are open; after Stop the members' notice clears in about 30 seconds, and a search whose read ran out says "Your search of … is not open any more." and asks again. Each member is told as for a read of the channel: the red notice that names the Admin, the record line, the lower-right notice and the `podium-reporter` callout. An archived channel is never offered or searched.
 - **The box** (#1233). One box: the text on top, a tools row under it with an **@** button in a channel and a **/** button in a message to your own agent, and **Send** as the one primary button, an icon that stays muted until there is something to send. It starts at one line and grows to 180 px. Enter sends and Shift+Enter adds a line. A send that fails says so above the box and keeps the draft. In a channel typing `@` opens a list (a combobox) of what the
   address can mean, each with its avatar, role and state, narrowed as more is typed, with a line that says how many match; the arrow keys move, Enter or Tab picks and
   Escape closes. Every `@` that starts a word opens it again, narrowed by the text typed after that `@` alone, so one message can address as many
   people and agents as the writer picks (#1343). `@group` and `@everyone` are listed but cannot be picked while the Admin has them off. A box that cannot send
   is disabled and says why under it: Paused, Disconnected, "has ended and will not receive this", or a link that was removed. A sent
   message to an agent shows Waiting until the agent has taken it, and the page does not promise an immediate reply.
-- **Members** (#1236). The header of *My group* and of a channel has an avatar stack (up to four avatars, then the count; one button, named "Members, 9.
-  Show the list") that opens a panel on the right, closed when a conversation opens and not remembered. The panel has a search ("Find a member"), the filters
+- **Threads** (#1608, `mockup/podium-align-chat.html` sections 2 and 4, D18 to D22, A9 to A14, Q10 to Q16). Every chat surface has them: General and the public channels, My group, a group channel, a conversation and a Direct Message to an agent. A thread is the replies to one message, the root, and has one level. **Open thread** is in the menu of every message of the main chat (first for someone else's, after **Edit message** for your own), by right-click, long press, Enter, the Menu key and Shift+F10; a deleted message has it only while replies stand under it, and a reply has none. A root with replies shows a button under its text, an icon, "N replies" and "Last reply <time>" (`.pn-rc`, named "Open thread, N replies"), which opens its thread. Replies are never in the main chat, and the count changes without a refresh, on the console's `chat` signal. The thread opens in the **Thread** tab of the right panel: the panel always has the tabs **Members**, **Pinned** and **Thread** (Pinned and Thread for an Admin reading a channel from outside), one Thread tab for every thread, with no count, no label of a thread and no X of its own; opening another thread shows it in the same tab. Before one is open the tab says how to open one. The view (`.pn-thr`) keeps the root on top (`.pn-root`) with "N replies" under it, and the replies oldest first in a focusable region named "Replies, oldest first" with its own scrollbar, opened at the newest reply. A thread of more than 50 replies says "Showing N of M" with **Earlier messages** at the top, which keeps the reader's place, with no pager; **Newest replies** (`.pn-jump`) floats over the bottom edge when the reader has scrolled up, as **Newest messages** does in the main chat. The message box, "Reply in thread" with "Replies stay in this thread. Enter sends.", stays at the bottom of the panel and posts with `threadOf`; you edit and delete your own reply with its menu. An Admin reading sends nothing, and an Admin's read of a thread of a group channel they are not in goes through the same warning, record and notice as the channel. A thread the viewer cannot read, or that is gone, says so in the tab. A search result that is a reply opens its root's thread. A Direct Message has the same panel: its **Members** tab lists its two parties. Agents cannot post into a thread; their answer is a message of the main chat.
+- **Members and the right panel** (#1236; the panel and its tabs #1036, `mockup/podium-align-chat.html`). The header of *My group* and of a channel has an avatar stack (up to four avatars, then the count; one button, named "Members, 9.
+  Show the list") that opens a panel on the right, closed when a conversation opens and not remembered. The panel has fixed tabs, **Members** (the default) and **Pinned** (below), and an X at its upper
+  right; a Direct Message, which has no member list, has the Pinned tab only. The tab row shows a left and a right arrow only when its tabs do not fit. Between the thread and the panel is a divider with a
+  visible grip (`ResizeHandle`, the panel `chat`): it is dragged, or moved with Left and Right (Shift for 48 px), and a double-click or Home resets it. The panel is 260 to 700 px wide, 300 by default,
+  the width is kept in the browser, and the thread keeps at least 420 px beside Chat's list. The Members tab has a search ("Find a member"), the filters
   All, Waiting N and Running N, People then Agents with counts (an agent's state is a shape and a word; a person has none, because the page has no presence
-  for them), and a footer "Showing N of M" with "Show N more". Escape or the close button closes it and the focus returns to the stack; on a narrow window it
-  is a sheet over the thread. It is built from what the page already has: in My group, the person (the one an Admin reads as) and their orchestrators with
+  for them), and a footer "Showing N of M" with "Show N more". Escape or the close button closes the panel (an Escape the @ list or the divider used is theirs) and the focus returns to what opened it; at 760 px and narrower it
+  is a sheet over the thread, the whole width, with no divider. It is built from what the page already has: in My group, the person (the one an Admin reads as) and their orchestrators with
   the subagents and forks the console knows; in a channel, the people and agents the overview lists, which is not everyone who can read it, and the panel
-  says so. There is no route that lists a large channel. A Direct Message has two parties, named by avatars before its title, and has no stack or panel.
+  says so. There is no route that lists a large channel. A Direct Message has two parties, named by avatars before its title, and has no stack; its panel, opened from the pin strip's Show all, has the Pinned tab only.
 - **Menus.** Right-click and the **...** button open the same menu, which opens on arrow keys, closes on Escape and offers
   only what the viewer may do.
   - A Direct Message: **Pause link** or **Resume link**, **Remove link…** (a confirmation that names what goes) and **Delete
@@ -1291,7 +1442,7 @@ are in [7.7](../07-server/07-07-hardening.md#chat-1034) and the routes in [7.1](
     the rights away and keeps the conversation until it expires or is deleted). On a conversation with another person's agent
     a menu item that is not the viewer's to use is disabled and a note says why ("Paused by Ed. Only Ed can resume it").
   - A channel, the stop button for a runaway session: **Pause** (hold messages, keep access), **Disconnect** (take the agents'
-    access away) and **Remove all messages…**. In *My group* the person and an Admin can do all three (an Admin's pause is the Admin's to lift). In *General* any person can pause or
+    access away) and **Remove all messages…** (its confirmation says that pinned messages stay until they are unpinned, and they do, #1036). In *My group* the person and an Admin can do all three (an Admin's pause is the Admin's to lift). In *General* any person can pause or
     disconnect their own agents, and only an Admin can **Pause General for everyone** or remove its messages. A public channel's menu is General's, with **Edit description…**
     (its opener or an Admin) and **Remove channel…** (an Admin only, in a confirmation that names the channel, says its messages are removed for everyone and cannot be recovered, and says the opener is told an Admin removed it; the choices are **Keep it** and **Remove channel**).
     An Admin's pause for everyone, remove all, description edit and channel removal are told to the people they affect, in the console and in their reporters ([7.7](../07-server/07-07-hardening.md#chat-1034)).
@@ -1306,11 +1457,12 @@ are in [7.7](../07-server/07-07-hardening.md#chat-1034) and the routes in [7.1](
   red banner above the messages names every Admin reading (one, two, or the first two and a count) and says the notice clears about 30 seconds
   after the last stops, with a tip, **Who is reading**, that lists each Admin with the time they started; a red **Admin reading** tag on the
   row and the header; and a line among the messages (kept at least until the person has seen it) ("Root (an Admin) read this conversation on Nov 6 at 14:20.") that is not a message,
-  so it has nothing to select and no delivery line. An Admin's pause shows a red **Paused by an Admin** tag and a banner that says only an Admin can
+  so it has nothing to select and no delivery line. An Admin's read of one held message from Admin > Reporters shows on its Direct Message the same way, in its
+  own words (see My reporters page, #1389). An Admin's pause shows a red **Paused by an Admin** tag and a banner that says only an Admin can
   resume it; the owner's Resume link is disabled with that reason. An Admin's pause, resume, disconnect, reconnect and remove all leave a line too ("paused this link",
-  "resumed this link", "removed all messages"). The open thread of an Admin pings every 15 seconds so the notice stays up. Each is a status with an
+  "resumed this link", "removed messages", which is true of a removal before pins and of one that kept the pinned messages). The open thread of an Admin pings every 15 seconds so the notice stays up. Each is a status with an
   icon and words, never color alone. When the conversation an Admin read has since been deleted, the person's list shows the same quiet line at the top, newest
-  first and at most 20 ("Root (an Admin) read your conversation with Tester on Nov 5 at 09:12. That conversation has since been deleted."; "removed all messages in",
+  first and at most 20 ("Root (an Admin) read your conversation with Tester on Nov 5 at 09:12. That conversation has since been deleted."; "removed messages in",
   "paused" or "resumed" when that is what the Admin did), with the names in `<bdi>`. The server sends each once and marks it seen, so the page keeps what it was
   given while it stays open and a later load does not show it again.
 - **A Direct Message expires and leaves the list when every agent session in it has ended or disconnected from Podium** ([7.5](../07-server/07-05-lifecycle-timers.md)).
@@ -1321,7 +1473,7 @@ are in [7.7](../07-server/07-07-hardening.md#chat-1034) and the routes in [7.1](
 - A failed action says so in place ("Could not pause General: … Nothing changed. Try again.") and changes nothing.
 - The info row has an (i) button before its text, always (#1209; it was beside the page title, #1099). It opens **About Chat**: the page's description, then **Chat privacy and controls**, the rules in short form, in a modal under the (i) that closes with its X, Esc or a click on the dimmed area and gives focus back to the (i). The rules no longer sit under the thread (#1099).
 
-**Not in this release.** Sending selected messages to an agent did not ship. An agent's `@` of another agent in a channel is stored as not delivered. Joining, leaving or muting a channel, threads, reactions, pins and search are not built.
+**Not in this release.** Sending selected messages to an agent did not ship. An agent's `@` of another agent in a channel is stored as not delivered. Joining, leaving or muting a channel and reactions are not built. Search cannot yet move a conversation to the message it found: **Open the conversation** opens it at its newest messages.
 
 ## Traffic page (#347, `mockup/podium-traffic.html`)
 
@@ -1591,7 +1743,7 @@ selected first and the choice is not saved). While Files is selected the left co
     is bold and in the critical color, and a footer counts them ("3 values hidden as possible secrets").
     It shows a loading state (the word "Loading" at 18px with three dots that fill in on the console's shared
     beat, all three still when the reader prefers reduced motion). The bottom row always starts at the left with the
-    Files tab's pager (#630, `mockup/podium-file-diff-step.html`): "Showing file 3 of 12" and Previous and Next
+    Files tab's pager (#630, `mockup/podium-file-diff-step.html`): "Showing file 3 of 12" and Back and Next
     buttons (`‹` and `›`) that step through every file in `session.files`, in the list's order and not only the
     page the first one came from, without closing the modal. Each button is named for the file it opens ("Next
     file: src/b.ts") and has that as its tooltip, and is disabled at the first and last file (no wrap). The
@@ -1634,8 +1786,7 @@ and inline failure class.
     dark (dashed in the model color when queued).
   - It is not a stroke icon, so it never reads as an empty box, and it is decorative: the status chip carries
     the state.
-  - The legend's "Square color is the model" holds for the cards and the tree rows (the legend's own swatches
-    are gray).
+  - A square's color is the model, on the cards and the tree rows.
   - The Kind row of the agent panel keeps its own icons.
 - **Sorting.** A column header sorts the tree: the children of each parent, and the top-level agents, are
   ordered by that column, and every child stays under its parent at every depth (#101). Clicking the same
@@ -1852,6 +2003,7 @@ the loop's recent tool calls and the text it writes ([6.4](../06-reporter-protoc
     output, so its rows read this way, apart from the newest one while the loop works.
   - A failed call with no exit code shows a cross and the one word "Failed"; with a code, "Exit N, failed". A call that
     succeeded shows a bare check with "Succeeded, exit 0" for a screen reader.
+- *Memory tab (#1428, SPEC 13.8, `mockup/podium-memory-notices.html`).* With the brain on, the Respond window's tab list gains a third tab, **Memory**, and the arrow keys move among all three and wrap. It is not in an agent's Activity window. It lists the session owner's stored memory searches; anyone else is told only the owner can read it and nothing is requested.
 - *Output and Background tabs (#897, `mockup/podium-background-items.html`).* In the Activity modal (the Expand window and the Respond window) the feed is the **Output** tab and a second tab, **Background**, lists the shells and monitors a loop started and those the agents under it started (#1242). The two are a tab list (`role="tablist"`, aria-label "Activity"): Left and Right move between them and focus follows. **Background** carries a count of its items while there are some, and no count when the reporter does not send background items (`backgroundOutput` is `null`).
   - *The list.* The feed's own rows, oldest first, newest last, following the newest and offering **Jump to latest** when scrolled up. A row has its start time (a tooltip says "Started" with the clock time, or "First seen" when the harness reports no start time), a shape, a word and a color for its state (Running, "Finished, exit 0", "Failed, exit N", or "Ended without an exit code", which is never called killed), the name **Shell** or **Monitor**, the command (secrets marked as in the feed), how long it has run (`m:ss`, `h:mm:ss` from an hour) and, while it runs, "last output N s ago".
   - *Scope and owner (#1242).* The orchestrator's tab lists its own items and those of every subagent and fork under it, nested ones included, and never another orchestrator's. A subagent's or fork's tab lists its own and its own children's, never its parent's or a sibling's. An item another agent started has a line under its state, "Started by *name*" (the agent's task description, as the console names it elsewhere), with ", which has finished" when that agent is done while its shell still runs; an item the loop started itself has none. A finished agent's tab keeps asking for updates while its own list holds a running item, and for a few more answers after the agent finishes (the reporter sends the items with its next report after the lease starts); it stops when nothing runs.
@@ -1881,7 +2033,8 @@ the loop's recent tool calls and the text it writes ([6.4](../06-reporter-protoc
 
 `useFleet` loads `/api/fleet/state`, opens the SSE stream, applies `session`/`activity`/`removed`/`wall`/`tick`
 with a pure reducer, and on reconnect refetches state. Elapsed times tick locally every second from `startedAt`
-so numbers move between server messages. Memory: keep at most 150 events; keep `series` as sent.
+so numbers move between server messages. Memory: keep at most 150 events; keep `series` as sent. A tab has one
+stream, held above the page switch (`Console.tsx`) and read by every page, History and Admin included (#1547).
 
 ## Copy resume command and Copy fork command
 

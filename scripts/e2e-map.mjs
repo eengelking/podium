@@ -110,7 +110,12 @@ export function mapProblems(root) {
   }
   for (const s of specs) if (!mapped.has(s)) problems.push(`${s} is not in ${MAP}: add the feature it covers`);
   const defined = new Set();
-  for (const f of sources(root, "frontend/src")) for (const m of readFileSync(f, "utf8").matchAll(/data-testid=["{]\s*["'`]?([A-Za-z0-9_-]+)/g)) defined.add(m[1]);
+  for (const f of sources(root, "frontend/src")) {
+    const text = readFileSync(f, "utf8");
+    for (const m of text.matchAll(/data-testid=["{]\s*["'`]?([A-Za-z0-9_-]+)/g)) defined.add(m[1]);
+    // A test id chosen by a condition (`data-testid={a ? "x" : "y"}`, ChatThread) defines each of its quoted ids.
+    for (const m of text.matchAll(/data-testid=\{([^}?]*\?[^}]*)\}/g)) for (const q of m[1].matchAll(/["']([A-Za-z0-9_-]+)["']/g)) defined.add(q[1]);
+  }
   for (const s of specs) for (const id of testIdsUsed(root, s)) if (!defined.has(id)) problems.push(`${s} uses data-testid "${id}", which no frontend source defines`);
   for (const s of specs) {
     const lines = readFileSync(join(root, s), "utf8").split("\n");

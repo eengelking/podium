@@ -39,6 +39,11 @@ These settings apply to every browser and stay after a restart.
   that asked and keeps no copy. The mod hides what looks like a secret (tokens, passwords, keys, credentials in URLs) as `[redacted]` before
   the diff leaves the machine, and never sends `.env` files, keys or credentials files at all. Hiding is best
   effort, not a guarantee. Off, the Files rows show their counts and no link.
+- **Brain** (`brain`) is off by default. Changing it asks first ("Turn the brain on?" or "Turn the brain off?"), here and in Admin > Memories > Memory settings, and Cancel changes nothing. It needs authentication on. The brain is memories that follow the work; this switch is the Admin's say that people may use
+  it. A session has the brain only when this switch, its machine's `brain` option (`off`, `sync` or `memory`) and its person's mode for that machine on
+  [My reporters](../04-reading-the-console/14-my-reporters.md) all allow it, and it does the lowest of the last two (`off`, then `sync`, then `memory`). A session with
+  no person behind it, such as one that reports with the admin secret, never has the brain. Turned off, every brain call is refused at once and nothing is deleted:
+  people's choices and every memory are kept. Turned on, nothing changes for a machine until its option and its person say so.
 - **Release check** (`update-check`) is on by default. About once a day the server asks GitHub for the latest Podium
   release, and when it is newer than the one running, the wall shows a notice with both versions and a link to the
   release notes. To update, pull the new release and run `podiumctl build`. Turned off, the server makes no request to
@@ -48,14 +53,14 @@ These settings apply to every browser and stay after a restart.
   other, only between that person's own machines, once each machine's podium-reporter has its `peers` option on and the
   owner has given the pair a right on [My reporters](../04-reading-the-console/14-my-reporters.md). It needs authentication on. Turned on, it adds an
   **Orchestrator messaging** section here, a Messaging section on each reporter, [My reporters](../04-reading-the-console/14-my-reporters.md) and
-  [Chat](../04-reading-the-console/16-chat.md). Chat has its own switch, below. ([Traffic](../04-reading-the-console/15-traffic.md) is deprecated.)
+  [Chat](../04-reading-the-console/16-chat.md). Chat has its own settings, below. ([Traffic](../04-reading-the-console/15-traffic.md) is deprecated.)
 - **My usage page** (`my-usage`) is off by default. It needs authentication on. Turned on, each signed-in person gets a **My usage** button in the top bar
   that opens [My usage](../04-reading-the-console/18-my-usage.md): their own spend, sessions, failures and tool calls, and nobody else's. An Administrator who opens it sees their own figures too, not the fleet's.
   Turned off, the button and the page are gone. It reads only; it changes nothing.
 - **Address @group and @everyone in Chat** (`chat-everyone`) is off by default and needs Orchestrator messaging on. Turned on, a
   message in [Chat](../04-reading-the-console/16-chat.md) can address `@group` (every agent in the sender's group) or `@everyone`.
   Turned off, a message that uses either is refused and nothing is sent. Addressing one agent as `name@location` is always allowed.
-  Chat's limits (how many days a channel keeps its messages, how long a Direct Message with no agents left is kept when its harness gave no resume window, the longest
+  Chat's days are set in the **Chat** section below, while Orchestrator messaging is on. Its other limits (how long a Direct Message with no agents left is kept when its harness gave no resume window, the longest
   message and the posts a minute) are settings in the Admin API (`chat`, [SPEC 7.1](../../spec/07-server/07-01-endpoints.md)); this page has no
   boxes for them yet.
 
@@ -88,10 +93,22 @@ on their own links in My reporters, never looser. [MESSAGING.md](../../MESSAGING
 A value is saved when you leave its box or press Enter. One out of range is refused in its row: the error says nothing
 was saved and which value still applies.
 
-**Wall notices.** The notes Podium shows at the bottom of the wall each have a switch here, and the X on a note turns its
-switch off for everyone. After you close one, Podium says so and links to this page. The update notice is the exception:
-its X hides the release it names for everyone and the notice comes back when a newer release is published, so its switch
-is **Release check** under Feature flags. The **Concluded direct messages** note (#1283) is the other one: it appears once for each conversation that was deleted because an agent in it ended, for the people in it only, its X
+**Chat**, shown while Orchestrator messaging is on, sets how long Chat keeps what is written in it.
+
+| Setting | Default | Range | What it does |
+|---|---|---|---|
+| Keep chat messages, in days | 90 | 1 to 365 | A message in General, a public channel, My group or a group channel is deleted this long after it was sent |
+
+A group channel's lines about its members are never removed, and neither is an archived channel by this setting. Chat shows the
+number at the foot of its list, to everyone, and it changes there as soon as you save it. A server that never had the setting
+set kept messages for 30 days before 1.8 and keeps them for 90 days now; a number you set yourself is unchanged.
+
+**Wall notices.** The notes about the wall that Podium shows in the lower-right corner of every page each have a switch here. The two with a button of their own,
+**Background sessions** (**Turn off**) and **Update available** (**Skip** the release), act for everyone through that
+button: **Turn off** switches the note off, Podium says so and links to this page, and **Skip** hides the release it
+names until a newer one is published (its switch is **Release check** under Feature flags). The X on those two notes
+dismisses them for you only, in this browser: **Update available** comes back for a newer release and **Background
+sessions** when the number of hidden sessions changes. The **Concluded direct messages** note (#1283) works on its own: it appears once for each conversation that was deleted because an agent in it ended, for the people in it only, its X
 dismisses just that note, and its switch here turns the whole kind off.
 
 **Background sessions.** **Show background sessions on the wall** keeps sessions nobody is attached to in view. It is off

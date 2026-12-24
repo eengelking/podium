@@ -577,7 +577,7 @@ export class RespondStore {
       e.delivery = null;
       this.feed?.remove(sessionId, deliveryId);
     } else if (result === 'closed' || result === 'not-taken') {
-      // It never reached Claude (closed first, or an approval Claude Code didn't take), so the feed doesn't claim it.
+      // It never reached Claude (closed first, or an approval the harness didn't take), so the feed doesn't claim it.
       this.feed?.remove(sessionId, deliveryId);
     }
     this.onChange(sessionId);

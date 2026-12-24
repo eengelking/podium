@@ -12,11 +12,11 @@ describe('admin: settings', () => {
   const MY_USAGE = 'my-usage';
   // Background shell output in the activity modal (#897) is off on a seeded server too.
   const BACKGROUND = 'background-output';
-  afterEach(() => cy.setFlags({ ...Object.fromEntries(FLAGS.map((f) => [f, true])), [CHAT_EVERYONE]: false, [MY_USAGE]: false, [BACKGROUND]: false }));
+  afterEach(() => cy.setFlags({ ...Object.fromEntries(FLAGS.map((f) => [f, true])), [CHAT_EVERYONE]: false, [MY_USAGE]: false, [BACKGROUND]: false, brain: false }));
 
   it('has one switch row per feature flag, with its name, its id in mono and a description', () => {
     cy.get('h2#admin-features-h').should('have.text', 'Feature flags');
-    for (const id of [...FLAGS, CHAT_EVERYONE, MY_USAGE]) cy.settingSwitch(`feature-${id}`).should('exist');
+    for (const id of [...FLAGS, CHAT_EVERYONE, MY_USAGE, 'brain']) cy.settingSwitch(`feature-${id}`).should('exist');
     cy.contains('.srow', 'My usage page').should('contain.text', MY_USAGE).and('contain.text', 'Off by default');
     cy.contains('.srow', 'Address @group and @everyone in Chat').should('contain.text', CHAT_EVERYONE).and('contain.text', 'Off, a message that uses either is refused');
     cy.contains('.srow', 'Agent activity feed').should('contain.text', 'activity-feed').and('contain.text', "Shows an agent's recent tool calls and text in its panel");

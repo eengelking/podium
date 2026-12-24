@@ -328,12 +328,15 @@ describe("rail footer", () => {
     expect(foot).toHaveTextContent("© 2026 Ed Engelking");
   });
 
-  it("shows the server's version, and a Dev row with the commit when the server is a dev build (#400)", () => {
+  it("shows the server's version label: the number alone for a release, then the kind of build and its commit (#400, #1394)", () => {
     const { container, rerender } = render(<FleetView state={stateFrom({ server: { version: "1.1.0", build: null, reporterSupport: { min: "0.2.0", max: "1.1.0" } } })} />);
     expect(container.querySelector(".rail .rail-foot")).toHaveTextContent("Podium v1.1.0");
     expect(container.querySelector(".rail .rail-foot")).not.toHaveTextContent("Dev:");
     rerender(<FleetView state={stateFrom({ server: { version: "1.1.0", build: "a1b2c3d4", reporterSupport: { min: "0.2.0", max: "1.1.0" } } })} />);
-    expect(container.querySelector(".rail .rail-foot")).toHaveTextContent("Dev: a1b2c3d4");
+    expect(container.querySelector(".rail .rail-foot")).toHaveTextContent("Podium v1.1.0-dev+a1b2c3d4");
+    expect(container.querySelector(".rail .rail-foot")).not.toHaveTextContent("Dev:");
+    rerender(<FleetView state={stateFrom({ server: { version: "1.1.0", build: "a1b2c3d4", nightly: "20261201", reporterSupport: { min: "0.2.0", max: "1.1.0" } } })} />);
+    expect(container.querySelector(".rail .rail-foot")).toHaveTextContent("Podium v1.1.0-nightly.20261201+a1b2c3d4");
   });
 });
 
@@ -520,6 +523,63 @@ describe("useFleet", () => {
     act(() => FakeSource.last!.emit("replay", { rev: 1 }));
     expect(result.current.replayRev).toBe(before + 1);
     expect(result.current.chatRev).toBe(before);
+  });
+
+  it("counts the stream's content-free credentials event, for My reporters to read its notices and history again (#1434)", async () => {
+    vi.useFakeTimers();
+    const fetchState = vi.fn().mockResolvedValue(makeState());
+    const { result } = renderHook(() => useFleet({ open: () => new FakeSource(), fetchState }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const before = result.current.credentialsRev;
+    act(() => FakeSource.last!.emit("credentials", { rev: 1 }));
+    expect(result.current.credentialsRev).toBe(before + 1);
+    expect(result.current.brainAccessRev).toBe(before);
+  });
+
+  it("counts the stream's content-free group-notices event, for the corner to read what a person is owed again (#1488)", async () => {
+    vi.useFakeTimers();
+    const fetchState = vi.fn().mockResolvedValue(makeState());
+    const { result } = renderHook(() => useFleet({ open: () => new FakeSource(), fetchState }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const before = result.current.groupNoticesRev;
+    act(() => FakeSource.last!.emit("group-notices", { rev: 1 }));
+    expect(result.current.groupNoticesRev).toBe(before + 1);
+    expect(result.current.credentialsRev).toBe(before);
+  });
+
+  it("counts the stream's access-notices event, and a chat event of a group channel only, for the corner to read an Admin's reads again (#1433)", async () => {
+    vi.useFakeTimers();
+    const fetchState = vi.fn().mockResolvedValue(makeState());
+    const { result } = renderHook(() => useFleet({ open: () => new FakeSource(), fetchState }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const before = result.current.accessNoticesRev;
+    act(() => FakeSource.last!.emit("access-notices", { rev: 1 }));
+    expect(result.current.accessNoticesRev).toBe(before + 1);
+    act(() => FakeSource.last!.emit("chat", { rev: 1, scope: "public" }));
+    expect(result.current.accessNoticesRev).toBe(before + 1);
+    act(() => FakeSource.last!.emit("chat", { rev: 2, scope: "group" }));
+    expect(result.current.accessNoticesRev).toBe(before + 2);
+    act(() => FakeSource.last!.emit("group-notices", { rev: 1 }));
+    expect(result.current.accessNoticesRev).toBe(before + 3);
+  });
+
+  it("counts the stream's content-free brain-access event, for My reporters to read the brain's switches again (#1395)", async () => {
+    vi.useFakeTimers();
+    const fetchState = vi.fn().mockResolvedValue(makeState());
+    const { result } = renderHook(() => useFleet({ open: () => new FakeSource(), fetchState }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const before = result.current.brainAccessRev;
+    act(() => FakeSource.last!.emit("brain-access", { rev: 1 }));
+    expect(result.current.brainAccessRev).toBe(before + 1);
+    expect(result.current.readsRev).toBe(before);
   });
 
   it("reopens a stream the browser closed on error", () => {

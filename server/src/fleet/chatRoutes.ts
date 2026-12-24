@@ -6,12 +6,15 @@ import { mountChatAgentRoutes } from './chatAgentRoutes.js';
 import { mountChatChannelRoutes, type ChatBrowserDeps } from './chatChannelRoutes.js';
 import { mountChatDmRoutes } from './chatDmRoutes.js';
 import { mountChatConversationRoutes } from './chatConversationRoutes.js';
+import { mountChatGroupChannelRoutes } from './chatGroupChannelRoutes.js';
 import { channelName, GENERAL, type ChatEvent, type ChatViewer, type Fail } from './chatTypes.js';
 import { ADMIN_OWNER, ADMIN_SECRET_ACTOR } from '../storage/rows.js';
 import { peersEnabled, type BrowserHelpers, type PeerDeps } from './peerRoutes.js';
 import { refuser } from './routeGate.js';
 import type { Fleet } from './fleet.js';
 import type { Logger } from '../logging/logger.js';
+import { PinMemories } from './pinMemories.js';
+import { mountChatPinMemoryRoutes } from './chatPinMemoryRoutes.js';
 import type { PeopleStoreApi } from '../storage/types.js';
 
 const short = (id: string): string => id.slice(0, 12);
@@ -41,7 +44,7 @@ function wireChatLogs(fleet: Fleet, people: PeopleStoreApi | null, logger: Logge
       case 'reconnected':
       case 'cleared': {
         const prefix = e.channel === 'group' ? 'group' : e.channel === 'general' ? 'general' : 'channel';
-        const what = e.kind === 'cleared' ? `all ${e.count} messages removed` : `${e.kind}${e.everyone ? ' for everyone' : ''}${e.count ? `, ${e.count} held messages delivered` : ''}`;
+        const what = e.kind === 'cleared' ? `${e.count} messages removed, the pinned ones kept` : `${e.kind}${e.everyone ? ' for everyone' : ''}${e.count ? `, ${e.count} held messages delivered` : ''}`;
         row(`${prefix}_${e.kind}`, `${channelName(e.channel)}${e.owner ? `, ${e.owner}'s` : ''}: ${what}`, actorName(e.by), { channel: e.channel, owner: e.owner, everyone: e.everyone, count: e.count });
         break;
       }
@@ -66,8 +69,11 @@ function wireChatLogs(fleet: Fleet, people: PeopleStoreApi | null, logger: Logge
         row('chat_concluded', `Concluded a conversation, ${e.owner}'s, because an agent in it ended: ${e.count} messages (${short(e.a)}, ${short(e.b)})`, 'Podium', { owner: e.owner, count: e.count });
         break;
       case 'admin_read': {
-        const where = e.scope === 'group' ? `${e.owners.join(', ')}'s My group` : `a Direct Message of ${e.owners.join(' and ')}`;
-        row('chat_admin_read', `${e.by} read ${where}`, actorName(e.by), { scope: e.scope, thread: e.thread, owners: e.owners.join(','), by: e.by });
+        const who = e.owners.join(', ');
+        const told = e.unreachable ? ' It has no members and there is no other Admin, so no one else could be told.' : e.empty ? ` It has no members, so the other Admins were told: ${who}.` : e.sole ? ` Members told: ${who}. ${e.by} is the only Admin, so no other Admin could be told.` : ` Members told: ${who}.`;
+        const where = e.scope === 'gch' ? `the group channel ${e.channel ?? e.thread} (${e.thread}).${told}` : e.scope === 'group' ? `${who}'s My group` : `a Direct Message of ${e.owners.join(' and ')}`;
+        // An Admin's search of group channels they picked (#1036) is the same record as a read and says it was a search; it never carries what was searched for.
+        row('chat_admin_read', `${e.by} ${e.search ? 'searched' : 'read'} ${where}`, actorName(e.by), { scope: e.scope, thread: e.thread, owners: e.owners.join(','), by: e.by, ...(e.unreachable ? { unreachable: true } : {}), ...(e.sole ? { sole: true } : {}), ...(e.search ? { search: true } : {}) });
         break;
       }
       case 'admin_browse':
@@ -98,8 +104,30 @@ function wireChatLogs(fleet: Fleet, people: PeopleStoreApi | null, logger: Logge
       case 'conversation_left':
         row('conversation_left', `Left a conversation${e.deleted ? ' (the last person, so it was deleted)' : ''} [${short(e.conversation)}]`, actorName(e.by), { conversation: short(e.conversation), deleted: e.deleted });
         break;
+      case 'gch': {
+        // A group channel (#1489) is named by its id, which never changes, so a rename never splits its record. Ids and who, never text.
+        const words: Record<typeof e.what, string> = {
+          sent: 'Posted a message in', edited: 'Edited own message in', deleted: 'Deleted own message in', agent_joined: 'Joined an agent to', agent_left: 'Took an agent out of',
+          paused: 'Paused', resumed: 'Resumed', disconnected: 'Disconnected', reconnected: 'Reconnected', delivered: 'Delivered a message to an agent in', dropped: 'Did not deliver a message to an agent in',
+        };
+        const everyone = e.everyone ? ' for everyone' : '';
+        row(`gch_${e.what}`, `${words[e.what]} group channel gch:${e.id}${everyone}${e.messageId ? ` [${short(e.messageId)}]` : ''}${e.sessionId ? ` (${short(e.sessionId)})` : ''}`, actorName(e.by), { channel: `gch:${e.id}`, by: e.by, ...(e.messageId ? { message_id: short(e.messageId) } : {}) });
+        break;
+      }
+      case 'pinned':
+        row('chat_pinned', `Pinned a message in ${e.thread} [${short(e.messageId)}]`, actorName(e.by), { thread: e.thread, message_id: short(e.messageId), by: e.by });
+        break;
+      case 'unpinned':
+        // An Admin's removal of another person's pin names whose it was and how many of their sessions show it now: who, whose and when, never the text (#1036).
+        row(
+          e.byAdmin ? 'chat_admin_unpinned' : 'chat_unpinned',
+          e.byAdmin ? `Removed ${e.pinner}'s pin of a message in ${e.thread} [${short(e.messageId)}], ${e.told} session${e.told === 1 ? '' : 's'} told` : `Unpinned a message in ${e.thread} [${short(e.messageId)}]`,
+          actorName(e.by),
+          { thread: e.thread, message_id: short(e.messageId), by: e.by, ...(e.byAdmin ? { pinner: e.pinner, told: e.told } : {}) },
+        );
+        break;
       case 'purged':
-        row('chat_purged', `Chat retention removed ${e.channelMessages} channel messages and ${e.directMessages} messages of hidden conversations`, 'sweeper', { channel_messages: e.channelMessages, direct_messages: e.directMessages });
+        row('chat_purged', `Chat retention removed ${e.channelMessages} channel messages, ${e.groupChannelMessages} group channel messages and ${e.directMessages} messages of hidden conversations`, 'sweeper', { channel_messages: e.channelMessages, group_channel_messages: e.groupChannelMessages, direct_messages: e.directMessages });
         break;
     }
   };
@@ -114,7 +142,7 @@ export function mountChatBrowserRoutes(browser: Router, d: PeerDeps, h: BrowserH
   const enabled = () => peersEnabled(fleet, d.token);
 
   const refuseWith = refuser(logger, 'chat.refused');
-  const refuse = (req: Request, res: Response, f: Fail) => refuseWith(req, res, f.status, f.error, f.reason ? { reason: f.reason } : {});
+  const refuse = (req: Request, res: Response, f: Fail) => refuseWith(req, res, f.status, f.error, f.code ? { code: f.code } : {});
 
   const viewer = async (req: Request, res: Response): Promise<ChatViewer | null> => {
     if (!enabled()) {
@@ -152,9 +180,38 @@ export function mountChatBrowserRoutes(browser: Router, d: PeerDeps, h: BrowserH
     res.json(out);
   }));
 
+  /**
+   * The notices of a pin removed that the signed-in person is owed (#1036), for the lower-right notice: `{ ok, serverTime, total, notices }`, newest first, each `{ id, thread, messageId, where, byName,
+   * byAdmin, yours, severity, text, at }`, a warning when an Admin removed the person's own pin and information otherwise. Ids, names and words, never a message's text. The console reads it again on each
+   * `chat` signal. The admin secret has none.
+   */
+  browser.get('/chat/pin-notices', chatHandler(async (req, res) => {
+    const v = await viewer(req, res);
+    if (!v) return;
+    const notices = await fleet.chat.pinNotices(v);
+    res.json({ ok: true, serverTime: fleet.now(), total: notices.length, notices });
+  }));
+
+  /** The person closes one notice of a pin removed, by its id. `404` for none, one already closed, or one not owed to them, all alike. */
+  browser.post('/chat/pin-notices/:id/acknowledge', chatHandler(async (req, res) => {
+    const v = await viewer(req, res);
+    if (!v) return;
+    if (v.personId === null) return void refuse(req, res, { ok: false, status: 403, error: 'The admin secret has no notices of its own. Sign in with your own name and token.', code: 'needs-person' });
+    const raw = String(req.params.id);
+    const id = /^\d{1,15}$/.test(raw) ? Number(raw) : 0;
+    if (id < 1) return void refuse(req, res, { ok: false, status: 400, error: 'bad id', code: 'bad-id' });
+    if (!(await fleet.chat.acknowledgePinNotice(v.personId, id))) return void refuse(req, res, { ok: false, status: 404, error: 'There is no such notice.', code: 'not-found' });
+    res.json({ ok: true });
+  }));
+
   mountChatChannelRoutes(browser, deps);
   mountChatDmRoutes(browser, deps);
   mountChatConversationRoutes(browser, deps);
+  mountChatGroupChannelRoutes(browser, deps);
+  // A pin makes a memory (#1515): the pins are given the service that makes it, ends it and releases it, and its routes are mounted.
+  const memories = new PinMemories(d);
+  fleet.chat.pins.useMemories(memories);
+  mountChatPinMemoryRoutes(browser, deps, memories);
 }
 
 export { mountChatAgentRoutes };

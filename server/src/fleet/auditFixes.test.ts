@@ -8,6 +8,7 @@ import request from 'supertest';
 import { openSqliteStorage } from '../storage/sqlite/index.js';
 import { DEFAULT_CONFIG, Fleet } from './fleet.js';
 import { createFleetRouter } from './routes.js';
+import { standIn } from './testCertificates.js';
 import { Lockout } from './lockout.js';
 import { createRespondBridge } from './respondBridge.js';
 import { createLogger } from '../logging/logger.js';
@@ -31,7 +32,7 @@ async function setup(maxClients?: number) {
   if (maxClients !== undefined) (fleet.hub as unknown as { maxClients: number }).maxClients = maxClients;
   const logger = createLogger({ format: 'json', level: 'error', write: () => {} });
   const app = express();
-  app.use('/api/fleet', createFleetRouter(fleet, { token: SECRET, people: storage.people, reporters: storage.reporters, lockout: new Lockout(() => T0), respondBridge: createRespondBridge(), logger }));
+  app.use('/api/fleet', createFleetRouter(fleet, { ...standIn(app, storage), token: SECRET, people: storage.people, reporters: storage.reporters, lockout: new Lockout(() => T0), respondBridge: createRespondBridge(), logger }));
   await fleet.init();
   closers.push(() => fleet.close());
   await fleet.features.setFeature(PEER_MESSAGING, true);

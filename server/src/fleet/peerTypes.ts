@@ -11,7 +11,7 @@
 // - An orchestrator is a session's main loop. Only an orchestrator sends or receives; a session is one.
 
 import type { PeerLevel, PeerAnswer, PeerRequest, PeerRequestKind, PeerResult, PeerDelivery, ReporterCompat } from './protocol.js';
-import type { PeerLimits, ReporterState } from '../storage/rows.js';
+import type { CredentialKind, PeerLimits, ReporterState } from '../storage/rows.js';
 
 
 /** `<a>|<b>` with the two keys sorted, so a link has one name whichever way a message goes. */
@@ -59,10 +59,15 @@ export interface ReporterRef {
   ownerId: number | null;
   /** True when it reports with the admin secret: such a reporter belongs to no one and never takes part. */
   adminSecret: boolean;
+  /** How the reporter last proved who it is, a certificate or a token (#684); null until it reports again after the server learned to record it. */
+  credentialKind?: CredentialKind | null;
   os: string | null;
   /** The `peers` option as last reported; null from a reporter too old to send it. */
   peers: boolean | null;
   version: string;
+  /** The build and nightly day of the reporter (#1394), with `version` what labels it; null for a release. */
+  build?: string | null;
+  nightly?: string | null;
   /** Which reporter it is (`reporter.name`), so a version warning names it (#852). */
   reporterName: string;
 }
@@ -327,6 +332,8 @@ export interface MessageRow {
   editedAt: number | null;
   /** When its author deleted it (#1269); null for a message that stands. A deleted message stays as a tombstone: its text is '', its place, sender, target and `authorId` are kept. */
   deletedAt: number | null;
+  /** The id of the root message this one replies to in a thread (#1608), or null for a message of the main conversation. The rows one message to two agents is stored as all carry the same value. */
+  threadOf: string | null;
 }
 
 /** What a person's edit of their own direct message says (#1269): who, the new text and when. Named, so a store interface that takes it is not itself a row of content. */
@@ -340,13 +347,28 @@ export interface PeerMessageEdit {
 /**
  * The result of a person changing one of their own direct messages (#1269). `not-yours`: it is an agent's, or another person's, or a person's with no author id. `deleted`: it is already a
  * tombstone. `too-long`: the new text is over the limit of the owner of the agent it was written to, which a send checks too (the words are the send's). `locked`: it has been sent to an agent (`queued`, `handed` or `delivered`), in any of the rows a message to two agents is stored as. On success `message` is the row asked for, as it is now.
+ * `pinned`: a delete of a message any of whose rows is pinned (#1036); an edit is never refused for it.
  */
-export type PeerChange = { ok: true; message: MessageRow } | { ok: false; reason: 'not-found' | 'not-yours' | 'locked' | 'deleted' } | { ok: false; reason: 'too-long'; status: 422; error: string };
+export type PeerChange = { ok: true; message: MessageRow } | { ok: false; reason: 'not-found' | 'not-yours' | 'locked' | 'deleted' | 'pinned' } | { ok: false; reason: 'too-long'; status: 422; error: string };
 
 /** One page of a conversation, oldest first within the page. `older` is the cursor for the page before it, or null when this one starts the conversation. */
 export interface MessagePage {
   messages: MessageRow[];
   older: string | null;
+}
+
+/** How many replies a root has and when the newest was written (#1608). */
+interface ReplyCount {
+  count: number;
+  lastAt: number;
+}
+
+/** The reply counts of some roots by root id; a root with no reply is absent (#1608). */
+export type ReplyCounts = Record<string, ReplyCount>;
+
+/** One page of the replies of one root of a conversation, oldest first within the page (#1608). `total` is every stored row that replies to the root. */
+export interface MessageThreadPage extends MessagePage {
+  total: number;
 }
 
 /** What the person writes in the Chat page to one of their agents (#1034). */
@@ -364,6 +386,8 @@ export interface PersonMessageInput {
   state?: 'queued';
   /** The `people.id` of the person writing (#1269), kept with the message so only they can change it. Absent keeps none, and nobody can change the message. */
   authorId?: number | null;
+  /** The id of the root this message replies to in a thread (#1608); the server has checked it. Absent or null is a message of the main conversation. Each row of a message to two agents is written with the same value. */
+  threadOf?: string | null;
 }
 
 /** What a person writes to another person's agent (#1034). It is held for the agent's owner unless the owner has opened a link to the person. */
@@ -377,6 +401,8 @@ export interface AcrossInput {
   text: string;
   /** The `people.id` of the person writing (#1269), kept with the message so only they can change it. Absent keeps none, and nobody can change the message. */
   authorId?: number | null;
+  /** The id of the root this message replies to in a thread (#1608); the server has checked it. Absent or null is a message of the main conversation. Each row of a message to two agents is written with the same value. */
+  threadOf?: string | null;
 }
 
 /** What podium_send answers when a message was taken. `paused` says the link is paused, so it waits for a resume too. */
@@ -524,6 +550,10 @@ export interface PeerMessagesApi {
   sendFromPerson(input: PersonMessageInput): MessageRow | Refusal;
   /** One page of the owner's conversation, the newest page first; `before` is the `older` of the page after it. A cursor that was not given out throws. */
   page(ownerId: number, a: string, b: string, opts: { before?: string | null; limit: number }): MessagePage;
+  /** The replies of one root of the owner's conversation (#1608), with the cursor of `page`; `page` never returns a reply. An empty page for a pair the owner does not own. */
+  threadPage(ownerId: number, a: string, b: string, root: string, opts: { before?: string | null; limit: number }): MessageThreadPage;
+  /** Each of these roots of the owner's conversation that has a reply, with its count and the time of its newest (#1608); empty for a pair the owner does not own. */
+  replyCounts(ownerId: number, a: string, b: string, roots: string[]): ReplyCounts;
   /**
    * A person writes to an agent of another person (#1034). Stored `approval` with a request for the agent's owner when no link is open, `ready` when one
    * is, and refused when the link was removed or is paused, when a message from this person already waits for the owner, or when the person already has

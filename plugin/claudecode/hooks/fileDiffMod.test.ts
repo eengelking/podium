@@ -1,5 +1,6 @@
 import { describe, test, expect, mock, type Engine } from 'claude-code/testing'
 import type { On } from 'claude-code'
+import { installTls, tlsRead, tlsRun } from './tlsWorld.ts'
 import type { DiffRequest, FileDiffReply, Report } from '../../core/protocol.ts'
 
 // A file's diff on request (#319, SPEC 6.4). The world beneath the plugin is a fake Podium server that lists requests in
@@ -41,7 +42,15 @@ function world(on: On) {
   }
   const stub = on as unknown as (event: string, handler: () => unknown) => void
   for (const [event, value] of Object.entries(values)) stub(event, () => ({ value }))
+  installTls(on, 'Ed')
+  on('fs.read', (_$, e) => {
+    const t = tlsRead(e.path, 'Ed')
+    if (t !== undefined) return { value: t }
+    throw new Error('ENOENT')
+  })
   on('process.run', (_$, e) => {
+    const version = tlsRun(e.argv)
+    if (version) return version
     const a = e.argv.join(' ')
     const res = (stdout: string, exitCode = 0) => ({ value: { exitCode, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
     if (a.endsWith('rev-parse --show-toplevel')) return res('/repo\n')

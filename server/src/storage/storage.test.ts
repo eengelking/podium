@@ -99,8 +99,7 @@ describe('sqlite transactions', () => {
 describe('openStorage', () => {
   it('opens a working in-memory SQLite storage', async () => {
     const s = await openStorage({ PODIUM_DB: ':memory:' });
-    await s.people.setAdminReporting(false);
-    expect(await s.people.adminReportingAllowed()).toBe(false);
+    expect(await s.people.listLog({ page: 1, pageSize: 10 })).toMatchObject({ total: 0 });
     await s.close();
   });
 

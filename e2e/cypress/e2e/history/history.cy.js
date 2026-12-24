@@ -36,10 +36,10 @@ describe('history', () => {
       cy.contains('tr', 'docs-sweep').and('contain.text', 'prompt_input_exit').and('contain.text', 'Opus 5.5');
     });
 
-    it('pages with Previous and Next, and changes the page size', () => {
+    it('pages with Back and Next, and changes the page size', () => {
       cy.contains('.apager', 'Showing 1 to 50 of 61');
-      cy.get('#history-prev').should('be.disabled');
-      cy.get('#history-next').click();
+      cy.get('#history-prev').should('have.text', 'Back').and('be.disabled');
+      cy.get('#history-next').should('have.text', 'Next').click();
       cy.contains('.apager', 'Showing 51 to 61 of 61');
       cy.contains('.apager', 'Page 2 of 2');
       cy.get('table.htable tbody tr').should('have.length', 11);

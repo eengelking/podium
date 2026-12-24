@@ -68,7 +68,7 @@ export function world(): World {
  * known and has not, and a session of the Admin has no group. Returns the session ids by name.
  */
 export async function populate(w: World): Promise<void> {
-  const backend = await w.people.createGroup('Backend', NOW);
+  const backend = await w.people.createGroup('backend', NOW);
   const priya = (await w.people.createPerson('Priya', backend.id, NOW - 60 * DAY_MS)).person;
   const dana = (await w.people.createPerson('Dana', null, NOW - 60 * DAY_MS)).person;
   await w.people.createPerson('Quiet', null, NOW - 60 * DAY_MS);

@@ -83,7 +83,7 @@ describe('board', () => {
   });
 
   it('offers a Group dropdown once a session has a group, and narrows the cards to that group', () => {
-    cy.get('select[aria-label="Group"]').select('Platform');
+    cy.get('select[aria-label="Group"]').select('platform');
     col('Review').find('a.kb-card').should('have.length', 1).and('contain.text', 'alex-session');
     cy.get('select[aria-label="Group"]').select('All groups');
     col('Review').find('a.kb-card').should('have.length', 6);
@@ -115,7 +115,7 @@ describe('board', () => {
   });
 
   it('says "whole fleet" in every caption while a Group narrows the board', () => {
-    cy.get('select[aria-label="Group"]').select('Platform');
+    cy.get('select[aria-label="Group"]').select('platform');
     cy.get('.kpis .kpi-cap').each(($c) => expect($c.text()).to.eq('whole fleet'));
   });
 

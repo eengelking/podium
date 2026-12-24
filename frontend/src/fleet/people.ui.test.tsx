@@ -98,6 +98,59 @@ describe("people view", () => {
     expect(within(band("Ed E.")).getAllByRole("button", { expanded: false })).toHaveLength(1);
   });
 
+  // #1491: a person in two groups is under both, the totals are not doubled, and the band says whose spend is counted elsewhere.
+  describe("a person in several groups (#1491)", () => {
+    const PLAT = { id: 31, name: "Platform" };
+    const DEV = { id: 32, name: "Devops" };
+    const several: SessionView[] = [
+      S("ed1", "Ed E.", { ownerGroup: "Platform", ownerGroups: [PLAT, DEV] }),
+      S("pr1", "Priya N.", { ownerGroup: "Devops", ownerGroups: [DEV], status: "stale" }),
+    ];
+    const money: OwnerSpend[] = [
+      { owner: "Ed E.", group: "Platform", costUsd: 6 },
+      { owner: "Priya N.", group: "Devops", costUsd: 8 },
+    ];
+    const open = (me: RespondMe = signedOut) => {
+      const r = render(
+        <FleetView
+          state={stateFrom({ sessions: several, kpis: makeKpis({ costToday: 14, costTodayByOwner: money }), features: { "activity-feed": true, respond: true } })}
+          respondApi={{ me: async () => me } as unknown as RespondApi}
+        />,
+      );
+      fireEvent.click(within(screen.getByRole("group", { name: "Group by" })).getByRole("button", { name: "Group" }));
+      return r;
+    };
+
+    it("lists the person's card under each group, once in the rail's row of each, and counts the spend once", () => {
+      const { container } = open();
+      expect(bands(container)).toEqual(["Devops", "Platform"]);
+      expect(within(band("Platform")).getAllByText("ed1-proj")).toHaveLength(1);
+      expect(within(band("Devops")).getAllByText("ed1-proj")).toHaveLength(1);
+      expect(within(band("Devops")).getByText("$8.00")).toBeInTheDocument();
+      expect(within(band("Platform")).getByText("$6.00")).toBeInTheDocument();
+      // The rail lists the same orchestrator under both groups.
+      expect(within(rail()).getAllByText("ed1-proj")).toHaveLength(2);
+      // Devops holds Ed's session but not his spend, and says so where the total could be misread.
+      expect(within(band("Devops")).getByText("1 person is counted in another group")).toBeInTheDocument();
+      expect(within(band("Platform")).queryByText(/counted in another group/)).toBeNull();
+      expect(within(band("Devops")).getByText("Share of today's spend").closest(".spend")!.getAttribute("title")).toContain("Ed E. (Platform)");
+    });
+
+    it("shows every group of a person on their band when grouped by person", () => {
+      open();
+      fireEvent.click(within(screen.getByRole("group", { name: "Group by" })).getByRole("button", { name: "People" }));
+      const ed = band("Ed E.");
+      expect([...ed.querySelectorAll(".who .chip")].map((c) => c.textContent)).toEqual(["Platform", "Devops"]);
+    });
+
+    it("narrows the wall to one group by picking it in the rail, and a person in both is in either", () => {
+      const { container } = open();
+      fireEvent.click(within(rail()).getByRole("button", { name: /Devops/ }));
+      expect(bands(container)).toEqual(["Devops"]);
+      expect(within(band("Devops")).getAllByText(/-proj/)).toHaveLength(2);
+    });
+  });
+
   it("groups by group: a band per group naming each card's owner, No group last, and no band for a group with nobody live", () => {
     const { container } = view();
     fireEvent.click(within(screen.getByRole("group", { name: "Group by" })).getByRole("button", { name: "Group" }));

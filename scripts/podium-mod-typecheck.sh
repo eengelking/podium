@@ -36,7 +36,7 @@ if [[ -n "$SRC" ]]; then
   cp "$SRC" "$DEST/index.d.ts"
   echo "types: $SRC"
 elif [[ ! -f "$DEST/index.d.ts" ]]; then
-  echo "No claude-code.d.ts found. Load the plugin-authoring skill in a Claude Code session, or pass a path." >&2
+  echo "No claude-code.d.ts found. Load the plugin-authoring skill in this session (the Skill tool, skill: \"plugin-authoring\"; it writes no mod), then run this again, or pass a path." >&2
   exit 2
 fi
 node "$ROOT/node_modules/typescript/bin/tsc" -p "$MOD/tsconfig.json"

@@ -100,7 +100,7 @@ describe('usage', () => {
     expect(month.rows.map((x) => x.period)).toEqual(['2026-10']);
     const filtered = (await get('usage?person=Priya')).body as ReportReply;
     expect(filtered.total).toMatchObject({ people: 1, sessions: 4 });
-    expect(((await get('usage?group=Backend')).body as ReportReply).total).toMatchObject({ people: 1 });
+    expect(((await get('usage?group=backend')).body as ReportReply).total).toMatchObject({ people: 1 });
     expect(((await get('usage?model=-')).body as ReportReply).total).toMatchObject({ sessions: 1 });
   });
 });
@@ -119,12 +119,30 @@ describe('spend', () => {
     const llama = person.rows.find((x) => x.period === addDays(TODAY, -2) && x.key === 'Priya')!;
     expect(llama).toMatchObject({ costUsd: null, unpricedSessions: 1 });
     const group = (await get('spend?breakdown=group')).body as ReportReply;
-    expect(group.rows.map((x) => x.key)).toEqual(expect.arrayContaining(['Backend', '-']));
+    expect(group.rows.map((x) => x.key)).toEqual(expect.arrayContaining(['backend', '-']));
     const model = (await get('spend?breakdown=model&by=month')).body as ReportReply;
     expect(model.rows.map((x) => x.key)).toEqual(expect.arrayContaining(['claude-opus-5-5', 'llama-local', '-']));
     const project = (await get('spend?breakdown=project&person=Priya')).body as ReportReply;
     expect([...new Set(project.rows.map((x) => x.key))].sort()).toEqual(['api', 'demo']);
   });
+  it('shows a group by the name it has now over its whole history, stored days and today, though the rows kept the name they were written with (#1505)', async () => {
+    const w = await filled();
+    const { get } = await api(w);
+    const before = (await get('spend?breakdown=group')).body as ReportReply;
+    expect(before.rows.map((x) => x.key)).toContain('backend');
+    const id = (await w.storage.fleet.groupNamesById()).find((g) => g.name === 'backend')!.id;
+    // Stored rows carry the group by id, written when the rollups were.
+    expect((await w.storage.fleet.rollupRows('usage_daily', addDays(TODAY, -30), TODAY)).some((r) => Number(r.group_id) === id)).toBe(true);
+    await w.storage.people.renameGroup(id, 'platform', NOW);
+    const after = (await get('spend?breakdown=group')).body as ReportReply;
+    expect(after.rows.map((x) => x.key)).toEqual(expect.arrayContaining(['platform', '-']));
+    expect(after.rows.map((x) => x.key)).not.toContain('backend');
+    expect(after.total).toEqual(before.total);
+    // The filter by the new name finds the same people, and the old name finds none.
+    expect(((await get('usage?group=platform')).body as ReportReply).total).toMatchObject({ people: 1 });
+    expect(((await get('usage?group=backend')).body as ReportReply).total).toMatchObject({ people: 0 });
+  });
+
 });
 
 describe('people', () => {
@@ -137,7 +155,7 @@ describe('people', () => {
     expect(Object.fromEntries(narrow.rows.map((x) => [x.person, x.state]))).toMatchObject({ Dana: 'quiet', Quiet: 'never', Priya: 'active' });
     expect(r.summary).toMatchObject({ people: 3, groups: 2, reporters: 1, reporterVersions: { '1.2.2': 1 }, engineVersions: { '2.1.301': 1 } });
     expect(((await get('people?person=Dana')).body as ReportReply).rows).toHaveLength(1);
-    expect(((await get('people?group=Backend')).body as ReportReply).rows.map((x) => x.person)).toEqual(['Priya']);
+    expect(((await get('people?group=backend')).body as ReportReply).rows.map((x) => x.person)).toEqual(['Priya']);
   });
 });
 
@@ -164,7 +182,7 @@ describe('failures', () => {
     const perm = r.rows.filter((x) => x.key === 'permission');
     expect(perm.map((x) => [x.period, x.count, x.sessionIds])).toEqual([[addDays(TODAY, -3), 1, ['p1']], [addDays(TODAY, -1), 1, ['p3']]]);
     expect(((await get('failures?breakdown=tool')).body as ReportReply).rows.map((x) => x.key)).toEqual(expect.arrayContaining(['Bash', 'WebFetch']));
-    const person = (await get('failures?breakdown=person&group=Backend')).body as ReportReply;
+    const person = (await get('failures?breakdown=person&group=backend')).body as ReportReply;
     expect(person.rows.every((x) => x.key === 'Priya')).toBe(true);
     expect(((await get('failures?person=Dana')).body as ReportReply).rows).toEqual([]);
   });
@@ -276,7 +294,7 @@ describe('CSV', () => {
 
 /** Fourteen complete days of history: Priya and Dana work most days, Rare on two, a model nobody priced on a few. */
 async function history(w: World): Promise<void> {
-  const priya = (await w.people.createPerson('Priya', (await w.people.createGroup('Backend', NOW)).id, NOW)).person;
+  const priya = (await w.people.createPerson('Priya', (await w.people.createGroup('backend', NOW)).id, NOW)).person;
   const dana = (await w.people.createPerson('Dana', null, NOW)).person;
   const rare = (await w.people.createPerson('Rare', null, NOW)).person;
   for (let d = 1; d <= 14; d++) {
@@ -316,7 +334,7 @@ describe('projection (#483)', () => {
     const r = (await get('spend/projection?horizon=30d&window=7&by=group')).body as ReportReply;
     expect(r.window).toMatchObject({ days: 7, from: addDays(TODAY, -7) });
     expect(r.by).toBe('group');
-    const backend = r.rows.find((x) => x.key === 'Backend')!;
+    const backend = r.rows.find((x) => x.key === 'backend')!;
     expect(backend.projected).toBe(60);
     expect(r.rows.map((x) => x.key)).toContain('-');
   });
@@ -361,7 +379,7 @@ describe('Spend breakdown (#482)', () => {
       { model: 'llama-local', tier: 'std', tokens: { input: 5, output: 5, cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0 } },
     ]) }));
     const { get } = await api(w);
-    const g = (await get('spend/today/Backend?group=1')).body;
+    const g = (await get('spend/today/backend?group=1')).body;
     expect(g.byPerson).toEqual([expect.objectContaining({ owner: 'Priya', share: 1 })]);
     expect(g.unpriced).toBe(1);
     expect(g.byModel.find((m: { model: string }) => m.model === 'llama-local')).toEqual({ model: 'llama-local', costUsd: null, share: null });

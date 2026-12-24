@@ -63,8 +63,8 @@ describe.skipIf(!TEST_PG)('single-process lock on a dropped connection', () => {
       return h.length === 1 && h[0]!.pid !== before!.pid && h[0]!.application_name === 'podium-lock';
     });
     expect(lost).not.toHaveBeenCalled();
-    await s.people.createGroup('After the drop', 1);
-    expect((await s.people.allGroups()).map((g) => g.name)).toContain('After the drop');
+    await s.people.createGroup('after-the-drop', 1);
+    expect((await s.people.allGroups()).map((g) => g.name)).toContain('after-the-drop');
     // The new connection holds it: a second server is still refused.
     await expect(openPostgresStorage(target(td), Date.now(), lost, FAST)).rejects.toThrow(/already using this database/);
   });

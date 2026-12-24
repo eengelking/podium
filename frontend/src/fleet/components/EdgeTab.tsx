@@ -1,5 +1,5 @@
-/** Where a collapse control sits: the top bar's edge, the Kanban KPI rows', the Plan / Files column's, a side pane's, or in the banner's row as the Wall options pill (#1129). Each place has its own class and the same look. */
-export type EdgePlace = "top" | "kpi" | "fold" | "left" | "right" | "opts";
+/** Where a collapse control sits: the top bar's edge, the Kanban KPI rows', the Plan / Files column's, a side pane's, in the banner's row as the Wall options pill (#1129), or on the top edge of the notifications area (#1547, `bottom`). Each place has its own class and the same look. */
+export type EdgePlace = "top" | "kpi" | "fold" | "left" | "right" | "opts" | "bottom";
 
 // Chevrons in the 10 x 10 box the pill draws them in.
 const CHEVRON = {

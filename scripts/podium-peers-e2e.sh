@@ -7,6 +7,7 @@ usage() {
   cat <<'USAGE'
 Usage: scripts/podium-peers-e2e.sh up [options]
        scripts/podium-peers-e2e.sh down [options]
+       scripts/podium-peers-e2e.sh verify [options]
        scripts/podium-peers-e2e.sh -h | --help
 
 Tries orchestrator messaging end to end with real Claude Code or OpenCode sessions, against
@@ -20,18 +21,23 @@ up    Makes a work folder and writes a new admin secret to a file in it (mode 06
       (or, when $PODIUM_DB is a postgres:// or mariadb:// URL, a new database on that server, whose
       URL goes in a 0600 file in the work folder; down drops it), and waits for it. Seeds one person with podium-peers-seed.mjs --talk, which turns
       on the messaging, responding and activity-feed flags, adds four made-up machines
-      with conversations, and writes the person's name and token to a 0600 file. Then
+      with conversations, and writes the person's name and token, and their reporter config, to 0600 files. Then
       starts the sessions in tmux, one window each, each in its own git folder,
-      reporting to the server as that person. A Claude Code window loads podium-reporter
+      reporting to the server as that person, each with PODIUM_REPORTER_CONFIG naming that config (a reporter
+      takes a certificate only, #683; this server's CA issued it, so no config from your ~/.podium/ would be trusted). A Claude Code window loads podium-reporter
       from this checkout with --plugin-dir. An OpenCode window gets a scratch home folder
       with the plugin built from this checkout copied in, an opencode.json that asks before
       a shell or edit call, and runs `opencode --standalone`. Prints the URL, the person's
-      name and where the token and secret files are, never the token or the secret.
+      name and where the token, config and secret files are, never the token or the secret.
 down  Kills the tmux server up started (a private one, see --tmux), stops the server that up started (by its saved pid) and
       drops the throwaway database up made, if any, and removes the work folder,
       unless --keep (which keeps both). It removes only a folder up made, and
       never /, the home folder, this checkout, a folder holding it, or a link. Nothing is
       left behind: no tmux server, no process, no port, no scratch folder.
+verify  Compares what the server was told by each Claude Code session with the options up wrote (options.json in the work
+      folder), and fails when a session shows one it did not set, so a setting of your own that leaked in cannot pass (#931).
+      Run it about a minute after up, once a Claude Code window has sent its first prompt. It sees the options the server
+      is told, not peers, sessionRecording, fullPrompts or explainFailures, which up only sets explicitly. OpenCode windows are not compared.
 
 Options:
   --dir PATH      work folder (default: $TMPDIR/podium-peers-e2e); not a symbolic link
@@ -91,8 +97,8 @@ Notes:
     window runs with HOME set to its scratch folder, so nothing reaches your ~/.podium
     or ~/.config/opencode. A provider that needs a sign-in is not carried over: use a
     free or local model.
-  - The token and the secret are read from their files inside each window and passed
-    in the environment, never on a command line that ps shows.
+  - The secret is read from its file and passed in the environment, never on a command line that ps shows. A
+    session is given the path of the person's reporter config, not its contents or a token.
   - Needs node, curl, git and tmux on PATH, claude when a window is Claude Code and
     opencode (2.x) when one is OpenCode.
 USAGE
@@ -130,7 +136,7 @@ need_value() { [[ $# -ge 2 && -n "$2" ]] || die "$1 needs a value (see --help)";
 while [[ $# -gt 0 ]]; do
   case "$1" in
     -h|--help) usage; exit 0 ;;
-    up|down) [[ -z "$CMD" ]] || die "give one of up or down"; CMD="$1" ;;
+    up|down|verify) [[ -z "$CMD" ]] || die "give one of up, down or verify"; CMD="$1" ;;
     --dir) need_value "$@"; DIR="$2"; shift ;;
     --port) need_value "$@"; PORT="$2"; shift ;;
     --sessions) need_value "$@"; SESSIONS="$2"; shift ;;
@@ -201,7 +207,9 @@ guard_dir
 URL="http://127.0.0.1:$PORT"
 SECRET_FILE="$DIR/admin-secret"
 SEED_FILE="$DIR/seed.out"
+CONFIG_FILE="$DIR/reporter-config.pem"
 SETTINGS="$DIR/settings.json"
+OPTIONS_FILE="$DIR/options.json"
 PID_FILE="$DIR/server.pid"
 DB_URL_FILE="$DIR/database-url"
 LOG_FILE="$DIR/server.log"
@@ -297,7 +305,7 @@ up() {
   if (( ! DRY )); then
     (
       cd "$ROOT"
-      PODIUM_TOKEN="$(cat "$SECRET_FILE")" PORT="$PORT" HOST=127.0.0.1 PODIUM_DB="$db" PODIUM_DATA_DIR="$DIR" \
+      PODIUM_TLS_PORT=$((PORT + 1)) PODIUM_TOKEN="$(cat "$SECRET_FILE")" PORT="$PORT" HOST=127.0.0.1 PODIUM_DB="$db" PODIUM_DATA_DIR="$DIR" \
         nohup node server/dist/index.js >"$LOG_FILE" 2>&1 &
       echo $! >"$PID_FILE"
     )
@@ -318,21 +326,26 @@ up() {
   (( BACKGROUND_OUTPUT )) && { seed_flags="$seed_flags --background-output"; opts_json="$opts_json, \"backgroundOutput\": true"; oc_env="$oc_env PODIUM_BACKGROUND_OUTPUT=true"; }
   (( SESSION_RECORDING )) && { seed_flags="$seed_flags --session-recording"; opts_json="$opts_json, \"sessionRecording\": true"; oc_env="$oc_env PODIUM_SESSION_RECORDING=true"; }
   (( FILE_DIFF )) && { seed_flags="$seed_flags --file-diff"; opts_json="$opts_json, \"fileDiff\": true"; oc_env="$oc_env PODIUM_FILE_DIFF=true"; }
-  step "seed the person $PERSON with podium-peers-seed.mjs --talk$seed_flags, output (name and token) in $SEED_FILE (mode 0600)"
+  step "seed the person $PERSON with podium-peers-seed.mjs --talk$seed_flags, output (name and token) in $SEED_FILE (mode 0600), the person's reporter config in $CONFIG_FILE (mode 0600)"
   if (( ! DRY )); then
     # shellcheck disable=SC2086 # the flags are fixed words
-    PODIUM_TOKEN="$(cat "$SECRET_FILE")" node "$ROOT/scripts/podium-peers-seed.mjs" --url "$URL" --name "$PERSON" --talk $seed_flags >"$SEED_FILE"
+    PODIUM_TOKEN="$(cat "$SECRET_FILE")" node "$ROOT/scripts/podium-peers-seed.mjs" --url "$URL" --name "$PERSON" --talk --config-out "$CONFIG_FILE" $seed_flags >"$SEED_FILE"
   fi
 
-  if (( USES_CLAUDE )); then step "write $SETTINGS: the installed podium-reporter off, this checkout's copy reporting to $URL with peers, activityFeed and respond on$opts_json"; fi
+  if (( USES_CLAUDE )); then step "write $SETTINGS: the installed podium-reporter off, this checkout's copy reporting to $URL with every option set (peers, activityFeed and respond on$opts_json), so nothing of your own settings decides one"; fi
   if (( ! DRY )) && (( USES_CLAUDE )); then
+    # EVERY option of the mod is written (the rest at its default), so nothing in your own ~/.claude/settings.json reaches the
+    # session (#931). A flag above that is off still writes the option off.
+    local all_opts
+    all_opts="$(node "$ROOT/scripts/podium-session-options.mjs" options peers=true activityFeed=true respond=everything heartbeatMs=3000 \
+      "activityOutput=$( ((ACTIVITY_OUTPUT)) && echo true || echo false)" "backgroundOutput=$( ((BACKGROUND_OUTPUT)) && echo true || echo false)" \
+      "sessionRecording=$( ((SESSION_RECORDING)) && echo true || echo false)" "fileDiff=$( ((FILE_DIFF)) && echo true || echo false)")" || die "could not build the options"
+    printf '%s' "$all_opts" >"$OPTIONS_FILE"
     cat >"$SETTINGS" <<JSON
 {
   "enabledPlugins": { "podium-reporter@eengelking-marketplace": false },
   "pluginConfigs": {
-    "podium-reporter": {
-      "options": { "serverUrl": "$URL", "peers": true, "activityFeed": true, "respond": "everything", "heartbeatMs": 3000$opts_json }
-    }
+    "podium-reporter": { "options": $all_opts }
   }
 }
 JSON
@@ -367,7 +380,7 @@ JSON
   say ""
   say "Podium:    $URL/#/"
   say "Person:    $who (sign in from the top bar with this name and the token)"
-  say "Token:     the token= line in $SEED_FILE"
+  say "Token:     the token= line in $SEED_FILE (for signing in to the console; the sessions report with $CONFIG_FILE)"
   say "Secret:    $SECRET_FILE (Admin, with the name Admin)"
   say "Sessions:  tmux -L $TMUX_NAME attach -t $TMUX_NAME (windows:$names); accept Claude Code's trust prompt in each of its windows"
   say "Next:      on My reporters, let this machine send to itself (the Grid's diagonal), or turn on Trust my own reporters"
@@ -405,15 +418,15 @@ start_claude() {
   mkdir -p "$dir"
   init_project "$dir"
   tm new-window -t "$TMUX_NAME" -n "$name" -c "$dir"
-  # Typed into the window's shell: the name and token are read from the file there, so neither is on this
-  # script's command line, nor on tmux's.
-  tm send-keys -t "$TMUX_NAME:$name" "export HOME='$CLAUDE_HOME' PODIUM_USER=\"\$(sed -n 's/^name=//p' '$SEED_FILE')\" PODIUM_TOKEN=\"\$(sed -n 's/^token=//p' '$SEED_FILE')\"; claude --plugin-dir '$MOD' --settings '$SETTINGS' --model '$MODEL' -n '$name' --allowedTools $TOOLS" C-m
+  # Typed into the window's shell: the name is read from the file there, and the session reports with the person's
+  # reporter config (a reporter takes a certificate only, #683; HOME is the scratch one, so the config is named, not found).
+  tm send-keys -t "$TMUX_NAME:$name" "export HOME='$CLAUDE_HOME' PODIUM_USER=\"\$(sed -n 's/^name=//p' '$SEED_FILE')\" PODIUM_REPORTER_CONFIG='$CONFIG_FILE'; claude --plugin-dir '$MOD' --settings '$SETTINGS' --setting-sources project --model '$MODEL' -n '$name' --allowedTools $TOOLS" C-m
 }
 
 # A window of OpenCode ($1 name, $2 folder, $3 the consent variables to set). It runs with its own scratch home, holding the
 # plugin built from this checkout, and with --standalone, so it never talks to a background service started with another
-# environment. The reporter takes the server, the token and every consent option only from PODIUM_* variables (never from
-# opencode.json), so they go in an env file the window sources; the token is read from the seed file there, never typed.
+# environment. The reporter takes the server, its config and every consent option only from PODIUM_* variables (never from
+# opencode.json), so they go in an env file the window sources; the person's reporter config is named there (#683), no token.
 start_opencode() {
   local name="$1" dir="$2" oc_env="$3"
   local home="$DIR/home-$name" envfile="$DIR/oc-env-$name.sh"
@@ -435,8 +448,8 @@ start_opencode() {
   ' "$OC_CONFIG" "$dir/opencode.json" "$OC_MODEL"
   {
     printf 'export HOME=%q\n' "$home"
-    printf 'export PODIUM_SERVER=%q\n' "$URL"
-    printf "export PODIUM_USER=\"\$(sed -n 's/^name=//p' '%s')\" PODIUM_TOKEN=\"\$(sed -n 's/^token=//p' '%s')\"\n" "$SEED_FILE" "$SEED_FILE"
+    printf "export PODIUM_USER=\"\$(sed -n 's/^name=//p' '%s')\"\n" "$SEED_FILE"
+    printf 'export PODIUM_REPORTER_CONFIG=%q\n' "$CONFIG_FILE"
     printf 'export PODIUM_RESPOND=everything PODIUM_ACTIVITY_FEED=true PODIUM_PEERS=true%s\n' "$oc_env"
   } >"$envfile"
   tm new-window -t "$TMUX_NAME" -n "$name" -c "$dir"
@@ -449,6 +462,13 @@ drop_failed_up_db() {
   if node "$ROOT/scripts/throwaway-db.mjs" drop "$UP_DB" >/dev/null 2>&1; then rm -f "$DB_URL_FILE"
   else echo "up failed and could not drop its database; drop it by hand (its name is in $DB_URL_FILE)" >&2; fi
   UP_DB=""
+}
+
+# Fails when a session the server heard from shows an option the script did not set (#931), so a setting of your own that
+# leaked into a window cannot pass unseen. Run it once the sessions have reported (a minute after up).
+verify() {
+  [[ -s "$OPTIONS_FILE" ]] || die "no $OPTIONS_FILE: up has not written the options (a Claude Code window is needed)"
+  node "$ROOT/scripts/podium-session-options.mjs" check --url "$URL" --expect "$(cat "$OPTIONS_FILE")" --secret "$(cat "$SECRET_FILE")"
 }
 
 down() {

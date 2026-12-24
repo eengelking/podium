@@ -67,41 +67,41 @@ describe('placeOf', () => {
 
   it('uses $.session while the repository root holds the folder', async () => {
     const session: SessionPlace = { root: PROJECT, repo: { root: PROJECT, remote: 'git@github.com:acme/podium.git', name: null } };
-    expect(await placeOf(session, PROJECT, none)).toEqual({ projectRoot: PROJECT, repoName: 'acme/podium' });
+    expect(await placeOf(session, PROJECT, none)).toEqual({ projectRoot: PROJECT, repoName: 'acme/podium', originRepo: 'podium' });
   });
 
   it("prefers the repository's own name, then its folder", async () => {
     const named: SessionPlace = { root: PROJECT, repo: { root: PROJECT, remote: null, name: 'Podium' } };
-    expect(await placeOf(named, PROJECT, none)).toEqual({ projectRoot: PROJECT, repoName: 'Podium' });
+    expect(await placeOf(named, PROJECT, none)).toEqual({ projectRoot: PROJECT, repoName: 'Podium', originRepo: null });
     const bare: SessionPlace = { root: PROJECT, repo: null };
-    expect(await placeOf(bare, `${PROJECT}/src`, none)).toEqual({ projectRoot: PROJECT, repoName: 'podium' });
+    expect(await placeOf(bare, `${PROJECT}/src`, none)).toEqual({ projectRoot: PROJECT, repoName: 'podium', originRepo: null });
   });
 
   it("asks git when $.session's place does not hold the folder", async () => {
     const stale: SessionPlace = { root: SPARE, repo: null };
     const run = git({ [COMMON]: `${PROJECT}/.git\n`, [REMOTE]: 'git@github.com:acme/podium.git\n' });
-    expect(await placeOf(stale, PROJECT, run)).toEqual({ projectRoot: PROJECT, repoName: 'acme/podium' });
+    expect(await placeOf(stale, PROJECT, run)).toEqual({ projectRoot: PROJECT, repoName: 'acme/podium', originRepo: 'podium' });
   });
 
   it('names the project folder when the repository has no origin remote', async () => {
     const stale: SessionPlace = { root: null, repo: null };
-    expect(await placeOf(stale, PROJECT, git({ [COMMON]: `${PROJECT}/.git/` }))).toEqual({ projectRoot: PROJECT, repoName: 'podium' });
+    expect(await placeOf(stale, PROJECT, git({ [COMMON]: `${PROJECT}/.git/` }))).toEqual({ projectRoot: PROJECT, repoName: 'podium', originRepo: null });
   });
 
   it("takes a worktree's main repository, because the common dir is the shared one", async () => {
     const stale: SessionPlace = { root: SPARE, repo: null };
     const run = git({ [COMMON]: '/Users/dev/web/podium/.git', [REMOTE]: 'https://github.com/acme/podium' });
-    expect(await placeOf(stale, '/Users/dev/web/podium/.claude/worktrees/x', run)).toEqual({ projectRoot: PROJECT, repoName: 'acme/podium' });
+    expect(await placeOf(stale, '/Users/dev/web/podium/.claude/worktrees/x', run)).toEqual({ projectRoot: PROJECT, repoName: 'acme/podium', originRepo: 'podium' });
   });
 
   it('falls back to the folder when it is not a repository', async () => {
     const stale: SessionPlace = { root: SPARE, repo: null };
-    expect(await placeOf(stale, '/Users/dev/notes', none)).toEqual({ projectRoot: '/Users/dev/notes', repoName: 'notes' });
+    expect(await placeOf(stale, '/Users/dev/notes', none)).toEqual({ projectRoot: '/Users/dev/notes', repoName: 'notes', originRepo: null });
   });
 
   it('keeps a common dir that is not named .git as the root', async () => {
     const stale: SessionPlace = { root: SPARE, repo: null };
-    expect(await placeOf(stale, '/srv/repo.git', git({ [COMMON]: '/srv/repo.git' }))).toEqual({ projectRoot: '/srv/repo.git', repoName: 'repo.git' });
+    expect(await placeOf(stale, '/srv/repo.git', git({ [COMMON]: '/srv/repo.git' }))).toEqual({ projectRoot: '/srv/repo.git', repoName: 'repo.git', originRepo: null });
   });
 });
 
@@ -132,16 +132,16 @@ describe('follow', () => {
   it('follows $.session once it answers a new folder', async () => {
     const repo = { root: PROJECT, remote: 'git@github.com:acme/podium.git', name: null };
     const got = await follow(engine({ cwd: PROJECT, root: PROJECT, repo }), spare);
-    expect(got).toEqual({ sessionCwd: PROJECT, place: { cwd: PROJECT, projectRoot: PROJECT, repoName: 'acme/podium' } });
+    expect(got).toEqual({ sessionCwd: PROJECT, place: { cwd: PROJECT, projectRoot: PROJECT, repoName: 'acme/podium', originRepo: 'podium' } });
   });
 
   it("follows a hook's cwd while $.session still answers the spare folder, asking git", async () => {
     const $ = engine({ cwd: SPARE, root: SPARE, repo: null }, { [COMMON]: `${PROJECT}/.git`, [REMOTE]: 'git@github.com:acme/podium.git' });
-    expect(await follow($, spare, PROJECT)).toEqual({ sessionCwd: SPARE, place: { cwd: PROJECT, projectRoot: PROJECT, repoName: 'acme/podium' } });
+    expect(await follow($, spare, PROJECT)).toEqual({ sessionCwd: SPARE, place: { cwd: PROJECT, projectRoot: PROJECT, repoName: 'acme/podium', originRepo: 'podium' } });
   });
 
   it('keeps the last $.session answer when it fails, and falls back to the folder when nothing answers', async () => {
     const $ = engine({ cwd: boom, root: boom, repo: boom }, boom);
-    expect(await follow($, spare, '/Users/dev/notes')).toEqual({ sessionCwd: SPARE, place: { cwd: '/Users/dev/notes', projectRoot: '/Users/dev/notes', repoName: 'notes' } });
+    expect(await follow($, spare, '/Users/dev/notes')).toEqual({ sessionCwd: SPARE, place: { cwd: '/Users/dev/notes', projectRoot: '/Users/dev/notes', repoName: 'notes', originRepo: null } });
   });
 });

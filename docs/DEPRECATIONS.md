@@ -34,10 +34,13 @@ While a feature is deprecated:
 A removal is never earlier than the release listed here. It can be later; the entry then changes and says why.
 
 `node scripts/check-deprecations.mjs` (also in `npm test`) reads the "Deprecated now" table and the version in `package.json`. It
-fails when a row's Announced or Removed is not `MAJOR.MINOR`, when Removed is not after Announced or is more than three minor releases
-later, and when the version has reached the Removed release. So `development` fails its tests when the release-prep bump reaches a
-removal that has not been done: remove the feature, then move its row to "Removed". Keep each row to the four columns and write both
-versions as `1.5`, not `v1.5`.
+always fails when a row's Announced or Removed is not `MAJOR.MINOR`, or when Removed is not after Announced or is more than three
+minor releases later. Keep each row to the four columns and write both versions as `1.5`, not `v1.5`.
+
+A removal is overdue once the version has reached its Removed release: remove the feature, then move its row to "Removed". The
+version carries the next release's number from the start of its cycle ([DECISIONS 84](decisions/84-a-version-is-set-when-its-release-cycle-starts.md)), so on `development`, on
+a feature branch and in a local `npm test` an overdue removal passes with a warning that names it. It fails when a release is
+checked, with `--release`: on a pull request into `main`, on a push to `main`, and in release-prep.
 
 This page and the `Deprecated` and `Removed` sections of `CHANGELOG.md` must agree. The changelog says what changed in a release, and
 this page is the one place that shows everything still on its way out.
@@ -46,21 +49,7 @@ this page is the one place that shows everything still on its way out.
 
 | Feature | Announced | Removed | Use instead |
 |---|---|---|---|
-| [Reporter tokens over plain HTTP](#reporter-tokens-over-plain-http) | 1.5 | 1.8 | A reporter config and the reporter port, over [built-in TLS](SERVER.md#built-in-tls) |
 | [The Traffic page](#the-traffic-page) | 1.6 | 1.9 | [Chat](user-guide/04-reading-the-console/16-chat.md), where the same conversations are Direct Messages |
-
-### Reporter tokens over plain HTTP
-
-A reporter that proves who it is with a token sent over the plain HTTP port is deprecated. The token travels in a header that anyone on
-the network path can read, so it is the weakest way a reporter can connect ([DECISIONS 20](decisions/README.md) records the
-trade-off, and [SPEC 7.7](spec/07-server/07-07-hardening.md) lists the warnings).
-
-- **Announced in 1.5, removed in 1.8.** From 1.8 the HTTP port refuses reporter traffic, and the Admin setting **Allow reporters to
-  connect over HTTP** is gone.
-- **What keeps working:** the console and Admin on the HTTP port, and a reporter on the server's own loopback address.
-- **What to do:** turn on built-in TLS, give each person a reporter config in Admin > People, and turn off **Allow reporters to connect
-  over HTTP** once every reporter has its config. The steps are under "Decide about plain HTTP" in [SERVER.md](SERVER.md#built-in-tls).
-  The reporter side is "Over TLS" in [REPORTER.md](REPORTER.md#over-tls).
 
 ### The Traffic page
 
@@ -77,7 +66,46 @@ messages and add to one.
 
 ## Removed
 
-Nothing has been removed under this policy yet. A removed feature moves here from "Deprecated now", with the release that removed it.
+A removed feature moves here from "Deprecated now", with the release that removed it.
+
+| Feature | Announced | Removed | Use instead |
+|---|---|---|---|
+| [Reporter tokens over plain HTTP](#reporter-tokens-over-plain-http) | 1.5 | 1.8 | A reporter config and the reporter port, over [built-in TLS](SERVER.md#built-in-tls) |
+
+### Reporter tokens over plain HTTP
+
+A reporter that proved who it was with a token sent over the plain HTTP port was deprecated in 1.5 and is gone in 1.8 (#683). The token
+travelled in a header that anyone on the network path could read, so it was the weakest way a reporter could connect
+([DECISIONS 20](decisions/README.md) records the trade-off, and [SPEC 7.7](spec/07-server/07-07-hardening.md) lists the warnings).
+
+- **What is gone.** A reporter connects with its reporter config over mutual TLS on the reporter port, and in no other way. The reporter
+  routes (`/api/fleet/report`, the settings hook `/api/fleet/hook`, the messaging, Chat-agent and answering routes a reporter calls)
+  accept a client certificate and nothing else: a token is refused, the admin secret is no reporter credential, and the loopback
+  exception (a reporter on the server's own address) is gone. The Admin setting **Allow reporters to connect over HTTP** and the
+  `tls.allowReportersOverHttp` key are gone, and so is the `http` part of the Certificates view in Admin. The mod sends no token
+  header and falls back to no HTTP: with no reporter config file it says a config is needed and sends nothing.
+- **What keeps working:** a person's sign-in to the console with their name and token, and the console and Admin on the HTTP port.
+  The operator's `DELETE /api/fleet/sessions/:id` still takes a token. The default Admin (the admin secret) is for setting up and as a
+  backup way in and does not use `podium-reporter`.
+- **A server with sign-in off** takes reports from anyone on its network without a certificate, as it always did: there is no
+  identity to prove, so the reporter port is not needed.
+- **The settings hook** posts with your reporter config over mutual TLS and renews the certificate; a hook that posts with `curl`
+  and `X-Podium-Token` to port 4317 stops working. See [REPORTER.md](REPORTER.md#sessions-without-the-mod) and
+  [DECISIONS 85](decisions/85-settings-hook-ingest-uses-the-reporter-port-with-a-certificate-and-a-command-that-renews-it.md).
+
+#### Moving to a certificate
+
+TLS is always on ([DECISIONS 86](decisions/86-tls-is-on-by-default-and-the-admin-makes-each-person-a-certificate.md), [87](decisions/87-tls-is-always-on-with-no-way-to-turn-it-off-and-the-server-does-not-start-without-it.md)), so the
+replacement is already running; each reporter needs its config. In short:
+
+1. Make the person's config: `podiumctl person add <name>` for a new person, or **Reissue config** in Admin > People for one who exists.
+2. Put it in `~/.podium/` on the machine that runs the reporter, or set `PODIUM_REPORTER_CONFIG`. For several machines copy the same file to each: a person has
+   one live certificate, and a reissue stops the earlier one on all of them.
+3. Check that the reporter connects: `/podium` shows `TLS: connected over HTTPS`.
+
+The full steps, for a fresh install and for one with token reporters, for several machines, and for container and standalone
+mode, are in [Moving from a token to a certificate](SERVER.md#moving-from-a-token-to-a-certificate). The reporter side is "Over TLS" in
+[REPORTER.md](REPORTER.md#over-tls). A person whose reporter the server refused sees it on **My reporters** as **Revoked**, with the steps.
 
 ## Related
 

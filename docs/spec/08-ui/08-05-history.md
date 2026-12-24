@@ -68,8 +68,8 @@ for an opened session. The frame it shares with the other pages (top bar, info r
 
 ## Paging
 
-- A pager under the table (#195) reads "Showing A to B of N" (announced as a status), then "Rows per page" with 25,
-  50 or 100 (default 50), Previous, "Page P of Q" and Next. Previous is disabled on page 1 and Next on the last page.
+- A pager under the table (#195), shown only for more than 25 sessions (#1684), reads "Showing A to B of N" (announced as a status), then "Rows per page" with 25,
+  50 or 100 (default 50), Back, "Page P of Q" and Next. Back is disabled on page 1 and Next on the last page.
   The page size is the same set the server accepts ([7.1](../07-server/07-01-endpoints.md)).
 - Changing the rows per page goes back to page 1, as does changing the day.
 - The count comes from the server's `total`, and the server builds only the page asked for (#273). While the next
@@ -114,9 +114,8 @@ for an opened session. The frame it shares with the other pages (top bar, info r
 - Two things depend on who is looking: the recording line and the opened session's recording layer (the session's
   owner or an Admin), and stored Activity history ([8.1](08-01-what-the-ui-must-do.md)), which only the owner or an
   Admin may read.
-- The top bar's **Sign in** is shown only while at least one thing needs it: responding, file diffs, peer messaging,
-  stored Activity history, session recording or My usage is on. With all of them off there is no Sign in and the page does not
-  ask who is signed in. Its dialog's wording follows what is on ([8.1](08-01-what-the-ui-must-do.md)).
+- The top bar's **Sign in** is shown whenever authentication is on, whatever features are on, with one dialog for every
+  case ([8.1](08-01-what-the-ui-must-do.md)).
 - A viewer who signs in or out sees the day read again, so rows gain or lose the recording line at once.
 
 ## Narrow widths

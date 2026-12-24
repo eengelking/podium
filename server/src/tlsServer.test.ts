@@ -71,12 +71,49 @@ describe('shortReason', () => {
 });
 
 describe('startTls', () => {
-  it('does nothing unless PODIUM_TLS is on', async () => {
+  it('is not turned off by a leftover PODIUM_TLS=off: TLS is always on, the CA is made and the reporter port opens (#683)', async () => {
     const s = setup();
-    for (const env of [{}, { PODIUM_TLS: 'off' }, { PODIUM_TLS: 'yes' }]) {
-      expect(await startTls({ env, app: s.app, dataDir: s.dataDir, bind: '127.0.0.1', httpPort: 4317, allowedHosts: [], logger: s.logger })).toBeNull();
+    const l = await startTls({ env: { PODIUM_TLS: 'off', PODIUM_TLS_PORT: String(await freePort()) }, app: s.app, dataDir: s.dataDir, bind: '127.0.0.1', httpPort: 4317, allowedHosts: [], logger: s.logger });
+    expect(l).not.toBeNull();
+    await new Promise((r) => l!.server.close(r));
+    expect(fs.existsSync(path.join(s.root, 'tls', 'ca.crt'))).toBe(true);
+  });
+
+  it('logs tls.openssl_missing with the install hint and the cause when openssl is not there, and never says HTTP keeps working (#683)', async () => {
+    const s = setup();
+    const l = await startTls({ env: { PODIUM_TLS_PORT: String(await freePort()) }, app: s.app, dataDir: s.dataDir, bind: '127.0.0.1', httpPort: 4317, allowedHosts: [], logger: s.logger, openssl: path.join(s.root, 'no-such-openssl') });
+    expect(l).toBeNull();
+    const e = s.lines.filter((x) => x.event === 'tls.openssl_missing');
+    expect(e).toHaveLength(1);
+    expect(e[0]).toMatchObject({ level: 'error', code: 'TLS_OPENSSL_MISSING' });
+    expect(String(e[0]!.message)).toMatch(/openssl is not installed/);
+    expect(String(e[0]!.message)).toMatch(/install/i);
+    expect(String(e[0]!.message)).toMatch(/will not start/);
+    expect(String(e[0]!.message)).not.toMatch(/HTTP keeps working/);
+    expect(String(e[0]!.reason)).toContain('no-such-openssl');
+    expect(s.lines.some((x) => x.event === 'tls.failed')).toBe(false);
+  });
+
+  it('logs tls.failed with TLS_CERTIFICATE and the cause when the CA folder cannot be made, and with TLS_PORT for a bad port (#683)', async () => {
+    const s = setup();
+    const blockedFile = path.join(s.root, 'not-a-folder');
+    fs.writeFileSync(blockedFile, 'x');
+    const base = { app: s.app, bind: '127.0.0.1', httpPort: 4317, allowedHosts: [], logger: s.logger };
+    expect(await startTls({ ...base, dataDir: blockedFile, env: { PODIUM_TLS_PORT: String(await freePort()) } })).toBeNull();
+    expect(await startTls({ ...base, dataDir: s.dataDir, env: { PODIUM_TLS_PORT: 'x' } })).toBeNull();
+    const failed = s.lines.filter((x) => x.event === 'tls.failed');
+    expect(failed.map((x) => x.code)).toEqual(['TLS_CERTIFICATE', 'TLS_PORT']);
+    expect(failed.every((x) => x.level === 'error' && String(x.reason).length > 0 && /will not start/.test(String(x.message)))).toBe(true);
+  });
+
+  it('starts with PODIUM_TLS unset, as it does with it on (#684)', async () => {
+    for (const env of [{}, { PODIUM_TLS: 'on' }]) {
+      const s = setup();
+      const l = await startTls({ env: { ...env, PODIUM_TLS_PORT: String(await freePort()) }, app: s.app, dataDir: s.dataDir, bind: '127.0.0.1', httpPort: 4317, allowedHosts: [], logger: s.logger });
+      expect(l, JSON.stringify(env)).not.toBeNull();
+      await new Promise((r) => l!.server.close(r));
+      expect(fs.existsSync(path.join(s.root, 'tls', 'ca.crt'))).toBe(true);
     }
-    expect(fs.existsSync(path.join(s.root, 'tls'))).toBe(false);
   });
 
   it('serves the app over HTTPS with the Host check, and keeps the same CA after a restart', async () => {
@@ -144,7 +181,7 @@ describe('startTls', () => {
     }
   });
 
-  it('logs tls.failed and returns null for a bad port, a bad CA folder, or a port in use', async () => {
+  it('logs tls.failed and returns null for a bad port, a half-made CA folder, or a port in use', async () => {
     const s = setup();
     const base = { app: s.app, dataDir: s.dataDir, bind: '127.0.0.1', httpPort: 4317, allowedHosts: [], logger: s.logger };
     expect(await startTls({ ...base, env: { PODIUM_TLS: 'on', PODIUM_TLS_PORT: 'x' } })).toBeNull();

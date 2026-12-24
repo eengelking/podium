@@ -15,7 +15,7 @@ order: 38
 **Why:** Messaging is only between one person's own reporters, and the admin secret belongs to no one, so it has no
 reporters to show and cannot take part.
 
-**Do:** Sign in with your own name and token, the ones your reporters use.
+**Do:** Sign in with your own name and token, the ones your Administrator gave you.
 
 <!-- nav:start -->
 ---

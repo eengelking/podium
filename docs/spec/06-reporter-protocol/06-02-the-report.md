@@ -14,7 +14,7 @@ All times are epoch milliseconds. All token counts are integers. Unknown fields 
 interface Report {
   v: 1;
   sentAt: number;
-  reporter: { name: 'podium-reporter' | 'podium-reporter-claudecode' | 'podium-reporter-opencode'; version: string; engineVersion: string | null; hostSurface: string | null; build?: string | null };  // build: the commit of a dev build of the mod (6.8); left out for a release
+  reporter: { name: 'podium-reporter' | 'podium-reporter-claudecode' | 'podium-reporter-opencode'; version: string; engineVersion: string | null; hostSurface: string | null; build?: string | null; nightly?: string | null };  // build: the commit of a dev build of the mod (6.8); nightly: the day (YYYYMMDD) of the nightly it is, sent only with a build; both left out for a release
   session: {
     id: string;
     name: string;                       // display name (6.6)
@@ -28,6 +28,7 @@ interface Report {
     cwd: string;
     projectRoot: string | null;
     repoName: string | null;            // "owner/name" or directory name
+    originRepo?: string | null;         // the repository's own name from the `origin` remote, such as "podium"; null with no `origin`, never the folder's name (#1396); absent from an older reporter
     git: { branch: string | null; detached: boolean; isWorktree: boolean; worktreePath: string | null;
            ahead: number; behind: number; dirty: number } | null;
     model: string | null;               // as the engine reports it (alias or id)
@@ -65,10 +66,12 @@ interface Report {
     clearedFrom?: string | null;        // the session id this one continues after a /clear (5.8); null or absent otherwise
     peers?: boolean;                    // whether the reporter's `peers` option is on (#347, 5.9); absent from an older reporter, whose sessions are never listed as peers and never get a message
     sessionRecording?: boolean;         // whether the reporter's `sessionRecording` option is on (#353, 5.9); absent from an older reporter, which is never recorded
+    brain?: "off" | "sync" | "memory"; // the reporter's `brain` option (#1395, 13.1): what this machine allows the brain to do, sent in every report; any other text reads as off, and an older reporter sends none and has the brain off
+    brainState?: { line?: string; copy: { at: number; memories: number } | null; waiting: number; outbox: { name: string; kind: 'create' | 'save' | 'request'; at: number; project?: string }[] };  // #1693: what this machine keeps of the brain, sent while `brain` is not off; at most 100 outbox entries, name, project and line ≤ 200 chars. It names memories, so the server keeps it apart from the session and only the reporter's own person reads it
   };
   agents: AgentReport[];                // every agent seen this session, running or finished
   events: ActivityEvent[];              // not yet acknowledged
-  userName?: string;                    // the person this reporter is set up as (the `userName` option); omitted when empty. The server checks it against the token's owner (7.7)
+  userName?: string;                    // the person this reporter is set up as (the `userName` option); omitted when empty. The server checks it against the certificate's person (7.7)
   machine?: { name: string; id: string; os?: string | null };  // os (#347): the machine's OS and version as the mod read it, such as "macOS 27.0.1", free text ≤ 80, never parsed, absent or null when it could not be read. Sent only with userName (0.9.0 and later): the short host name (on macOS `scutil --get LocalHostName`, else `hostname`, up to the first dot, ≤ 64; the first one read is pinned in the shared `~/.podium/machine-name` (the Claude Code reporter also keeps `podium-machine-name` beside its id file in the Claude config directory, and reads that first, so a name it already reported never changes) and reported by every later load, so a name that changes with the network does not show one machine under two names, #715; deleting the file takes the current name) and a random 12-hex id the reporters keep in one file, `~/.podium/machine-id`, made on first use and shared by every load of every reporter on the machine (#856; an id a Claude install already kept in `podium-machine-id` in the Claude config directory (`CLAUDE_CONFIG_DIR`, else `~/.claude`) is copied there, #267; an id already in a load's own store under `machineId` is adopted into the file, and the store is used alone where the file cannot be), so two machines with one host name stay apart
 }
 
@@ -203,6 +206,7 @@ interface Delivery {
   admin?: true;                         // kind 'message': an Administrator sent it, after the owner allowed it (#1251). The frame says so
   owner?: string;                       // with `admin`: the owner who allowed it
   channel?: string;                     // kind 'message': set on a message from an `@` in a Chat channel (#1034), the channel's name (`General`, `My group` or a public channel's name, #1035)
+  convo?: string;                       // kind 'message': written in a Direct Message of people and agents (#1299), that conversation's id; answered with `podium_send` to `convo:<id>`
 }
 
 // Orchestrator messaging (#347, 7.7). A message or a notice for this session's orchestrator, in the reply to a report.
@@ -282,6 +286,7 @@ What changes inside the v1 fields when `v` is 2:
 **Refusals.**
 
 - A v2 report to a server that only knows v1 gets that server's `400` at `$.v`. The reporter turns it into a notice that the server only reads version 1 and needs an update, instead of showing the bare 400.
+- The reporter holds its first report up to about two seconds for the repository's origin (#1396), so `originRepo` is in it when git answers in that time; after that it sends as it is, with `null`, and a later report carries the origin once git answers. The wait is the reporter's own, never a hook's return or the agent's turn.
 - A session id is kept by the harness that first reported it. A report that names another harness (the block, or `session.harness`) for that id is `409` at `$.harness.id`. A v1 report that names none leaves the stored harness as it is (#851).
 
 ### Background items (#897)

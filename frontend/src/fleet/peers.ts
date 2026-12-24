@@ -17,6 +17,9 @@ export interface PeerReporter {
   /** The reporter's `peers` option as last reported; null from a reporter too old to send it. */
   peers: boolean | null;
   version: string;
+  /** The build and the nightly day that with `version` label it (#1394); null for a release, absent from a server that predates them. */
+  build?: string | null;
+  nightly?: string | null;
   /** Which reporter it is (`reporter.name`), so the version warning names it (#852). */
   reporterName: string;
   /** Its state as Admin > Reporters shows it (#415), worked out by the server from its last report. */
@@ -26,8 +29,29 @@ export interface PeerReporter {
   compat: ReporterCompat;
   /** Whether the owner has allowed an Admin to respond to its sessions (#1251). Off by default. */
   adminRespond: boolean;
+  /** How it last proved who it is (#684); null until it reports again after the server learned to record it. */
+  credentialKind?: "certificate" | "token" | null;
   /** Its live orchestrators. */
   live: { sessionId: string; name: string; status: "running" | "waiting" | "done"; peers: boolean }[];
+}
+
+/** A reporter of the person's that connected with a token over plain HTTP and was refused (#684, GET /respond/peers/refused). */
+export interface RefusedReporter {
+  /** The address it came from. */
+  source: string;
+  /** The machine's name when a reporter of this person reported from the same address before; null when the server never heard one. */
+  machineName: string | null;
+  reason: string;
+  firstAt: number;
+  lastAt: number;
+  count: number;
+}
+
+export interface RefusedRead {
+  refused: RefusedReporter[];
+  /** How long a row is kept after its last refusal. */
+  retainDays: number;
+  serverTime: number;
 }
 
 /** One direction between two reporters, as stored. A missing row is No access. */
@@ -117,7 +141,7 @@ export interface RightsModel {
   proposed: (a: string, b: string) => PeerLevel | null;
 }
 
-export function rightsModel(d: Pick<PeersRead, "reporters" | "rights" | "defaults" | "requests">): RightsModel {
+export function rightsModel(d: Pick<PeersRead, "reporters" | "rights" | "defaults"> & { requests: Pick<PeerRequestView, "kind" | "level" | "fromKey" | "toKey">[] }): RightsModel {
   const byKey = new Map(d.reporters.map((r) => [r.key, r]));
   const stored = new Map(d.rights.map((r) => [pairKey(r.from, r.to), r]));
   const proposals = new Map<string, PeerLevel>();

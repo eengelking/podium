@@ -52,12 +52,18 @@ describe("the database table", () => {
     expect([...list].sort()).toEqual(kinds("e2e").sort());
   });
 
-  it("has a CI job for each test server that runs the version the table names, and sets no condition on it", () => {
+  // The runners cannot reach a service container's published port, so the jobs start each database with scripts/ci-in-containers.sh, which reads the
+  // image, the variable and the URL from the table: a job names only the kind, and there is no image or variable here to compare.
+  const forkSafeRunner = /^\s*runs-on: \$\{\{ github\.event\.pull_request\.head\.repo\.fork && 'ubuntu-latest' \|\| fromJSON\('\["self-hosted","Linux","X64"\]'\) \}\}$/m;
+
+  it("has a CI job for each test server that starts it with scripts/ci-in-containers.sh, on the runners a fork's code stays off, and sets no condition on it", () => {
     const all = jobs(workflow("ci.yml"));
     for (const a of servers) {
-      const job = Object.entries(all).find(([, text]) => text.includes(`${a.testVar}:`));
-      expect(job, `no job in ci.yml sets ${a.testVar}`).toBeTruthy();
-      expect(job![1], `${job![0]} must run ${a.kind} ${tag(a.test!.image)}`).toContain(`image: ${a.kind}:${tag(a.test!.image)}\n`);
+      const job = Object.entries(all).find(([, text]) => text.includes(`scripts/ci-in-containers.sh --kinds ${a.kind} --`));
+      expect(job, `no job in ci.yml starts ${a.kind} with scripts/ci-in-containers.sh`).toBeTruthy();
+      expect(job![1], `${job![0]} must use the fork-safe runs-on`).toMatch(forkSafeRunner);
+      expect(job![1], `${job![0]} has no service container: a published port is not reachable from the runners`).not.toMatch(/^\s*services:/m);
+      expect(job![1], `${job![0]} must not name a test server URL: the script makes it`).not.toContain(`${a.testVar}:`);
       expect(job![1], `${job![0]} must run one version, not a matrix`).not.toMatch(/matrix/);
       expect(job![1], `${job![0]} must leave out only the kinds that have their own job`).toMatch(new RegExp(`PODIUM_TEST_ONLY: sqlite,${a.kind}\\n`));
     }
@@ -65,11 +71,15 @@ describe("the database table", () => {
 
   it("gives Sonar's coverage run every test server, so a line no adapter's test reaches is not counted as covered", () => {
     const coverage = jobs(workflow("sonar.yml")).coverage ?? "";
-    for (const a of servers) {
-      expect(coverage, `sonar.yml's coverage job must set ${a.testVar}`).toContain(`${a.testVar}:`);
-      expect(coverage, `sonar.yml's coverage job must run ${a.kind} ${tag(a.test!.image)}`).toContain(`image: ${a.kind}:${tag(a.test!.image)}\n`);
-    }
-    expect(coverage).not.toMatch(/PODIUM_TEST_ONLY/);
+    const started = /scripts\/ci-in-containers\.sh --kinds "([^"]*)" --/.exec(coverage)?.[1]?.split(" ") ?? [];
+    expect([...started].sort(), "sonar.yml's coverage job must start every kind that has a test server").toEqual(servers.map((a) => a.kind).sort());
+    expect(coverage, "the coverage job must use the fork-safe runs-on").toMatch(forkSafeRunner);
+    expect(coverage, "the coverage job has no service container: a published port is not reachable from the runners").not.toMatch(/^\s*services:/m);
+    // The one step that limits the run is a push to development's, which runs on SQLite only (the full run is its own step and sets no limit).
+    const limited = coverage.split(/\n      - /).filter((s) => /PODIUM_TEST_ONLY/.test(s));
+    expect(limited).toHaveLength(1);
+    expect(limited[0]).toMatch(/PODIUM_TEST_ONLY: sqlite\n/);
+    expect(limited[0]).toMatch(/if: \$\{\{ github\.event_name == 'push' && github\.ref == 'refs\/heads\/development' \}\}/);
   });
 
   it("gives the Nightly's test job every test server at the tested version, and leaves no adapter out (#1178)", () => {
@@ -134,6 +144,23 @@ describe("db-adapters.mjs", () => {
     const r = spawnSync("bash", ["-c", script], { encoding: "utf8" });
     expect(r.stdout.trim().split("\n")).toEqual(["postgres://podium:p'w@it's:5432/podium_e2e", "POSTGRES_PASSWORD=p'w", "12", "docker.io/library/postgres:17-alpine"]);
     expect(shellOf(plan("mariadb", "test"))).toMatch(/^DB_LABEL='MariaDB'$/m);
+    // The data folder each image declares a VOLUME, so a script mounts a tmpfs there, or a named, labelled volume where the part has no dataTmpfs, and leaves no anonymous one (#1619, #1621).
+    expect(shellOf(plan("mariadb", "test"))).toMatch(/^DB_DATA_DIR='\/var\/lib\/mysql'$/m);
+    expect(shellOf(plan("postgres", "e2e"))).toMatch(/^DB_DATA_DIR='\/var\/lib\/postgresql\/data'$/m);
+  });
+
+  it("gives every adapter with a test server the data folder to mount as a named volume (#1619)", () => {
+    for (const a of servers) expect(a.dataDir, `${a.kind} needs dataDir in scripts/db-adapters.mjs, or its container leaves an anonymous volume`).toMatch(/^\//);
+  });
+
+  it("puts a test or e2e container's data folder in memory only where it was measured faster (#1621)", () => {
+    const tmpfs = (kind: string, use: "test" | "e2e") => /^DB_DATA_TMPFS='(.*)'$/m.exec(shellOf(plan(kind, use)))?.[1];
+    // Every test and e2e container of PostgreSQL and MariaDB uses a tmpfs of a set size (PostgreSQL's e2e one is a win on the CI runner, not on a Mac).
+    expect(tmpfs("postgres", "test")).toBe("rw,size=1g");
+    expect(tmpfs("mariadb", "test")).toBe("rw,size=1g");
+    expect(tmpfs("mariadb", "e2e")).toBe("rw,size=1g");
+    expect(tmpfs("postgres", "e2e")).toBe("rw,size=1g");
+    for (const a of servers) for (const part of [a.test, a.e2e]) if (part?.dataTmpfs) expect(part.dataTmpfs, `${a.kind} needs a size, or the tmpfs is half the VM's memory`).toMatch(/(^|,)size=\d+[kmg]($|,)/);
   });
 
   it("answers its commands, and refuses a bad one", () => {

@@ -9,6 +9,7 @@ import { openSqliteStorage, type SqliteStorage } from '../storage/sqlite/index.j
 import { DEFAULT_CONFIG, Fleet } from './fleet.js';
 import { MAIN_LOOP, type ActivityEntry, type Report } from './protocol.js';
 import { createFleetRouter } from './routes.js';
+import { standIn } from './testCertificates.js';
 import { Lockout } from './lockout.js';
 import { createRespondBridge } from './respondBridge.js';
 
@@ -39,6 +40,9 @@ afterEach(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
+/** The person who reports to the server on the files in each `dir`, with her token. */
+const danas = new Map<string, { token: string }>();
+
 /** A server on two files in `dir`, as `podium.sqlite` and `activity.sqlite` sit beside each other. */
 async function server(flags: { output?: boolean } = { output: true }) {
   const dbPath = path.join(dir, 'podium.sqlite');
@@ -53,7 +57,7 @@ async function server(flags: { output?: boolean } = { output: true }) {
   const seen: string[] = [];
   fleet.hub.add({ write: (c: string) => void seen.push(c), end: () => {} });
   const app = express();
-  app.use('/api/fleet', createFleetRouter(fleet, { token: ADMIN, people: storage.people, lockout: new Lockout(fleet.now), respondBridge: createRespondBridge(), log: (l) => lines.push(l) }));
+  app.use('/api/fleet', createFleetRouter(fleet, { ...standIn(app, storage), token: ADMIN, people: storage.people, lockout: new Lockout(fleet.now), respondBridge: createRespondBridge(), log: (l) => lines.push(l) }));
   const live = (agent: ActivityEntry[], opt: boolean | null = true): Report => {
     const r = fixtureReport();
     r.sentAt = clock;
@@ -62,10 +66,12 @@ async function server(flags: { output?: boolean } = { output: true }) {
     r.agents[0]!.activity = agent;
     return r;
   };
-  const send = (r: Report) => request(app).post('/api/fleet/report').set('X-Podium-Token', ADMIN).send(r);
-  // The live feed is the person's own content (#1082): read it signed in with the admin secret, as an Admin does.
+  // A reporter is a person with a certificate (#683), and the live feed is that person's own content (#1082): the person reads it, signed in with their token.
+  const dana = danas.get(dir) ?? (await storage.people.createPerson('Dana'));
+  danas.set(dir, dana); // a second server on the same files keeps her
+  const send = (r: Report) => request(app).post('/api/fleet/report').set('X-Podium-Token', dana.token).send({ ...r, userName: 'Dana' });
   const viewer = request.agent(app);
-  expect((await viewer.post('/api/fleet/respond/sign-in').set('X-Podium-Respond', '1').send({ name: 'Admin', token: ADMIN })).status).toBe(200);
+  expect((await viewer.post('/api/fleet/respond/sign-in').set('X-Podium-Respond', '1').send({ name: 'Dana', token: dana.token })).status).toBe(200);
   const feed = (loop = AID) => viewer.get(`/api/fleet/sessions/${encodeURIComponent(fixtureReport().session.id)}/agents/${encodeURIComponent(loop)}/activity?every=5`);
   return { fleet, app, seen, live, send, feed, logger };
 }

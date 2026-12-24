@@ -9,26 +9,27 @@ order: 14
 
 Built (#578 to #590, then #665, #667 and #668). #591, a CA option on `$.http.fetch` that would retire the helper, is
 blocked on the engine. This records the structure so the sub-issues agree. The rules are in
-`docs/spec/` 5.9, 6, 7.1 and 7.7, and the reasoning is in DECISIONS 42.
+`docs/spec/` 5.9, 6, 7.1 and 7.7, and the reasoning is in DECISIONS 42. DECISIONS 86 (#684) made TLS the default, and the
+section "On by default, and the refused token reporter" at the end of this page says what that changed.
 
-**Listeners.** `server/src/index.ts` has one `http.createServer(app).listen`. With `PODIUM_TLS=on`, `tlsServer.ts` (`startTls`) also
+**Listeners.** `server/src/index.ts` has one `http.createServer(app).listen`. Always (DECISIONS 87), and before that listener opens, `tlsServer.ts` (`startTls`)
 starts `https.createServer` on the reporter port (`4318`, `PODIUM_TLS_PORT`) with the same Express app behind
 `reporterPortOnly`, next to the HTTP listener (`4317`), after `tlsCa.ts` (`ensureTls`) has made or read the CA and serving certificate. Any failure there
-(openssl missing, a half-present CA, a bad or busy port) logs `tls.failed` and leaves HTTP running. The Host check
+(openssl missing, a CA folder that cannot be written, a half-present CA, a bad or busy port) is logged as an error with a stable `code` (`tls.openssl_missing`
+for a missing openssl, `tls.failed` with `TLS_CERTIFICATE`, `TLS_PORT` or `TLS_LISTEN` for the rest), and `index.ts` exits with status 1 without opening
+the HTTP listener, so the server never runs without TLS. The Host check
 (`hostCheck.ts`) runs on both ([DECISIONS 33](../../decisions/33-refusing-a-host-the-server-does-not-expect.md)). The reporter server requires a client certificate (`requestCert: true`,
 `rejectUnauthorized: true`, `ca` set to the Podium CA or CAs), so Node drops a connection without a valid one in the
 handshake (the `tlsClientError` log line is `tls.handshake_failed`). `reporterPortOnly` lets through only the paths
 `isReporterRoute` names and `POST /api/reporter/renew` (`isRenewRoute`), and answers any other path with a `404`, so the
 console and Admin are not reachable on it. Nothing sets `rejectUnauthorized: false`, which is what CodeQL's
-`js/disabling-certificate-validation` flagged before #665. Whether the HTTP listener serves reporter routes is the `tls.allowReportersOverHttp` setting (#589). `tlsHttp.ts`
-has `reporterHttpGate`, mounted in `index.ts` ahead of the routers. It acts only when the HTTPS listener is running, the
-socket is not encrypted (the socket, never a forwarded header), the route is one the mod calls (`isReporterRoute`: report,
-hook, and the peers, asks, deliveries, diffs and recording routes under a session), the setting is off and `req.ip` is not
-loopback (`req.ip` follows `X-Forwarded-For` only from a hop named in `PODIUM_TRUST_PROXY`). It answers `403`, logs
-`tls.http_refused` and adds the source to the Reporters page's refused list. The console is never gated. A missing
-setting row reads as on; `index.ts` writes it once when TLS first runs, on if any reporter has ever reported
-(`ReporterStore.hasAny`). `ReporterTransport` is a memory-only map from reporter key to the transport of its last report
-(set by `/report` and `/hook`), and gives the Admin the count of reporters heard from in the last 2 minutes over HTTP.
+`js/disabling-certificate-validation` flagged before #665. The HTTP listener never serves reporter routes once the server has sign-in (#683): the `tls.allowReportersOverHttp` setting
+(#589), the loopback exception and the `ReporterTransport` map that counted reporters over HTTP are gone. `tlsHttp.ts`
+has `reporterHttpGate`, mounted in `index.ts` ahead of the routers. It acts only when the socket is not encrypted (the socket, never a forwarded
+header), the route is one the mod calls (`isReporterRoute`: report, hook, and the peers, asks, deliveries, diffs and recording routes
+under a session) and the server has sign-in. It answers `403` with `REPORTER_NEEDS_CERTIFICATE`, logs
+`tls.http_refused` and adds the source to the Reporters page's refused list. The console is never gated. Behind the gate, `requireCertificate` in
+`routes.ts` takes a certificate and nothing else on those routes; `requireToken` is left only on the operator's `DELETE /sessions/:id`.
 
 **Serving certificate renewal (#582).** `tlsRenew.ts` has `ServingRenewer`, made by `startTls` for the listener it
 starts. It checks at start, before the first connection, and then every day on an unref'd timer; the check renews when
@@ -38,7 +39,8 @@ longer than the lifetime renews once a day and not at every check. `renewServing
 new one in; `setSecureContext` puts it on the running server. Only one renewal runs at a time. A failure is logged as
 `tls.renew_failed`, kept as `lastFailure` and retried by the next daily check. The two settings are `settings` rows
 named by their SPEC keys (`TlsSettingsStore`). `adminRouter.ts` serves `GET` and `PUT /api/admin/certificates` and
-`POST /api/admin/certificates/renew`, which answer 404 while TLS is off.
+`POST /api/admin/certificates/renew`. They answer from the running listener's renewer: the server does not start without TLS (DECISIONS 87), so there is no
+TLS-off answer, and `GET /api/tls/status` answers the header pill's fields with no `enabled` flag.
 
 **CA rotation (#588).** `tlsRotation.ts` has `TrustStore`, the one list of trusted CAs: `ca.crt`, and during an overlap
 `previous-ca.crt`, `cross.crt` and `rotation.json`. The listener's `ca`, the renewer's `setSecureContext`, `trustedIssuers`
@@ -70,13 +72,14 @@ and the CA. `PersonCertsApi` (`storage/types.ts`; the SQLite class is `PersonCer
 (primary key), serial, issuer fingerprint, person, the certificate PEM, dates and revocation. A reissue stores the
 new row and revokes the earlier live ones in one transaction. The rows go with the person (`ON DELETE CASCADE`).
 
-**Who is calling.** `requireToken` in `routes.ts` turns a request into an identity before it reads a body. With TLS
-the socket's client certificate is checked first, on every request, by `certAuth` (`tlsClientAuth.ts`): the
+**Who is calling.** `requireCertificate` in `routes.ts` turns a reporter request into an identity before it reads a body (the token
+check that used to follow it is gone, #683). The
+socket's client certificate is checked on every request by `certAuth` (`tlsClientAuth.ts`): the
 connection must be `socket.authorized` (so Node verified it against the Podium CA), the fingerprint must be a stored
 one, not revoked, not past its dates and issued by a CA the server currently trusts. A certificate that was presented
-and fails is a 401 with `client certificate refused` and never falls back to a token; no certificate at all goes on
-to the token check as before. The same `userName` match applies. Revoking only the certificate leaves the token
-(and the console sign-in) working; revoking the token also revokes the certificate. Because the row is read on every request,
+and fails is a 401 with `client certificate refused`; no certificate at all is a 401 that says a reporter needs one. A server with sign-in off
+takes the report as before. The same `userName` match applies. Revoking only the certificate leaves the console sign-in working; revoking the
+token also revokes the certificate. Because the row is read on every request,
 a revoke reaches a keep-alive connection that is still open and no socket has to be destroyed.
 
 **Renewing a person's certificate (#585).** `tlsReporterRenew.ts` serves `POST /api/reporter/renew`, mounted at
@@ -100,7 +103,11 @@ nothing goes upstream: every request gets `X-Podium-Helper-Error: CERT_EXPIRED` 
 
 **The helper.** `plugin/core/tls/helper.mjs` is a Node script (the build copies `plugin/core/` whole, so it sits at the same path under `dist/claudecode/`, where the mod looks for it) that `register.ts` starts with
 `$.process.spawn` once per session. It reads the reporter config file, makes the HTTPS connection, and listens on a
-Unix socket. The seam in the mod is the one `FetchLike` at `register.ts` (`const fetch: FetchLike = ...`): with a
+Unix socket. Every helper a link starts uses the same socket path, so `tlsLink.ts` ends the one it has before it starts another (one that
+was slow to say `ready`, or whose socket is gone), and only the current helper's output and exit change the link. On exit a helper removes
+the socket file only while it is still the one it made (the same device and inode), never one a newer helper put in its place. A request
+that fails with `ENOENT` or `ECONNREFUSED` on the socket counts the helper as stopped, so the next request, at most once every 10 seconds,
+starts it again (#1157). The seam in the mod is the one `FetchLike` at `register.ts` (`const fetch: FetchLike = ...`): with a
 config file it sends through the helper with `$.http.fetch(url, { ...init, socketPath })`, so `Transport` and its
 callers do not change. The held answer request keeps the engine's 30 second limit, now on the leg to the helper.
 The helper forwards only the calls in `REPORTER_ROUTES`, in `plugin/core/tls/routes.mjs`, the one list that `tlsHttp.ts`
@@ -128,6 +135,30 @@ token are still returned, with a `configError`, since the token is shown once to
 Revoke all, is refused for the last active Administrator (`PeopleStore.assertNotLastAdministrator`); revoking only the
 certificate needs no guard, because the console sign-in does not use it.
 The Certificates page and the header pill, and the reworked People page, are in `frontend/src/fleet/admin/`.
+
+## On by default, and the refused token reporter (#684)
+
+DECISIONS 86 changes three things this page described as opt-in, and adds a record of who was turned away.
+
+- **On by default, then always on.** DECISIONS 86 made it the default, with `tlsEnabled(env)` true unless `PODIUM_TLS=off`. DECISIONS 87 (#683) removed
+  that: `tlsEnabled`, `--tls` and `PODIUM_TLS` are gone, a `PODIUM_TLS` in the environment or in `config.env` is not read (`podiumctl` says once that it is no
+  longer used, and `config unset PODIUM_TLS` clears it), and a server that cannot start TLS exits instead of running on HTTP alone. `podiumctl start`
+  shows the log line that says why, and `podiumctl status` shows it as `problem:` while the server is stopped.
+- **No person is made automatically.** The first start makes the CA and the serving certificate and nothing else; the Admin creates a person and
+  their reporter config on Admin > People, or with `podiumctl person add <name>`, which signs in as the default Admin with the secret in `config.env`
+  and calls the same `POST /api/admin/people`. `podiumctl start` and `status` say so when there are no people.
+- **How a reporter connected.** `reporters.credential_kind` holds `certificate` or `token` for each row, set from the request that reported
+  (`credentialKindOf` in `routes.ts`; `Identity.via` is `certificate` only for a request that `certAuth` accepted). A row from before it was recorded
+  holds none until the reporter reports again. `podiumctl status` counts the three.
+- **A refused token reporter.** When `reporterHttpGate` refuses a request that carries an `X-Podium-Token`, it calls `refusedTokenNoter`
+  (`server/src/fleet/refusedToken.ts`). The gate runs before sign-in, so the noter finds the person from the token's key id, checks that the token is that
+  person's own and not revoked, and writes one `reporter_refusals` row per person and source address (at most one write in 30 seconds); the token is never stored.
+  A report from the same person over a certificate from that address or machine removes the row, and a row goes 30 days after its last refusal.
+  The person reads it at `GET /api/fleet/respond/peers/refused` for My reporters, which shows it as a **Revoked** row; there is no Admin route to it (DECISIONS 86).
+- **Sign-in does not depend on a feature.** A person's console sign-in is available whenever a token is configured (DECISIONS 86), so a person whose
+  reporter was revoked can always reach My reporters.
+- **Every adapter.** `reporter_refusals` and `reporters.credential_kind` exist in the SQLite, PostgreSQL and MariaDB adapters, with one contract case
+  for each (`server/src/storage/contractCredentials.ts`).
 
 <!-- nav:start -->
 ---

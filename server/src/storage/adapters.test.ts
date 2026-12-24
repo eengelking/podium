@@ -2,7 +2,7 @@
 // registered kinds in `index.ts`. A kind added there with a `testing` entry is run through all of it with no edit here, and none of
 // the adapters is the reference for another. Tests of one adapter's own internals stay in its folder.
 import { afterAll, describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { contractAdapterFor, openStorage, registerStorageKind, testedStorageKinds } from './index.js';
@@ -221,7 +221,7 @@ describe('the server gate', () => {
   });
 });
 
-// Every registered adapter's tests run on every merge to development and main, and a release runs the browser suite on every database (#1008).
+// Every registered adapter's tests run on every PR and every merge to main, and each night on development (nightly.yml). The browser suite runs on every database in the nightly and on a PR into main (#1008, DECISIONS 93); a PR into development runs it on SQLite only.
 // Adding an adapter without its CI job, or without its e2e run, fails here and not at the first release that depends on it.
 describe('the CI jobs for the registered adapters', () => {
   const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
@@ -234,11 +234,27 @@ describe('the CI jobs for the registered adapters', () => {
     return Object.fromEntries(parts.reduce<[string, string][]>((acc, v, i) => (i % 2 ? acc : [...acc, [v, parts[i + 1] ?? '']]), []));
   };
 
+  /**
+   * The one condition an adapter's job may carry: it is skipped on a docs-only PR into development (the `changes` job, scripts/ci-changed.mjs)
+   * and on a push to development (nightly.yml runs every adapter every night, and a release PR runs them again), and runs in every other case, including when `changes` itself fails (`!cancelled()`), because a skipped job counts as passing for a required check.
+   */
+  const ADAPTER_JOB_IF = "${{ !cancelled() && needs.changes.outputs.docs_only != 'true' && !(github.event_name == 'push' && github.ref == 'refs/heads/development') }}";
+  /** A line of `if:` with a trailing comment dropped and the white space collapsed. */
+  const normalised = (s: string): string => s.replace(/\s+#.*$/, '').replace(/\s+/g, ' ').trim();
+
   /** Why an adapter that needs a server is not covered by a job, or null when it is. */
   const jobProblem = (all: Record<string, string>, a: { name: string; serverVar: string | null }): string | null => {
-    const job = Object.entries(all).find(([, text]) => text.includes(`${a.serverVar}:`));
-    if (!job) return `${a.name}: no job in ci.yml sets ${a.serverVar}. Add a job that runs "npm test -w server" with it, and tell the maintainer its check name for the "Protect development and main" ruleset`;
-    return /^    if:/m.test(job[1]) ? `${a.name}: the job "${job[0]}" must run on every pull request and push` : null;
+    // A job gives an adapter its server by setting its variable itself, or by running the tests through scripts/ci-in-containers.sh for its
+    // kind, which starts the server as a container beside them and sets the variable for the tests (the self-hosted runners cannot reach a
+    // service container as localhost).
+    const runsThroughScript = (text: string): boolean => new RegExp(`ci-in-containers\\.sh\\s+--kinds\\s+"?(?:[a-z]+[ ,]+)*${a.name}\\b`).test(text);
+    const job = Object.entries(all).find(([, text]) => text.includes(`${a.serverVar}:`) || runsThroughScript(text));
+    if (!job) return `${a.name}: no job in ci.yml sets ${a.serverVar}. Add a job that runs the server tests through "scripts/ci-in-containers.sh --kinds ${a.name}" (or sets it), and tell the maintainer its check name for the "Protect development and main" ruleset`;
+    const [name, text] = job;
+    const conditions = [...text.matchAll(/^    if:(.*)$/gm)].map((m) => normalised(m[1] ?? ''));
+    if (conditions.length === 0) return null;
+    if (conditions.length > 1 || conditions[0] !== ADAPTER_JOB_IF) return `${a.name}: the job "${name}" must run on every pull request and every push except one to development; the only condition it may have is ${ADAPTER_JOB_IF}`;
+    return /^    needs: changes\s*$/m.test(text) ? null : `${a.name}: the job "${name}" has the docs-only condition, so it must have "needs: changes"`;
   };
 
   it('run on pull requests and pushes to development and main', () => {
@@ -247,13 +263,39 @@ describe('the CI jobs for the registered adapters', () => {
     expect(on).toMatch(/push:\s+branches: \[development, main\]/);
   });
 
-  it('have a job for each adapter that needs a server, which sets its server variable and is not conditional', () => {
+  it('have a job for each adapter that needs a server, which sets its server variable and is not conditional beyond the docs-only skip and the push to development', () => {
     const all = jobs(ci);
     for (const a of adapters.filter((x) => x.serverVar)) expect(jobProblem(all, a), `${a.name}`).toBeNull();
   });
 
   it('are required for a stub adapter too: one with a server variable and no job fails the guard', () => {
     expect(jobProblem(jobs(ci), { name: 'stub', serverVar: 'PODIUM_TEST_STUB' })).toMatch(/no job in ci\.yml sets PODIUM_TEST_STUB.*ruleset/s);
+  });
+
+  it('skip an adapter job only on a docs-only PR into development and on a push to development: the changes job says false for every other event', () => {
+    const changes = jobs(ci)['changes'] ?? '';
+    expect(changes).toMatch(/docs_only: \$\{\{ steps\.classify\.outputs\.docs_only \|\| 'false' \}\}/);
+    // The script runs only for a pull request into development; the else branch says false, and nothing else can say true.
+    expect(changes).toMatch(/if \[ "\$EVENT" = "pull_request" \] && \[ "\$BASE" = "development" \]; then[\s\S]*scripts\/ci-changed\.mjs[\s\S]*\|\| echo "docs_only=false" >> "\$GITHUB_OUTPUT"\n\s+else\n\s+echo "docs_only=false" >> "\$GITHUB_OUTPUT"\n\s+fi/);
+    expect(changes.match(/ci-changed\.mjs/g)).toHaveLength(1);
+    expect(changes).not.toMatch(/docs_only=true/);
+  });
+
+  it('allow no condition on an adapter job but the docs-only and push-to-development one, and that one only with needs: changes', () => {
+    const stub = { name: 'stub', serverVar: 'PODIUM_TEST_STUB' };
+    const job = (head: string): Record<string, string> => ({ 'test-stub': `    name: Test stub\n${head}    runs-on: ubuntu-latest\n    env:\n      PODIUM_TEST_STUB: x\n` });
+    const ok = "    needs: changes\n    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' && !(github.event_name == 'push' && github.ref == 'refs/heads/development') }} # a comment\n";
+    expect(jobProblem(job(''), stub)).toBeNull();
+    expect(jobProblem(job(ok), stub)).toBeNull();
+    expect(jobProblem(job(ok.replace(' && needs', '  &&  needs')), stub)).toBeNull();
+    // Any other condition fails with the usual message.
+    for (const bad of ["    if: github.event_name == 'push'\n", "    if: needs.changes.outputs.docs_only != 'true'\n", "    if: ${{ needs.changes.outputs.docs_only != 'true' }}\n", "    if: ${{ !cancelled() }}\n", "    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'false' }}\n", "    if: >-\n      ${{ !cancelled() }}\n"]) {
+      expect(jobProblem(job(`    needs: changes\n${bad}`), stub), bad).toMatch(/must run on every pull request and every push except one to development/);
+    }
+    // The right condition without needs: changes (or with another needs) fails.
+    const cond = ok.split('\n')[1] + '\n';
+    expect(jobProblem(job(cond), stub)).toMatch(/must have "needs: changes"/);
+    expect(jobProblem(job(`    needs: [changes, other]\n${cond}`), stub)).toMatch(/must have "needs: changes"/);
   });
 
   it('leave out of the main test job only kinds that have a job of their own', () => {
@@ -266,11 +308,9 @@ describe('the CI jobs for the registered adapters', () => {
   it('run the browser suite on every database at a release, and fail when one is missing', () => {
     const e2e = read('e2e.yml');
     const list = /DATABASES: \$\{\{ inputs\.databases \|\| '([^']*)' \}\}/.exec(e2e)?.[1]?.split(' ') ?? [];
-    const accepted = /case "\$db" in ([^)]*)\) ;;/.exec(e2e)?.[1]?.split('|') ?? [];
-    for (const a of adapters) {
-      expect(list, `e2e.yml: the default databases must include ${a.name}`).toContain(a.name);
-      expect(accepted, `e2e.yml: the database case must accept ${a.name}`).toContain(a.name);
-    }
+    for (const a of adapters) expect(list, `e2e.yml: the default databases must include ${a.name}`).toContain(a.name);
+    // The kinds the run accepts, and the ones its flaky rerun and per-database triage match, come from the registry in scripts/db-adapters.mjs, so a new adapter needs no edit there.
+    expect(e2e, 'e2e.yml: the accepted kinds must come from scripts/db-adapters.mjs').toContain('node scripts/db-adapters.mjs kinds --e2e');
     expect(e2e).toContain('no passing run of the suite on $db');
     expect(e2e).toContain('the e2e run was skipped on a PR into main');
   });
@@ -298,5 +338,34 @@ describe('a third adapter', () => {
       remove();
     }
     expect(testedStorageKinds()).not.toContain('stub');
+  });
+});
+
+// A test that opens every registered adapter must first ask which of them its run configures (#1412). Each CI job starts only its own database server and says so in
+// PODIUM_TEST_ONLY, while `npm run test:db` and `npm run test:all` start all of them at once, so a test that loops over every kind passes there and fails in each CI job. This reads the
+// test files vitest runs (the include list of server/vitest.config.ts) and names a file that opens adapters from `testedStorageKinds()` without `.available()`.
+describe('the tests that open every registered adapter', () => {
+  const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+  const DIRS = ['server/src', 'scripts', 'plugin/core', 'plugin/opencode', 'plugin/claudecode/hooks'];
+  /** The test files under `dir`, as paths from the repo root. */
+  const testFiles = (dir: string): string[] =>
+    readdirSync(path.join(root, dir), { withFileTypes: true }).flatMap((e) => {
+      const rel = `${dir}/${e.name}`;
+      if (e.isDirectory()) return e.name === 'node_modules' ? [] : testFiles(rel);
+      return e.name.endsWith('.test.ts') ? [rel] : [];
+    });
+
+  /** Why a test file takes the kinds from `testedStorageKinds()`, opens one, and never asks whether its server is configured; null when it does not. */
+  const unguarded = (text: string): boolean => /\btestedStorageKinds\(/.test(text) && /\.open\(\)/.test(text) && !/\.available\(\)/.test(text);
+
+  it('ask each adapter whether its server is configured, so that a CI job that starts one server does not fail on the others', () => {
+    const bad = DIRS.flatMap(testFiles).filter((f) => unguarded(readFileSync(path.join(root, f), 'utf8')));
+    expect(bad, `${bad.join(', ')}: take the adapters from the ones whose server this run configures (a.available() and onlyKinds(process.env), as adapters.test.ts does). A CI job configures only its own server (ci.yml PODIUM_TEST_ONLY)`).toEqual([]);
+  });
+
+  it('recognises a test that loops over every kind and opens each, and one that filters by available()', () => {
+    expect(unguarded('for (const k of testedStorageKinds()) { const a = await contractAdapterFor(k); await a.open(); }')).toBe(true);
+    expect(unguarded('const run = all.filter((a) => a.available()); testedStorageKinds(); a.open()')).toBe(false);
+    expect(unguarded("const a = await contractAdapterFor('sqlite'); await a.open();")).toBe(false);
   });
 });

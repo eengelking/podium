@@ -7,25 +7,33 @@ export interface Paged<T> {
   pageSize: number;
   rows: T[];
 }
-export interface PersonRow {
+/** What Admin says about a person's groups wherever it lists a person (#1390): counts, and no group name but one. */
+export interface PersonMembership {
   id: number;
   name: string;
+  revokedAt: number | null;
+  groupCount: number;
+  /** True when one of their groups is Administrators, revoked or not. */
+  inAdministrators: boolean;
+  /** The name of their group besides Administrators when there is exactly one such group; null otherwise. */
+  soleOtherGroup: string | null;
+}
+export interface PersonRow extends PersonMembership {
   /** `pdm_<key id>`: how every page names a token. */
   credential: string;
-  groupId: number | null;
-  groupName: string | null;
   createdAt: number;
   rotatedAt: number | null;
-  revokedAt: number | null;
   lastReportAt: number | null;
-  machines: string[];
-  /** The person's reporter certificate (#587): null with TLS off, or when they never had one. Never a key. */
+  machineCount: number;
+  /** The person's reporter certificate (#587): null when they never had one. Never a key. */
   certificate?: { notBefore?: string; notAfter: string; revoked: boolean } | null;
 }
-/** What `GET /people` answers: the page, the groups for the Group select, and whether TLS is on (#587). */
-export interface PeopleList extends Paged<PersonRow> {
-  groups: GroupChoice[];
-  tls?: boolean;
+/** What `GET /people` answers: the page. */
+export type PeopleList = Paged<PersonRow>;
+/** How a list of #1390 is sorted: the column, as the server names it, and which way. */
+export interface Sorting {
+  sort: string;
+  dir: "asc" | "desc";
 }
 /** The reporter config file the server makes for a person, shown once (SPEC 5.9). */
 export interface ConfigFile {
@@ -36,9 +44,112 @@ export interface GroupRow {
   id: number;
   name: string;
   createdAt: number;
-  members: string[];
-  /** Administrators: cannot be deleted, and the admin secret is always a member. */
+  /** The built-in administrators group: it cannot be deleted or renamed, and the admin secret also opens Admin. */
   builtIn: boolean;
+  /** Everyone in it, revoked or not. */
+  memberCount: number;
+  /** The people in it whose token is not revoked. */
+  activeCount: number;
+  /** It has a group channel (#1487): made at two people and kept after. */
+  hasChannel: boolean;
+}
+/** One archived group channel (#1511): counts, names and times, never a message. `id` is the group's, which the channel shares for life. */
+export interface ArchivedChannelRow {
+  id: number;
+  /** The name it was archived under, `<name>-<archiveEpoch>`. */
+  name: string;
+  /** The group's own name, which the unarchive brings back. */
+  group: string;
+  archivedAt: number;
+  archivedById: number | null;
+  archivedByName: string;
+  /** The people in it whose token is not revoked: those who get access again. */
+  people: number;
+  messages: number;
+  /** The request to delete it for good, open or ended, or null when none was made (#1496). Ids, names, counts and times, never a message. */
+  request: ChannelDeleteRequest | null;
+}
+/** An Admin asked to answer a request to delete a channel for good, by id and by the name they had when asked. */
+export interface ChannelDeleteAdmin {
+  id: number;
+  name: string;
+}
+/** A request to permanently delete an archived channel (#1496). An ended one (`refused`, `expired`) stays on its row until a new request replaces it. */
+interface ChannelDeleteRequest {
+  state: "open" | "refused" | "expired";
+  requestedAt: number;
+  requestedById: number;
+  requestedByName: string;
+  /** When it lapses: seven days after it was asked. */
+  expiresAt: number;
+  endedAt: number | null;
+  endedById: number | null;
+  endedByName: string | null;
+  /** How many Admins were asked when it was made, the asker included. */
+  adminsAtStart: number;
+  approved: ChannelDeleteAdmin[];
+  pending: ChannelDeleteAdmin[];
+}
+/** What a step of a permanent delete did: `deleted` when it ran the delete, `open` while Admins have yet to answer. */
+export interface ChannelDeleteOutcome {
+  ok: true;
+  state: "open" | "refused" | "expired" | "deleted";
+  approved: number;
+  of: number;
+}
+/** The four steps of a permanent delete. `request` asks, and asking is the Admin's own approval. */
+export type DeleteStep = "request" | "approve" | "refuse" | "cancel";
+/** One step of a permanent delete of an archived channel. A named Admin only: the admin secret is refused (403, `named-admin`). */
+export const deleteStep = (api: AdminApi, id: number, step: DeleteStep) =>
+  api<ChannelDeleteOutcome | { ok: true }>("POST", `/archived-channels/${id}/delete-request${step === "request" ? "" : `/${step}`}`);
+/** A group the upgrade to the channel naming format renamed (#1504). */
+export interface GroupRename {
+  seq: number;
+  t: number;
+  groupId: number;
+  from: string;
+  to: string;
+}
+export interface GroupSummary extends GroupRow {
+  /** How many of its members are in no other group. */
+  onlyGroupCount: number;
+}
+/** One of a person's groups, as their list shows it. */
+interface PersonGroupRow {
+  id: number;
+  name: string;
+  builtIn: boolean;
+  memberCount: number;
+}
+export interface PersonGroupList extends Paged<PersonGroupRow> {
+  person: PersonMembership;
+  groupsTotal: number;
+}
+export interface MachineList extends Paged<{ name: string; lastSeenAt: number }> {
+  person: PersonMembership;
+  machineCount: number;
+}
+export interface MemberList extends Paged<PersonMembership> {
+  group: GroupSummary;
+}
+/** What a search-to-pick offers. `has` is true when it is already picked, or already a membership. */
+export interface GroupPick {
+  id: number;
+  name: string;
+  builtIn: boolean;
+  memberCount: number;
+  has: boolean;
+}
+export interface PersonPick {
+  id: number;
+  name: string;
+  groupCount: number;
+  revoked: boolean;
+  has: boolean;
+}
+export interface Picks<T> {
+  total: number;
+  rows: T[];
 }
 export interface LogRow {
   id: number;
@@ -64,6 +175,9 @@ export interface ReporterRow {
   /** Reports with the admin secret instead of a person's token (issue #166). */
   adminSecret: boolean;
   version: string;
+  /** The build and the nightly day that with `version` label it (#1394); null for a release, absent from a server that predates them. */
+  build?: string | null;
+  nightly?: string | null;
   /** Which reporter it is (`reporter.name`); each has its own supported range on the server (#852). */
   reporterName: string;
   compat: "ok" | "outdated" | "newer" | "unknown";
@@ -102,11 +216,6 @@ export interface IgnoreRule {
 }
 /** What to remove in one step: these keys, or every reporter a filter holds (past one page). */
 export type RemoveBody = { keys: string[] } | { match: { q?: string; state?: ReporterState; admin?: boolean } };
-interface GroupChoice {
-  id: number;
-  name: string;
-  builtIn: boolean;
-}
 
 /** USD per million tokens (issue #117). */
 export interface PriceSet {
@@ -150,24 +259,27 @@ export class AdminError extends Error {
     readonly status: number,
     message: string,
     readonly retryAfterSec?: number,
+    /** The refusal's whole body, for a page that reads more than the message from it: the `code` and a 409's `confirm` (#1403). */
+    readonly body?: Record<string, unknown>,
   ) {
     super(message);
   }
 }
 
-export type AdminApi = <T>(method: "GET" | "POST" | "PUT" | "DELETE", path: string, body?: unknown) => Promise<T>;
+/** `background`: the page asks by itself, with no one doing anything, so the server does not count it as Admin activity and the idle lock still comes (#1389). */
+export type AdminApi = <T>(method: "GET" | "POST" | "PUT" | "DELETE", path: string, body?: unknown, call?: { background?: boolean }) => Promise<T>;
 
 export function makeApi(base = "/api/admin"): AdminApi {
-  return async <T,>(method: "GET" | "POST" | "PUT" | "DELETE", path: string, body?: unknown): Promise<T> => {
+  return async <T,>(method: "GET" | "POST" | "PUT" | "DELETE", path: string, body?: unknown, call?: { background?: boolean }): Promise<T> => {
     const res = await fetch(`${base}${path}`, {
       method,
       credentials: "same-origin",
       cache: "no-store",
-      headers: { "X-Podium-Admin": "1", ...(body !== undefined ? { "Content-Type": "application/json" } : {}) },
+      headers: { "X-Podium-Admin": "1", ...(call?.background ? { "X-Podium-Background": "1" } : {}), ...(body !== undefined ? { "Content-Type": "application/json" } : {}) },
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
-    const data = (await res.json().catch(() => null)) as { error?: string; retryAfterSec?: number } | null;
-    if (!res.ok) throw new AdminError(res.status, data?.error ?? `HTTP ${res.status}`, data?.retryAfterSec);
+    const data = (await res.json().catch(() => null)) as ({ error?: string; retryAfterSec?: number } & Record<string, unknown>) | null;
+    if (!res.ok) throw new AdminError(res.status, data?.error ?? `HTTP ${res.status}`, data?.retryAfterSec, data ?? undefined);
     return data as T;
   };
 }

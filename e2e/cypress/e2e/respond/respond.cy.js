@@ -39,7 +39,7 @@ describe('respond', () => {
 
     it('leads a signed-out viewer to the sign-in form', () => {
       respondBtn('question').click();
-      dialog().should('contain.text', 'Sign in to respond').and('contain.text', "the same ones as your podium-reporter's userName and token options");
+      dialog().should('contain.text', 'Sign in to respond').and('contain.text', 'Use your username and token to sign into Podium. If you do not have a username or token, reach out to your Administrator.');
       dialog().find('input[type=password]').should('exist');
       dialog().find('textarea').should('not.exist');
     });

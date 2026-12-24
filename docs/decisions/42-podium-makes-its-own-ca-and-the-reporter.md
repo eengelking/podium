@@ -12,6 +12,10 @@ order: 42
 
 *Amended by 51 and #834: Windows 11 is supported for the reporter now, in Claude Code and in the Claude desktop app. The line below, "Windows is unsupported", was true when this was decided.*
 
+*Amended by 86 (#684): TLS is on by default now, and a reporter with a config file is the standard connection. Where this entry says TLS is turned on with `PODIUM_TLS=on` or `podiumctl start --tls`, or that it is off until then, that was true when this was decided; it is opted out of with `PODIUM_TLS=off` or `--tls=off` now.*
+
+*Amended by 87 (#683): the opt-out is gone too. TLS is always on and the server does not start without it.*
+
 **Context.** Podium's traffic is plain HTTP. A reporter sends its token, its reports and the answers it holds
 over HTTP, and the browser signs in with a name and a token over HTTP, so anyone on the path can read and
 change them. The only advice was a TLS proxy (20, 28, 31). #323 designed the fix over 17 comments and #577
@@ -71,7 +75,7 @@ and the certificate with its private key, the way `kubeadm` and `kubectl` do. `d
 
 - The reporter needs `node`. It looks at `PODIUM_NODE`, then the `PATH` Claude Code started with, then Homebrew, `/usr/local`, nvm and Volta, and says so in the status line when it finds none.
 - The helper relies on `$.process`, which the engine provides only on the command line, so the mod runs there and the
-  desktop app and VS Code are not covered.
+  desktop app is not covered.
 - A stolen `/data/tls` holds the CA key, which is everything the CA signed. It needs an emergency rotation and a
   reissue, and the folder must be backed up and permissioned like a secret.
 - A stolen config file holds a person's private key until it is revoked.

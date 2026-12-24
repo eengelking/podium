@@ -12,9 +12,11 @@ describe('sign in', () => {
     top().find('button.btn').last().should('contain.text', 'Sign in');
   });
 
-  it('opens a small Sign in dialog with Name and Token fields, and closes it with Esc', () => {
+  it('opens a small Sign in dialog with Username and Token fields, and closes it with Esc', () => {
     top().contains('button', 'Sign in').click();
-    dialog().should('contain.text', 'To answer and message your own sessions');
+    dialog().should('contain.text', 'Use your username and token to sign into Podium. If you do not have a username or token, reach out to your Administrator.');
+    dialog().find('.sub2').should('not.exist');
+    dialog().should('not.contain.text', 'Signs in this browser').and('not.contain.text', 'podium-reporter');
     dialog().find('input[type=text]').should('exist');
     dialog().find('input[type=password]').should('exist');
     cy.get('body').type('{esc}');
@@ -25,11 +27,11 @@ describe('sign in', () => {
   it('says what is missing when a field is empty, and does not say which of name or token was wrong', () => {
     top().contains('button', 'Sign in').click();
     dialog().contains('button', 'Sign in').click();
-    dialog().should('contain.text', 'Enter your name and your token.');
+    dialog().should('contain.text', 'Enter your username and token to sign in.');
     dialog().find('input[type=text]').type('Ed');
     dialog().find('input[type=password]').type('pdm_000000000000_wrong');
     dialog().contains('button', 'Sign in').click();
-    dialog().should('contain.text', "That name and token don't match. Check the userName and token options in podium-reporter.");
+    dialog().should('contain.text', 'The username and token do not match. Please check the username and token and try again.');
     dialog().find('input[type=text]').should('have.value', 'Ed');
     dialog().find('input[type=password]').should('have.value', '');
   });
@@ -67,9 +69,12 @@ describe('sign in', () => {
     top().contains('a, button', 'My reporters').should('exist');
   });
 
-  it('has no Sign in at all while no feature needs it', () => {
+  it('still has Sign in with every feature off, and a person who signs in sees My reporters (#684)', () => {
     cy.setFlags({ respond: false, 'peer-messaging': false, 'session-recording': false, 'file-diff': false });
     cy.openConsole('#/');
-    top().contains('button', 'Sign in').should('not.exist');
+    top().contains('button', 'Sign in').should('exist');
+    cy.signIn('Ed');
+    cy.openConsole('#/');
+    top().contains('a, button', 'My reporters').should('exist');
   });
 });

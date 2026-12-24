@@ -1,6 +1,7 @@
 // Chat's thread (#1034, mockup/podium-chat.html): the header, who may read it, who is in it, the newest messages at the bottom with
 // "Earlier messages" above, and the box under them. A message's text is always a text node, never HTML. The feed keeps the
 // reader's place when something is selected or a menu opens; it goes to the newest message on opening a thread and after a send.
+// It draws every thread of Chat: a channel, a Direct Message to an agent and a conversation of people (#1346, through `useConvoThread`).
 import {
   memo,
   useEffect,
@@ -19,22 +20,32 @@ import {
   authorMarks,
   channelDelivery,
   continuesRun,
+  conversationDelivery,
+  conversationFor,
+  conversationName,
+  conversationSummary,
   dayLabel,
   liveReaders,
   dmDelivery,
   crossLine,
   dmName,
   mentionChip,
+  isReply,
   messageParts,
+  plain,
+  repliesWord,
   sameDay,
   stamp,
+  type ChatApi,
   type ChatChannel,
   type AdminRead,
   type ChatOverview,
+  type ConversationInfo,
+  type ConversationMessage,
   type DirectInfo,
   type Party,
 } from "../chatData";
-import type { Selection, ThreadMessage, ThreadRead } from "../useChat";
+import type { ThreadMessage, ThreadRead, ThreadSel } from "../useChat";
 import type { ModelFamily, SessionView } from "../types";
 import {
   AdminPauseBanner,
@@ -44,26 +55,36 @@ import {
   RecordLine,
 } from "./ChatAdmin";
 import {
+  ChAt,
+  ChGroup,
+  ChInfo,
   ChLink,
+  ChLock,
   ChNo,
   ChClock,
+  ChThread,
   ChTrash,
   ChWarn,
   DeliveryGlyph,
   TagGlyph,
 } from "./ChatIcons";
 import { linkWords } from "./ChatForms";
-import { ChatMenu, agentMenu, messageMenu, personMenu, type MenuAct, type MenuAt, type MenuSpec } from "./ChatMenu";
+import { ChatMenu, PINNED_WORDS, agentMenu, messageMenu, othersMenu, personMenu, type MenuAct, type MenuAt, type MenuSpec, type ThreadChoice } from "./ChatMenu";
+import { ChatReplies, type RepliesProps } from "./ChatReplies";
 import { useOwnMessageNav } from "./useOwnMessageNav";
-import { agentState } from "./ChatSidebar";
+import { agentState, ConversationAvatar } from "./ChatSidebar";
 import { ChatAvatar, ChatAvatarPair } from "./ChatAvatar";
-import { ChatMembersPanel, ChatMembersStack, membersOf } from "./ChatMembers";
+import { ChatMembersStack, ChatMembersView, membersOf, type Member } from "./ChatMembers";
+import { ChatPinStrip, ChatPinnedView, PinBy, PinTag, usePins, type PinPlace } from "./ChatPins";
+import { ChatSidePanel, type SideTab } from "./ChatSidePanel";
+import { NewestButton, useAway } from "./useThreadEditing";
 import { ModelChip, StateIcon, type StateKind } from "./Chips";
 import { Modal } from "./Modal";
 import { familyName } from "../logic";
 import { hm } from "../trafficData";
 import { ChatIntro } from "./ChatIntro";
 import { channelTag, dmTag } from "../chatData";
+import { RequestReadingNotices, requestRecordLine, useConversationReads, useSeenLines } from "../requestReads";
 
 /** The messages and the Admin's records in time order: a record comes after every message sent before it. Earlier pages not loaded hide the records older than the oldest message shown. */
 function recordsAmong(
@@ -96,35 +117,41 @@ const FOCUSABLE = { tabIndex: 0 };
 /** How long the list stays "off" after it draws something that is not announced. */
 const QUIET_MS = 150;
 
+const noop = () => {};
+
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
-type MeId = Pick<ChatOverview["me"], "id">;
+export type MeId = Pick<ChatOverview["me"], "id">;
 
 /** Whether the viewer wrote this message: a channel says so itself; a Direct Message is yours when its author's person id is yours. Never by name: a newcomer may take a deleted person's name. */
-function mineOf(m: ThreadMessage, me: MeId): boolean {
+export function mineOf(m: ThreadMessage, me: MeId): boolean {
+  if (m.convo) return m.convo.author.you;
   if (m.channel) return m.channel.mine;
   const d = m.direct!;
   return d.from.kind === "person" && typeof me.id === "number" && d.from.personId === me.id;
 }
 
-/** The fields of a message both kinds share (#1269). */
-const bodyOf = (m: ThreadMessage) => (m.channel ?? m.direct)!;
+/** The fields of a message every kind shares (#1269). */
+export const bodyOf = (m: ThreadMessage) => (m.channel ?? m.direct ?? m.convo)!;
+/** The name of whoever wrote a message. */
+export const authorNameOf = (m: ThreadMessage): string => (m.convo ? m.convo.author.name : m.channel ? m.channel.authorName : m.direct!.from.name);
 const deletedOf = (m: ThreadMessage): boolean => !!bodyOf(m).deletedAt;
 /** Whether one of your own messages has a menu: it stands, and the server either lets you change it or says why not. */
-const hasMenu = (m: ThreadMessage, me: MeId): boolean => mineOf(m, me) && !deletedOf(m) && (bodyOf(m).canChange === true || !!bodyOf(m).changeWhy);
+export const hasMenu = (m: ThreadMessage, me: MeId): boolean => mineOf(m, me) && !deletedOf(m) && (bodyOf(m).canChange === true || !!bodyOf(m).changeWhy);
 /** Why one of your own messages cannot be edited or deleted now, or "" when it can. */
-function whyNot(m: ThreadMessage): string {
+export function whyNot(m: ThreadMessage): string {
   const b = bodyOf(m);
   if (b.deletedAt) return "There is nothing left to change.";
   if (b.canChange === true) return "";
   return b.changeWhy ?? "This message cannot be changed.";
 }
 /** The note a deleted message leaves in its place. */
-const tombstone = (m: ThreadMessage, me: MeId): string => `This message was deleted by ${mineOf(m, me) ? "You" : m.channel ? m.channel.authorName : m.direct!.from.name} at ${hm(bodyOf(m).deletedAt ?? 0)}.`;
-const noPeriod = (s: string): string => { let n = s.length; while (n > 0 && ".!?".includes(s[n - 1]!)) n--; return s.slice(0, n); };
+export const tombstone = (m: ThreadMessage, me: MeId): string =>
+  m.convo ? (mineOf(m, me) ? "You deleted this message." : `${m.convo.author.name} deleted this message.`) : `This message was deleted by ${mineOf(m, me) ? "You" : authorNameOf(m)} at ${hm(bodyOf(m).deletedAt ?? 0)}.`;
+export const noPeriod = (s: string): string => { let n = s.length; while (n > 0 && ".!?".includes(s[n - 1]!)) n--; return s.slice(0, n); };
 
 /** Who sent a message, for the menu on its avatar: a person, or an agent with its session. You have none. The key is the one the members panel's row for the same sender has, behind `t:`. */
-interface Sender {
+export interface Sender {
   key: string;
   person: boolean;
   name: string;
@@ -133,6 +160,11 @@ interface Sender {
 
 function senderOf(m: ThreadMessage, me: MeId): Sender | null {
   if (mineOf(m, me)) return null;
+  if (m.convo) {
+    // An agent of a conversation is reached by its session, which the conversation lists; one it does not list has no menu.
+    if (m.convo.author.kind === "person") return { key: `mp:${m.convo.author.name}`, person: true, name: m.convo.author.name, ref: m.convo.author.name };
+    return m.convoRef ? { key: `h:${m.convoRef}`, person: false, name: m.convo.author.name, ref: m.convoRef } : null;
+  }
   if (m.channel) {
     const c = m.channel;
     return c.authorKind === "person"
@@ -217,7 +249,7 @@ function CodeBlock({ text, lang }: { text: string; lang?: string }) {
   );
 }
 
-export function Text({ text }: { text: string }) {
+function Text({ text }: { text: string }) {
   const parts = messageParts(text);
   return (
     <>
@@ -257,7 +289,7 @@ export function Text({ text }: { text: string }) {
 }
 
 /** One of your messages being edited (#1269): the composer's box in place of its text, Save and Cancel. Enter saves, Shift+Enter adds a line, Escape cancels. */
-export function Editor({ initial, error, busy, onSave, onCancel }: { initial: string; error: string | null; busy: boolean; onSave: (text: string) => void; onCancel: () => void }) {
+function Editor({ initial, error, busy, onSave, onCancel }: { initial: string; error: string | null; busy: boolean; onSave: (text: string) => void; onCancel: () => void }) {
   const [text, setText] = useState(initial);
   const ta = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
@@ -351,7 +383,9 @@ export function DeleteMessageDialog({ text, who, error, busy, onCancel, onDelete
 }
 
 /** What every row does, as one object that keeps its identity and acts on the thread's latest props, so a row that is not drawn again is never stale (#1311). */
-interface MessageActs {
+export interface MessageActs {
+  /** Opens the thread of a message (#1608): its reply count under it is a button that does this. A row with no such act (a thread's own root and replies) shows no count. */
+  onThread?: (id: string) => void;
   onSave: (id: string, text: string) => void;
   onCancel: (id: string) => void;
   onContext: (m: ThreadMessage, e: MouseEvent<HTMLElement>) => void;
@@ -359,7 +393,7 @@ interface MessageActs {
 }
 
 /** What a row replies to: "you", the author's name, or "an earlier message" when the original is not loaded. */
-function replyOf(m: ThreadMessage, byId: ReadonlyMap<string, ThreadMessage>): string | null {
+export function replyOf(m: ThreadMessage, byId: ReadonlyMap<string, ThreadMessage>): string | null {
   const to = m.channel?.replyTo;
   if (!to) return null;
   const target = byId.get(to)?.channel;
@@ -367,14 +401,61 @@ function replyOf(m: ThreadMessage, byId: ReadonlyMap<string, ThreadMessage>): st
 }
 
 /** The session of the agent that wrote a message, or null for a person and for you. */
-function agentRefOf(m: ThreadMessage, mine: boolean): string | null {
-  if (mine) return null;
+export function agentRefOf(m: ThreadMessage, mine: boolean): string | null {
+  if (mine || m.convo) return null;
   if (m.channel) return m.channel.authorKind !== "person" ? m.channel.authorRef : null;
   return m.direct!.from.kind === "agent" ? (m.direct!.from.sessionId ?? "") : null;
 }
 
+/** Who a message of a conversation was for, and what became of it for each agent it was handed to (#1282). A message with no agent to hand it to keeps no such line. */
+function ConversationLines({ m }: { m: ConversationMessage }) {
+  const who = conversationFor(m);
+  const dl = conversationDelivery(m);
+  if (!who && !dl) return null;
+  return (
+    <>
+      {who && (
+        <div className="ch-for" data-testid="chat-for">
+          {who.everyone ? <ChGroup /> : <ChAt />}
+          <span>{who.text}</span>
+        </div>
+      )}
+      {dl && (
+        <div className="ch-st" data-testid="chat-delivery">
+          <span className={`s ${dl.state}`}>
+            {dl.state === "done" ? <StateIcon kind="done" /> : dl.state === "wait" ? <ChClock /> : <ChNo />}
+            <span>{dl.text}</span>
+          </span>
+        </div>
+      )}
+    </>
+  );
+}
+
+/** The two parties of a Direct Message as the shared members panel lists them (#1608): the same panel and tabs as every conversation, with the two who are in it. */
+function partyMembers(parties: Party[], sessions: Record<string, SessionView>): Member[] {
+  return parties.map((x, i) => {
+    if (x.kind === "person") return { key: `mp:${x.name}:${i}`, kind: "person", name: x.name, line: "Person", state: null, word: null };
+    const s = sessions[x.sessionId];
+    return { key: `h:${x.sessionId}`, kind: "agent", name: x.name, line: x.machine ? `Agent on ${x.machine}` : "Agent", state: null, word: null, ...(s ? { family: s.modelFamily } : {}) };
+  });
+}
+
+/** The members of a conversation as the shared members panel lists them. */
+function conversationMembers(c: ConversationInfo, sessions: Record<string, SessionView>): Member[] {
+  return c.members.map((m, i) => ({
+    key: `${m.kind}:${m.name}:${i}`,
+    kind: m.you ? "you" : m.kind,
+    name: m.name,
+    line: m.kind === "agent" ? (m.ended ? "Agent, ended" : "Agent") : m.you ? "You" : m.addedBy ? `Added by ${m.addedBy}` : "Started it",
+    state: null,
+    word: m.ended ? "Ended" : null,
+    ...(m.kind === "agent" ? { family: Object.values(sessions).find((s) => s.name === m.name)?.modelFamily } : {}),
+  }));
+}
+
 /** One message. Its props are the message object and plain values, never an object new on each render, so `memo` skips it unless it or what it shows changed (#1311). */
-const Message = memo(function Message({
+export const Message = memo(function Message({
   m,
   re,
   meId,
@@ -428,15 +509,17 @@ const Message = memo(function Message({
   const me = { id: meId, name: meName };
   const c = m.channel;
   const d = m.direct;
+  const v = m.convo;
   const mine = mineOf(m, me);
-  const name = mine ? "You" : c ? c.authorName : d!.from.name;
-  const dl = c
-    ? channelDelivery(c)
-    : dmDelivery(d!, paused, owner, undefined, across, heldBy);
-  const text = (c ?? d)!.text;
+  const name = mine ? "You" : authorNameOf(m);
+  // A conversation of people has its own lines for who a message was for and what became of it, below.
+  const dl = v ? null : c ? channelDelivery(c) : dmDelivery(d!, paused, owner, undefined, across, heldBy);
+  const text = bodyOf(m).text;
   const marks = c && !mine ? authorMarks(c, people, machine) : null;
   // The avatar: you are the inverted disc, another person a ring and a disc, an agent a tile in its model's color with its state.
-  const avatar = agent !== null ? (
+  const avatar = v ? (
+    <ChatAvatar kind={mine ? "you" : v.author.kind} name={mine ? me.name : v.author.name} size={40} />
+  ) : agent !== null ? (
     <ChatAvatar
       kind="agent"
       name={name}
@@ -452,12 +535,14 @@ const Message = memo(function Message({
     />
   );
   const when = new Date(m.at).toLocaleString();
-  const failed = dl.icon === "no";
+  const failed = dl?.icon === "no";
   const body = bodyOf(m);
   const gone = !!body.deletedAt;
+  const pin = !gone ? (body.pinned ?? null) : null;
+  const replies = isReply(body) ? 0 : (body.replyCount ?? 0);
   return (
     <li
-      className={`ch-msg${mine ? " mine" : ""}${cont ? " cont" : " first"}${re ? " reply" : ""}${marked ? " menu-open ch-sel" : ""}${editing ? " editing" : ""}`}
+      className={`ch-msg${mine ? " mine" : ""}${cont ? " cont" : " first"}${re ? " reply" : ""}${marked ? " menu-open ch-sel" : ""}${editing ? " editing" : ""}${pin ? " pn-on" : ""}`}
       data-testid="chat-message"
       aria-haspopup={menu ? "menu" : undefined}
       onContextMenu={menu ? (e) => acts.onContext(m, e) : undefined}
@@ -476,6 +561,8 @@ const Message = memo(function Message({
             sender
               ? (e) => {
                   e.preventDefault();
+                  // The avatar's menu is the sender's alone; the message's own (Pin message, #1036) is a right-click on the message.
+                  e.stopPropagation();
                   acts.onSender(m, { x: e.clientX, y: e.clientY, from: e.currentTarget.closest("li") });
                 }
               : undefined
@@ -529,13 +616,17 @@ const Message = memo(function Message({
             <span className="at" title={when}>
               {stamp(m.at, now)}
             </span>
+            {pin && <PinBy pin={pin} />}
           </div>
         )}
-        {cont && re && (
+        {cont && (re || pin) && (
           <div className="ch-mh">
-            <span className="who re">
-              replying to <bdi>{re}</bdi>
-            </span>
+            {re && (
+              <span className="who re">
+                replying to <bdi>{re}</bdi>
+              </span>
+            )}
+            {pin && <PinBy pin={pin} />}
           </div>
         )}
         {gone ? (
@@ -554,6 +645,13 @@ const Message = memo(function Message({
               </span>
             ) : null}
           </div>
+        )}
+        {replies > 0 && acts.onThread && (
+          <button type="button" className="pn-rc" data-testid="chat-reply-count" aria-label={`Open thread, ${repliesWord(replies)}`} onClick={() => acts.onThread!(m.id)}>
+            <ChThread />
+            <span>{repliesWord(replies)}</span>
+            {body.lastReplyAt ? <span className="when">Last reply {stamp(body.lastReplyAt, now)}</span> : null}
+          </button>
         )}
         {!gone && c && c.mentions.length > 0 && (
           <div className="ch-st">
@@ -579,7 +677,7 @@ const Message = memo(function Message({
             })}
           </div>
         )}
-        {!gone && (
+        {!gone && dl && (
         <div className="ch-st">
           <span
             className={`s ds${dl.wait ? " wait" : ""}${failed ? " bad" : ""}`}
@@ -589,13 +687,29 @@ const Message = memo(function Message({
           </span>
         </div>
         )}
+        {!gone && !editing && v && <ConversationLines m={v} />}
       </div>
     </li>
   );
 });
 
+/** What only a conversation of people has (#1346): what the page knows of it, and its own buttons. */
+interface ConvoView {
+  /** The conversation as its own read carries it, else as the overview lists it; null before either has landed. */
+  info: ConversationInfo | null;
+  /** The conversation as the overview lists it: its unread counts and the Admin readings the people in it are told of. */
+  listed: ConversationInfo | null;
+  /** Leaves it, as the row's menu does: the page says so, or says why not, and goes back to the list. */
+  onLeave: () => void;
+  leaving: boolean;
+  /** Opens the dialog that adds people or agents to it. */
+  onAdd: () => void;
+}
+
 export interface ThreadProps {
-  sel: Selection;
+  sel: ThreadSel;
+  /** Set when `sel` is a conversation of people. */
+  convo?: ConvoView | null;
   overview: ChatOverview;
   channel: ChatChannel | null;
   direct: DirectInfo | null;
@@ -617,9 +731,15 @@ export interface ThreadProps {
   onBack: () => void;
   /** The Direct Message was concluded and deleted (#1283, #1340): nothing of it is read or shown, so the feed is empty and not "Loading…". */
   concluded?: boolean;
-  /** Whether the members panel is open, and the way to open or close it (#1236). */
+  /** Whether the right panel is open, and the way to open or close it (#1236), and which of its tabs shows (#1036). */
   members: boolean;
   onMembers: (open: boolean) => void;
+  tab: SideTab;
+  onTab: (t: SideTab) => void;
+  /** The Thread tab (#1608): the thread that is open, how a message opens one, and what a reply is posted through. */
+  replies: RepliesProps;
+  /** Where pins are read and changed (#1036), and the console's `chat` signal they read again on. */
+  pins: { api: ChatApi; rev: number };
   /** The person an Admin reads, or null. The thread is read only while it is set. */
   readAs: string | null;
   /** The server's clock now, for hiding a reading whose time has passed. */
@@ -652,19 +772,46 @@ export function ChatThread(p: ThreadProps) {
   useLayoutEffect(() => {
     live.current = p;
   });
+  // Pins (#1036): a channel's through its own route, an Admin's read of a person's group naming the person; a Direct Message's by its two ids. A concluded one has none.
+  const readOnly = p.readAs !== null && !(p.sel.kind === "channel" && p.sel.id !== "group");
+  const place: PinPlace | null = p.concluded
+    ? null
+    : p.sel.kind === "channel"
+      ? { path: `/channels/${encodeURIComponent(p.sel.id)}`, owner: readOnly ? p.readAs : null, label: p.channel?.name ?? p.sel.id }
+      : p.sel.kind === "convo"
+        ? { path: `/conversations/${encodeURIComponent(p.sel.id)}`, owner: null, label: "this conversation" }
+        : { path: `/dm/${encodeURIComponent(p.sel.a)}/${encodeURIComponent(p.sel.b)}`, owner: null, label: "this conversation" };
+  const pinSaid = useRef<(s: string) => void>(() => {});
+  const pins = usePins(p.pins.api, place, p.pins.rev, { id: o.me.id, admin: o.me.admin }, readOnly, (s) => pinSaid.current(s));
+  const choiceOf = (m: ThreadMessage) => pins.choice(bodyOf(m).pinned, deletedOf(m));
+  // Open thread (#1608): on a message of the main chat, and on a deleted one only while replies stand under it. A reply is read in the thread and has no thread of its own.
+  const threadChoice = (m: ThreadMessage): ThreadChoice | null => {
+    const b = bodyOf(m);
+    if (p.concluded || p.replies.surface === null || isReply(b) || (deletedOf(m) && !b.replyCount)) return null;
+    return { replies: b.replyCount ?? 0 };
+  };
+  const away = useAway();
   // What a screen reader hears when a message of yours takes the focus: it, its state and the keys that work on it, or why none does.
   const saidOf = (m: ThreadMessage): string => {
     const b = bodyOf(m);
     const gone = !!b.deletedAt;
+    if (m.convo) {
+      const cdl = conversationDelivery(m.convo);
+      const ckeys = b.pinned ? "Pinned. Press E to edit. Unpin it before you delete it." : "Press E to edit or Delete to delete.";
+      return `Your message, ${hm(m.at)}: ${gone ? "You deleted this message" : plain(m.convo.text.trim())}${!gone && b.editedAt ? ` (edited ${hm(b.editedAt)})` : ""}. ${!gone && cdl ? `${plain(cdl.text)}. ` : ""}${whyNot(m) || ckeys}`;
+    }
     const dl = m.channel ? channelDelivery(m.channel) : dmDelivery(m.direct!, t.head?.paused ?? p.direct?.paused ?? false, t.head?.owner ?? p.direct?.owner ?? o.me.name, undefined, (t.head?.cross ?? p.direct?.cross ?? null) !== null);
     const edited = !gone && b.editedAt ? ` (edited ${hm(b.editedAt)})` : "";
-    return `Your message, ${hm(m.at)}: ${noPeriod(gone ? tombstone(m, o.me) : b.text.trim())}${edited}. ${gone ? "" : `${noPeriod(dl.text)}. `}${whyNot(m) || "Press E to edit or Delete to delete."}`;
+    const keys = b.pinned ? "Pinned. Press E to edit. Unpin it before you delete it." : "Press E to edit or Delete to delete.";
+    return `Your message, ${hm(m.at)}: ${noPeriod(gone ? tombstone(m, o.me) : b.text.trim())}${edited}. ${gone ? "" : `${noPeriod(dl.text)}. `}${whyNot(m) || keys}`;
   };
   const nav = useOwnMessageNav<ThreadMessage>({
     messages: t.messages,
     isMine: (m) => mineOf(m, o.me),
     whyNot,
-    hasMenu: (m) => hasMenu(m, o.me),
+    whyNotDelete: (m) => (bodyOf(m).pinned ? PINNED_WORDS : ""),
+    hasMenu: (m) => hasMenu(m, o.me) || choiceOf(m) !== null || threadChoice(m) !== null,
+    othersMenu: (m) => choiceOf(m) !== null || threadChoice(m) !== null,
     hasSender: (m) => senderOf(m, o.me) !== null,
     readOnly: p.readAs !== null,
     saidOf,
@@ -681,8 +828,10 @@ export function ChatThread(p: ThreadProps) {
   });
   const roving = nav.roving;
   const { said, setSaid } = nav;
+  pinSaid.current = setSaid;
   const acts = useMemo<MessageActs>(
     () => ({
+      onThread: (id) => live.current.replies.onOpen(id),
       onSave: (id, text) => live.current.change.onSave(id, text),
       onCancel: (id) => live.current.change.onCancel(id),
       onContext: nav.acts.onContext,
@@ -704,7 +853,7 @@ export function ChatThread(p: ThreadProps) {
   const threadKey =
     p.channel?.thread ??
     p.direct?.thread ??
-    (p.sel.kind === "channel" ? p.sel.id : `${p.sel.a}|${p.sel.b}`);
+    (p.sel.kind === "channel" ? p.sel.id : p.sel.kind === "convo" ? `convo:${p.sel.id}` : `${p.sel.a}|${p.sel.b}`);
   // The New line: the first message that was unread when the thread opened. It is decided once, on the first read of the thread that
   // has loaded, because the thread is marked read right after and the overview's count then drops to zero.
   const newLine = useRef<{ key: string; id: string | null; decided: boolean }>({
@@ -726,9 +875,15 @@ export function ChatThread(p: ThreadProps) {
         ? (t.messages[t.messages.length - unreadNow]?.id ?? null)
         : null;
   }
+  // An Admin's reads of a held message of this Direct Message (#1389): only the person's own are ever here.
+  const requestReads = useConversationReads(p.sel.kind === "dm" ? p.sel.a : null, p.sel.kind === "dm" ? p.sel.b : null);
+  const requestReaders = requestReads.filter((r) => r.live).map((r) => ({ admin: r.admin, since: r.startedAt, until: r.until }));
+  const done = requestReads.filter((r) => !r.live);
+  // A line drawn among the messages is seen; one older than the oldest message loaded is not drawn yet.
+  useSeenLines(t.loaded && !p.concluded ? done.filter((r) => t.older === null || r.startedAt >= (t.messages[0]?.at ?? 0)) : [], section);
   // The live region: a message that arrives while the thread is open is announced. The first read, the earlier pages a person asks for, a
   // message they sent and a record line are not, so the list says "off" for the commit that draws them and "polite" again right after.
-  const sig = `${threadKey}|${t.loaded}|${t.messages.length}|${oldest}|${newest}|${t.reads.length}`;
+  const sig = `${threadKey}|${t.loaded}|${t.messages.length}|${oldest}|${newest}|${t.reads.length}|${done.length}`;
   const seen = useRef<{
     sig: string;
     key: string;
@@ -790,7 +945,10 @@ export function ChatThread(p: ThreadProps) {
     p.sel.kind === "dm"
       ? o.agents.find((x) => x.sessionId === (p.sel as { b: string }).b)?.name
       : undefined;
-  const title = p.channel
+  const convoInfo = p.sel.kind === "convo" ? (p.convo?.info ?? null) : null;
+  const title = convoInfo
+    ? conversationName(convoInfo)
+    : p.channel
     ? p.channel.name
     : p.direct
       ? dmName(p.direct)
@@ -802,6 +960,15 @@ export function ChatThread(p: ThreadProps) {
       Back to the list
     </button>
   );
+
+  // A conversation not yet read, and not in the overview's list either: nothing is known of it to draw (a failed read says why).
+  if (p.sel.kind === "convo" && !convoInfo) {
+    return (
+      <section className="ch-thread" aria-label="Conversation">
+        <div className="hint">{t.error ? `Could not load the conversation: ${t.error.text}.` : "Loading…"}</div>
+      </section>
+    );
+  }
 
   if (unreadable) {
     return (
@@ -840,7 +1007,17 @@ export function ChatThread(p: ThreadProps) {
     : p.direct
       ? dmTag(p.direct)
       : null;
-  const scope = ro
+  // A conversation of people says who can read it: with an agent in it, an Admin may too and everyone in it is told; with none, only its people.
+  const convoScope = convoInfo
+    ? convoInfo.hasAgent
+      ? conversationSummary(convoInfo)
+      : `Only ${convoInfo.members.length === 2 ? "you and " + title : "you and these " + (convoInfo.members.length - 1) + " people"} can read this. An Admin cannot.`
+    : null;
+  const convoEnded = convoInfo ? convoInfo.members.filter((m) => m.kind === "agent" && m.ended) : [];
+  const stayers = convoInfo ? convoInfo.members.filter((m) => m.kind === "person").map((m) => (m.you ? "You" : m.name)).join(" and ") : "";
+  const scope = convoScope !== null
+    ? convoScope
+    : ro
     ? cross && agents[0]
       ? `Only ${cross.person}, ${cross.owner} and an Admin can read this.`
       : p.sel.kind === "channel"
@@ -873,13 +1050,15 @@ export function ChatThread(p: ThreadProps) {
   const readers = ro
     ? []
     : liveReaders(
-        p.channel?.adminReading ?? p.direct?.adminReading,
+        p.channel?.adminReading ?? p.direct?.adminReading ?? p.convo?.listed?.adminReading,
         p.serverNow,
       );
   const pause = p.channel
     ? p.channel.id === "group" && p.channel.paused
       ? adminPauseOf({ paused: true, pausedByAdmin: p.channel.pausedByAdmin })
       : null
+    : p.sel.kind === "convo"
+    ? null
     : adminPauseOf({
         ...(p.direct ?? {}),
         ...(dmHead
@@ -904,16 +1083,20 @@ export function ChatThread(p: ThreadProps) {
   // Who is in the conversation, for the introduction a thread with no messages shows; the viewer, or the person an Admin reads as, is always one of them.
   const introWho = [
     ...new Set([
-      ro ? ownerName : o.me.name,
-      ...(p.sel.kind === "dm"
-        ? parties.map((x) => x.name)
-        : p.sel.id === "group"
-          ? o.agents.slice(0, 3).map((x) => x.name)
-          : []),
+      ro && !convoInfo ? ownerName : o.me.name,
+      ...(convoInfo
+        ? convoInfo.members.filter((x) => !x.you).map((x) => x.name)
+        : p.sel.kind === "dm"
+          ? parties.map((x) => x.name)
+          : p.sel.kind === "channel" && p.sel.id === "group"
+            ? o.agents.slice(0, 3).map((x) => x.name)
+            : []),
     ]),
   ];
+  // The reads of a held message of this conversation (#1389) stand beside the Admin's other records: tagged and in red while live, a line among the messages after.
+  const held = done.map((r) => ({ admin: r.admin, startedAt: r.startedAt, lastSeenAt: r.lastSeenAt, line: requestRecordLine(r) }));
   const rows = rowsOf(
-    recordsAmong(t.messages, t.reads, t.older !== null),
+    recordsAmong(t.messages, [...t.reads, ...held], t.older !== null),
     newLine.current.id,
   );
   const conts = continuesRun(
@@ -941,10 +1124,14 @@ export function ChatThread(p: ThreadProps) {
           person: ro ? p.readAs : o.me.person ? o.me.name : null,
           mine: !ro && o.me.person,
         })
-      : null;
+      : convoInfo
+        ? { members: conversationMembers(convoInfo, p.sessions), partial: false }
+        : p.sel.kind === "dm" && parties.length === 2
+          ? { members: partyMembers(parties, p.sessions), partial: false }
+          : null;
   // A Direct Message names its parties with their avatars before the title: the two agents overlapped, a person and the agent, or one agent.
   const dmAvatar =
-    p.sel.kind === "dm" && parties.length > 0 ? (
+    convoInfo ? <ConversationAvatar c={convoInfo} /> : p.sel.kind === "dm" && parties.length > 0 ? (
       cross && agents[0] ? (
         <ChatAvatarPair a={{ kind: "person", name: cross.person }} b={{ kind: "agent", name: agents[0].name }} />
       ) : agents.length === 2 ? (
@@ -956,6 +1143,34 @@ export function ChatThread(p: ThreadProps) {
 
   const openKey2 = p.menu?.startsWith("m:") ? p.menu.slice(2) : null;
   const openOwn = openKey2 ? (t.messages.find((m) => m.id === openKey2) ?? null) : null;
+  // A message's menu: yours has Edit, Pin or Unpin, and Delete; another's has Pin or Unpin and then its sender's items (#1036).
+  const openMine = openOwn !== null && mineOf(openOwn, o.me) && p.readAs === null;
+  const openSenderOf = openOwn && !openMine ? senderOf(openOwn, o.me) : null;
+  const openSpec = openOwn
+    ? openMine
+      ? messageMenu(bodyOf(openOwn), choiceOf(openOwn), threadChoice(openOwn))
+      : othersMenu(authorNameOf(openOwn), choiceOf(openOwn), openSenderOf ? specOf(openSenderOf) : null, threadChoice(openOwn))
+    : null;
+  const pickOwn = (act: MenuAct) => {
+    if (!openOwn) return;
+    if (act === "open-thread") {
+      p.onClose(false);
+      p.replies.onOpen(openOwn.id);
+      return;
+    }
+    if (act === "pin-message" || act === "unpin-message" || act === "pin-thread" || act === "unpin-thread") {
+      p.onClose(true);
+      if (act === "pin-message" || act === "pin-thread") pins.acts.pin(openOwn.id);
+      else pins.acts.unpin(openOwn.id);
+      return;
+    }
+    // Another's message: its sender's items are the sender's menu's, and go where that menu's would.
+    if (!openMine) {
+      if (openSenderOf) p.onPick(`t:${openSenderOf.key}`, act);
+      return;
+    }
+    p.onPick(p.menu!, act);
+  };
   const rowOf = (m: ThreadMessage, cont: boolean, at: number) => {
     const mine = mineOf(m, o.me);
     const ref = agentRefOf(m, mine);
@@ -981,9 +1196,9 @@ export function ChatThread(p: ThreadProps) {
         cont={cont}
         tab={roving.itemProps(at).tabIndex}
         idx={at}
-        marked={yours && (p.menu === `m:${m.id}` || p.change.deleting === m.id)}
+        marked={p.menu === `m:${m.id}` || (yours && p.change.deleting === m.id)}
         editing={yours && p.change.editing?.id === m.id ? p.change.editing : null}
-        menu={yours && hasMenu(m, o.me) && p.change.editing?.id !== m.id}
+        menu={yours ? (hasMenu(m, o.me) || choiceOf(m) !== null || threadChoice(m) !== null) && p.change.editing?.id !== m.id : !mine && (choiceOf(m) !== null || threadChoice(m) !== null)}
         sender={senderOf(m, o.me) !== null}
         acts={acts}
       />
@@ -995,7 +1210,7 @@ export function ChatThread(p: ThreadProps) {
     <section
       className="ch-thread"
       aria-labelledby="th-h"
-      data-testid="chat-thread"
+      data-testid={convoInfo ? "chat-conversation" : "chat-thread"}
       ref={section}
       onKeyDown={nav.fromBox}
     >
@@ -1014,6 +1229,11 @@ export function ChatThread(p: ThreadProps) {
               </span>
             )}
           </h2>
+          {convoInfo && !ro && (
+            <button type="button" className="btn sm" disabled={p.convo?.leaving} onClick={p.convo?.onLeave}>
+              Leave conversation
+            </button>
+          )}
           {list && <ChatMembersStack members={list.members} open={p.members} controls="ch-members" onToggle={() => p.onMembers(!p.members)} />}
         </div>
         <div className="sub">
@@ -1024,7 +1244,17 @@ export function ChatThread(p: ThreadProps) {
               <TagGlyph icon={tag.icon} /> {tag.text}
             </span>
           )}
-          <AdminTags readers={readers} pause={pause} />
+          {/* An agent that ended for good stays listed, marked, with a line in the thread (#1283); the people in it can keep writing. */}
+          {convoEnded.map((m) => (
+            <span className="tag" key={`ended-${m.name}`} data-testid="chat-conversation-ended">
+              <ChNo />
+              <span>
+                <bdi>{m.name}</bdi>: Ended. It can no longer be written to.
+              </span>
+            </span>
+          ))}
+          <PinTag total={pins.strip.total} />
+          <AdminTags readers={[...readers, ...requestReaders]} pause={pause} />
         </div>
         {p.channel?.kind === "public" && p.channel.description && (
           <div className="ch-desc" data-testid="chat-desc">
@@ -1032,7 +1262,13 @@ export function ChatThread(p: ThreadProps) {
           </div>
         )}
         <div className="sub">
-          <span>{scope}</span>
+          {convoInfo ? (
+            <span data-testid="chat-conversation-privacy">
+              {convoInfo.hasAgent ? null : <ChLock />} {scope}
+            </span>
+          ) : (
+            <span>{scope}</span>
+          )}
         </div>
         {p.sel.kind === "dm" &&
           trips &&
@@ -1048,13 +1284,19 @@ export function ChatThread(p: ThreadProps) {
             </div>
           )}
       </div>
-      {ro && (
+      {ro && convoInfo && (
+        <div className="ch-nav ro crit" role="status">
+          <b>Reading {p.readAs}&apos;s conversation as an Admin. You cannot send here.</b> {p.readAs} and everyone in it is told while you read, and a line stays in the conversation afterward.
+        </div>
+      )}
+      {ro && !convoInfo && (
         <ReadOnlyBanner
           owner={cross ? cross.owner : ownerName}
           also={cross ? cross.person : null}
         />
       )}
-      <ReadingBanner readers={readers} also={also} now={p.now} />
+      {!convoInfo && <ReadingBanner readers={readers} also={also} now={p.now} />}
+      <RequestReadingNotices records={requestReads} />
       {pause && (
         <AdminPauseBanner
           name={pause.name}
@@ -1066,7 +1308,30 @@ export function ChatThread(p: ThreadProps) {
           }
         />
       )}
-      <div className="ch-alert">{p.alert}</div>
+      <div className="ch-alert">
+        {p.alert}
+        {pins.acts.error && (
+          <div className="errbox" role="alert" data-testid="chat-pin-error">
+            {pins.acts.error}
+          </div>
+        )}
+        {pins.acts.dialog}
+      </div>
+      <ChatPinStrip
+        label={title}
+        items={pins.strip.items}
+        total={pins.strip.total}
+        me={{ id: o.me.id, admin: o.me.admin }}
+        busy={pins.acts.busy}
+        controls="ch-members"
+        onUnpin={pins.acts.unpin}
+        onBlocked={setSaid}
+        onThread={p.replies.surface === null ? undefined : p.replies.onOpen}
+        onShowAll={() => {
+          p.onTab("pinned");
+          p.onMembers(true);
+        }}
+      />
       <div
         className="ch-body"
         ref={body}
@@ -1076,10 +1341,11 @@ export function ChatThread(p: ThreadProps) {
         onScroll={(e) => {
           const el = e.currentTarget;
           near.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+          away.onScroll(el);
         }}
       >
-        {/* A 404 on a Direct Message is a conversation that is gone, which the message box says; it is not a read to try again (#1340, as ChatConversation does). Any other thread keeps the box. */}
-        {t.error && !unreadable && !(t.error.status === 404 && p.sel.kind === "dm") && (
+        {/* A 404 on a Direct Message or a conversation is one that is gone, which the page says; it is not a read to try again (#1340). Any other thread keeps the box. */}
+        {t.error && !unreadable && !(t.error.status === 404 && p.sel.kind !== "channel") && (
           <div className="errbox" role="alert">
             Could not load the messages: {t.error.text}.{" "}
             {t.messages.length ? "The ones below may be out of date. " : ""}It
@@ -1119,7 +1385,7 @@ export function ChatThread(p: ThreadProps) {
                 {rows.map((r, i) =>
                   r.k === "rec" ? (
                     <RecordLine
-                      key={`rec-${r.rec.admin}-${r.rec.startedAt}-${r.rec.kind ?? "read"}`}
+                      key={`rec-${r.rec.admin}-${r.rec.startedAt}-${r.rec.line ?? r.rec.kind ?? "read"}`}
                       r={r.rec}
                     />
                   ) : r.k === "day" ? (
@@ -1135,10 +1401,26 @@ export function ChatThread(p: ThreadProps) {
                   ),
                 )}
               </ol>
+              {convoEnded.length > 0 && (
+                <ol className="ch-msgs">
+                  {convoEnded.map((m) => (
+                    <li className="ch-rec" key={`ended-line-${m.name}`} data-testid="chat-conversation-ended-line">
+                      <ChInfo />
+                      <span>
+                        <bdi>{m.name}</bdi> ended. This direct message has been concluded for <bdi>{m.name}</bdi>. {stayers} can keep writing here.
+                      </span>
+                    </li>
+                  ))}
+                </ol>
+              )}
             </div>
             {t.messages.length === 0 && (
               <ChatIntro who={introWho} title={title}>
-                {sub && p.sel.kind === "channel" ? `${sub}.` : scope}
+                {convoInfo
+                  ? convoInfo.hasAgent
+                    ? "Say something. Each agent in it is handed what you write."
+                    : "Say something. They see it in Chat when they next open it, whether or not an orchestrator of theirs is running."
+                  : sub && p.sel.kind === "channel" ? `${sub}.` : scope}
                 {p.sel.kind === "channel" && !ro
                   ? " Say something, or type @ to hand work to an agent."
                   : ""}
@@ -1146,28 +1428,63 @@ export function ChatThread(p: ThreadProps) {
             )}
           </div>
         )}
+        <NewestButton away={away.away} bodyRef={body} />
       </div>
       {p.composer}
       {openSender && <ChatMenu spec={specOf(openSender)} at={p.menuAt ?? undefined} onPick={(act) => p.onPick(p.menu!, act)} onClose={p.onClose} />}
-      {openOwn && <ChatMenu key={openOwn.id} spec={messageMenu(bodyOf(openOwn))} at={p.menuAt ?? undefined} onPick={(act) => p.onPick(p.menu!, act)} onClose={p.onClose} onBlocked={() => setSaid(whyNot(openOwn))} closeOnScroll />}
+      {openOwn && openSpec && <ChatMenu key={openOwn.id} spec={openSpec} at={p.menuAt ?? undefined} onPick={pickOwn} onClose={p.onClose} onBlocked={(act) => setSaid(act === "delete-message" && !whyNot(openOwn) ? PINNED_WORDS : whyNot(openOwn))} closeOnScroll />}
       <span className="vh" role="status" aria-live="polite" data-testid="chat-msg-said">
         {said}
       </span>
     </section>
-    {list && p.members && (
-      <ChatMembersPanel
+    {p.members && (list || place) && (
+      <ChatSidePanel
         key={threadKey}
         id="ch-members"
         label={title}
-        members={list.members}
-        partial={list.partial}
-        menu={p.menu}
-        mention={senderOpts.mention}
-        reading={ro}
-        onMenu={p.onMenu}
-        onMenuClose={p.onClose}
-        onPick={p.onPick}
+        tab={p.tab}
+        onTab={p.onTab}
         onClose={() => p.onMembers(false)}
+        members={
+          list
+            ? {
+                count: list.members.length,
+                view: (
+                  <ChatMembersView
+                    members={list.members}
+                    partial={list.partial}
+                    menu={convoInfo ? null : p.menu}
+                    mention={senderOpts.mention}
+                    reading={ro}
+                    onMenu={convoInfo ? noop : p.onMenu}
+                    onMenuClose={convoInfo ? noop : p.onClose}
+                    onPick={convoInfo ? noop : p.onPick}
+                    {...(convoInfo ? { plain: true } : {})}
+                    {...(convoInfo && !ro && o.me.person ? { action: <button type="button" className="btn sm" onClick={p.convo?.onAdd}>Add people or agents</button> } : {})}
+                  />
+                ),
+              }
+            : null
+        }
+        pinned={{
+          count: pins.strip.total,
+          view: place ? <ChatPinnedView api={p.pins.api} place={place} rev={p.pins.rev} me={{ id: o.me.id, admin: o.me.admin }} busy={pins.acts.busy} onUnpin={pins.acts.unpin} onBlocked={setSaid} {...(p.replies.surface === null ? {} : { onThread: p.replies.onOpen })} /> : null,
+        }}
+        thread={{
+          view: (
+            <ChatReplies
+              {...p.replies}
+              label={title}
+              overview={o}
+              sessions={p.sessions}
+              now={p.now}
+              people={people}
+              readOnly={p.readAs !== null}
+              delivery={{ paused: dmHead?.paused ?? p.direct?.paused ?? false, owner: dmHead?.owner ?? p.direct?.owner ?? o.me.name, across: cross !== null, heldBy: pause ? adminWho(pause.name) : undefined }}
+              machineOf={machineOf}
+            />
+          ),
+        }}
       />
     )}
     </>

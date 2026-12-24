@@ -4,7 +4,8 @@ describe('wall: empty state', () => {
 
   it('tells you how to start a session when nothing reports', () => {
     cy.openConsole('#/');
-    cy.contains('.none', 'No Claude Code sessions are reporting.');
+    cy.contains('.none', 'No sessions are reporting.');
+    cy.contains('.none', 'Claude Code or OpenCode');
     cy.contains('.none', 'claude --plugin-dir dist-dev/claudecode');
     cy.tid('connection-pill').should('contain.text', '0 reporters live');
   });

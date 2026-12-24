@@ -23,7 +23,7 @@ const DIFFS = {
 
 /** Starts answering diff requests for the invoice session. Returns a function that stops it. */
 /** `over` is merged into the session of each report, so a spec can play a reporter whose options differ (fileDiffPreload: false). */
-function startDiffMod(origin, token, seed, over = {}) {
+function startDiffMod(origin, config, seed, over = {}) {
   const c = seed.client(origin);
   const base = seed.fleetReports({}).find((r) => r.key === 'invoice');
   const id = seed.SESSIONS.invoice;
@@ -36,9 +36,9 @@ function startDiffMod(origin, token, seed, over = {}) {
     let done;
     inFlight = new Promise((r) => (done = r));
     try {
-      const res = await c.mod(token, 'POST', '/report', { ...base.body, sentAt: Date.now(), session: { ...base.body.session, ...over } });
+      const res = await c.mod(config, 'POST', '/report', { ...base.body, sentAt: Date.now(), session: { ...base.body.session, ...over } });
       for (const d of res.body?.diffs ?? []) {
-        await c.mod(token, 'PUT', `/sessions/${id}/diffs/${d.id}`, DIFFS[d.path] ?? none(d.path, 'unavailable'));
+        await c.mod(config, 'PUT', `/sessions/${id}/diffs/${d.id}`, DIFFS[d.path] ?? none(d.path, 'unavailable'));
       }
     } catch {
       // The server may be restarting; the next tick tries again.

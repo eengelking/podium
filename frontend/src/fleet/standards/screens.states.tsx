@@ -3,7 +3,7 @@
 import { act, fireEvent, screen } from "@testing-library/react";
 import { vi, type MockInstance } from "vitest";
 import { FleetView } from "../FleetApp";
-import { makeAgent, makeEvent, makeKpis, makeSession } from "../fixtures";
+import { makeAgent, makeEvent, makeKpis, makeSession, wideWindow } from "../fixtures";
 import type { RespondApi } from "../respondApi";
 import { stateFrom } from "../testState";
 import type { ActivityView, RespondMe, SessionView } from "../types";
@@ -92,7 +92,10 @@ const railMeasure = (el: HTMLElement) => {
 };
 let spies: MockInstance[] = [];
 const fakeRailLayout = () => {
+  const real = globalThis.matchMedia;
   spies = [
+    // and a window wide enough that the panes sit side by side (jsdom's is 1024 px, below the 1040 px where they stack)
+    vi.spyOn(globalThis, "matchMedia").mockImplementation(wideWindow(real)),
     vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(function (this: HTMLElement) {
       return this.classList.contains("rail") ? 600 : railMeasure(this);
     }),

@@ -12,7 +12,7 @@ describe.skipIf(!TEST_MARIADB)('mariadb transactions', () => {
   let td: TestDatabase;
   let db: MariaDbConn;
   const people = () => mariaPeople(db);
-  const groups = async () => (await people().allGroups()).map((g) => g.name).filter((n) => n !== 'Administrators');
+  const groups = async () => (await people().allGroups()).map((g) => g.name).filter((n) => n !== 'administrators');
 
   beforeAll(async () => {
     td = await createTestDatabase();
@@ -26,19 +26,19 @@ describe.skipIf(!TEST_MARIADB)('mariadb transactions', () => {
 
   it('commits what the callback wrote when it resolves', async () => {
     await db.tx(async () => {
-      await people().createGroup('Committed', 1);
+      await people().createGroup('committed', 1);
     });
-    expect(await groups()).toContain('Committed');
+    expect(await groups()).toContain('committed');
   });
 
   it('rolls back every write when the callback rejects, and rethrows', async () => {
     await expect(db.tx(async () => {
-      await people().createGroup('Doomed one', 1);
-      await people().createGroup('Doomed two', 1);
+      await people().createGroup('doomed-one', 1);
+      await people().createGroup('doomed-two', 1);
       throw new Error('boom');
     })).rejects.toThrow('boom');
-    expect(await groups()).not.toContain('Doomed one');
-    expect(await groups()).not.toContain('Doomed two');
+    expect(await groups()).not.toContain('doomed-one');
+    expect(await groups()).not.toContain('doomed-two');
   });
 
   it('keeps every statement of one tx on one connection, and other calls on others', async () => {
@@ -78,42 +78,42 @@ describe.skipIf(!TEST_MARIADB)('mariadb transactions', () => {
       outer = await pid(db);
       await db.tx(async () => {
         inner = await pid(db);
-        await people().createGroup('Nested', 1);
+        await people().createGroup('nested', 1);
       });
-      expect(await groups()).toContain('Nested');
+      expect(await groups()).toContain('nested');
       throw new Error('outer fails');
     })).rejects.toThrow('outer fails');
     expect(inner).toBe(outer);
-    expect(await groups()).not.toContain('Nested');
+    expect(await groups()).not.toContain('nested');
   });
 
   it('rolls back only its own step in a savepoint', async () => {
     await db.tx(async () => {
-      await people().createGroup('Before', 1);
+      await people().createGroup('before', 1);
       await expect(db.savepoint('step_one', async () => {
-        await people().createGroup('Inside', 1);
+        await people().createGroup('inside', 1);
         throw new Error('step fails');
       })).rejects.toThrow('step fails');
       await db.savepoint('step_two', async () => {
-        await people().createGroup('After', 1);
+        await people().createGroup('after', 1);
       });
     });
     const names = await groups();
-    expect(names).toContain('Before');
-    expect(names).toContain('After');
-    expect(names).not.toContain('Inside');
+    expect(names).toContain('before');
+    expect(names).toContain('after');
+    expect(names).not.toContain('inside');
   });
 
   it('runs a savepoint outside a tx as a tx of its own', async () => {
     await expect(db.savepoint('alone', async () => {
-      await people().createGroup('Alone', 1);
+      await people().createGroup('alone', 1);
       throw new Error('alone fails');
     })).rejects.toThrow('alone fails');
-    expect(await groups()).not.toContain('Alone');
+    expect(await groups()).not.toContain('alone');
     await db.savepoint('alone_ok', async () => {
-      await people().createGroup('Alone ok', 1);
+      await people().createGroup('alone-ok', 1);
     });
-    expect(await groups()).toContain('Alone ok');
+    expect(await groups()).toContain('alone-ok');
   });
 
   it('lets a later tx run after one that rejected', async () => {

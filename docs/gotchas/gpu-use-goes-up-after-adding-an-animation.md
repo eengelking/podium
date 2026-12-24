@@ -24,7 +24,7 @@ is. Several at different phases are worse, because together they change the scre
 - Avoid a progress bar that slides between values. It redraws after each update the same way.
 - `gpuLoad.test.tsx` fails on any infinite CSS animation and on a bar transition.
 - To measure a change, close other tabs and windows that use the GPU, run the simulator
-  (`npm run podium:sim -- --sessions 10 --agents 10`) and run `scripts/gpu-sample.sh`.
+  (`npm run podium:sim -- --open --sessions 10 --agents 10`, against a dev server with no sign-in) and run `scripts/gpu-sample.sh`.
 
 Applying incoming data on the same beat was tried and gained nothing you could measure, so it is not done. The viewer's
 own **Refresh every** choice (#138) holds incoming data back between redraws on purpose: `useHeldState` shows the

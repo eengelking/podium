@@ -2,7 +2,7 @@
 // machine id the reporter sends, or on its source address when it sends none. A method that reads and then writes is one transaction,
 // which is what the SQLite lock gave it. All statements are parameterized.
 import { checkReporter } from '../../fleet/compat.js';
-import { checkTime, keyOf, apartKeyOf, SOURCE_MAX, canonicalReporterName, storedReporterNames, REPORTER_STATES, ADMIN_SECRET, sameAccount, IGNORE_KINDS, type ReporterSeen, type ReporterState, type ReporterSort, type ReporterRow, type ReporterList, type ReporterDetail, type ReporterVersionCount, type ReporterPlatformCount, type IgnoreKind, type IgnoreRule, type IgnoreTarget, type ForgetSetting } from '../rows.js';
+import { checkTime, keyOf, REFUSED_TOKEN_RETAIN_MS, type CredentialKind, type RefusedTokenReporter, apartKeyOf, SOURCE_MAX, canonicalReporterName, storedReporterNames, REPORTER_STATES, REPORTING_MS, ADMIN_SECRET, sameAccount, IGNORE_KINDS, type ReporterSeen, type ReporterState, type ReporterSort, type ReporterRow, type ReporterList, type ReporterDetail, type ReporterVersionCount, type ReporterPlatformCount, type IgnoreKind, type IgnoreRule, type IgnoreTarget, type ForgetSetting } from '../rows.js';
 import type { ReporterStoreApi } from '../types.js';
 import { asciiLower, LIKE_ESCAPE, type MariaDbConn } from './conn.js';
 import { mariaPeerLookup, STATE_SQL } from './peerLookup.js';
@@ -28,7 +28,10 @@ interface DbReporter {
   owner: string | null;
   owner_id: number | null;
   credential: string | null;
+  credential_kind: CredentialKind | null;
   reporter_version: string;
+  reporter_build: string | null;
+  reporter_nightly: string | null;
   engine_version: string | null;
   first_seen_at: number;
   last_seen_at: number;
@@ -93,7 +96,14 @@ export class MariaReporterStore implements ReporterStoreApi {
     private readonly db: MariaDbConn,
     /** When the server started: a reporter last heard before this has not reported since the restart. */
     private readonly startedAt: number,
+    /** How long a reporter heard from stays "reporting" (`REPORTING_MS` unless the store was opened with another, #1623). */
+    private readonly reportingMs: number = REPORTING_MS,
   ) {}
+
+  /** The values STATE_SQL reads besides `:now`. */
+  private get stateParams() {
+    return { started: this.startedAt, reportingMs: this.reportingMs };
+  }
 
   /**
    * The key one account on a machine is filed under (#221). Two accounts on a machine report the same machine id, so
@@ -151,11 +161,12 @@ export class MariaReporterStore implements ReporterStoreApi {
       await this.takeover(key, s);
       const peers = s.peers === undefined || s.peers === null ? null : Number(s.peers);
       await this.db.run(
-        `INSERT INTO reporters (key, kind, reporter_name, machine_id, machine_name, source_address, owner, owner_id, credential, reporter_version, engine_version, first_seen_at, last_seen_at, os, peers)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO reporters (key, kind, reporter_name, machine_id, machine_name, source_address, owner, owner_id, credential, credential_kind, reporter_version, engine_version, first_seen_at, last_seen_at, reporter_build, reporter_nightly, os, peers)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE kind = VALUES(kind), reporter_name = VALUES(reporter_name), machine_name = VALUES(machine_name), source_address = VALUES(source_address),
-           owner = VALUES(owner), owner_id = VALUES(owner_id), credential = VALUES(credential), reporter_version = VALUES(reporter_version),
+           owner = VALUES(owner), owner_id = VALUES(owner_id), credential = VALUES(credential), credential_kind = VALUES(credential_kind), reporter_version = VALUES(reporter_version),
            engine_version = VALUES(engine_version), last_seen_at = VALUES(last_seen_at),
+           reporter_build = VALUES(reporter_build), reporter_nightly = VALUES(reporter_nightly),
            os = COALESCE(VALUES(os), reporters.os), peers = COALESCE(VALUES(peers), reporters.peers)`,
         [
           key,
@@ -167,10 +178,13 @@ export class MariaReporterStore implements ReporterStoreApi {
           s.owner,
           s.ownerId ?? null,
           s.credential,
+          s.credentialKind ?? null,
           s.version.slice(0, 64),
           s.engineVersion?.slice(0, 64) ?? null,
           now,
           now,
+          s.build ?? null,
+          s.nightly ?? null,
           s.os?.slice(0, 80) ?? null,
           peers,
         ],
@@ -180,6 +194,10 @@ export class MariaReporterStore implements ReporterStoreApi {
          ON DUPLICATE KEY UPDATE peers = COALESCE(VALUES(peers), reporter_sessions.peers)`,
         [key, s.sessionId, peers],
       );
+      // A person's reporter that now connects with a certificate is no longer a refused token reporter (#684): its record goes, by machine name when the record has one, and by source address only when it has none (two machines behind one address do not clear each other).
+      if (s.credentialKind === 'certificate' && s.ownerId !== undefined && s.ownerId !== null) {
+        await this.db.run('DELETE FROM reporter_refusals WHERE person_id = ? AND ((machine_name IS NOT NULL AND machine_name = ?) OR (machine_name IS NULL AND source_address = ?))', [s.ownerId, s.machineName?.slice(0, 64) ?? null, s.source?.slice(0, SOURCE_MAX) ?? null]);
+      }
       // The reporter takes part while any live session does (#838): a session that reports false (a `claude -p` run) leaves it On.
       if (peers === 0) {
         await this.db.run(
@@ -194,7 +212,7 @@ export class MariaReporterStore implements ReporterStoreApi {
   }
 
   peerLookup() {
-    return mariaPeerLookup(this.db, this.startedAt);
+    return mariaPeerLookup(this.db, this.startedAt, this.reportingMs);
   }
 
   async hasAny(): Promise<boolean> {
@@ -229,6 +247,30 @@ export class MariaReporterStore implements ReporterStoreApi {
     if (this.rejections.length > MAX_REJECTED) this.rejections.splice(0, this.rejections.length - MAX_REJECTED);
   }
 
+  /** Remembers a token reporter refused over HTTP, by person and source address (#684). One transaction: the cleanup of old rows, the machine name lookup and the upsert. */
+  noteRefusedToken(r: { personId: number; source: string; reason: string }, now: number): Promise<void> {
+    checkTime(now, 'A refusal time');
+    const source = r.source.slice(0, SOURCE_MAX);
+    return this.db.tx(async () => {
+      await this.db.run('DELETE FROM reporter_refusals WHERE last_at < ?', [now - REFUSED_TOKEN_RETAIN_MS]);
+      const machine = await this.db.get<{ machine_name: string }>('SELECT machine_name FROM reporters WHERE owner_id = ? AND source_address = ? AND machine_name IS NOT NULL ORDER BY last_seen_at DESC, key LIMIT 1', [r.personId, source]);
+      await this.db.run(
+        `INSERT INTO reporter_refusals (person_id, source_address, machine_name, reason, first_at, last_at, refusals) VALUES (?, ?, ?, ?, ?, ?, 1)
+         ON DUPLICATE KEY UPDATE machine_name = COALESCE(VALUES(machine_name), reporter_refusals.machine_name), reason = VALUES(reason), last_at = VALUES(last_at), refusals = reporter_refusals.refusals + 1`,
+        [r.personId, source, machine?.machine_name ?? null, r.reason.slice(0, 200), now, now],
+      );
+    });
+  }
+
+  /** The person's refused token reporters, newest refusal first (#684). */
+  async refusedTokenReporters(personId: number, now: number): Promise<RefusedTokenReporter[]> {
+    const rows = await this.db.all<{ source: string; machine_name: string | null; reason: string; first_at: number; last_at: number; refusals: number }>(
+      'SELECT source_address AS source, machine_name, reason, first_at, last_at, refusals FROM reporter_refusals WHERE person_id = ? AND last_at > ? ORDER BY last_at DESC, source_address',
+      [personId, now - REFUSED_TOKEN_RETAIN_MS],
+    );
+    return rows.map((x) => ({ source: x.source, machineName: x.machine_name, reason: x.reason, firstAt: Number(x.first_at), lastAt: Number(x.last_at), count: Number(x.refusals) }));
+  }
+
   private toRow(r: DbReporter): ReporterRow {
     return {
       key: r.key,
@@ -239,7 +281,10 @@ export class MariaReporterStore implements ReporterStoreApi {
       whoId: r.owner_id ?? null,
       credential: r.credential,
       adminSecret: r.credential === ADMIN_SECRET,
+      credentialKind: r.credential_kind,
       version: r.reporter_version,
+      build: r.reporter_build,
+      nightly: r.reporter_nightly,
       reporterName: canonicalReporterName(r.reporter_name),
       compat: checkReporter(r.reporter_version, canonicalReporterName(r.reporter_name)),
       firstSeenAt: r.first_seen_at,
@@ -255,7 +300,7 @@ export class MariaReporterStore implements ReporterStoreApi {
   private view(opts: { q?: string; state?: string; admin?: boolean }, now: number) {
     const q = (opts.q ?? '').trim().slice(0, 100);
     const state = REPORTER_STATES.find((s) => s === opts.state);
-    const base = { now, started: this.startedAt };
+    const base = { now, ...this.stateParams };
     const where: string[] = [];
     const params: Record<string, string | number> = { ...base };
     if (opts.admin) {
@@ -275,12 +320,13 @@ export class MariaReporterStore implements ReporterStoreApi {
   }
 
   async versionCounts(since: number): Promise<ReporterVersionCount[]> {
-    const rows = await this.db.all<{ name: string; version: string; machines: number | string }>(
-      `SELECT reporter_name AS name, reporter_version AS version, COUNT(DISTINCT COALESCE(machine_id, key)) AS machines
-       FROM reporters WHERE kind = 'mod' AND last_seen_at >= :since GROUP BY reporter_name, reporter_version ORDER BY reporter_name, reporter_version`,
+    const rows = await this.db.all<{ name: string; version: string; build: string | null; nightly: string | null; machines: number | string }>(
+      `SELECT reporter_name AS name, reporter_version AS version, reporter_build AS build, reporter_nightly AS nightly, COUNT(DISTINCT COALESCE(machine_id, key)) AS machines
+       FROM reporters WHERE kind = 'mod' AND last_seen_at >= :since GROUP BY reporter_name, reporter_version, reporter_build, reporter_nightly
+       ORDER BY reporter_name, reporter_version, COALESCE('a' || reporter_build, ''), COALESCE('a' || reporter_nightly, '')`,
       { since },
     );
-    return rows.map((r) => ({ reporterName: r.name, version: r.version, machines: Number(r.machines) }));
+    return rows.map((r) => ({ reporterName: r.name, version: r.version, build: r.build, nightly: r.nightly, machines: Number(r.machines) }));
   }
 
   async platformCounts(since: number): Promise<ReporterPlatformCount[]> {
@@ -325,7 +371,7 @@ export class MariaReporterStore implements ReporterStoreApi {
   async get(key: string, now: number, opts: { page?: number; pageSize?: number } = {}): Promise<ReporterDetail | undefined> {
     const r = await this.db.get<DbReporter>(
       `SELECT r.*, ${STATE_SQL} AS state, (${SESSIONS_SQL}) AS sessions, (${LIVE_SQL}) AS live, (${PROJECT_SQL}) AS project FROM reporters r WHERE r.key = :key`,
-      { key, now, started: this.startedAt },
+      { key, now, ...this.stateParams },
     );
     if (!r) return undefined;
     const { page, pageSize } = clampPage(opts);
@@ -372,7 +418,7 @@ export class MariaReporterStore implements ReporterStoreApi {
   }
 
   removeState(state: ReporterState, now: number): Promise<number> {
-    return this.db.run(`DELETE FROM reporters WHERE key IN (SELECT r.key FROM reporters r WHERE ${STATE_SQL} = :state)`, { now, started: this.startedAt, state });
+    return this.db.run(`DELETE FROM reporters WHERE key IN (SELECT r.key FROM reporters r WHERE ${STATE_SQL} = :state)`, { now, ...this.stateParams, state });
   }
 
   // ---- ignore rules (issue #167) --------------------------------------------------------------
@@ -452,5 +498,5 @@ export class MariaReporterStore implements ReporterStoreApi {
   }
 }
 
-/** `startedAt` is when the server started; it defaults to now, as the SQLite store's `now` does. */
-export const mariaReporters = (db: MariaDbConn, startedAt: number = Date.now()): ReporterStoreApi => new MariaReporterStore(db, startedAt);
+/** `startedAt` is when the server started; it defaults to now, as the SQLite store's `now` does. `reportingMs` is the storage's reporting threshold (#1623). */
+export const mariaReporters = (db: MariaDbConn, startedAt: number = Date.now(), reportingMs: number = REPORTING_MS): ReporterStoreApi => new MariaReporterStore(db, startedAt, reportingMs);

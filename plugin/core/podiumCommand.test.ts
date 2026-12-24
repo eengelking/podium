@@ -15,8 +15,7 @@ describe('/podium words', () => {
     expect(contextArgs('name context')).toBeNull();
   });
   test('says how the reporter signs in without a secret', () => {
-    expect(connectionLine({ configPath: '/h/.podium/a.pem', tokenSet: true })).toBe('Sign-in: reporter config file /h/.podium/a.pem (mTLS)');
-    expect(connectionLine({ configPath: null, tokenSet: true })).toContain('a plain token');
-    expect(connectionLine({ configPath: null, tokenSet: false })).toContain('none');
+    expect(connectionLine({ configPath: '/h/.podium/a.pem' })).toBe('Sign-in: reporter config file /h/.podium/a.pem (mTLS)');
+    expect(connectionLine({ configPath: null })).toBe('Sign-in: none (no reporter config file; a token is no longer accepted)');
   });
 });

@@ -3,16 +3,20 @@
 // what it is told.
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
 import axe from "axe-core";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { render, screen, fireEvent, cleanup, act, within, waitFor } from "@testing-library/react";
+import { chatThreadHash } from "../route";
 import { FleetView } from "./FleetApp";
 import { PAGE_INFO } from "./pageInfo";
-import { makeSession } from "./fixtures";
+import { makeAgent, makeSession } from "./fixtures";
 import { stateFrom } from "./testState";
 import { fleetReducer, LEAVE_MS } from "./store";
-import { RespondError, type PeersApi, type RespondApi } from "./respondApi";
-import { messageParts } from "./chatData";
-import type { Address, AdminRead, ChannelLink, Concluded,ConversationInfo, ConversationMemberInput, ConversationMessage, DirectTarget, ChatApi, Cross, ChatOverview, ChannelMessage, DirectInfo, DirectMessage, DirectPageRead, GoneRead, Party } from "./chatData";
+import { RespondError, type PeersApi, type RequestReadRecord, type RespondApi } from "./respondApi";
+import { messageParts, onDay } from "./chatData";
+import type { GroupChannelInfo, GroupChannelOther, GroupChannelReadNote, GroupChannelItem, GroupChannelLine, Address, AdminRead, ChannelLink, Concluded,ConversationInfo, ConversationMemberInput, ConversationMessage, DirectTarget, ChatApi, Cross, ChatOverview, ChannelMessage, DirectInfo, DirectMessage, DirectPageRead, GoneRead, Party, PinItem, PinMark, PinMemoryInfo, PinNoticeView, ThreadPageRead } from "./chatData";
 import type { RespondMe } from "./types";
+import type { SearchBody, SearchItem, SearchRoute } from "./chatSearch";
 
 // A pass-through, so a test can count how many messages the thread parsed (#1311).
 vi.mock("./chatData", async (orig) => {
@@ -123,6 +127,41 @@ interface Fake {
   targets?: DirectTarget[];
   /** The messages of each conversation of people and agents (#1278). */
   convoMessages: Record<string, ConversationMessage[]>;
+  /** The group channels the viewer is in (#1492), and the items (messages and lines) of each, by its group id. */
+  groupChannels: GroupChannelInfo[];
+  gcItems: Record<number, GroupChannelItem[]>;
+  /** The group channels an Admin is not in (#1490), the records of reads a member's page carries, and what an Admin's read answers of who was told. */
+  gcOthers?: GroupChannelOther[];
+  gcReads?: AdminRead[];
+  gcNote?: GroupChannelReadNote | null;
+  /** The pins of each conversation (#1036), newest last, by the conversation's own path (`/channels/general`, `/dm/a/b`, `/conversations/<id>`, `/group-channels/<n>`). */
+  pins?: Record<string, { messageId: string; byId: number; byName: string; at: number; memory?: PinItem<unknown>["memory"]; project?: string | null; people?: number | null }[]>;
+  /** A refusal the next pin or unpin answers with. */
+  pinError?: RespondError;
+  pinMemory?: PinMemoryInfo;
+  /** The notices of a pin removed the person is owed. */
+  pinNotices?: PinNoticeView[];
+  /** What each search route holds (#1036), and a refusal by route. */
+  found?: Partial<Record<SearchRoute, SearchItem[]>>;
+  searchError?: Partial<Record<SearchRoute, RespondError>>;
+  /** The threads (#1608), by the id of the root: the root as the main chat shows it, the newest page of replies, the page `before` asks for, and a refusal. A reply a test posts is added to its thread, never to the main chat. */
+  threads?: Record<string, { root: ChannelMessage | DirectMessage | ConversationMessage; replies: (ChannelMessage | DirectMessage | ConversationMessage)[]; earlier?: (ChannelMessage | DirectMessage | ConversationMessage)[]; older?: string | null; total?: number; error?: RespondError }>;
+}
+
+/** The messages a pin path names, as the fake keeps them, so a pin marks the message the next read answers. */
+function messagesAt(w: Fake, place: string): { id: string; pinned?: PinMark | null }[] {
+  const [, kind, a, b] = place.split("/").map(decodeURIComponent);
+  if (kind === "channels") return w.channels[a!]?.messages ?? [];
+  if (kind === "dm") return w.dms[`${a}|${b}`]?.messages ?? [];
+  if (kind === "conversations") return w.convoMessages[a!] ?? [];
+  if (kind === "group-channels") return (w.gcItems[Number(a)] ?? []).flatMap((i) => (i.kind === "message" ? [i.message] : []));
+  return [];
+}
+
+/** The fake's pins as the server answers them: newest first, each with its message. */
+function pinItems(w: Fake, place: string): PinItem<unknown>[] {
+  const all = messagesAt(w, place);
+  return [...(w.pins?.[place] ?? [])].reverse().map((p) => ({ messageId: p.messageId, pinnedBy: { id: p.byId, name: p.byName }, pinnedAt: p.at, memory: p.memory, project: p.project, people: p.people, message: structuredClone(all.find((m) => m.id === p.messageId) ?? null) }));
 }
 
 function world(over: Partial<Fake> = {}): Fake {
@@ -131,6 +170,8 @@ function world(over: Partial<Fake> = {}): Fake {
   const d3 = direct(DASH, NOTES, { state: "paused", paused: true, messages: 1 });
   return {
     convoMessages: {},
+    groupChannels: [],
+    gcItems: {},
     overview: {
       enabled: true,
       serverTime: T0,
@@ -196,6 +237,21 @@ function fakeChat(w: Fake = world()) {
       ...(w.reads?.[key] ? { adminReads: structuredClone(w.reads[key]) } : {}),
     };
   };
+  /** One page of a thread as the server answers it. A root nothing holds is the server's 404. */
+  const threadPage = (id: string, before: string | null | undefined) => {
+    const t = w.threads?.[id];
+    if (!t) throw new RespondError(404, { ok: false, error: "There is no such message to start a thread on in this place.", code: "thread-not-found" });
+    if (t.error) throw t.error;
+    return { ok: true as const, root: structuredClone(t.root), messages: structuredClone(before ? (t.earlier ?? []) : t.replies), older: before ? null : (t.older ?? null), total: t.total ?? t.replies.length + (t.earlier?.length ?? 0) };
+  };
+  /** A reply posted with `threadOf`: it joins its thread, the root's count goes up, and the main chat is not touched. */
+  const reply = (threadOf: string, m: ChannelMessage | DirectMessage | ConversationMessage) => {
+    const t = w.threads![threadOf]!;
+    t.replies = [...t.replies, m];
+    t.root.replyCount = t.replies.length;
+    t.root.lastReplyAt = T0;
+    return m;
+  };
   const api = {
     concluded: vi.fn(async () => ({ ok: true as const, concluded: structuredClone(w.concluded ?? []) })),
     dismissConcluded: vi.fn(async (id: string) => {
@@ -211,8 +267,14 @@ function fakeChat(w: Fake = world()) {
     }),
     readingChannel: vi.fn(async (_channel: string, _owner: string) => ({ ok: true as const })),
     readingDm: vi.fn(async (_a: string, _b: string, _owner: string) => ({ ok: true as const })),
-    post: vi.fn(async (channel: string, text: string) => {
+    channelThread: vi.fn(async (channel: string, id: string, o: { before?: string | null } = {}) => ({ ...threadPage(id, o.before), channel, adminReads: structuredClone(w.reads?.[channel] ?? []) }) as unknown as ThreadPageRead<ChannelMessage> & { channel: string }),
+    dmThread: vi.fn(async (_a: string, _b: string, id: string, o: { before?: string | null } = {}) => ({ ...threadPage(id, o.before), thread: "dm:x" }) as unknown as ThreadPageRead<DirectMessage> & { thread: string }),
+    conversationThread: vi.fn(async (id: string, messageId: string, o: { before?: string | null } = {}) => ({ ...threadPage(messageId, o.before), conversation: (w.overview.conversations ?? []).find((c) => c.id === id)!, adminReads: [] }) as unknown as ThreadPageRead<ConversationMessage> & { conversation: ConversationInfo }),
+    groupChannelThread: vi.fn(async (groupId: number, id: string, o: { before?: string | null } = {}) => ({ ...threadPage(id, o.before), channel: `gch:${groupId}` }) as unknown as ThreadPageRead<ChannelMessage> & { channel: string }),
+    readGroupChannelThread: vi.fn(async (groupId: number, id: string, o: { before?: string | null } = {}) => ({ ...threadPage(id, o.before), channel: `gch:${groupId}`, adminReads: structuredClone(w.gcReads ?? []), read: w.gcNote ?? null }) as unknown as ThreadPageRead<ChannelMessage> & { channel: string }),
+    post: vi.fn(async (channel: string, text: string, threadOf?: string | null) => {
       if (w.postError) throw w.postError;
+      if (threadOf) return { ok: true as const, message: reply(threadOf, cmsg(`reply-${text}`, text, { threadOf })) as ChannelMessage, warnings: [] as string[] };
       const m = cmsg(`new-${w.channels[channel]!.messages.length}`, text);
       w.channels[channel]!.messages.push(m);
       return { ok: true as const, message: m, warnings: [] as string[] };
@@ -238,7 +300,8 @@ function fakeChat(w: Fake = world()) {
       if (!hit) throw new RespondError(w.overview.me.person ? 404 : 403, { error: w.overview.me.person ? "There is no such conversation." : "Only its owner and an Admin can read a conversation." });
       return pageOf(hit, o.before ?? null);
     }),
-    sendDm: vi.fn(async (_a: string, b: string, text: string) => {
+    sendDm: vi.fn(async (_a: string, b: string, text: string, threadOf?: string | null) => {
+      if (threadOf) return { ok: true as const, message: reply(threadOf, dmsg(`reply-${text}`, ME, agent(b, "x"), text, { state: "queued", threadOf })) as DirectMessage, skipped: [] as { name: string; why: string }[], errors: [] as { name: string; error: string }[] };
       const m = dmsg(`sent-${text}`, ME, agent(b, "x"), text, { state: "queued" });
       return { ok: true as const, message: m, skipped: [] as { name: string; why: string }[], errors: [] as { name: string; error: string }[] };
     }),
@@ -299,7 +362,8 @@ function fakeChat(w: Fake = world()) {
       return { ok: true as const, created: true, conversation: info, skipped: [] as string[] };
     }),
     conversationMessages: vi.fn(async (id: string) => ({ ok: true as const, conversation: (w.overview.conversations ?? []).find((c) => c.id === id)!, messages: structuredClone(w.convoMessages[id] ?? []), older: null, total: (w.convoMessages[id] ?? []).length, adminReads: [] })),
-    sendConversation: vi.fn(async (id: string, text: string) => {
+    sendConversation: vi.fn(async (id: string, text: string, threadOf?: string | null) => {
+      if (threadOf) return { ok: true as const, message: reply(threadOf, { id: `reply-${text}`, author: { kind: "person", name: "Ed", you: true }, text, createdAt: T0, editedAt: null, deletedAt: null, replyTo: null, canChange: true, changeWhy: null, deliveries: [], threadOf }) as ConversationMessage, skipped: [] as string[] };
       const m: ConversationMessage = { id: `k${(w.convoMessages[id] ?? []).length + 1}`, author: { kind: "person", name: "Ed", you: true }, text, createdAt: T0, editedAt: null, deletedAt: null, replyTo: null, canChange: true, changeWhy: null, deliveries: [] };
       w.convoMessages[id] = [...(w.convoMessages[id] ?? []), m];
       return { ok: true as const, message: m, skipped: [] as string[] };
@@ -319,6 +383,90 @@ function fakeChat(w: Fake = world()) {
     }),
     leaveConversation: vi.fn(async () => ({ ok: true as const, deleted: false })),
     readingConversation: vi.fn(async () => ({ ok: true as const })),
+    // Group channels (#1492) are tested at the end of this file.
+    groupChannels: vi.fn(async () => ({ ok: true as const, channels: structuredClone(w.groupChannels), others: structuredClone(w.gcOthers ?? []) })),
+    readGroupChannel: vi.fn(async (groupId: number) => ({ ok: true as const, channel: `gch:${groupId}`, items: structuredClone(w.gcItems[groupId] ?? []), older: null as string | null, adminReads: structuredClone(w.gcReads ?? []), read: w.gcNote ?? null })),
+    readingGroupChannel: vi.fn(async () => ({ ok: true as const })),
+    groupChannelReads: vi.fn(async () => ({ ok: true as const, adminReads: structuredClone(w.gcReads ?? []) })),
+    groupChannelMessages: vi.fn(async (groupId: number) => {
+      const items = w.gcItems[groupId];
+      if (!items || !w.groupChannels.some((c) => c.groupId === groupId)) throw new RespondError(404, { ok: false, error: "There is no such conversation." });
+      return { ok: true as const, channel: `gch:${groupId}`, items: structuredClone(items), older: null as string | null, ...(w.gcReads ? { adminReads: structuredClone(w.gcReads) } : {}) };
+    }),
+    sendGroupChannel: vi.fn(async (groupId: number, text: string, threadOf?: string | null) => {
+      if (threadOf) return { ok: true as const, message: reply(threadOf, cmsg(`reply-${text}`, text, { threadOf })) as ChannelMessage, warnings: [] as string[] };
+      const m = cmsg(`gm-${(w.gcItems[groupId] ?? []).length}`, text);
+      w.gcItems[groupId] = [...(w.gcItems[groupId] ?? []), { kind: "message" as const, message: m }];
+      return { ok: true as const, message: m, warnings: [] as string[] };
+    }),
+    editGroupChannelMessage: vi.fn(async (_groupId: number, id: string, text: string) => ({ ok: true as const, message: cmsg(id, text, { editedAt: T0, canChange: true }) })),
+    deleteGroupChannelMessage: vi.fn(async (_groupId: number, id: string) => ({ ok: true as const, message: cmsg(id, "", { deletedAt: T0 }) })),
+    addGroupChannelAgent: vi.fn(async (groupId: number, sessionId: string) => {
+      const a = w.overview.agents.find((x) => x.sessionId === sessionId)!;
+      w.groupChannels = w.groupChannels.map((c) => (c.groupId === groupId ? { ...c, agents: [...c.agents, { sessionId, name: a.name, owner: "Ed", mine: true, active: true, live: true }] } : c));
+      return { ok: true as const };
+    }),
+    removeGroupChannelAgent: vi.fn(async (groupId: number, sessionId: string) => {
+      w.groupChannels = w.groupChannels.map((c) => (c.groupId === groupId ? { ...c, agents: c.agents.filter((x) => x.sessionId !== sessionId) } : c));
+      return { ok: true as const };
+    }),
+    pauseGroupChannel: vi.fn(async (groupId: number, paused: boolean) => {
+      w.groupChannels = w.groupChannels.map((c) => (c.groupId === groupId ? { ...c, paused } : c));
+      return { ok: true as const };
+    }),
+    disconnectGroupChannel: vi.fn(async (groupId: number, disconnected: boolean) => {
+      w.groupChannels = w.groupChannels.map((c) => (c.groupId === groupId ? { ...c, disconnected } : c));
+      return { ok: true as const };
+    }),
+    // Pins (#1036): kept by the conversation's path, and marked on the message so the next read shows it.
+    pin: vi.fn(async (place: string, id: string, _owner?: string | null) => {
+      if (w.pinError) throw w.pinError;
+      const list = (w.pins ??= {})[place] ?? [];
+      if (list.some((p) => p.messageId === id)) return { ok: true as const, pinned: false };
+      const at = T0 + list.length + 1;
+      w.pins[place] = [...list, { messageId: id, byId: 1, byName: "Ed", at }];
+      const m = messagesAt(w, place).find((x) => x.id === id);
+      if (m) m.pinned = { byId: 1, byName: "Ed", at };
+      return { ok: true as const, pinned: true };
+    }),
+    unpin: vi.fn(async (place: string, id: string, _owner?: string | null) => {
+      if (w.pinError) throw w.pinError;
+      w.pins = { ...w.pins, [place]: (w.pins?.[place] ?? []).filter((p) => p.messageId !== id) };
+      const m = messagesAt(w, place).find((x) => x.id === id);
+      if (m) m.pinned = null;
+      return { ok: true as const, notice: null, told: 0 };
+    }),
+    // What a pin holds (#1515): a test sets `w.pinMemory`; without it the read is not found, as from a server older than #1515, and an unpin goes at once.
+    pinMemory: vi.fn(async (_id: string) => {
+      if (!w.pinMemory) throw new RespondError(404, { ok: false, error: "This message is not pinned here." });
+      return structuredClone(w.pinMemory);
+    }),
+    departedPinners: vi.fn(async () => ({ ok: true as const, people: [] })),
+    assignPins: vi.fn(async (_from: number, _to: number) => ({ ok: true as const, pins: 0, memories: 0 })),
+    pinRecipientsPath: (from: number) => `/api/fleet/respond/chat/admin/pins/departed/${from}/recipients`,
+    pins: vi.fn(async (place: string, page: number, size: number, _owner?: string | null) => {
+      const all = pinItems(w, place);
+      return { ok: true as const, items: all.slice((page - 1) * size, page * size), total: all.length, page, size };
+    }),
+    pinStrip: vi.fn(async (place: string, limit: number, _owner?: string | null) => {
+      const all = pinItems(w, place);
+      return { ok: true as const, items: all.slice(0, limit), total: all.length };
+    }),
+    pinNotices: vi.fn(async () => ({ ok: true as const, serverTime: T0, total: (w.pinNotices ?? []).length, notices: structuredClone(w.pinNotices ?? []) })),
+    acknowledgePinNotice: vi.fn(async (id: number) => {
+      w.pinNotices = (w.pinNotices ?? []).filter((n) => n.id !== id);
+      return { ok: true as const };
+    }),
+    // Each route answers its own audience only, the words all in the text, narrowed to a conversation, pinned first and then the newest, as the server does.
+    search: vi.fn(async (route: SearchRoute, body: SearchBody) => {
+      const err = w.searchError?.[route];
+      if (err) throw err;
+      const words = body.query.toLowerCase().split(/\s+/).filter(Boolean);
+      const all = (w.found?.[route] ?? []).filter((i) => (!body.conversation || i.thread === body.conversation) && words.every((x) => i.text.toLowerCase().includes(x)));
+      all.sort((a, b) => (a.pinned === b.pinned ? b.at - a.at || (a.id < b.id ? -1 : 1) : a.pinned ? -1 : 1));
+      return { ok: true as const, audience: all[0]?.audience ?? "public", items: structuredClone(all.slice(body.offset, body.offset + body.limit)), total: all.length, offset: body.offset, limit: body.limit };
+    }),
+    searchReading: vi.fn(async (picked: number[]) => ({ ok: true as const, channels: picked })),
   } satisfies ChatApi;
   return { api, w };
 }
@@ -333,7 +481,16 @@ const flush = () =>
     for (let i = 0; i < 20; i++) await Promise.resolve();
   });
 
-function page(opts: { chat?: ReturnType<typeof fakeChat>; me?: RespondMe; peersFlag?: boolean; sessions?: ReturnType<typeof makeSession>[]; wall?: { notices: Record<string, boolean>; showBackgroundSessions: boolean; cardTitleMachine: boolean }; view?: "wall" } = {}) {
+/** A channel's pin asks which project first (#1515): the test picks Just me and pins. */
+async function chooseJustMe() {
+  await flush();
+  const dialog = screen.getByRole("dialog", { name: "Pin this message as a memory" });
+  fireEvent.change(within(dialog).getByTestId("chat-pin-project"), { target: { value: "me" } });
+  fireEvent.click(within(dialog).getByTestId("chat-pin-send"));
+  await flush();
+}
+
+function page(opts: { chat?: ReturnType<typeof fakeChat>; me?: RespondMe; peersFlag?: boolean; sessions?: ReturnType<typeof makeSession>[]; wall?: { notices: Record<string, boolean>; showBackgroundSessions: boolean; cardTitleMachine: boolean }; view?: "wall"; requestReads?: RequestReadRecord[] } = {}) {
   const chat = opts.chat ?? fakeChat();
   const sessions = [
     makeSession({ id: "s-dash", name: "claude-dashboard", status: "running", lastSeenAt: T0, owner: "Ed", ownerId: 1, machine: { name: "ed-mbp", id: "m1", os: "macOS 26.1" } }),
@@ -341,7 +498,9 @@ function page(opts: { chat?: ReturnType<typeof fakeChat>; me?: RespondMe; peersF
     ...(opts.sessions ?? []),
   ];
   const state = stateFrom({ sessions, features: { "activity-feed": true, "peer-messaging": opts.peersFlag ?? true }, ...(opts.wall ? { wall: opts.wall } : {}) });
-  const props = { chat: opts.view !== "wall", respondApi: respondApi(opts.me ?? ED), peersApi: peersApi(), chatApi: chat.api };
+  const requestReadsSeen = vi.fn(async (_ids: string[]) => ({ ok: true as const, seen: 1 }));
+  const respond = { ...respondApi(opts.me ?? ED), requestReads: vi.fn(async () => ({ ok: true as const, serverTime: T0, records: opts.requestReads ?? [] })), requestReadsSeen };
+  const props = { chat: opts.view !== "wall", respondApi: respond, peersApi: peersApi(), chatApi: chat.api };
   const view = render(<FleetView {...props} state={state} />);
   // Each signal moves the state on from the last one, so a second signal in a test is a new signal and not the same one again.
   let current = state;
@@ -349,7 +508,7 @@ function page(opts: { chat?: ReturnType<typeof fakeChat>; me?: RespondMe; peersF
     current = fleetReducer(current, { type: "chat" });
     view.rerender(<FleetView {...props} state={current} />);
   };
-  return { chat, state, signal, peers: props.peersApi, ...view };
+  return { chat, state, signal, requestReadsSeen, peers: props.peersApi, ...view };
 }
 
 const row = (key: string) => screen.getByTestId(`chat-row-${key}`);
@@ -509,6 +668,25 @@ describe("the panes, as the Board has them", () => {
 const titles = (nav: { getAllByRole: (role: string) => HTMLElement[] }) => nav.getAllByRole("heading").map((h) => h.querySelector(".ch-fold > span")?.textContent ?? h.textContent);
 
 describe("the sidebar", () => {
+  it("shows how long Chat keeps messages, from the overview, and says more to an Admin (#1495)", async () => {
+    const w = world();
+    w.overview.settings.retainDays = 90;
+    page({ chat: fakeChat(w) });
+    await flush();
+    const keep = document.getElementById("keep")!;
+    expect(keep).toHaveTextContent("Chat keeps messages for 90 days.");
+    expect(keep).toHaveTextContent("A group channel's membership lines are never removed.");
+    expect(keep).not.toHaveTextContent("Admin > Settings");
+    cleanup();
+    const a = world();
+    a.overview.settings.retainDays = 1;
+    a.overview.me = { name: "Root", admin: true, person: false };
+    page({ chat: fakeChat(a), me: ROOT });
+    await flush();
+    expect(document.getElementById("keep")).toHaveTextContent("Chat keeps messages for 1 day.");
+    expect(document.getElementById("keep")).toHaveTextContent("An Admin sets it in Admin > Settings. A group channel's membership lines are never removed, and retention never removes an archived channel.");
+  });
+
   it("lists Channels, Direct Messages with their tags and unread counts, and People and agents with state and role", async () => {
     page();
     await flush();
@@ -668,9 +846,8 @@ describe("the thread", () => {
     const t = thread();
     expect(t).toHaveTextContent("Only you and an Admin can read this.");
     expect(t).toHaveTextContent("Agents addressing each other: 3 of 10 round trips.");
-    // The two parties are named by avatars before the title, and a Direct Message has no stack or panel (#1236).
-    expect(within(t).queryByLabelText("In this conversation")).toBeNull();
-    expect(within(t).queryByRole("button", { name: /^Members,/ })).toBeNull();
+    // The two parties are named by avatars before the title, and a Direct Message has the same panel as every conversation, whose Members tab lists the two of them (#1608).
+    expect(within(t).getByRole("button", { name: /^Members, 2\./ })).toBeInTheDocument();
     expect(t.querySelector(".ch-head h2 .ch-av-pair")).not.toBeNull();
     const msgs = within(t).getAllByTestId("chat-message");
     expect(within(msgs[0]!).getByText(/Delivered at \d\d:\d\d\./)).toBeInTheDocument();
@@ -1365,10 +1542,11 @@ describe("the menus", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "Remove all messages…" }));
     await flush();
     const dialog = screen.getByRole("alertdialog", { name: "Remove all messages" });
-    expect(dialog).toHaveTextContent("Remove all 3 messages in General? Everyone loses the history, and it cannot be recovered.");
+    expect(dialog).toHaveTextContent("Remove all 3 messages in General? Everyone loses the history, and it cannot be recovered. Pinned messages stay until they are unpinned.");
     fireEvent.click(within(dialog).getByRole("button", { name: "Remove all messages" }));
     await flush();
     expect(chat.api.clear).toHaveBeenCalledWith("general");
+    expect(screen.getByText("All messages removed but the pinned ones.")).toBeInTheDocument();
     expect(within(thread()).queryAllByTestId("chat-message")).toHaveLength(0);
   });
 
@@ -1422,7 +1600,7 @@ describe("the menus", () => {
     await flush();
     await open("c:general");
     fireEvent.click(within(thread()).getByRole("button", { name: /Show the list$/ }));
-    fireEvent.click(within(screen.getByTestId("chat-members")).getByRole("button", { name: "Close members" }));
+    fireEvent.click(within(screen.getByTestId("chat-members")).getByRole("button", { name: "Close panel" }));
     expect(screen.queryByTestId("chat-members")).toBeNull();
     fireEvent.click(within(thread()).getByRole("button", { name: /Show the list$/ }));
     fireEvent.click(within(screen.getByTestId("chat-members")).getByRole("button", { name: "Actions for Maya" }));
@@ -2070,7 +2248,7 @@ describe("the person an Admin reads, told in the console", () => {
       page({ chat: goneWorld([gone({ kind: "cleared" }), gone({ kind: "paused", with: "Notes" })]) });
       await flush();
       const lines = screen.getAllByTestId("chat-gone-record");
-      expect(lines[0]).toHaveTextContent("Root (an Admin) removed all messages in your conversation with Tester on Nov 5 at 09:12. That conversation has since been deleted.");
+      expect(lines[0]).toHaveTextContent("Root (an Admin) removed messages in your conversation with Tester on Nov 5 at 09:12. That conversation has since been deleted.");
       expect(lines[1]).toHaveTextContent("Root (an Admin) paused your conversation with Notes on Nov 5 at 09:12. That conversation has since been deleted.");
       cleanup();
       page({ chat: fakeChat(world()) });
@@ -2079,13 +2257,14 @@ describe("the person an Admin reads, told in the console", () => {
     });
 
     it("words an Admin's stop or delete of the person's own things without a conversation (#1078)", async () => {
-      page({ chat: goneWorld([gone({ kind: "recording_stopped", with: "" }), gone({ kind: "access_revoked", with: "" }), gone({ kind: "reporter_removed", with: "" })]) });
+      page({ chat: goneWorld([gone({ kind: "recording_stopped", with: "" }), gone({ kind: "access_revoked", with: "" }), gone({ kind: "reporter_removed", with: "" }), gone({ kind: "group_renamed", with: "" })]) });
       await flush();
       const lines = screen.getAllByTestId("chat-gone-record");
       expect(lines.map((l) => l.textContent)).toEqual([
         "Root (an Admin) stopped a recording of one of your sessions on Nov 5 at 09:12.",
         "Root (an Admin) revoked your Podium access on Nov 5 at 09:12.",
         "Root (an Admin) removed one of your reporters from the Reporters list on Nov 5 at 09:12.",
+        "Root (an Admin) renamed one of your groups on Nov 5 at 09:12.",
       ]);
       expect([...lines[0]!.querySelectorAll("bdi")].map((b) => b.textContent)).toEqual(["Root (an Admin)"]);
     });
@@ -2171,7 +2350,7 @@ describe("the person an Admin reads, told in the console", () => {
       "rec:Root (an Admin) paused this link on Oct 12 at 14:21.",
       "msg:You",
       "rec:Alex (an Admin) resumed this link on Oct 12 at 14:28.",
-      "rec:Alex (an Admin) removed all messages on Oct 12 at 14:29.",
+      "rec:Alex (an Admin) removed messages on Oct 12 at 14:29.",
     ]);
     expect(thread().querySelectorAll(".ch-rec input, .ch-rec button")).toHaveLength(0);
   });
@@ -3149,7 +3328,7 @@ describe("the New channel form", () => {
   for (const [what, status, reason, words, focus] of refused) {
     it(`shows the server's own words for ${what}, keeps the form and the draft, and focuses the field`, async () => {
       const { chat } = await openForm();
-      chat.api.createChannel.mockRejectedValueOnce(new RespondError(status, { ok: false, error: words, reason }));
+      chat.api.createChannel.mockRejectedValueOnce(new RespondError(status, { ok: false, error: words, code: reason }));
       fireEvent.change(field("Name"), { target: { value: "issue-1035" } });
       fireEvent.change(field("About (optional)"), { target: { value: "issue" } });
       fireEvent.change(field("Which one"), { target: { value: "#1035" } });
@@ -3532,7 +3711,7 @@ describe("a refusal that is not about a field (#1035)", () => {
 
   it("in edit mode puts an invalid description on the description, and a network failure in the banner", async () => {
     const chat = fakeChat(chanWorld());
-    chat.api.describeChannel.mockRejectedValueOnce(new RespondError(422, { ok: false, error: "The description is too long.", reason: "invalid" }));
+    chat.api.describeChannel.mockRejectedValueOnce(new RespondError(422, { ok: false, error: "The description is too long.", code: "invalid" }));
     page({ chat });
     await flush();
     fireEvent.click(screen.getByRole("button", { name: "Actions for mine-chan" }));
@@ -3552,7 +3731,7 @@ describe("a refusal that is not about a field (#1035)", () => {
 
   it("an unknown reason in create mode is a banner too, and a reserved name still marks the name", async () => {
     const chat = fakeChat(chanWorld());
-    chat.api.createChannel.mockRejectedValueOnce(new RespondError(409, { ok: false, error: "Something else.", reason: "mystery" }));
+    chat.api.createChannel.mockRejectedValueOnce(new RespondError(409, { ok: false, error: "Something else.", code: "mystery" }));
     page({ chat });
     await flush();
     fireEvent.click(screen.getByRole("button", { name: "New channel" }));
@@ -3562,7 +3741,7 @@ describe("a refusal that is not about a field (#1035)", () => {
     await flush();
     expect(dlg().getByRole("alert")).toHaveFocus();
     expect(anyInvalid()).toBe(0);
-    chat.api.createChannel.mockRejectedValueOnce(new RespondError(422, { ok: false, error: "general is built in.", reason: "reserved" }));
+    chat.api.createChannel.mockRejectedValueOnce(new RespondError(422, { ok: false, error: "general is built in.", code: "reserved" }));
     fireEvent.click(dlg().getByRole("button", { name: "Create channel" }));
     await flush();
     expect(dlg().getByLabelText("Name")).toHaveAttribute("aria-invalid", "true");
@@ -3893,7 +4072,7 @@ describe("the redesigned sidebar", () => {
     const rows = () => Array.from(document.querySelectorAll("#list-pe > li")).map((li) => li.getAttribute("data-testid"));
     const pager = () => within(screen.getByRole("navigation", { name: "People and agents pages" }));
 
-    it("shows ten rows and the standard footer, with Previous off on the first page and Next off on the last", async () => {
+    it("shows ten rows and the standard footer, with Back off on the first page and Next off on the last", async () => {
       page({ chat: fakeChat(many()) });
       await flush();
       const sec = screen.getByRole("heading", { level: 2, name: /^People and agents/ }).closest("section")!;
@@ -3901,13 +4080,13 @@ describe("the redesigned sidebar", () => {
       expect(within(sec).getByText("Showing 1–10 of 17")).toBeInTheDocument();
       expect(sec.querySelector(".ch-count")).toHaveTextContent("17");
       expect(pager().getByText("1 of 2")).toBeInTheDocument();
-      expect(pager().getByRole("button", { name: "Previous page" })).toBeDisabled();
+      expect(pager().getByRole("button", { name: "Back to the previous page" })).toBeDisabled();
       fireEvent.click(pager().getByRole("button", { name: "Next page" }));
       expect(rows()).toHaveLength(7);
       expect(within(sec).getByText("Showing 11–17 of 17")).toBeInTheDocument();
       expect(within(sec).getByRole("status")).toHaveTextContent("Page 2 of 2");
       expect(pager().getByRole("button", { name: "Next page" })).toBeDisabled();
-      fireEvent.click(pager().getByRole("button", { name: "Previous page" }));
+      fireEvent.click(pager().getByRole("button", { name: "Back to the previous page" }));
       expect(rows()).toHaveLength(10);
     });
 
@@ -3920,6 +4099,28 @@ describe("the redesigned sidebar", () => {
       fireEvent.click(pager().getByRole("button", { name: "Next page" }));
       expect(rows()).toContain("chat-row-p:Pat 14");
       expect(rows()).not.toContain("chat-row-a:s-dash");
+    });
+
+    // #1338: "needs this person" follows the whole of "a running agent": running, delegating and waiting for you, not done, idle on background work or heartbeat lost.
+    it.each<[string, "above" | "below", Partial<ReturnType<typeof makeSession>>]>([
+      ["running", "above", { status: "running" }],
+      ["delegating", "above", { status: "running", agents: [makeAgent({ id: "a1", description: "Map call sites" })] }],
+      ["waiting for you", "above", { status: "waiting", waitReason: "input" }],
+      ["done", "below", { status: "done" }],
+      ["idle on background work", "below", { status: "waiting", waitReason: null, background: { tasks: [{ type: "shell", description: "nightly build", status: "running" }], wakeAt: null } }],
+      ["heartbeat lost", "below", { status: "stale" }],
+    ])("puts an agent that is %s %s the idle rows that have Direct Messages", async (_word, where, over) => {
+      const w = world();
+      const idle = (id: string, name: string) => agent(id, name, "ed-mbp", { status: "done" });
+      const [i1, i2] = [idle("s-i1", "Idle one"), idle("s-i2", "Idle two")];
+      const info = (a: Party) => ({ sessionId: a.sessionId, name: a.name, machine: "ed-mbp", reporterKey: "k-ed-mbp", address: `${a.name}@ed-mbp`, status: "done" as const, waitReason: null, peers: true });
+      w.overview.agents = [{ ...info(agent("s-x", "Mover")), status: "running", peers: true }, info(i1), info(i2)];
+      w.overview.directs = [direct(ME, i1, { lastAt: T0 }), direct(ME, i2, { lastAt: T0 - 1000 })];
+      w.overview.people = [{ name: "Ed", you: true }];
+      page({ chat: fakeChat(w), sessions: [makeSession({ id: "s-x", name: "Mover", lastSeenAt: T0, owner: "Ed", ownerId: 1, machine: { name: "ed-mbp", id: "m1", os: "macOS 26.1" }, ...over })] });
+      await flush();
+      const idleRows = ["chat-row-a:s-i1", "chat-row-a:s-i2"];
+      expect(rows()).toEqual(where === "above" ? ["chat-row-a:s-x", ...idleRows] :[...idleRows, "chat-row-a:s-x"]);
     });
 
     it("folds with the list: the footer and its page buttons go when the section is folded, and come back when it opens", async () => {
@@ -4110,13 +4311,13 @@ describe("the menu on a sender's avatar (#1235)", () => {
     expect(within(screen.getByRole("dialog", { name: "New direct message" })).getByLabelText("Find a person or an agent")).toHaveValue("docs-writer");
   });
 
-  it("gives your own avatar no menu", async () => {
+  it("gives your own avatar no sender's menu: it is your message's, with Pin message and nothing that messages you (#1036)", async () => {
     page({ chat: generalWith([cmsg("m", "mine", { createdAt: T0 - MIN, updatedAt: T0 - MIN })]) });
     await flush();
     fireEvent.contextMenu(gutOf(msgs()[0]!));
-    expect(screen.queryByTestId("chat-menu")).toBeNull();
-    fireEvent.keyDown(msgs()[0]!, { key: "Enter" });
-    expect(screen.queryByTestId("chat-menu")).toBeNull();
+    expect(screen.getByTestId("chat-menu")).toHaveAccessibleName("Your message");
+    expect(items()).not.toContain("Message Ed");
+    expect(items()).toContain("Pin message");
   });
 
   it("keeps the list to one tab stop, opens from the keyboard under the avatar, moves, closes on Esc with focus back, and on Tab", async () => {
@@ -4480,14 +4681,26 @@ describe("conversations of people and agents (#1278)", () => {
       expect(subs[1]).toHaveTextContent("Only you and Maya can read this. An Admin cannot.");
     });
 
-    it("opens the menu on a right-click, from the keyboard on the focused message, and does so for your own message only", async () => {
+    it("keeps the lock on the privacy sentence's line (#1349)", () => {
+      // jsdom lays nothing out, so this reads the rules: `.podium svg { display: block }` (fleet.css) put the lock on a line of its own, and the header's rule for an icon in a
+      // line must beat it (and name .podium to do so) and make it inline.
+      const css = readFileSync(resolve(import.meta.dirname, "chat.css"), "utf8");
+      const m = css.match(/(?:^|\n)\.podium \.ch-head \.sub svg\s*\{([^}]*)\}/);
+      expect(m).not.toBeNull();
+      expect(m![1]).toMatch(/display:\s*inline-block/);
+    });
+
+    it("opens the menu on a right-click and from the keyboard on the focused message; another's message has Pin message and its sender's items (#1036)", async () => {
       const { c } = await opened();
       const rows = c.getAllByTestId("chat-message");
-      expect(fireEvent.contextMenu(rows[0]!)).toBe(true);
+      expect(fireEvent.contextMenu(rows[0]!)).toBe(false);
       expect(screen.queryByRole("menu", { name: "Your message" })).toBeNull();
+      expect(within(screen.getByRole("menu", { name: "Message by Maya" })).getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Open thread", "Pin message", "Message Maya"]);
+      fireEvent.keyDown(screen.getByRole("menu", { name: "Message by Maya" }), { key: "Escape" });
+      await flush();
       expect(fireEvent.contextMenu(rows[1]!, { clientX: 130, clientY: 210 })).toBe(false);
       const m = screen.getByRole("menu", { name: "Your message" });
-      expect(within(m).getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Edit messageE", "Delete messageDel"]);
+      expect(within(m).getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Edit messageE", "Open thread", "Pin message", "Delete messageDel"]);
       expect(rows[1]).toHaveClass("menu-open");
       fireEvent.keyDown(m, { key: "Escape" });
       await flush();
@@ -4532,6 +4745,20 @@ describe("conversations of people and agents (#1278)", () => {
       const { c } = await opened();
       fireEvent.contextMenu(c.getAllByTestId("chat-message")[0]!.querySelector(".ch-gut")!, { clientX: 20, clientY: 20 });
       expect(within(screen.getByRole("menu", { name: "Actions for Maya" })).getByRole("menuitem", { name: "Message Maya" })).toBeInTheDocument();
+    });
+
+    it("pins through the conversation's own route, and shows the marker and the strip after the chat signal (#1036)", async () => {
+      const { c, chat, p } = await opened();
+      fireEvent.contextMenu(c.getAllByTestId("chat-message")[0]!);
+      fireEvent.click(within(screen.getByRole("menu", { name: "Message by Maya" })).getByRole("menuitem", { name: "Pin message" }));
+      await flush();
+      const id = chat.w.convoMessages.cnv_1![0]!.id;
+      expect(chat.api.pin).toHaveBeenCalledWith("/conversations/cnv_1", id, null, undefined);
+      p.signal();
+      await flush();
+      expect(c.getAllByTestId("chat-message")[0]).toHaveClass("pn-on");
+      expect(c.getByRole("region", { name: /^Pinned in / })).toBeInTheDocument();
+      expect(c.getByTestId("chat-pin-count")).toHaveTextContent("1 pinned");
     });
 
     it("puts Leave conversation in the header, left of the members, and leaves from there", async () => {
@@ -4683,6 +4910,7 @@ describe("a Direct Message concluded because an agent ended (#1283)", () => {
     chat.w.concluded = [ENDED, { ...ENDED, id: "dm:s-x|s-y@2", agent: "infra-notes", with: ["Maya Kim"] }];
     page({ chat, view: "wall" });
     await flush();
+    fireEvent.click(screen.getByTestId("notice-bell"));
     expect(wallNotice()).toBeInTheDocument();
     expect(screen.getByText(/Its direct message with claude-dashboard was concluded and deleted/)).toBeInTheDocument();
     expect(screen.getByText("infra-notes ended.")).toBeInTheDocument();
@@ -4691,7 +4919,7 @@ describe("a Direct Message concluded because an agent ended (#1283)", () => {
     expect(chat.api.dismissConcluded).toHaveBeenCalledWith(ENDED.id);
     expect(wallNotice()).toBeNull();
     expect(screen.getByText("infra-notes ended.")).toBeInTheDocument();
-    const toast = screen.getByText("Notice dismissed").closest(".toast") as HTMLElement;
+    const toast = screen.getByText("Notice dismissed").closest(".cnote") as HTMLElement;
     expect(toast).toHaveTextContent("will show again the next time a direct message is concluded");
     expect(within(toast).getByRole("link", { name: /Open Admin > Settings/ })).toHaveAttribute("href", "#/admin/settings");
   });
@@ -4713,6 +4941,7 @@ describe("a Direct Message concluded because an agent ended (#1283)", () => {
     chat.w.concluded = [{ ...ENDED, undelivered: 1 }, { ...ENDED, id: "dm:s-x|s-y@2", agent: "infra-notes", with: ["Maya Kim"], undelivered: 3 }];
     page({ chat, view: "wall" });
     await flush();
+    fireEvent.click(screen.getByTestId("notice-bell"));
     expect(screen.getByText(/Its direct message with claude-dashboard was concluded and deleted\..*A message you wrote to it was not delivered\./)).toBeInTheDocument();
     expect(screen.getByText(/3 messages you wrote to it were not delivered\./)).toBeInTheDocument();
   });
@@ -4970,4 +5199,1696 @@ describe("a chat signal and the clock (#1311)", () => {
     expect(within(log()).getAllByText(/^Mon 14:\d\d$/).length).toBeGreaterThan(0);
     p.unmount();
   });
+});
+
+describe("an Admin's read of a held message on its Direct Message (#1389)", () => {
+  const held = (over: Partial<RequestReadRecord> = {}): RequestReadRecord => ({ id: "rq-1", requestId: "m1", admin: "Root", startedAt: T0, lastSeenAt: T0, live: false, until: T0 + 30_000, unseen: true, what: "message", from: "claude-dashboard", to: "Tester", level: null, sessions: ["s-dash", "s-tester"], doing: "reading a held message in your Podium conversation between claude-dashboard and Tester", did: "read a held message in your Podium conversation between claude-dashboard and Tester", ...over });
+  const key = () => "d:dm:s-dash|s-tester";
+
+  it("shows a red notice and the Admin reading tag on the thread and its row while the read is live", async () => {
+    page({ requestReads: [held({ live: true })] });
+    await flush();
+    expect(within(row(key())).getByTestId("chat-tag-reading")).toBeInTheDocument();
+    await open(key());
+    expect(within(thread()).getByTestId("request-read-notice")).toHaveTextContent("Root (an Admin) is reading a held message in your Podium conversation between claude-dashboard and Tester.");
+    expect(within(thread()).getByTestId("chat-tag-reading")).toBeInTheDocument();
+    expect(within(thread()).queryByTestId("chat-record")).toBeNull();
+  });
+
+  it("leaves a line among the messages afterward, marked seen once it is drawn, and nothing on another conversation", async () => {
+    const { requestReadsSeen } = page({ requestReads: [held()] });
+    await flush();
+    expect(requestReadsSeen).not.toHaveBeenCalled();
+    await open(key());
+    expect(within(thread()).getByTestId("chat-record")).toHaveTextContent(`Root (an Admin) read a held message in your Podium conversation between claude-dashboard and Tester on ${onDay(T0)}.`);
+    expect(requestReadsSeen).toHaveBeenCalledWith(["rq-1"]);
+    await open("d:dm:s-dash|s-notes");
+    expect(within(thread()).queryByTestId("chat-record")).toBeNull();
+    expect(within(thread()).queryByTestId("request-read-notice")).toBeNull();
+  });
+
+  it("does not call a line seen while the thread is hidden behind the list, as on a narrow screen", async () => {
+    // jsdom has no layout, so the browser's own answer is stood in for: the thread is not shown.
+    let shown = false;
+    const proto = HTMLElement.prototype as { checkVisibility?: () => boolean };
+    proto.checkVisibility = () => shown;
+    try {
+      const { requestReadsSeen, signal } = page({ requestReads: [held()] });
+      await flush();
+      await open(key());
+      expect(within(thread()).getByTestId("chat-record")).toBeInTheDocument();
+      expect(requestReadsSeen).not.toHaveBeenCalled();
+      shown = true;
+      signal();
+      await flush();
+      expect(requestReadsSeen).toHaveBeenCalledWith(["rq-1"]);
+    } finally {
+      delete proto.checkVisibility;
+    }
+  });
+});
+
+describe("group channels in the Chat page (#1492, DECISIONS 88)", () => {
+  const GID = 5;
+  const gch = (over: Partial<GroupChannelInfo> = {}): GroupChannelInfo => ({
+    id: `gch:${GID}`,
+    groupId: GID,
+    name: "platform-team",
+    thread: `gch:${GID}`,
+    unread: 0,
+    mentions: 0,
+    paused: false,
+    pausedByAdmin: null,
+    pausedForEveryone: false,
+    disconnected: false,
+    disconnectedForEveryone: false,
+    agents: [{ sessionId: "s-dash", name: "claude-dashboard", owner: "Ed", mine: true, active: true, live: true }, { sessionId: "s-gone", name: "old-agent", owner: "Maya", mine: false, active: false, live: false }],
+    people: [{ name: "Ed", you: true }, { name: "Maya", you: false }, { name: "Sam", you: false }],
+    can: { pause: true, disconnect: true, stopEveryone: false },
+    ...over,
+  });
+  const line = (id: number, t: number, action: GroupChannelLine["action"], person: string | null, by = "Dana", extra: Partial<GroupChannelLine> = {}): GroupChannelItem => ({ kind: "line", line: { id, t, action, person, by, ...extra } });
+  const said = (id: string, text: string, t: number, over: Partial<ChannelMessage> = {}): GroupChannelItem => ({ kind: "message", message: cmsg(id, text, { createdAt: t, updatedAt: t, mine: false, authorName: "Maya", authorRef: "Maya", ...over }) });
+  const items = (): GroupChannelItem[] => [
+    line(1, T0 - 3 * 86_400_000, "added", "Sam"),
+    line(2, T0 - 2 * 86_400_000, "removed", "Boris"),
+    line(3, T0 - 86_400_000, "archived", null),
+    line(4, T0 - 3_600_000, "unarchived", null),
+    said("gm1", "The release branch is cut.", T0 - 600_000),
+    said("gm2", "Thanks, tagging rc1.", T0 - 300_000, { mine: true, authorName: "Ed", authorRef: "Ed" }),
+  ];
+  const withChannel = (over: Partial<GroupChannelInfo> = {}) => {
+    const w = world();
+    w.groupChannels = [gch(over)];
+    w.gcItems[GID] = items();
+    return fakeChat(w);
+  };
+  const thread = () => screen.getByTestId("chat-group-channel");
+  const rowKey = `g:${GID}`;
+
+  it("marks the row of a channel an Admin is reading with the red \"Admin reading\" tag, until the read lapses (#1433)", async () => {
+    page({ chat: withChannel({ adminReading: [{ admin: "Dana", since: T0 - 60_000, until: T0 + 60_000 }] }) });
+    await flush();
+    expect(within(row(rowKey)).getByTestId("chat-tag-reading")).toHaveTextContent("Admin reading");
+  });
+
+  it("pins a message through the group channel's own route, and its Pinned tab sits beside Members (#1036)", async () => {
+    const chat = withChannel();
+    const p = page({ chat });
+    await flush();
+    await open(rowKey);
+    const first = within(thread()).getAllByTestId("chat-message")[0]!;
+    fireEvent.contextMenu(first);
+    fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: "Pin message" }));
+    await chooseJustMe();
+    const id = chat.w.gcItems[GID]!.find((i) => i.kind === "message")!;
+    expect(chat.api.pin).toHaveBeenCalledWith(`/group-channels/${GID}`, id.kind === "message" ? id.message.id : "", null, "me");
+    p.signal();
+    await flush();
+    expect(within(thread()).getAllByTestId("chat-message")[0]).toHaveClass("pn-on");
+    fireEvent.click(within(thread()).getByTestId("chat-members-toggle"));
+    const panel = screen.getByTestId("chat-members");
+    expect(within(panel).getAllByRole("tab").map((t) => t.textContent)).toEqual(["Members 4", "Pinned 1", "Thread"]);
+  });
+
+  it("opens a thread of a group channel through its own route and posts a reply to it with threadOf (#1608)", async () => {
+    const chat = withChannel();
+    const root = chat.w.gcItems[GID]!.find((i) => i.kind === "message" && i.message.id === "gm1")!;
+    if (root.kind !== "message") throw new Error("not a message");
+    root.message.replyCount = 1;
+    root.message.lastReplyAt = T0;
+    chat.w.threads = { gm1: { root: root.message, replies: [cmsg("gr1", "On it.", { mine: false, authorName: "Maya", authorRef: "Maya", threadOf: "gm1" })] } };
+    page({ chat });
+    await flush();
+    await open(rowKey);
+    // The reply is in the thread and not in the channel's own list.
+    expect(within(thread()).getAllByTestId("chat-message")).toHaveLength(2);
+    fireEvent.click(within(thread()).getByTestId("chat-reply-count"));
+    await flush();
+    expect(chat.api.groupChannelThread).toHaveBeenCalledWith(GID, "gm1", { before: null, limit: 50 });
+    expect(chat.api.readGroupChannelThread).not.toHaveBeenCalled();
+    const panel = screen.getByTestId("chat-members");
+    expect(within(panel).getByRole("tab", { name: "Thread" })).toHaveAttribute("aria-selected", "true");
+    const reply = within(panel).getByRole("textbox", { name: "Reply in thread" });
+    fireEvent.change(reply, { target: { value: "Merged." } });
+    fireEvent.keyDown(reply, { key: "Enter" });
+    await flush();
+    expect(chat.api.sendGroupChannel).toHaveBeenCalledWith(GID, "Merged.", "gm1");
+    expect(within(within(panel).getByRole("region", { name: "Replies, oldest first" })).getAllByTestId("chat-message")).toHaveLength(2);
+    expect(within(thread()).getAllByTestId("chat-message")).toHaveLength(2);
+  });
+
+  it("draws no Admin reading tag on a channel nobody reads, or whose read has lapsed (#1433)", async () => {
+    page({ chat: withChannel({ adminReading: [{ admin: "Dana", since: T0 - 120_000, until: T0 - 60_000 }] }) });
+    await flush();
+    expect(within(row(rowKey)).queryByTestId("chat-tag-reading")).toBeNull();
+  });
+
+  it("lists a group channel beside General and My group, marked private, and counts it in Channels", async () => {
+    page({ chat: withChannel({ unread: 3 }) });
+    await flush();
+    const r = row(rowKey);
+    expect(within(r).getByText("platform-team")).toBeInTheDocument();
+    expect(within(r).getByText("Private")).toBeInTheDocument();
+    expect(within(r).getByText("3 people, 1 agent")).toBeInTheDocument();
+    expect(within(r).getByLabelText("3 new")).toBeInTheDocument();
+    expect(r).toHaveClass("un");
+    const names = [...document.querySelectorAll("#list-ch > li")].map((li) => li.querySelector(".nm")?.textContent);
+    expect(names).toEqual(["General", "My group", "platform-team"]);
+    expect(document.querySelector("#sec-ch .ch-count")).toHaveTextContent("3");
+  });
+
+  it("shows a mention count on the row, and a held tag when the person's agents are paused or disconnected", async () => {
+    const chat = withChannel({ mentions: 2, paused: true });
+    page({ chat });
+    await flush();
+    expect(within(row(rowKey)).getByLabelText("2 mentions of you")).toBeInTheDocument();
+    expect(within(row(rowKey)).getByText("Agents paused")).toBeInTheDocument();
+    cleanup();
+    page({ chat: withChannel({ mentions: 1, disconnected: true }) });
+    await flush();
+    expect(within(row(rowKey)).getByLabelText("1 mention of you")).toBeInTheDocument();
+    expect(within(row(rowKey)).getByText("Your agents are disconnected")).toBeInTheDocument();
+  });
+
+  it("lists no group channel for a person in none, and says nothing", async () => {
+    page();
+    await flush();
+    expect(document.querySelectorAll("#list-ch > li")).toHaveLength(2);
+    expect(screen.queryByTestId("chat-group-error")).toBeNull();
+  });
+
+  it("opens the channel with its name, who is in it, that it is private and who can read it, and reads it by the id of its group", async () => {
+    const chat = withChannel();
+    page({ chat });
+    await flush();
+    await open(rowKey);
+    expect(chat.api.groupChannelMessages).toHaveBeenCalledWith(GID, expect.objectContaining({ limit: 50 }));
+    const t = thread();
+    expect(within(t).getByRole("heading", { name: /platform-team/ })).toBeInTheDocument();
+    expect(within(t).getByTestId("chat-group-private")).toHaveTextContent("Private");
+    expect(within(t).getByText("3 people, 1 agent")).toBeInTheDocument();
+    expect(within(t).getByTestId("chat-group-scope")).toHaveTextContent("Only the people in the group platform-team, and the agents they join, can read and post here.");
+    expect(within(t).queryByTestId("chat-group-held")).toBeNull();
+    expect(row(rowKey)).toHaveAttribute("data-testid", "chat-row-g:5");
+    expect(rowBtn(rowKey)).toHaveAttribute("aria-current", "true");
+  });
+
+  it("merges the membership and archive lines among the messages by time, with who did it and when", async () => {
+    page({ chat: withChannel() });
+    await flush();
+    await open(rowKey);
+    const log = within(thread()).getByRole("log", { name: "Messages" });
+    const rows = [...log.querySelectorAll("ol.ch-msgs > li")].filter((li) => !li.classList.contains("ch-day"));
+    expect(rows.map((li) => (li.classList.contains("gc-line") ? "line" : "message"))).toEqual(["line", "line", "line", "line", "message", "message"]);
+    const lines = within(log).getAllByTestId("chat-group-line").map((li) => li.textContent);
+    expect(lines[0]).toContain("Dana (an Admin) added Sam to the group platform-team, so Sam is in this channel.");
+    expect(lines[1]).toContain("Dana (an Admin) removed Boris from the group platform-team. Boris lost access, and Boris's messages stay.");
+    expect(lines[2]).toBe(`Archived on ${onDay(T0 - 86_400_000)} by Dana (an Admin).`);
+    expect(lines[3]).toBe(`Unarchived on ${onDay(T0 - 3_600_000)} by Dana (an Admin).`);
+    expect(lines[0]).toContain(onDay(T0 - 3 * 86_400_000));
+    expect(within(log).getByText("The release branch is cut.")).toBeInTheDocument();
+    expect(within(log).getAllByText("Today").length).toBeGreaterThan(0);
+  });
+
+  it("draws a revoked and a restored person and a rename, each with its own shape, its words and when (#1488)", async () => {
+    const w = world();
+    w.groupChannels = [gch()];
+    w.gcItems[GID] = [line(1, T0 - 3000, "revoked", "Boris"), line(2, T0 - 2000, "restored", "Boris"), line(3, T0 - 1000, "renamed", null, "Dana", { from: "old-team", to: "platform-team" })];
+    page({ chat: fakeChat(w) });
+    await flush();
+    await open(rowKey);
+    const lines = within(thread()).getAllByTestId("chat-group-line");
+    expect(lines.map((li) => li.querySelector(".gc-kind")?.getAttribute("data-kind"))).toEqual(["revoke", "restore", "rename"]);
+    expect(lines[0]).toHaveTextContent("Dana (an Admin) revoked Boris's token. Boris is not a member while it is revoked, and has no access.");
+    expect(lines[1]).toHaveTextContent("Dana (an Admin) restored Boris. Boris is a member again and can read everything in this channel.");
+    expect(lines[2]).toHaveTextContent("Dana (an Admin) renamed the group from old-team to platform-team, and this channel with it.");
+    expect(lines[2]).not.toHaveTextContent("lost access");
+    for (const li of lines) expect(li.querySelector(".gc-when")).not.toBeNull();
+  });
+
+  it("says a person since deleted without a name", async () => {
+    const w = world();
+    w.groupChannels = [gch()];
+    w.gcItems[GID] = [line(1, T0 - 1000, "removed", null)];
+    page({ chat: fakeChat(w) });
+    await flush();
+    await open(rowKey);
+    expect(within(thread()).getByTestId("chat-group-line")).toHaveTextContent("Dana (an Admin) removed A person since deleted from the group platform-team.");
+  });
+
+  it("lists the people and agents it has in the members panel, and not an agent whose person is out of the group", async () => {
+    page({ chat: withChannel() });
+    await flush();
+    await open(rowKey);
+    const toggle = within(thread()).getByTestId("chat-members-toggle");
+    expect(toggle).toHaveTextContent("4");
+    fireEvent.click(toggle);
+    const panel = screen.getByTestId("chat-members");
+    expect(within(panel).getByText("Ed")).toBeInTheDocument();
+    expect(within(panel).getByText("(you)", { exact: false })).toBeInTheDocument();
+    expect(within(panel).getByText("Maya")).toBeInTheDocument();
+    expect(within(panel).getByText("Sam")).toBeInTheDocument();
+    expect(within(panel).getAllByText("In the group platform-team")).toHaveLength(3);
+    expect(within(panel).getByText("claude-dashboard")).toBeInTheDocument();
+    expect(within(panel).getByText("Joined by you")).toBeInTheDocument();
+    expect(within(panel).queryByText("old-agent")).toBeNull();
+    fireEvent.click(within(panel).getByRole("button", { name: "Close panel" }));
+    expect(screen.queryByTestId("chat-members")).toBeNull();
+  });
+
+  it("names an agent of another member by its person", async () => {
+    page({ chat: withChannel({ agents: [{ sessionId: "s-x", name: "reviewer", owner: "Maya", mine: false, active: true, live: false }, { sessionId: "s-y", name: "loner", owner: null, mine: false, active: true, live: true }] }) });
+    await flush();
+    await open(rowKey);
+    fireEvent.click(within(thread()).getByTestId("chat-members-toggle"));
+    const panel = screen.getByTestId("chat-members");
+    expect(within(panel).getByText("Joined by Maya")).toBeInTheDocument();
+    expect(within(panel).getByText("Joined by a member")).toBeInTheDocument();
+  });
+
+  it("sends a message to the channel by its group id, clears the box, reads it again and counts nothing as an error", async () => {
+    const chat = withChannel();
+    page({ chat });
+    await flush();
+    await open(rowKey);
+    fireEvent.change(box(), { target: { value: "hello crew" } });
+    fireEvent.keyDown(box(), { key: "Enter" });
+    await flush();
+    expect(chat.api.sendGroupChannel).toHaveBeenCalledWith(GID, "hello crew");
+    expect(box()).toHaveValue("");
+    expect(within(thread()).getByText("hello crew")).toBeInTheDocument();
+    expect(screen.queryByTestId("chat-send-error")).toBeNull();
+    // The other audiences were not written to.
+    expect(chat.api.post).not.toHaveBeenCalled();
+    expect(chat.api.sendDm).not.toHaveBeenCalled();
+  });
+
+  it("keeps the draft and says why when a send is refused, and shows what the server warns about a mention", async () => {
+    const chat = withChannel();
+    page({ chat });
+    await flush();
+    await open(rowKey);
+    chat.api.sendGroupChannel.mockRejectedValueOnce(new RespondError(409, { ok: false, error: "More than one agent in this channel is called Tester." }));
+    fireEvent.change(box(), { target: { value: "ask @Tester" } });
+    fireEvent.keyDown(box(), { key: "Enter" });
+    await flush();
+    expect(screen.getByTestId("chat-send-error")).toHaveTextContent("More than one agent in this channel is called Tester.");
+    expect(box()).toHaveValue("ask @Tester");
+    chat.api.sendGroupChannel.mockRejectedValueOnce(new Error("offline"));
+    fireEvent.keyDown(box(), { key: "Enter" });
+    await flush();
+    expect(screen.getByTestId("chat-send-error")).toHaveTextContent(/^Could not send: .*Nothing was sent. Try again.$/);
+    chat.api.sendGroupChannel.mockResolvedValueOnce({ ok: true, message: cmsg("gm9", "ask @Tester"), warnings: ["Tester: is paused."] });
+    fireEvent.keyDown(box(), { key: "Enter" });
+    await flush();
+    expect(screen.getByTestId("chat-send-error")).toHaveTextContent("Sent, but Tester: is paused.");
+  });
+
+  it("offers the people and the active agents of the channel when @ is typed, and nobody else", async () => {
+    page({ chat: withChannel() });
+    await flush();
+    await open(rowKey);
+    fireEvent.change(box(), { target: { value: "@" } });
+    box().setSelectionRange(1, 1);
+    fireEvent.keyUp(box(), { key: "@" });
+    fireEvent.input(box(), { target: { value: "@" } });
+    await flush();
+    const opts = options().map((o) => o.textContent ?? "");
+    expect(opts.join("|")).toContain("Maya");
+    expect(opts.join("|")).toContain("Sam");
+    expect(opts.join("|")).toContain("claude-dashboard");
+    expect(opts.join("|")).not.toContain("old-agent");
+    expect(opts.join("|")).not.toContain("Ed@console");
+  });
+
+  it("marks the channel read up to its newest message by its own thread key, once", async () => {
+    const chat = withChannel({ unread: 2 });
+    page({ chat });
+    await flush();
+    await open(rowKey);
+    expect(chat.api.markRead).toHaveBeenCalledTimes(1);
+    expect(chat.api.markRead).toHaveBeenCalledWith(`gch:${GID}`, "gm2");
+  });
+
+  it("reads the list and the thread again on the console's signal, so a new message and a new line appear without a reload", async () => {
+    const w = world();
+    w.groupChannels = [gch()];
+    w.gcItems[GID] = items();
+    const chat = fakeChat(w);
+    const p = page({ chat });
+    await flush();
+    await open(rowKey);
+    const reads = { list: chat.api.groupChannels.mock.calls.length, page: chat.api.groupChannelMessages.mock.calls.length };
+    w.gcItems[GID] = [...w.gcItems[GID]!, line(5, T0 - 1000, "added", "Ines"), said("gm3", "Welcome Ines.", T0 - 500)];
+    w.groupChannels = [gch({ people: [...gch().people, { name: "Ines", you: false }] })];
+    p.signal();
+    await flush();
+    expect(chat.api.groupChannels.mock.calls.length).toBe(reads.list + 1);
+    expect(chat.api.groupChannelMessages.mock.calls.length).toBe(reads.page + 1);
+    expect(within(thread()).getByText("Welcome Ines.")).toBeInTheDocument();
+    expect(within(thread()).getAllByTestId("chat-group-line")).toHaveLength(5);
+    expect(within(thread()).getByText("4 people, 1 agent")).toBeInTheDocument();
+  });
+
+  it("drops a channel from the list when the person leaves the group, and the page falls back to General", async () => {
+    const w = world();
+    w.groupChannels = [gch()];
+    w.gcItems[GID] = items();
+    const p = page({ chat: fakeChat(w) });
+    await flush();
+    await open(rowKey);
+    expect(screen.getByTestId("chat-group-channel")).toBeInTheDocument();
+    // Removed from the group, or the group archived: the list has no channel for them now.
+    w.groupChannels = [];
+    p.signal();
+    await flush();
+    expect(screen.queryByTestId("chat-group-channel")).toBeNull();
+    expect(screen.queryByTestId(`chat-row-${rowKey}`)).toBeNull();
+    expect(screen.getByTestId("chat-thread")).toBeInTheDocument();
+    expect(rowBtn("c:general")).toHaveAttribute("aria-current", "true");
+  });
+
+  it("goes back to the list when the channel answers that there is no such conversation", async () => {
+    const chat = withChannel();
+    const p = page({ chat });
+    await flush();
+    await open(rowKey);
+    chat.api.groupChannelMessages.mockRejectedValue(new RespondError(404, { ok: false, error: "There is no such conversation." }));
+    p.signal();
+    await flush();
+    expect(screen.queryByTestId("chat-group-channel")).toBeNull();
+    expect(rowBtn("c:general")).toHaveAttribute("aria-current", "true");
+  });
+
+  it("shows a failed read of the messages and keeps the box, and a failed read of the list without hiding what was listed", async () => {
+    const chat = withChannel();
+    const p = page({ chat });
+    await flush();
+    await open(rowKey);
+    chat.api.groupChannelMessages.mockRejectedValue(new RespondError(500, { ok: false, error: "the store is busy" }));
+    p.signal();
+    await flush();
+    expect(within(thread()).getByText(/Could not load the messages: the store is busy/)).toBeInTheDocument();
+    chat.api.groupChannels.mockRejectedValue(new RespondError(500, { ok: false, error: "the store is busy" }));
+    p.signal();
+    await flush();
+    expect(screen.getByTestId("chat-group-error")).toHaveTextContent("Could not read your group channels: the store is busy.");
+    expect(screen.getByTestId("chat-row-g:5")).toBeInTheDocument();
+  });
+
+  it("says the channel has no messages yet, and who is in it", async () => {
+    const w = world();
+    w.groupChannels = [gch()];
+    w.gcItems[GID] = [];
+    page({ chat: fakeChat(w) });
+    await flush();
+    await open(rowKey);
+    expect(within(thread()).getByText(/This private channel follows the group platform-team/)).toBeInTheDocument();
+  });
+
+  it("reads an earlier page on request and keeps the place, with lines in it", async () => {
+    const w = world();
+    w.groupChannels = [gch()];
+    const newest = [said("n1", "newest one", T0 - 1000)];
+    const older = [line(9, T0 - 9 * 86_400_000, "added", "Ed"), said("o1", "an old message", T0 - 8 * 86_400_000)];
+    const chat = fakeChat(w);
+    chat.api.groupChannelMessages.mockImplementation(async (_id: number, o: { before?: string | null } = {}) => ({ ok: true as const, channel: `gch:${GID}`, items: structuredClone(o.before ? older : newest), older: o.before ? null : "cursor-1" }));
+    page({ chat });
+    await flush();
+    await open(rowKey);
+    expect(within(thread()).queryByText("an old message")).toBeNull();
+    fireEvent.click(within(thread()).getByRole("button", { name: "Earlier messages" }));
+    await flush();
+    expect(chat.api.groupChannelMessages).toHaveBeenLastCalledWith(GID, expect.objectContaining({ before: "cursor-1" }));
+    expect(within(thread()).getByText("an old message")).toBeInTheDocument();
+    expect(within(thread()).getByText("newest one")).toBeInTheDocument();
+    expect(within(thread()).queryByRole("button", { name: "Earlier messages" })).toBeNull();
+  });
+
+  describe("your own message", () => {
+    const own = () => within(thread()).getAllByTestId("chat-message")[1]!;
+    const menuOf = () => screen.getByRole("menu", { name: "Your message" });
+    const withChange = () => {
+      const w = world();
+      w.groupChannels = [gch()];
+      w.gcItems[GID] = [said("gm1", "The release branch is cut.", T0 - 600_000), said("gm2", "Thanks, tagging rc1.", T0 - 300_000, { mine: true, authorName: "Ed", authorRef: "Ed", canChange: true })];
+      return fakeChat(w);
+    };
+
+    it("closes its menu on a press away from it, and puts the focus back on the message when the keyboard closes it", async () => {
+      page({ chat: withChange() });
+      await flush();
+      await open(rowKey);
+      fireEvent.contextMenu(own(), { clientX: 10, clientY: 10 });
+      expect(menuOf()).toBeInTheDocument();
+      fireEvent.mouseDown(thread());
+      expect(screen.queryByRole("menu", { name: "Your message" })).toBeNull();
+      act(() => own().focus());
+      fireEvent.keyDown(own(), { key: "Enter" });
+      fireEvent.keyDown(menuOf(), { key: "Escape" });
+      await flush();
+      expect(screen.queryByRole("menu", { name: "Your message" })).toBeNull();
+      await waitFor(() => expect(own()).toHaveFocus());
+    });
+
+    it("keeps whether the reader is near the newest message as the body scrolls", async () => {
+      page({ chat: withChange() });
+      await flush();
+      await open(rowKey);
+      const region = within(thread()).getByRole("region", { name: "Messages, oldest first" });
+      fireEvent.scroll(region);
+      expect(region).toBeInTheDocument();
+    });
+
+    it("is edited in place and saved by its id in this channel, and says nothing when nothing changed", async () => {
+      const chat = withChange();
+      page({ chat });
+      await flush();
+      await open(rowKey);
+      fireEvent.contextMenu(own(), { clientX: 10, clientY: 10 });
+      fireEvent.click(within(menuOf()).getByRole("menuitem", { name: /Edit message/ }));
+      const ta = screen.getByRole("textbox", { name: "Edit your message" });
+      fireEvent.change(ta, { target: { value: "Thanks, tagging rc2." } });
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await flush();
+      expect(chat.api.editGroupChannelMessage).toHaveBeenCalledWith(GID, "gm2", "Thanks, tagging rc2.");
+      expect(within(thread()).getByText("Thanks, tagging rc2.")).toBeInTheDocument();
+      expect(screen.queryByRole("textbox", { name: "Edit your message" })).toBeNull();
+      // Saved unchanged: nothing is sent.
+      chat.api.editGroupChannelMessage.mockClear();
+      fireEvent.contextMenu(own(), { clientX: 10, clientY: 10 });
+      fireEvent.click(within(menuOf()).getByRole("menuitem", { name: /Edit message/ }));
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await flush();
+      expect(chat.api.editGroupChannelMessage).not.toHaveBeenCalled();
+    });
+
+    it("shows the server's words when a save is refused, and keeps the editor", async () => {
+      const chat = withChange();
+      page({ chat });
+      await flush();
+      await open(rowKey);
+      chat.api.editGroupChannelMessage.mockRejectedValueOnce(new RespondError(409, { ok: false, error: "Podium has already sent this message to an agent." }));
+      fireEvent.contextMenu(own(), { clientX: 10, clientY: 10 });
+      fireEvent.click(within(menuOf()).getByRole("menuitem", { name: /Edit message/ }));
+      fireEvent.change(screen.getByRole("textbox", { name: "Edit your message" }), { target: { value: "changed" } });
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await flush();
+      expect(screen.getByText("Podium has already sent this message to an agent.")).toBeInTheDocument();
+      expect(screen.getByRole("textbox", { name: "Edit your message" })).toBeInTheDocument();
+    });
+
+    it("is deleted after a question that names the channel, and leaves a tombstone; a refusal says why and keeps it", async () => {
+      const chat = withChange();
+      page({ chat });
+      await flush();
+      await open(rowKey);
+      fireEvent.contextMenu(own(), { clientX: 10, clientY: 10 });
+      fireEvent.click(within(menuOf()).getByRole("menuitem", { name: /Delete message/ }));
+      const ask = screen.getByRole("alertdialog", { name: "Delete this message?" });
+      expect(ask).toHaveTextContent("It will be deleted for everyone in platform-team, and the agents there will not see it.");
+      chat.api.deleteGroupChannelMessage.mockRejectedValueOnce(new RespondError(409, { ok: false, error: "It is locked." }));
+      fireEvent.click(within(ask).getByRole("button", { name: /^Delete/ }));
+      await flush();
+      expect(screen.getByText("It is locked.")).toBeInTheDocument();
+      fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: /^Delete/ }));
+      await flush();
+      expect(chat.api.deleteGroupChannelMessage).toHaveBeenLastCalledWith(GID, "gm2");
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+      expect(thread().querySelector(".ed-del")).toHaveTextContent(/This message was deleted by You/);
+    });
+
+    it("can be left alone: cancelling the question keeps the message", async () => {
+      const chat = withChange();
+      page({ chat });
+      await flush();
+      await open(rowKey);
+      fireEvent.contextMenu(own(), { clientX: 10, clientY: 10 });
+      fireEvent.click(within(menuOf()).getByRole("menuitem", { name: /Delete message/ }));
+      fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Cancel" }));
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+      expect(chat.api.deleteGroupChannelMessage).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("the row's menu", () => {
+    const menuItems = () => within(screen.getByRole("menu")).getAllByRole("menuitem").map((i) => i.textContent);
+    const openMenu = () => fireEvent.click(within(row(rowKey)).getByRole("button", { name: "Actions for platform-team" }));
+
+    it("pauses and disconnects the person's own agents in it, and never offers to remove its messages", async () => {
+      const chat = withChannel();
+      page({ chat });
+      await flush();
+      openMenu();
+      expect(menuItems()).toEqual(["Pause my agents in platform-team", "Disconnect my agents"]);
+      expect(screen.getByRole("menu")).toHaveTextContent("No one can remove the messages of a group channel.");
+      fireEvent.click(screen.getByRole("menuitem", { name: "Pause my agents in platform-team" }));
+      await flush();
+      expect(chat.api.pauseGroupChannel).toHaveBeenCalledWith(GID, true);
+      expect(within(row(rowKey)).getByText("Agents paused")).toBeInTheDocument();
+      openMenu();
+      expect(menuItems()[0]).toBe("Resume my agents in platform-team");
+      fireEvent.click(screen.getByRole("menuitem", { name: "Resume my agents in platform-team" }));
+      await flush();
+      expect(chat.api.pauseGroupChannel).toHaveBeenLastCalledWith(GID, false);
+      openMenu();
+      fireEvent.click(screen.getByRole("menuitem", { name: "Disconnect my agents" }));
+      await flush();
+      expect(chat.api.disconnectGroupChannel).toHaveBeenCalledWith(GID, true);
+      expect(within(row(rowKey)).getByText("Your agents are disconnected")).toBeInTheDocument();
+      openMenu();
+      expect(menuItems()[1]).toBe("Reconnect my agents");
+    });
+
+    it("says why when a pause by an Admin for everyone holds, and does not send the resume", async () => {
+      const chat = withChannel({ paused: true, pausedForEveryone: true, pausedByAdmin: "Dana" });
+      page({ chat });
+      await flush();
+      openMenu();
+      const item = screen.getByRole("menuitem", { name: /^Resume agents in platform-team/ });
+      expect(item).toHaveAttribute("aria-disabled", "true");
+      expect(screen.getByRole("menu")).toHaveTextContent("Paused for everyone by Dana (an Admin). Only an Admin can resume it.");
+      fireEvent.click(item);
+      await flush();
+      expect(chat.api.pauseGroupChannel).not.toHaveBeenCalled();
+    });
+
+    it("says why Reconnect is off when an Admin disconnected the agents for everyone, and does not send it", async () => {
+      const chat = withChannel({ disconnected: true, disconnectedForEveryone: true });
+      page({ chat });
+      await flush();
+      openMenu();
+      const item = screen.getByRole("menuitem", { name: /^Reconnect my agents/ });
+      expect(item).toHaveAttribute("aria-disabled", "true");
+      expect(screen.getByRole("menu")).toHaveTextContent("Disconnected for everyone by an Admin. Only an Admin can reconnect them.");
+      fireEvent.click(item);
+      await flush();
+      expect(chat.api.disconnectGroupChannel).not.toHaveBeenCalled();
+    });
+
+    it("says why when the server refuses the change, and changes nothing", async () => {
+      const chat = withChannel();
+      page({ chat });
+      await flush();
+      chat.api.pauseGroupChannel.mockRejectedValueOnce(new RespondError(404, { ok: false, error: "There is no such conversation." }));
+      openMenu();
+      fireEvent.click(screen.getByRole("menuitem", { name: "Pause my agents in platform-team" }));
+      await flush();
+      expect(screen.getByTestId("chat-action-error")).toHaveTextContent("Could not pause platform-team: There is no such conversation. Nothing changed. Try again.");
+      chat.api.disconnectGroupChannel.mockRejectedValueOnce(new RespondError(404, { ok: false, error: "There is no such conversation." }));
+      openMenu();
+      fireEvent.click(screen.getByRole("menuitem", { name: "Disconnect my agents" }));
+      await flush();
+      expect(screen.getByTestId("chat-action-error")).toHaveTextContent("Could not disconnect your agents: There is no such conversation. Nothing changed. Try again.");
+    });
+  });
+
+  it("says in the header, and keeps the box on, when the person's agents are paused or disconnected: it does not stop the people", async () => {
+    const chat = withChannel({ paused: true, pausedForEveryone: true, pausedByAdmin: "Dana" });
+    page({ chat });
+    await flush();
+    await open(rowKey);
+    expect(within(thread()).getByTestId("chat-group-held")).toHaveTextContent("Agents paused for everyone");
+    expect(box()).not.toBeDisabled();
+    expect(within(thread()).getByText(/An Admin paused the agents in this channel: a message that names one of them is not sent to it. Only an Admin can resume them./)).toBeInTheDocument();
+    cleanup();
+    page({ chat: withChannel({ disconnected: true }) });
+    await flush();
+    await open(rowKey);
+    expect(within(thread()).getByTestId("chat-group-held")).toHaveTextContent("Your agents are disconnected");
+    cleanup();
+    page({ chat: withChannel({ paused: true }) });
+    await flush();
+    await open(rowKey);
+    expect(within(thread()).getByTestId("chat-group-held")).toHaveTextContent("Your agents are paused");
+    expect(box()).not.toBeDisabled();
+  });
+
+  describe("Add my agents", () => {
+    const panel = async () => {
+      await open(rowKey);
+      fireEvent.click(within(thread()).getByTestId("chat-members-toggle"));
+      fireEvent.click(screen.getByTestId("chat-group-add-agents"));
+      return screen.getByTestId("chat-group-own-agents");
+    };
+
+    it("offers the person's own running agents, the one in the channel with Remove and the others with Add, and no one else's", async () => {
+      page({ chat: withChannel() });
+      await flush();
+      const own = await panel();
+      expect(screen.getByTestId("chat-group-add-agents")).toHaveAttribute("aria-expanded", "true");
+      expect(within(own).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["claude-dashboardRemove", "TesterAdd", "infra-notesAdd"]);
+      expect(within(own).queryByText("old-agent")).toBeNull();
+      fireEvent.click(screen.getByTestId("chat-group-add-agents"));
+      expect(screen.queryByTestId("chat-group-own-agents")).toBeNull();
+    });
+
+    it("adds an agent, which then lists in the channel for its person, and takes it out again", async () => {
+      const chat = withChannel();
+      page({ chat });
+      await flush();
+      const own = await panel();
+      fireEvent.click(within(own).getByRole("button", { name: "Add Tester to platform-team" }));
+      await flush();
+      expect(chat.api.addGroupChannelAgent).toHaveBeenCalledWith(GID, "s-tester");
+      expect(screen.getByText("Added Tester to platform-team.")).toBeInTheDocument();
+      expect(within(screen.getByTestId("chat-members")).getAllByText("Joined by you")).toHaveLength(2);
+      fireEvent.click(within(screen.getByTestId("chat-group-own-agents")).getByRole("button", { name: "Take Tester out of platform-team" }));
+      await flush();
+      expect(chat.api.removeGroupChannelAgent).toHaveBeenCalledWith(GID, "s-tester");
+      expect(screen.getByText("Took Tester out of platform-team.")).toBeInTheDocument();
+      expect(within(screen.getByTestId("chat-group-own-agents")).getByRole("button", { name: "Add Tester to platform-team" })).toBeInTheDocument();
+    });
+
+    it("says why when the server refuses or fails, and changes nothing", async () => {
+      const chat = withChannel();
+      page({ chat });
+      await flush();
+      const own = await panel();
+      chat.api.addGroupChannelAgent.mockRejectedValueOnce(new RespondError(403, { ok: false, error: "That agent is not yours." }));
+      fireEvent.click(within(own).getByRole("button", { name: "Add Tester to platform-team" }));
+      await flush();
+      expect(within(own).getByRole("alert")).toHaveTextContent("That agent is not yours.");
+      chat.api.removeGroupChannelAgent.mockRejectedValueOnce(new Error("offline"));
+      fireEvent.click(within(own).getByRole("button", { name: "Take claude-dashboard out of platform-team" }));
+      await flush();
+      expect(within(own).getByRole("alert")).toHaveTextContent("Could not take the agent out");
+      expect(within(own).getByRole("alert")).toHaveTextContent("Nothing changed.");
+    });
+
+    it("says so when none of the person's agents is running", async () => {
+      const w = world();
+      w.groupChannels = [gch({ agents: [] })];
+      w.gcItems[GID] = items();
+      w.overview.agents = [];
+      page({ chat: fakeChat(w) });
+      await flush();
+      const own = await panel();
+      expect(within(own).getByText("None of your agents is running.")).toBeInTheDocument();
+    });
+  });
+
+  it("passes the axe rules jsdom can judge, with the thread, the members panel with Add my agents open, and the row menu (docs/PATTERNS.md, an accessibility case)", async () => {
+    vi.useRealTimers();
+    const { container } = page({ chat: withChannel() });
+    await flush();
+    await open(rowKey);
+    // The same rules as the accessibility case above; contrast, target size and scrolling are judged in a real browser.
+    const run = async () => {
+      const r = await axe.run(container, {
+        runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"] },
+        rules: { "color-contrast": { enabled: false }, "target-size": { enabled: false }, "scrollable-region-focusable": { enabled: false }, "link-in-text-block": { enabled: false }, region: { enabled: false } },
+      });
+      return r.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(" | ")}`);
+    };
+    expect(within(thread()).getAllByTestId("chat-group-line").length).toBeGreaterThan(0);
+    expect(await run()).toEqual([]);
+    fireEvent.click(within(thread()).getByTestId("chat-members-toggle"));
+    fireEvent.click(screen.getByTestId("chat-group-add-agents"));
+    expect(within(screen.getByTestId("chat-group-own-agents")).getAllByRole("button").length).toBeGreaterThan(1);
+    expect(await run()).toEqual([]);
+    fireEvent.click(within(row(rowKey)).getByRole("button", { name: "Actions for platform-team" }));
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+    expect(await run()).toEqual([]);
+  });
+
+  it("says in the header that agents are disconnected for everyone and that only an Admin can reconnect them", async () => {
+    page({ chat: withChannel({ disconnected: true, disconnectedForEveryone: true }) });
+    await flush();
+    await open(rowKey);
+    expect(within(thread()).getByTestId("chat-group-held")).toHaveTextContent("Agents disconnected for everyone");
+    expect(thread()).toHaveTextContent("Only an Admin can reconnect them.");
+  });
+
+  it("reads no group channels while an Admin reads as someone else, not even after an action reads the page again", async () => {
+    const w = world();
+    w.groupChannels = [gch()];
+    w.gcItems[GID] = items();
+    w.overview.me = { id: 9, name: "Root", admin: true, person: true };
+    w.overview.people = [{ name: "Root", you: true }, { name: "Maya", you: false }];
+    w.overview.channels = [channelOf("general", { can: ADMIN_CAN }), channelOf("group", { name: "My group" })];
+    w.owners = { Maya: { channels: [channelOf("general", { can: ADMIN_CAN }), channelOf("group", { thread: "group:maya" })], directs: [], conversations: [], me: { id: 2, name: "Root", admin: true, person: true } } };
+    const chat = fakeChat(w);
+    page({ chat, me: ROOT });
+    await flush();
+    fireEvent.change(screen.getByTestId("chat-read-as"), { target: { value: "Maya" } });
+    await flush();
+    chat.api.groupChannels.mockRejectedValue(new Error("down"));
+    chat.api.groupChannels.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "Actions for General" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Pause General for everyone" }));
+    await flush();
+    expect(chat.api.pause).toHaveBeenCalled();
+    expect(chat.api.groupChannels).not.toHaveBeenCalled();
+    expect(screen.queryByText(/Could not read your group channels/)).toBeNull();
+  });
+
+  it("is not listed while an Admin reads as someone else, and the list is the viewer's own again afterward", async () => {
+    const w = world();
+    w.groupChannels = [gch()];
+    w.gcItems[GID] = items();
+    w.overview.me = { id: 9, name: "Root", admin: true, person: true };
+    w.overview.people = [{ name: "Root", you: true }, { name: "Maya", you: false }];
+    w.owners = { Maya: { channels: [channelOf("general"), channelOf("group", { name: "My group" })], directs: [], conversations: [], me: { id: 2, name: "Root", admin: true, person: true } } };
+    const chat = fakeChat(w);
+    page({ chat, me: ROOT });
+    await flush();
+    expect(screen.getByTestId(`chat-row-${rowKey}`)).toBeInTheDocument();
+    fireEvent.change(screen.getByTestId("chat-read-as"), { target: { value: "Maya" } });
+    await flush();
+    expect(screen.queryByTestId(`chat-row-${rowKey}`)).toBeNull();
+  });
+});
+
+describe("an Admin reads a group channel they are not in, and its members are told (#1490, DECISIONS 88 rule 8)", () => {
+  const GID = 7;
+  const other = (over: Partial<GroupChannelOther> = {}): GroupChannelOther => ({ id: `gch:${GID}`, groupId: GID, name: "docs-team", members: 3, adminReading: [], ...over });
+  const text = (id: string, body: string): GroupChannelItem => ({ kind: "message", message: cmsg(id, body, { createdAt: T0 - 60_000, updatedAt: T0 - 60_000, mine: false, authorName: "Ines", authorRef: "Ines" }) });
+  const rowOf = `g:${GID}`;
+  /** An Admin with a name of their own, who is in no group channel and sees `docs-team` under Group channels. */
+  const asAdmin = (over: Partial<Fake> = {}, namedAdmin = true) => {
+    const w = world(over);
+    w.overview.me = { id: 9, name: "Root", admin: true, person: namedAdmin };
+    w.gcOthers = [other()];
+    w.gcItems[GID] = [text("g1", "The draft is in.")];
+    return fakeChat(w);
+  };
+  const readAs = async () => {
+    await open(rowOf);
+    fireEvent.click(screen.getByTestId("chat-group-read-as-admin"));
+    await flush();
+  };
+
+  it("lists the channels the Admin is not in under Group channels, marked as telling its members, and reads nothing yet", async () => {
+    const chat = asAdmin();
+    page({ chat, me: ROOT });
+    await flush();
+    const r = row(rowOf);
+    expect(document.querySelector("#sec-gr")).toHaveTextContent("Group channels");
+    expect(within(r).getByText("docs-team")).toBeInTheDocument();
+    expect(within(r).getByText("3 members")).toBeInTheDocument();
+    expect(within(r).getByText("Reading tells members")).toBeInTheDocument();
+    await open(rowOf);
+    expect(screen.getByTestId("chat-group-before-read")).toHaveTextContent("You are not a member. You can read it as an Admin, after a warning, and every member is told.");
+    expect(chat.api.readGroupChannel).not.toHaveBeenCalled();
+    expect(chat.api.groupChannelMessages).not.toHaveBeenCalled();
+  });
+
+  it("reads a thread of a channel the Admin is not in through the read route, after the same warning, and cannot reply (#1608)", async () => {
+    const chat = asAdmin();
+    const root = chat.w.gcItems[GID]!.find((i) => i.kind === "message")!;
+    if (root.kind !== "message") throw new Error("not a message");
+    root.message.replyCount = 1;
+    root.message.lastReplyAt = T0;
+    chat.w.threads = { g1: { root: root.message, replies: [cmsg("gr1", "Reviewed.", { mine: false, authorName: "Ines", authorRef: "Ines", threadOf: "g1" })] } };
+    page({ chat, me: ROOT });
+    await flush();
+    await readAs();
+    fireEvent.click(screen.getByTestId("chat-group-confirm-read"));
+    await flush();
+    expect(chat.api.groupChannelThread).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("chat-reply-count"));
+    await flush();
+    expect(chat.api.readGroupChannelThread).toHaveBeenCalledWith(GID, "g1", { before: null, limit: 50 });
+    expect(chat.api.groupChannelThread).not.toHaveBeenCalled();
+    const panel = screen.getByTestId("chat-members");
+    expect(within(panel).getAllByRole("tab").map((t) => t.textContent?.replace(/\s*\d+$/, ""))).toEqual(["Pinned", "Thread"]);
+    expect(within(within(panel).getByRole("region", { name: "Replies, oldest first" })).getAllByTestId("chat-message")).toHaveLength(1);
+    expect(within(panel).getByRole("textbox", { name: "Reply in thread" })).toBeDisabled();
+    expect(panel).toHaveTextContent("You are reading as an Admin, so nothing can be sent here.");
+  });
+
+  it("asks first, says who is told and what is logged, and cancelling reads nothing", async () => {
+    const chat = asAdmin();
+    page({ chat, me: ROOT });
+    await flush();
+    await readAs();
+    const warning = screen.getByTestId("chat-group-warning");
+    expect(warning).toHaveTextContent("docs-team is a private channel. Reading it tells all 3 members, in the console and in podium-reporter, for as long as you read. Podium logs who read it, whose it is and when, never the text.");
+    expect(warning).toHaveTextContent("Root (an Admin) is reading this channel.");
+    expect(within(warning).getByRole("button", { name: "Read and tell 3 members" })).toBeInTheDocument();
+    fireEvent.click(within(warning).getByRole("button", { name: "Cancel" }));
+    await flush();
+    expect(screen.queryByTestId("chat-group-warning")).toBeNull();
+    expect(chat.api.readGroupChannel).not.toHaveBeenCalled();
+    expect(screen.queryByText("The draft is in.")).toBeNull();
+  });
+
+  it("reads after the warning, says nothing can be sent, pings to keep the read live and stops when the Admin does", async () => {
+    const jest = vi.useFakeTimers({ toFake: ["Date", "setInterval"] });
+    jest.setSystemTime(T0);
+    const chat = asAdmin();
+    chat.w.gcNote = { channel: "docs-team", told: 3, empty: false, unreachable: false, sole: false };
+    chat.w.gcReads = [{ admin: "Root", startedAt: T0 - 1000, lastSeenAt: T0, kind: "read" }];
+    page({ chat, me: ROOT });
+    await flush();
+    await readAs();
+    fireEvent.click(screen.getByTestId("chat-group-confirm-read"));
+    await flush();
+    expect(chat.api.readGroupChannel).toHaveBeenCalledWith(GID, expect.objectContaining({ limit: 50 }));
+    expect(screen.getByText("The draft is in.")).toBeInTheDocument();
+    expect(screen.getByTestId("chat-group-admin-reading")).toHaveTextContent("You are reading docs-team as an Admin. You cannot send here. All 3 members are told, in the console and in the reporter, while you read. Podium logs that you read it, never the text.");
+    expect(screen.getByTestId("chat-group-read-record")).toHaveTextContent("Root (an Admin) read this channel on");
+    expect(screen.getByTestId("chat-box")).toBeDisabled();
+    expect(screen.queryByTestId("chat-members-toggle")).toBeNull();
+    expect(screen.queryByTestId("chat-group-sole-admin")).toBeNull();
+    await act(async () => {
+      vi.advanceTimersByTime(15_000);
+    });
+    expect(chat.api.readingGroupChannel).toHaveBeenCalledWith(GID);
+    chat.api.readingGroupChannel.mockClear();
+    Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+    await act(async () => {
+      vi.advanceTimersByTime(15_000);
+    });
+    expect(chat.api.readingGroupChannel).not.toHaveBeenCalled();
+    Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
+    fireEvent.click(screen.getByTestId("chat-group-stop-reading"));
+    await flush();
+    expect(screen.getByTestId("chat-group-before-read")).toBeInTheDocument();
+    expect(screen.queryByText("The draft is in.")).toBeNull();
+  });
+
+  it("returns to the warning when a ping is answered 409, because the read is no longer open, and makes no read of its own", async () => {
+    const jest = vi.useFakeTimers({ toFake: ["Date", "setInterval"] });
+    jest.setSystemTime(T0);
+    const chat = asAdmin();
+    chat.w.gcNote = { channel: "docs-team", told: 3, empty: false, unreachable: false, sole: false };
+    page({ chat, me: ROOT });
+    await flush();
+    await readAs();
+    fireEvent.click(screen.getByTestId("chat-group-confirm-read"));
+    await flush();
+    expect(screen.getByTestId("chat-group-admin-reading")).toBeInTheDocument();
+    chat.api.readingGroupChannel.mockRejectedValueOnce(new RespondError(409, { ok: false, error: "This read is not open any more.", code: "confirm" }));
+    const reads = chat.api.readGroupChannel.mock.calls.length;
+    await act(async () => {
+      vi.advanceTimersByTime(15_000);
+    });
+    await flush();
+    expect(screen.getByTestId("chat-group-before-read")).toBeInTheDocument();
+    expect(screen.queryByTestId("chat-group-admin-reading")).toBeNull();
+    expect(screen.queryByTestId("chat-group-warning")).toBeNull();
+    expect(chat.api.readGroupChannel.mock.calls.length).toBe(reads);
+  });
+
+  it("returns an Admin who was a member to the page before the read when they are removed from the open channel", async () => {
+    const w = world();
+    w.overview.me = { id: 9, name: "Root", admin: true, person: true };
+    w.groupChannels = [{ id: "gch:7", groupId: 7, name: "docs-team", thread: "gch:7", unread: 0, mentions: 0, paused: false, pausedByAdmin: null, pausedForEveryone: false, disconnected: false, disconnectedForEveryone: false, agents: [], people: [{ name: "Root", you: true }, { name: "Maya", you: false }], adminReading: [], can: { pause: true, disconnect: true, stopEveryone: false } }];
+    w.gcItems[7] = [text("g1", "The draft is in.")];
+    const p = page({ chat: fakeChat(w), me: ROOT });
+    await flush();
+    await open("g:7");
+    expect(screen.getByTestId("chat-group-channel")).toBeInTheDocument();
+    w.groupChannels = [];
+    w.gcOthers = [other()];
+    p.signal();
+    await flush();
+    expect(screen.getByTestId("chat-group-before-read")).toBeInTheDocument();
+    expect(screen.queryByTestId("chat-group-channel")).toBeNull();
+  });
+
+  it("tells the Admin when no one is in the channel, and when they are the only Admin as well", async () => {
+    const chat = asAdmin();
+    chat.w.gcOthers = [other({ members: 0 })];
+    chat.w.gcNote = { channel: "docs-team", told: 1, empty: true, unreachable: false, sole: false };
+    page({ chat, me: ROOT });
+    await flush();
+    await readAs();
+    expect(screen.getByTestId("chat-group-warning")).toHaveTextContent("No one is in it now, so the other Admins are told that you read it.");
+    fireEvent.click(screen.getByRole("button", { name: "Read and tell the other Admins" }));
+    await flush();
+    expect(screen.getByTestId("chat-group-empty-told")).toHaveTextContent("No one is in this channel, so the other Admins were told.");
+    expect(screen.getByTestId("chat-group-admin-reading")).toHaveTextContent("No one is in it to be told.");
+    cleanup();
+    const alone = asAdmin();
+    alone.w.gcOthers = [other({ members: 0 })];
+    alone.w.gcNote = { channel: "docs-team", told: 0, empty: true, unreachable: true, sole: true };
+    page({ chat: alone, me: ROOT });
+    await flush();
+    await readAs();
+    fireEvent.click(screen.getByTestId("chat-group-confirm-read"));
+    await flush();
+    expect(screen.getByTestId("chat-group-sole-admin")).toHaveTextContent("You are the only Admin, so no other Admin was told.");
+    expect(screen.queryByTestId("chat-group-empty-told")).toBeNull();
+    cleanup();
+    // A sole Admin sees it on a channel that has members too, and the members are still told.
+    const withMembers = asAdmin();
+    withMembers.w.gcNote = { channel: "docs-team", told: 3, empty: false, unreachable: false, sole: true };
+    page({ chat: withMembers, me: ROOT });
+    await flush();
+    await readAs();
+    fireEvent.click(screen.getByTestId("chat-group-confirm-read"));
+    await flush();
+    expect(screen.getByTestId("chat-group-sole-admin")).toHaveTextContent("You are the only Admin, so no other Admin was told.");
+    expect(screen.getByTestId("chat-group-admin-reading")).toHaveTextContent("All 3 members are told");
+  });
+
+  it("offers the admin secret no read, and says a named Admin is needed", async () => {
+    const chat = asAdmin({}, false);
+    page({ chat, me: ROOT });
+    await flush();
+    expect(within(row(rowOf)).getByText("Needs a named Admin")).toBeInTheDocument();
+    await open(rowOf);
+    expect(screen.getByTestId("chat-group-before-read")).toHaveTextContent("The admin secret cannot read a group channel.");
+    expect(screen.queryByTestId("chat-group-read-as-admin")).toBeNull();
+    expect(chat.api.groupChannelReads).not.toHaveBeenCalled();
+    expect(chat.api.readGroupChannel).not.toHaveBeenCalled();
+  });
+
+  it("shows another Admin who reads a channel, and the records of earlier reads, before the Admin reads it themselves", async () => {
+    const chat = asAdmin();
+    chat.w.gcOthers = [other({ members: 0, adminReading: [live("Priya")] })];
+    chat.w.gcReads = [{ admin: "Priya", startedAt: T0 - 86_400_000, lastSeenAt: T0 - 86_400_000, kind: "read" }];
+    page({ chat, me: ROOT });
+    await flush();
+    expect(within(row(rowOf)).getByText("Admin reading")).toBeInTheDocument();
+    await open(rowOf);
+    expect(screen.getByTestId("chat-group-reading-banner")).toHaveTextContent("Priya (an Admin) is reading this channel.");
+    expect(screen.getByTestId("chat-group-records")).toHaveTextContent("Priya (an Admin) read this channel on");
+  });
+
+  it("names every Admin who reads a channel to its members in a red notice, with a record line that stays", async () => {
+    const w = world();
+    w.groupChannels = [{ id: `gch:5`, groupId: 5, name: "platform-team", thread: "gch:5", unread: 0, mentions: 0, paused: false, pausedByAdmin: null, pausedForEveryone: false, disconnected: false, disconnectedForEveryone: false, agents: [], people: [{ name: "Ed", you: true }, { name: "Maya", you: false }], adminReading: [live("Dana"), live("Priya")], can: { pause: true, disconnect: true, stopEveryone: false } }];
+    w.gcItems[5] = [];
+    w.gcReads = [{ admin: "Dana", startedAt: T0 - 120_000, lastSeenAt: T0 - 1000, kind: "read" }];
+    page({ chat: fakeChat(w) });
+    await flush();
+    await open("g:5");
+    expect(screen.getByTestId("chat-group-reading-banner")).toHaveTextContent("Dana (an Admin) and Priya (an Admin) are reading this channel. Everyone in it is told while an Admin reads.");
+    expect(screen.getByTestId("chat-group-read-record")).toHaveTextContent("Dana (an Admin) read this channel on");
+  });
+
+  it("clears a member's red notice and an Admin's tag about 30 seconds after the last ping, with no signal to move the page (#1490)", async () => {
+    const jest = vi.useFakeTimers({ toFake: ["Date", "setInterval", "setTimeout"] });
+    jest.setSystemTime(T0);
+    const w = world();
+    w.groupChannels = [{ id: "gch:5", groupId: 5, name: "platform-team", thread: "gch:5", unread: 0, mentions: 0, paused: false, pausedByAdmin: null, pausedForEveryone: false, disconnected: false, disconnectedForEveryone: false, agents: [], people: [{ name: "Ed", you: true }, { name: "Maya", you: false }], adminReading: [live("Dana", T0 - 5000, T0 + 30_000)], can: { pause: true, disconnect: true, stopEveryone: false } }];
+    w.gcItems[5] = [];
+    page({ chat: fakeChat(w) });
+    await flush();
+    await open("g:5");
+    expect(screen.getByTestId("chat-group-reading-banner")).toBeInTheDocument();
+    await act(async () => {
+      vi.advanceTimersByTime(40_000);
+    });
+    await flush();
+    expect(screen.queryByTestId("chat-group-reading-banner")).toBeNull();
+    // The Admin who is not in a channel sees the same tag go.
+    cleanup();
+    const o = world();
+    o.overview.me = { id: 9, name: "Root", admin: true, person: true };
+    o.gcOthers = [{ id: "gch:7", groupId: 7, name: "docs-team", members: 3, adminReading: [live("Priya", T0 - 5000, T0 + 30_000)] }];
+    page({ chat: fakeChat(o), me: ROOT });
+    await flush();
+    expect(within(row("g:7")).getByText("Admin reading")).toBeInTheDocument();
+    await act(async () => {
+      vi.advanceTimersByTime(40_000);
+    });
+    await flush();
+    expect(within(row("g:7")).queryByText("Admin reading")).toBeNull();
+  });
+
+  it("words the warning for a search of group channels (#1036), which tells the members of every channel it searches", async () => {
+    const { ReadWarning } = await import("./components/GroupChannelReads");
+    const onRead = vi.fn();
+    render(<ReadWarning name="" members={0} as="Root" search onCancel={() => {}} onRead={onRead} />);
+    expect(screen.getByTestId("chat-group-warning")).toHaveTextContent("Searching tells every member of the channels it searches, in the console and in podium-reporter, when it runs.");
+    expect(screen.getByText("Search group channels as an Admin?")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Search and tell the members" }));
+    expect(onRead).toHaveBeenCalled();
+  });
+});
+
+describe("pins in a conversation (#1036)", () => {
+  const msgs = () => within(thread()).getAllByTestId("chat-message");
+  const said = () => screen.getAllByTestId("chat-msg-said")[0]!;
+  /** A world with these messages of General already pinned, by Ed (person 1) or by Maya (person 2). */
+  const pinned = (ids: [string, 1 | 2][], over: (w: Fake) => void = () => {}) => {
+    const w = world();
+    w.channels.general.messages = w.channels.general.messages.map((m) => (m.mine ? { ...m, canChange: true } : m));
+    w.pins = { "/channels/general": ids.map(([id, by], i) => ({ messageId: id, byId: by, byName: by === 1 ? "Ed" : "Maya", at: T0 + i })) };
+    for (const [id, by] of ids) {
+      const m = w.channels.general.messages.find((x) => x.id === id)!;
+      m.pinned = { byId: by, byName: by === 1 ? "Ed" : "Maya", at: T0 };
+    }
+    over(w);
+    return fakeChat(w);
+  };
+
+  it("pins another's message from its own menu, and the marker, the header's count and the strip follow the chat signal", async () => {
+    const p = page();
+    await flush();
+    expect(within(thread()).queryByRole("region", { name: "Pinned in General" })).toBeNull();
+    fireEvent.contextMenu(msgs()[0]!);
+    const menu = screen.getByRole("menu", { name: "Message by Maya" });
+    expect(within(menu).getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Open thread", "Pin message", "Message Maya", "Mention Maya"]);
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Pin message" }));
+    await chooseJustMe();
+    expect(p.chat.api.pin).toHaveBeenCalledWith("/channels/general", "g1", null, "me");
+    expect(said()).toHaveTextContent("Message pinned.");
+    expect(within(thread()).getByRole("region", { name: "Pinned in General" })).toHaveTextContent("Heads up: staging restarts at 17:00.");
+    p.signal();
+    await flush();
+    expect(msgs()[0]).toHaveClass("pn-on");
+    expect(within(msgs()[0]!).getByTestId("chat-pinned-by")).toHaveTextContent("Pinned by Ed");
+    expect(within(thread()).getByTestId("chat-pin-count")).toHaveTextContent("1 pinned");
+  });
+
+  it("says what each pin holds as the board draws it: a waiting request as a clock badge in the strip, a shared memory with how many read it (#1515)", async () => {
+    const chat = pinned([["g1", 1], ["g2", 2]], (w) => {
+      w.pins!["/channels/general"] = [
+        { ...w.pins!["/channels/general"]![0]!, memory: "request", project: "garden-api" },
+        { ...w.pins!["/channels/general"]![1]!, memory: "shared", people: 2 },
+      ];
+      const ms = w.channels.general.messages;
+      ms.find((m) => m.id === "g1")!.pinned = { byId: 1, byName: "Ed", at: T0, memory: "request", project: "garden-api" };
+      ms.find((m) => m.id === "g2")!.pinned = { byId: 2, byName: "Maya", at: T0, memory: "shared", people: 2 };
+    });
+    page({ chat });
+    await flush();
+    const strip = within(thread()).getByRole("region", { name: "Pinned in General" });
+    const held = within(strip).getAllByTestId("chat-pin-memory");
+    expect(held.map((h) => h.textContent)).toEqual(["Shared memory, 2 people", "Waiting for garden-api's maintainers"]);
+    expect(held[1]).toHaveClass("badge", "soon");
+    expect(held[1]!.querySelector("svg")).not.toBeNull();
+    const marks = within(thread()).getAllByTestId("chat-pinned-by").map((b) => within(b).getByTestId("chat-pin-memory").textContent);
+    expect(marks).toEqual(expect.arrayContaining(["Waiting for garden-api", "Shared memory, 2 people"]));
+  });
+
+  it("opens the Pinned tab from Show all, unpins there, and the strip goes when the last pin does", async () => {
+    const p = page({ chat: pinned([["g1", 1]]) });
+    await flush();
+    fireEvent.click(within(thread()).getByRole("button", { name: "Show all 1" }));
+    await flush();
+    const panel = screen.getByRole("complementary", { name: "Right panel of General" });
+    expect(within(panel).getByRole("tab", { name: "Pinned 1" })).toHaveAttribute("aria-selected", "true");
+    expect(within(panel).getAllByTestId("chat-pinned-row")).toHaveLength(1);
+    fireEvent.click(within(panel).getByRole("button", { name: "Unpin the message by Maya" }));
+    await flush();
+    expect(p.chat.api.unpin).toHaveBeenCalledWith("/channels/general", "g1", null, undefined);
+    p.signal();
+    await flush();
+    expect(within(screen.getByRole("complementary", { name: "Right panel of General" })).getByText("No pinned messages yet. Pin one from its menu.")).toBeInTheDocument();
+    expect(within(thread()).queryByRole("region", { name: "Pinned in General" })).toBeNull();
+    expect(msgs()[0]).not.toHaveClass("pn-on");
+  });
+
+  it("asks what to do with a memory that holds more than the message, and says what became of it (#1515)", async () => {
+    const chat = pinned([["g1", 1]]);
+    chat.w.pinMemory = { ok: true, holds: "personal", project: null, maintainer: false, shared: false, counts: { versions: 2, resources: 0, links: 1, references: 0 }, related: true, pinnedBy: { id: 1, name: "Ed" } };
+    chat.api.unpin.mockImplementationOnce(async () => ({ ok: true as const, notice: null, told: 0, memory: "kept" as const }));
+    page({ chat });
+    await flush();
+    fireEvent.click(within(thread()).getByRole("button", { name: "Unpin the message by Maya" }));
+    await flush();
+    const dialog = screen.getByRole("alertdialog", { name: "Unpin this message?" });
+    expect(within(dialog).getByTestId("chat-unpin-counts")).toHaveTextContent("Versions2");
+    expect(chat.api.unpin).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByTestId("chat-unpin-keep"));
+    await flush();
+    expect(chat.api.unpin).toHaveBeenCalledWith("/channels/general", "g1", null, "keep");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.getAllByTestId("chat-msg-said")[0]!).toHaveTextContent("Message unpinned. The memory stays active.");
+  });
+
+  it("keeps Edit on your pinned message and turns Delete off with the reason, from the menu and from the Delete key", async () => {
+    page({ chat: pinned([["g2", 1]]) });
+    await flush();
+    const mine = msgs()[1]!;
+    fireEvent.contextMenu(mine);
+    const menu = screen.getByRole("menu", { name: "Your message" });
+    expect(within(menu).getAllByRole("menuitem").map((i) => [i.textContent, i.getAttribute("aria-disabled")])).toEqual([
+      ["Edit messageE", null],
+      ["Open thread", null],
+      ["Unpin message", null],
+      ["Delete messageDel", "true"],
+    ]);
+    expect(menu.querySelector(".why")).toHaveTextContent("This message is pinned, so it is a memory and cannot be removed. Unpin it first.");
+    fireEvent.click(within(menu).getByRole("menuitem", { name: /^Delete message/ }));
+    expect(said()).toHaveTextContent("This message is pinned, so it is a memory and cannot be removed. Unpin it first.");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    fireEvent.keyDown(menu, { key: "Escape" });
+    await flush();
+    act(() => msgs()[1]!.focus());
+    fireEvent.keyDown(msgs()[1]!, { key: "Delete" });
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(said()).toHaveTextContent("This message is pinned, so it is a memory and cannot be removed. Unpin it first.");
+    fireEvent.keyDown(msgs()[1]!, { key: "e" });
+    expect(within(thread()).getByRole("textbox", { name: "Edit your message" })).toBeInTheDocument();
+  });
+
+  it("leaves a pin that someone else placed in the menu, off, saying who can unpin it", async () => {
+    page({ chat: pinned([["g2", 2]]) });
+    await flush();
+    fireEvent.contextMenu(msgs()[1]!);
+    const unpin = within(screen.getByRole("menu", { name: "Your message" })).getByRole("menuitem", { name: /^Unpin message/ });
+    expect(unpin).toHaveAttribute("aria-disabled", "true");
+    expect(unpin).toHaveTextContent("Only the person who pinned it, or an Admin, can unpin it.");
+  });
+
+  it("shows the server's words when a pin is refused", async () => {
+    const chat = fakeChat(world({ pinError: new RespondError(409, { ok: false, error: "That message was deleted, so it cannot be pinned." }) }));
+    page({ chat });
+    await flush();
+    fireEvent.contextMenu(msgs()[0]!);
+    fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: "Pin message" }));
+    await flush();
+    await chooseJustMe();
+    expect(within(screen.getByRole("dialog", { name: "Pin this message as a memory" })).getByRole("alert")).toHaveTextContent("That message was deleted, so it cannot be pinned.");
+  });
+
+  it("gives a Direct Message the same three tabs, with its two parties as Members, and its pins through its own route", async () => {
+    const w = world();
+    w.dms["person:ed|s-notes"]!.messages[0]!.pinned = { byId: 1, byName: "Ed", at: T0 };
+    w.pins = { "/dm/person%3Aed/s-notes": [{ messageId: "n1", byId: 1, byName: "Ed", at: T0 }] };
+    const p = page({ chat: fakeChat(w) });
+    await flush();
+    await open("d:dm:person:ed|s-notes");
+    expect(p.chat.api.pinStrip).toHaveBeenCalledWith("/dm/person%3Aed/s-notes", 3, null);
+    fireEvent.click(within(thread()).getByRole("button", { name: "Show all 1" }));
+    await flush();
+    const panel = screen.getByRole("complementary", { name: /^Right panel of / });
+    expect(within(panel).getAllByRole("tab").map((t) => t.textContent)).toEqual(["Members 2", "Pinned 1", "Thread"]);
+    expect(within(panel).getAllByTestId("chat-pinned-row")).toHaveLength(1);
+    // The Members tab is a short list of the two parties.
+    fireEvent.click(within(panel).getByRole("tab", { name: "Members 2" }));
+    expect(within(panel).getAllByRole("listitem").map((i) => i.textContent)).toEqual([expect.stringContaining("Ed"), expect.stringContaining("infra-notes")]);
+  });
+
+  it("offers Newest messages while the list is scrolled up, and it goes to the newest message", async () => {
+    page();
+    await flush();
+    const body = thread().querySelector(".ch-body") as HTMLElement;
+    Object.defineProperty(body, "scrollHeight", { configurable: true, value: 2000 });
+    Object.defineProperty(body, "clientHeight", { configurable: true, value: 400 });
+    expect(within(thread()).queryByTestId("chat-newest")).toBeNull();
+    body.scrollTop = 200;
+    fireEvent.scroll(body);
+    const jump = within(thread()).getByRole("button", { name: "Newest messages" });
+    fireEvent.click(jump);
+    expect(body.scrollTop).toBe(2000);
+    fireEvent.scroll(body);
+    expect(within(thread()).queryByTestId("chat-newest")).toBeNull();
+  });
+});
+
+describe("search in Chat (#1036, mockup/podium-align-chat.html sections 6 to 8)", () => {
+  const settle = () => act(async () => void (await new Promise((r) => setTimeout(r, 320))));
+  const hit = (id: string, thread: string, text: string, over: Partial<SearchItem> = {}): SearchItem => ({ id, audience: "public", thread, at: T0 - 3_600_000, pinned: false, authorKind: "person", author: "person:2", authorName: "Maya", text, editedAt: null, ...over });
+  const field = () => screen.getByRole("searchbox", { name: "Search all your chats" });
+  const said = () => document.querySelector('.ch-asec > [role="status"][aria-live="polite"]')!;
+  const searchFor = async (words: string) => {
+    fireEvent.change(field(), { target: { value: words } });
+    fireEvent.keyDown(field(), { key: "Enter" });
+    await settle();
+  };
+
+  it("puts the field first in the sidebar, above Read as an Admin", async () => {
+    const w = world();
+    w.overview.me = { id: 9, name: "Root", admin: true, person: true };
+    page({ chat: fakeChat(w), me: ROOT });
+    await flush();
+    const side = screen.getByRole("navigation", { name: "Chat" });
+    const first = side.firstElementChild!;
+    expect(first).toHaveClass("sx-find");
+    expect(first).toContainElement(field());
+    expect(first.nextElementSibling).toContainElement(screen.getByRole("heading", { name: "Read as an Admin" }));
+  });
+
+  it("shows the results in the thread's place, opens a result's conversation and says so, and Enter shows the results again", async () => {
+    const w = world({ found: { public: [hit("g9", "public", "the staging retry loop")], dm: [hit("n9", "dm:person:ed|s-notes", "retry loop in the install steps", { audience: "direct", at: T0 - 60_000 })] } });
+    const p = page({ chat: fakeChat(w) });
+    await flush();
+    await searchFor("retry loop");
+    expect(screen.queryByTestId("chat-thread")).toBeNull();
+    expect(screen.getByRole("heading", { name: "Results for “retry loop”" })).toHaveFocus();
+    expect(screen.getByTestId("chat-split")).toHaveAttribute("data-pane", "thread");
+    // No row is marked as the open one while the results are.
+    expect(document.querySelector('.ch-side [aria-current="true"]')).toBeNull();
+    const hits = screen.getAllByTestId("chat-search-hit");
+    expect(hits.map((h) => h.querySelector(".sx-top .nm")!.textContent)).toEqual(["infra-notes", "General"]);
+    expect(p.chat.api.search).toHaveBeenCalledWith("public", { query: "retry loop", offset: 0, limit: 50 });
+    fireEvent.click(within(hits[0]!).getByRole("button", { name: /^Open the conversation infra-notes/ }));
+    await flush();
+    expect(screen.queryByTestId("chat-search-pane")).toBeNull();
+    expect(thread()).toBeInTheDocument();
+    expect(row("d:dm:person:ed|s-notes").querySelector(".ch-row")).toHaveAttribute("aria-current", "true");
+    expect(said()).toHaveTextContent(/^Opened infra-notes at its newest messages\. The message you chose was written .+; scroll up to it if it is not in view\.$/);
+    // The field keeps the words, and Enter shows the results again.
+    expect(field()).toHaveValue("retry loop");
+    fireEvent.keyDown(field(), { key: "Enter" });
+    await settle();
+    expect(screen.getAllByTestId("chat-search-hit")).toHaveLength(2);
+    // Clear search empties the field and puts the focus back in it.
+    fireEvent.click(screen.getByTestId("chat-search-clear"));
+    await settle();
+    expect(screen.queryByTestId("chat-search-pane")).toBeNull();
+    expect(field()).toHaveValue("");
+    expect(field()).toHaveFocus();
+  });
+
+  it("opens the conversation a memory's Open the message names (#1515), and says in words one no longer in the list", async () => {
+    window.location.hash = chatThreadHash("dm:person:ed|s-notes", T0 - 60_000, "infra-notes");
+    page({ chat: fakeChat(world()) });
+    await flush();
+    expect(row("d:dm:person:ed|s-notes").querySelector(".ch-row")).toHaveAttribute("aria-current", "true");
+    expect(said()).toHaveTextContent(/^Opened infra-notes at its newest messages\. The message you chose was written .+; scroll up to it if it is not in view\.$/);
+    cleanup();
+    window.location.hash = chatThreadHash("convo:gone", T0, "a conversation with Sam");
+    page({ chat: fakeChat(world()) });
+    await flush();
+    expect(said()).toHaveTextContent("A conversation with Sam is no longer in your list, so it cannot be opened.");
+  });
+
+  it("closes the results when a conversation is chosen in the sidebar", async () => {
+    page({ chat: fakeChat(world({ found: { public: [hit("g9", "public", "retry")] } })) });
+    await flush();
+    await searchFor("retry");
+    expect(screen.getByTestId("chat-search-pane")).toBeInTheDocument();
+    await open("c:group");
+    expect(screen.queryByTestId("chat-search-pane")).toBeNull();
+    expect(thread()).toBeInTheDocument();
+  });
+
+  it("keeps an Admin's search their own while they read as someone, and opens a result from their own lists", async () => {
+    const w = world({ found: { dm: [hit("n9", "dm:person:ed|s-notes", "retry", { audience: "direct" })] } });
+    w.overview.me = { id: 1, name: "Ed", admin: true, person: true };
+    w.overview.people = [{ name: "Ed", you: true }, { name: "Maya", you: false }];
+    w.owners = { Maya: { directs: [] } };
+    page({ chat: fakeChat(w), me: { ...ED, admin: true } });
+    await flush();
+    fireEvent.change(screen.getByTestId("chat-read-as"), { target: { value: "Maya" } });
+    await flush();
+    await searchFor("retry");
+    expect(screen.getByText(/Search covers your own conversations, never theirs\./)).toBeInTheDocument();
+    // The lists on hand are Maya's, so a result of the Admin's own Direct Messages is named by its kind until it opens.
+    fireEvent.click(screen.getByRole("button", { name: /^Open the conversation Direct message/ }));
+    await flush();
+    await flush();
+    expect(screen.getByTestId("chat-read-as")).toHaveValue("");
+    expect(row("d:dm:person:ed|s-notes").querySelector(".ch-row")).toHaveAttribute("aria-current", "true");
+  });
+
+  it("offers an Admin the group channels they are not in, and searches one only after the warning", async () => {
+    const w = world({ found: { "group-channels": [hit("x1", "gch:7", "retry in docs", { audience: "gchannel" })] } });
+    w.overview.me = { id: 9, name: "Root", admin: true, person: true };
+    w.gcOthers = [{ id: "gch:7", groupId: 7, name: "docs-team", members: 3, adminReading: [] }];
+    const p = page({ chat: fakeChat(w), me: ROOT });
+    await flush();
+    await searchFor("retry");
+    const conv = screen.getByRole("combobox", { name: "Conversation" });
+    fireEvent.change(conv, { target: { value: "docs" } });
+    fireEvent.keyDown(conv, { key: "Enter" });
+    p.chat.api.search.mockClear();
+    await settle();
+    expect(p.chat.api.search).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("chat-search-ask"));
+    fireEvent.click(screen.getByRole("button", { name: "Search and tell 3 members" }));
+    await settle();
+    expect(p.chat.api.search).toHaveBeenCalledWith("group-channels", { query: "retry", conversation: "gch:7", picked: [7], confirm: true, offset: 0, limit: 50 });
+    expect(screen.getByTestId("chat-search-admin-reading")).toHaveTextContent("You are searching docs-team as an Admin.");
+    expect(screen.getAllByTestId("chat-search-hit")[0]).toHaveTextContent("docs-team");
+  });
+});
+
+describe("threads in Chat (#1608, mockup/podium-align-chat.html sections 2 and 4)", () => {
+  const msgs = () => within(thread()).getAllByTestId("chat-message");
+  const panel = () => screen.getByTestId("chat-members");
+  /** The replies of the open thread: the rows of its own scrolling region, which has no root in it. */
+  const replies = () => within(within(panel()).getByRole("region", { name: "Replies, oldest first" })).getAllByTestId("chat-message");
+  const settle = () => act(async () => void (await new Promise((r) => setTimeout(r, 320))));
+  const R = (n: number, over: Partial<ChannelMessage> = {}) => cmsg(`r${n}`, `Reply number ${n}.`, { mine: false, authorName: "Maya", authorRef: "Maya", createdAt: T0 - (10 - n) * 60_000, threadOf: "g1", ...over });
+
+  /** General with a root, g1, that has three replies. Its main page holds the two messages and no reply, as the server's does. */
+  function threaded(over: (w: Fake) => void = () => {}) {
+    const w = world();
+    const root = w.channels.general.messages[0]!;
+    root.replyCount = 3;
+    root.lastReplyAt = T0 - 7 * 60_000;
+    w.threads = { g1: { root, replies: [R(1), R(2), R(3)] } };
+    over(w);
+    return fakeChat(w);
+  }
+
+  it("shows the count under a root, and opens its thread in the one Thread tab when it is clicked", async () => {
+    const p = page({ chat: threaded() });
+    await flush();
+    // The replies are in the thread and never in the main chat, which holds its two messages and nothing else.
+    expect(msgs()).toHaveLength(2);
+    const count = within(msgs()[0]!).getByTestId("chat-reply-count");
+    expect(count).toHaveTextContent("3 replies");
+    expect(count).toHaveTextContent("Last reply");
+    expect(count).toHaveAccessibleName("Open thread, 3 replies");
+    expect(within(msgs()[1]!).queryByTestId("chat-reply-count")).toBeNull();
+    fireEvent.click(count);
+    await flush();
+    expect(p.chat.api.channelThread).toHaveBeenCalledWith("general", "g1", { before: null, limit: 50 });
+    const tabs = within(panel()).getAllByRole("tab");
+    expect(tabs.map((t) => t.textContent?.replace(/\s*\d+$/, ""))).toEqual(["Members", "Pinned", "Thread"]);
+    expect(within(panel()).getByRole("tab", { name: "Thread" })).toHaveAttribute("aria-selected", "true");
+    expect(within(panel()).getByTestId("chat-thread-root")).toHaveTextContent("Heads up: staging restarts at 17:00.");
+    expect(within(panel()).getByTestId("chat-thread-count")).toHaveTextContent("3 replies");
+    expect(replies().map((r) => r.textContent)).toEqual([expect.stringContaining("Reply number 1."), expect.stringContaining("Reply number 2."), expect.stringContaining("Reply number 3.")]);
+    // A reply has no count of its own, and its root in the panel no pill: one level only.
+    expect(within(panel()).queryByTestId("chat-reply-count")).toBeNull();
+  });
+
+  it("says how to open a thread before any is open, and keeps one Thread tab with no X of its own", async () => {
+    page({ chat: threaded() });
+    await flush();
+    fireEvent.click(within(thread()).getByTestId("chat-members-toggle"));
+    fireEvent.click(within(panel()).getByRole("tab", { name: "Thread" }));
+    expect(within(panel()).getByTestId("chat-thread-how")).toHaveTextContent("right-click it, long press it, or press Enter on it) and choose Open thread");
+    expect(within(panel()).getAllByRole("tab")).toHaveLength(3);
+    expect(within(panel()).getAllByRole("button", { name: /close/i })).toHaveLength(1);
+  });
+
+  describe("the focus of a thread (#1608)", () => {
+    const replyBox = () => within(panel()).getByRole("textbox", { name: /Reply in thread/ });
+
+    it("moves to the reply box when the reply count is pressed, and back to the count when the panel closes", async () => {
+      page({ chat: threaded() });
+      await flush();
+      const count = within(msgs()[0]!).getByTestId("chat-reply-count");
+      act(() => count.focus());
+      fireEvent.click(count);
+      await flush();
+      expect(document.activeElement).toBe(replyBox());
+      expect(within(panel()).getByRole("tab", { name: "Thread" })).toHaveAttribute("tabindex", "0");
+      fireEvent.click(within(panel()).getByRole("button", { name: "Close panel" }));
+      await flush();
+      expect(document.activeElement).toBe(count);
+    });
+
+    it("moves to the reply box from the message menu, and Escape gives the focus back to the message", async () => {
+      page({ chat: threaded() });
+      await flush();
+      act(() => msgs()[0]!.focus());
+      fireEvent.keyDown(msgs()[0]!, { key: "Enter" });
+      fireEvent.click(within(screen.getByRole("menu", { name: "Message by Maya" })).getByRole("menuitem", { name: "Open thread" }));
+      await flush();
+      expect(document.activeElement).toBe(replyBox());
+      fireEvent.keyDown(document, { key: "Escape" });
+      await flush();
+      expect(screen.queryByTestId("chat-members")).toBeNull();
+      expect(document.activeElement).toBe(msgs()[0]);
+    });
+
+    it("moves to the reply box from a pinned thread's title, which unmounts with its tab", async () => {
+      const chat = threaded((w) => {
+        w.pins = { "/channels/general": [{ messageId: "g1", byId: 2, byName: "Maya", at: T0 }] };
+      });
+      page({ chat });
+      await flush();
+      const title = within(within(thread()).getByTestId("chat-pin-strip")).getByTestId("chat-pin-open-thread");
+      act(() => title.focus());
+      fireEvent.click(title);
+      await flush();
+      expect(document.activeElement).toBe(replyBox());
+      fireEvent.click(within(panel()).getByRole("button", { name: "Close panel" }));
+      await flush();
+      expect(document.activeElement).toBe(title);
+    });
+  });
+
+  it("opens a thread from Open thread in the message menu, by right-click and from the keyboard, on any main message", async () => {
+    const p = page({ chat: threaded() });
+    await flush();
+    // Someone else's message.
+    fireEvent.contextMenu(msgs()[0]!);
+    const menu = screen.getByRole("menu", { name: "Message by Maya" });
+    expect(within(menu).getAllByRole("menuitem")[0]).toHaveTextContent("Open thread");
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Open thread" }));
+    await flush();
+    expect(p.chat.api.channelThread).toHaveBeenCalledWith("general", "g1", expect.anything());
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(replies()).toHaveLength(3);
+    // Your own message, with no thread yet: the thread is asked for and the server's 404 is said in words.
+    act(() => msgs()[1]!.focus());
+    fireEvent.keyDown(msgs()[1]!, { key: "Enter" });
+    fireEvent.click(within(screen.getByRole("menu", { name: "Your message" })).getByRole("menuitem", { name: "Open thread" }));
+    await flush();
+    expect(p.chat.api.channelThread).toHaveBeenCalledWith("general", "g2", expect.anything());
+    expect(within(panel()).getByTestId("chat-thread-gone")).toHaveTextContent("This thread cannot be read.");
+    expect(within(panel()).getByRole("tab", { name: "Thread" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("offers Pin message and Pin thread on a root with replies, and the one pin does both", async () => {
+    const p = page({ chat: threaded() });
+    await flush();
+    fireEvent.contextMenu(msgs()[0]!);
+    const menu = screen.getByRole("menu", { name: "Message by Maya" });
+    expect(within(menu).getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Open thread", "Pin message", "Pin thread", "Message Maya", "Mention Maya"]);
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Pin thread" }));
+    await chooseJustMe();
+    expect(p.chat.api.pin).toHaveBeenCalledWith("/channels/general", "g1", null, "me");
+  });
+
+  it("swaps to another thread in the same tab, and a reply is not offered Open thread or Pin", async () => {
+    const chat = threaded((w) => {
+      const second = w.channels.general.messages[1]!;
+      second.replyCount = 1;
+      second.lastReplyAt = T0;
+      w.threads!.g2 = { root: second, replies: [R(9, { threadOf: "g2" })] };
+    });
+    const p = page({ chat });
+    await flush();
+    fireEvent.click(within(msgs()[0]!).getByTestId("chat-reply-count"));
+    await flush();
+    expect(replies()).toHaveLength(3);
+    // A reply's menu has Edit and Delete only: one level, and a reply is pinned through its root.
+    fireEvent.contextMenu(replies()[0]!);
+    expect(screen.queryByRole("menu")).toBeNull();
+    fireEvent.click(within(msgs()[1]!).getByTestId("chat-reply-count"));
+    await flush();
+    expect(p.chat.api.channelThread).toHaveBeenLastCalledWith("general", "g2", expect.anything());
+    expect(replies()).toHaveLength(1);
+    expect(within(panel()).getAllByRole("tab")).toHaveLength(3);
+  });
+
+  it("changes the count and the thread on the chat signal, with no reload", async () => {
+    const p = page({ chat: threaded() });
+    await flush();
+    fireEvent.click(within(msgs()[0]!).getByTestId("chat-reply-count"));
+    await flush();
+    const t = p.chat.w.threads!.g1!;
+    t.replies = [...t.replies, R(4)];
+    t.root.replyCount = 4;
+    t.root.lastReplyAt = T0;
+    p.chat.api.channelThread.mockClear();
+    p.chat.api.channelMessages.mockClear();
+    p.signal();
+    await flush();
+    expect(p.chat.api.channelThread).toHaveBeenCalledTimes(1);
+    expect(replies()).toHaveLength(4);
+    expect(within(panel()).getByTestId("chat-thread-count")).toHaveTextContent("4 replies");
+    expect(within(msgs()[0]!).getByTestId("chat-reply-count")).toHaveTextContent("4 replies");
+  });
+
+  it("writes a reply with threadOf, shows it in the thread and not in the main chat, and updates the root's count", async () => {
+    const p = page({ chat: threaded() });
+    await flush();
+    fireEvent.click(within(msgs()[0]!).getByTestId("chat-reply-count"));
+    await flush();
+    const reply = within(panel()).getByRole("textbox", { name: "Reply in thread" }) as HTMLTextAreaElement;
+    expect(reply).toHaveAttribute("placeholder", "Reply in thread");
+    expect(panel()).toHaveTextContent("Replies stay in this thread. Enter sends.");
+    fireEvent.change(reply, { target: { value: "Looks good to me" } });
+    fireEvent.keyDown(reply, { key: "Enter" });
+    await flush();
+    expect(p.chat.api.post).toHaveBeenCalledWith("general", "Looks good to me", "g1");
+    expect(replies()).toHaveLength(4);
+    expect(replies()[3]).toHaveTextContent("Looks good to me");
+    expect(msgs()).toHaveLength(2);
+    expect(within(msgs()[0]!).getByTestId("chat-reply-count")).toHaveTextContent("4 replies");
+    expect(reply.value).toBe("");
+    // The main chat's own box is untouched by the reply box, and a main message has no threadOf.
+    const main = within(thread()).getByTestId("chat-box");
+    fireEvent.change(main, { target: { value: "A main message" } });
+    fireEvent.keyDown(main, { key: "Enter" });
+    await flush();
+    expect(p.chat.api.post).toHaveBeenLastCalledWith("general", "A main message");
+  });
+
+  it("says the server's words when a reply is refused, and keeps the draft", async () => {
+    const chat = threaded();
+    page({ chat });
+    await flush();
+    fireEvent.click(within(msgs()[0]!).getByTestId("chat-reply-count"));
+    await flush();
+    chat.api.post.mockRejectedValueOnce(new RespondError(404, { ok: false, error: "There is no such message to start a thread on in this place.", code: "thread-not-found" }));
+    const reply = within(panel()).getByRole("textbox", { name: "Reply in thread" }) as HTMLTextAreaElement;
+    fireEvent.change(reply, { target: { value: "Too late" } });
+    fireEvent.keyDown(reply, { key: "Enter" });
+    await flush();
+    expect(within(panel()).getByText("There is no such message to start a thread on in this place.")).toBeInTheDocument();
+    expect(reply.value).toBe("Too late");
+  });
+
+  it("edits and deletes your own reply through the message's own routes, and offers nothing on another's", async () => {
+    const chat = threaded((w) => {
+      w.threads!.g1!.replies.push(R(5, { mine: true, authorName: "Ed", authorRef: "Ed", canChange: true }));
+    });
+    page({ chat });
+    await flush();
+    fireEvent.click(within(msgs()[0]!).getByTestId("chat-reply-count"));
+    await flush();
+    const mine = replies()[3]!;
+    fireEvent.contextMenu(mine);
+    const menu = screen.getByRole("menu", { name: "Your message" });
+    expect(within(menu).getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Edit messageE", "Delete messageDel"]);
+    fireEvent.click(within(menu).getByRole("menuitem", { name: /^Edit message/ }));
+    const editor = within(panel()).getByRole("textbox", { name: "Edit your message" });
+    chat.api.editChannelMessage.mockResolvedValueOnce({ ok: true, message: R(5, { mine: true, authorName: "Ed", authorRef: "Ed", canChange: true, text: "Edited reply", editedAt: T0 }) });
+    fireEvent.change(editor, { target: { value: "Edited reply" } });
+    fireEvent.keyDown(editor, { key: "Enter" });
+    await flush();
+    expect(chat.api.editChannelMessage).toHaveBeenCalledWith("general", "r5", "Edited reply");
+    expect(replies()[3]).toHaveTextContent("Edited reply");
+    fireEvent.contextMenu(replies()[3]!);
+    fireEvent.click(within(screen.getByRole("menu", { name: "Your message" })).getByRole("menuitem", { name: /^Delete message/ }));
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: /^Delete/ }));
+    await flush();
+    expect(chat.api.deleteChannelMessage).toHaveBeenCalledWith("general", "r5");
+  });
+
+  it("loads earlier replies above the reader's place, with Showing N of M and no pager, and says Newest replies when scrolled up", async () => {
+    const chat = threaded((w) => {
+      const t = w.threads!.g1!;
+      t.older = "cur-1";
+      t.total = 62;
+      t.earlier = [R(0, { text: "The first reply." })];
+    });
+    page({ chat });
+    await flush();
+    fireEvent.click(within(msgs()[0]!).getByTestId("chat-reply-count"));
+    await flush();
+    const region = within(panel()).getByRole("region", { name: "Replies, oldest first" });
+    expect(region).toHaveAttribute("tabindex", "0");
+    expect(region).toHaveTextContent("Showing 3 of 62");
+    expect(within(panel()).queryByRole("navigation")).toBeNull();
+    // Scrolled up: the button that returns to the newest reply, in the thread's own words.
+    Object.defineProperty(region, "scrollHeight", { configurable: true, value: 2000 });
+    Object.defineProperty(region, "clientHeight", { configurable: true, value: 400 });
+    region.scrollTop = 100;
+    fireEvent.scroll(region);
+    const jump = within(panel()).getByRole("button", { name: "Newest replies" });
+    expect(jump).toHaveClass("pn-jump");
+    fireEvent.click(jump);
+    expect(region.scrollTop).toBe(2000);
+    // Earlier messages asks for the page before the oldest and keeps the place: the scroll moves down by what was added.
+    fireEvent.scroll(region);
+    expect(within(panel()).queryByRole("button", { name: "Newest replies" })).toBeNull();
+    Object.defineProperty(region, "scrollHeight", { configurable: true, value: 2000 });
+    fireEvent.click(within(panel()).getByRole("button", { name: "Earlier messages" }));
+    await flush();
+    expect(chat.api.channelThread).toHaveBeenLastCalledWith("general", "g1", { before: "cur-1", limit: 50 });
+    expect(replies()[0]).toHaveTextContent("The first reply.");
+    expect(replies()).toHaveLength(4);
+  });
+
+  it("opens a pinned thread from the strip and from the Pinned view, with its reply count", async () => {
+    const chat = threaded((w) => {
+      const m = w.channels.general.messages[0]!;
+      m.pinned = { byId: 2, byName: "Maya", at: T0 };
+      w.pins = { "/channels/general": [{ messageId: "g1", byId: 2, byName: "Maya", at: T0 }] };
+    });
+    const p = page({ chat });
+    await flush();
+    const strip = within(thread()).getByTestId("chat-pin-strip");
+    expect(strip).toHaveTextContent("Thread: Heads up: staging restarts at 17:00.");
+    expect(strip).toHaveTextContent("3 replies");
+    fireEvent.click(within(strip).getByTestId("chat-pin-open-thread"));
+    await flush();
+    expect(p.chat.api.channelThread).toHaveBeenCalledWith("general", "g1", expect.anything());
+    expect(within(panel()).getByRole("tab", { name: "Thread" })).toHaveAttribute("aria-selected", "true");
+    // The Pinned tab's row opens it too.
+    fireEvent.click(within(panel()).getByRole("tab", { name: /^Pinned/ }));
+    await flush();
+    p.chat.api.channelThread.mockClear();
+    fireEvent.click(within(panel()).getByTestId("chat-pin-open-thread"));
+    await flush();
+    expect(p.chat.api.channelThread).toHaveBeenCalledTimes(1);
+    expect(within(panel()).getByRole("tab", { name: "Thread" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("opens the thread of a root that a Direct Message's reply belongs to, through its own route, and lists the two parties as Members", async () => {
+    const w = world();
+    const root = w.dms["person:ed|s-notes"]!.messages[0]!;
+    root.replyCount = 1;
+    root.lastReplyAt = T0;
+    w.threads = { n1: { root, replies: [dmsg("n2", NOTES, ME, "Done.", { threadOf: "n1", sentAt: T0 })] } };
+    const p = page({ chat: fakeChat(w) });
+    await flush();
+    await open("d:dm:person:ed|s-notes");
+    expect(within(thread()).getAllByTestId("chat-message")).toHaveLength(1);
+    fireEvent.click(within(thread()).getByTestId("chat-reply-count"));
+    await flush();
+    expect(p.chat.api.dmThread).toHaveBeenCalledWith("person:ed", "s-notes", "n1", { before: null, limit: 50 });
+    expect(replies()).toHaveLength(1);
+    fireEvent.click(within(panel()).getByRole("tab", { name: /^Members/ }));
+    expect(within(panel()).getAllByRole("listitem")).toHaveLength(2);
+  });
+
+  it("sends a Direct Message reply with threadOf", async () => {
+    const w = world();
+    const root = w.dms["person:ed|s-notes"]!.messages[0]!;
+    root.replyCount = 1;
+    w.threads = { n1: { root, replies: [dmsg("n2", NOTES, ME, "Done.", { threadOf: "n1", sentAt: T0 })] } };
+    const p = page({ chat: fakeChat(w) });
+    await flush();
+    await open("d:dm:person:ed|s-notes");
+    fireEvent.click(within(thread()).getByTestId("chat-reply-count"));
+    await flush();
+    const reply = within(panel()).getByRole("textbox", { name: "Reply in thread" });
+    fireEvent.change(reply, { target: { value: "Thanks" } });
+    fireEvent.keyDown(reply, { key: "Enter" });
+    await flush();
+    expect(p.chat.api.sendDm).toHaveBeenCalledWith("person:ed", "s-notes", "Thanks", "n1");
+    expect(replies()).toHaveLength(2);
+  });
+
+  it("opens a thread of a conversation of people through its own route", async () => {
+    const w = world();
+    const info: ConversationInfo = { id: "cnv_1", thread: "convo:cnv_1", members: [{ kind: "person", name: "Ed", you: true, addedBy: null, address: "Ed@console", sessionId: null }, { kind: "person", name: "Maya", you: false, addedBy: "Ed", address: "Maya@console", sessionId: null }], hasAgent: false, unread: 0, mentions: 0, messages: 1, lastAt: T0, adminReading: [] };
+    w.overview.conversations = [info];
+    const root: ConversationMessage = { id: "k1", author: { kind: "person", name: "Maya", you: false }, text: "Ship it?", createdAt: T0 - 60_000, editedAt: null, deletedAt: null, replyTo: null, canChange: false, changeWhy: null, deliveries: [], threadOf: null, replyCount: 1, lastReplyAt: T0 };
+    w.convoMessages.cnv_1 = [root];
+    w.threads = { k1: { root, replies: [{ ...root, id: "k2", text: "Yes.", threadOf: "k1", replyCount: 0, lastReplyAt: null }] } };
+    const p = page({ chat: fakeChat(w) });
+    await flush();
+    await open("v:cnv_1");
+    fireEvent.click(within(screen.getByTestId("chat-conversation")).getByTestId("chat-reply-count"));
+    await flush();
+    expect(p.chat.api.conversationThread).toHaveBeenCalledWith("cnv_1", "k1", { before: null, limit: 50 });
+    expect(replies()).toHaveLength(1);
+    const reply = within(panel()).getByRole("textbox", { name: "Reply in thread" });
+    fireEvent.change(reply, { target: { value: "Agreed" } });
+    fireEvent.keyDown(reply, { key: "Enter" });
+    await flush();
+    expect(p.chat.api.sendConversation).toHaveBeenCalledWith("cnv_1", "Agreed", "k1");
+  });
+
+  it("opens the root's thread from a search hit that is a reply, with no jump", async () => {
+    const w = world();
+    w.threads = { g1: { root: { ...w.channels.general.messages[0]!, replyCount: 1 }, replies: [R(1)] } };
+    w.found = { public: [{ id: "r1", audience: "public", thread: "public", at: T0 - 9 * 60_000, pinned: false, authorKind: "person", author: null, authorName: "Maya", text: "Reply number 1.", editedAt: null, threadOf: "g1" }] };
+    const p = page({ chat: fakeChat(w) });
+    await flush();
+    const field = screen.getByRole("searchbox", { name: "Search all your chats" });
+    fireEvent.change(field, { target: { value: "number" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    await settle();
+    fireEvent.click(within(screen.getAllByTestId("chat-search-hit")[0]!).getByRole("button", { name: /^Open the conversation General/ }));
+    await settle();
+    expect(p.chat.api.channelThread).toHaveBeenCalledWith("general", "g1", expect.anything());
+    expect(within(panel()).getByRole("tab", { name: "Thread" })).toHaveAttribute("aria-selected", "true");
+    expect(replies()[0]).toHaveTextContent("Reply number 1.");
+    expect(screen.getAllByRole("status").some((x) => /Opened the thread in General/.test(x.textContent ?? ""))).toBe(true);
+  });
+
 });

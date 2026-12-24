@@ -51,7 +51,7 @@ describe("Usage, the shared report page", () => {
     expect(within(table).getByText("Whole period").closest("tr")).toHaveTextContent("157");
     expect(screen.getByText("active people").previousElementSibling).toHaveTextContent("11");
     expect(screen.getByRole("img", { name: /Sessions started per day: 2 periods from 2026-10-12 to 2026-10-19, highest 88 on 2026-10-12, 157 in all/ })).toBeInTheDocument();
-    expect(screen.getByText("Showing 1 to 2 of 2")).toBeInTheDocument();
+    expect(screen.queryByText(/^Showing \d+ to /)).toBeNull();
   });
 
   it("states the time zone and what the figures are based on", async () => {
@@ -484,10 +484,17 @@ describe("Data, rollups and detail rows", () => {
 });
 
 describe("Security", () => {
-  it("is what the old Reporting and security page is called, with its content unchanged", async () => {
+  it("says what protects the tokens and has no switch for the admin secret (#683)", async () => {
     await openPage("Security");
     expect(await screen.findByRole("heading", { level: 1, name: "Security" })).toBeInTheDocument();
-    expect(screen.getByText("Allow reporters to use the admin secret")).toBeInTheDocument();
+    expect(screen.getByText("Tokens are stored hashed. Podium cannot show one again.")).toBeInTheDocument();
+    expect(screen.queryByText("Allow reporters to use the admin secret")).toBeNull();
+    expect(screen.queryByRole("switch")).toBeNull();
     expect(screen.queryByRole("button", { name: "Reporting and security" })).toBeNull();
+    // A reporter proves who it is with its certificate, not a token (#683): the page says so, and no longer says tokens travel as they do.
+    expect(screen.getByText("What proves who a reporter is, and what protects the tokens and certificates.")).toBeInTheDocument();
+    expect(screen.getByText("A reporter connects with its client certificate. Podium decides who a report is from by the person the certificate was made for, not by the name in it.")).toBeInTheDocument();
+    expect(screen.queryByText(/Tokens travel as they do today/)).toBeNull();
+    expect(screen.getByText("Reporters connect over TLS on their own port. The console is served over HTTP, so put a proxy in front of it for HTTPS.")).toBeInTheDocument();
   });
 });

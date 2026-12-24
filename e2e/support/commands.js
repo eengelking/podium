@@ -1,6 +1,20 @@
 // Helpers every spec uses. Each one is a retrying query or a quiet request: none waits a fixed time.
 let manifest = null;
 
+/**
+ * The server timings a spec of an Admin's read passes to cy.resetServer({ env }) (#1623, DECISIONS 50): a read stays live 15 seconds after its last ping instead of 30,
+ * and the page pings every 7.5 seconds instead of 15, which the server tells it. A spec that shows a read live for longer than a few steps pings again from Node
+ * (`respond:as`, `admin:as`, `console:call`), as the Admin's open page would, so the read never lapses on a slow machine.
+ */
+export const SHORT_READS = ['PODIUM_TEST_TIMINGS=1', 'PODIUM_TEST_READ_LIVE_MS=15000'];
+
+/**
+ * A shorter read window still, 10 seconds with the page pinging every 5, for the specs that wait a notice out several times (admin-read-notices, access-notices, reporter-requests).
+ * Every read they show live is pinged again from Node just before the page looks at it, and the page's own pings keep an open read live, so 10 seconds is long enough
+ * for a slow runner (CI runs 3 to 4 times slower than a laptop, and the nightly runs this on three databases) and each wait costs about two thirds of SHORT_READS's.
+ */
+export const QUICK_READS = ['PODIUM_TEST_TIMINGS=1', 'PODIUM_TEST_READ_LIVE_MS=10000'];
+
 /** The seed manifest (fake tokens, session ids, machine ids) after cy.resetServer(). */
 export const seeded = () => {
   if (!manifest) throw new Error('call cy.resetServer() in before() first');
@@ -109,6 +123,26 @@ Cypress.Commands.add('tid', (id, opts) => cy.get(`[data-testid="${id}"]`, opts))
 /** A row of Chat's sidebar by its key: `c:general`, `c:group`, `d:<the server's thread, dm:a|b with the two ids sorted>` or `a:<session id>` (its data-testid is `chat-row-<key>`). */
 Cypress.Commands.add('chatRow', (key) => cy.get(`[data-testid="chat-row-${key}"]`));
 
+/**
+ * A row of People and agents, found on whichever page it is on. The list is paged ten at a time and a row that needs the person (an agent running, delegating or waiting for you, #1338)
+ * sorts above one that does not, so a person with no Direct Message may be past page 1: the first page is waited for, then Next is pressed until the row is on the page.
+ * Yields the row.
+ */
+const showChatRow = (key, pagesLeft = 8) => {
+  cy.get('#list-pe > li').should('have.length.greaterThan', 0);
+  cy.get('body').then(($b) => {
+    if ($b.find(`[data-testid="chat-row-${key}"]`).length) return;
+    const next = $b.find('nav[aria-label="People and agents pages"] button[aria-label="Next page"]:not(:disabled)');
+    if (!next.length || pagesLeft === 0) throw new Error(`chat-row-${key} is on no page of People and agents`);
+    cy.wrap(next).click();
+    showChatRow(key, pagesLeft - 1);
+  });
+};
+Cypress.Commands.add('showChatRow', (key) => {
+  showChatRow(key);
+  return cy.chatRow(key);
+});
+
 /** Sets the feature flags (and other settings) through Admin's route. The admin secret stays in Node's env, never in a log. */
 Cypress.Commands.add('putSettings', (body) => {
   cy.env(['ADMIN_SECRET']).then(({ ADMIN_SECRET }) => {
@@ -123,7 +157,7 @@ Cypress.Commands.add('setFlags', (flags) => cy.putSettings({ features: flags }))
 Cypress.Commands.add('adminMayRespond', (allow) =>
   cy.task('respond:as', { as: 'Ed', method: 'PUT', path: `/peers/reporters/${encodeURIComponent(seeded().machines.mbp.id)}/admin-respond`, body: { allow } }).its('status').should('eq', 200));
 
-Cypress.Commands.add('reportAgain', (key, over, agents, steps, v2) => cy.task('fleet:report', { key, over, agents, steps, v2 }, { log: false }));
+Cypress.Commands.add('reportAgain', (key, over, agents, steps, v2, reporter) => cy.task('fleet:report', { key, over, agents, steps, v2, reporter }, { log: false }));
 
 /**
  * Runs axe-core on the page with the WCAG 2.0 to 2.2 A and AA rules, color-contrast and target-size included, and fails with a readable list.
@@ -178,6 +212,12 @@ Cypress.Commands.add('cards', () => cy.get('button.card.sc'));
 /** Sets the browser's viewport to a named width the suite checks: 400 (phone), 760, 1040 (the stacked-layout edge) or 1440. */
 Cypress.Commands.add('atWidth', (w) => cy.viewport(w, w <= 500 ? 800 : 900));
 
+/**
+ * A call as a seeded person's reporter (#683): their reporter config over mutual TLS on the reporter port, run in Node by a task, since the
+ * browser cannot present a client certificate and a token is no reporter credential. Yields { status, body } whatever the status.
+ */
+Cypress.Commands.add('asReporter', (method, path, body, who = 'Ed') => cy.task('mod:call', { who, method, path, body }, { log: false }));
+
 /** Adds a person through Admin's route and yields { name, token } (the token is a fake one the server just made). */
 Cypress.Commands.add('addPerson', (name) => {
   cy.env(['ADMIN_SECRET']).then(({ ADMIN_SECRET }) => {
@@ -204,6 +244,24 @@ Cypress.Commands.add('adminPage', (name) => {
 
 /** The on/off switch of a Settings row, by the row's id: feature-<flag>, notice-<id>, background, card-title-machine, forget-reporters. */
 Cypress.Commands.add('settingSwitch', (id) => cy.get(`[role=switch][aria-labelledby^="set-${id}-n"]`));
+
+// The notifications (#1547). The popup in the corner shows one notice at a time, so "it is there" and "it is gone" are read from the area's counts or from the
+// list, which hold every notice not yet dismissed.
+
+/** The line of the notifications area: "No notices", or the count and the count of each severity. */
+Cypress.Commands.add('noticeBell', (opts) => cy.tid('notice-bell', opts));
+
+/** Opens the list of every notice from the area and yields it. */
+Cypress.Commands.add('openNotices', () => {
+  cy.noticeBell().click();
+  return cy.get('#podium-notice-list').should('be.visible');
+});
+
+/** Closes the list with its X, which dismisses nothing. */
+Cypress.Commands.add('closeNotices', () => {
+  cy.get('#podium-notice-list button[aria-label="Close notifications"]').click();
+  cy.get('#podium-notice-list').should('not.exist');
+});
 
 /** Opens Admin on a page, already unlocked (by cookie, no typing). */
 Cypress.Commands.add('openAdmin', (page) => {

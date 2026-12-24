@@ -7,7 +7,6 @@
 // time, one session to one worker so each session stays in order (throughput). Then /api/fleet/state is fetched one at a time
 // (snapshot build time). With PostgreSQL it also counts the queries the server sent for each phase.
 import { spawn, execFileSync } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
 import { createServer, connect } from 'node:net';
 import { createRequire } from 'node:module';
 import { existsSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -23,10 +22,13 @@ const HELP = `Usage: node scripts/podium-perf-storage.mjs [options]
 
 Posts a pool of simulator reports to a throwaway Podium server and times the report and snapshot paths on one database. Build the server
 first (npm run build -w server). It never touches a server, port or database you use.
+Its server starts with no sign-in (PODIUM_TOKEN empty), so the simulator reports over plain HTTP (--open) and no reporter config is needed (#683).
 
 Options
   --db <v>         sqlite (default), or a postgres:// or mariadb:// URL of a database server (a database of its own is made on it and
                    dropped)
+  --database <url> in place of --db: a postgres:// or mariadb:// URL that names a database already there, such as one grown to a fleet's
+                   size (#1624). Every run uses it as it is: it is never made, emptied or dropped, and each run's reports are added to it
   --rtt <ms>       with a server URL: put a TCP delay proxy in front of the server so each query pays this round-trip time in
                    addition to the real one (the delay is rtt/2 on each direction of every chunk). Default 0: no proxy
   --sessions <n>   simulated sessions (default 20), each with --agents extra agents (default 10)
@@ -55,7 +57,14 @@ const num = (n, d) => {
   if (!Number.isFinite(v) || v < 0) throw new Error(`${n} must be a number of at least 0`);
   return v;
 };
-const DB = arg('--db', isServerUrl(process.env.PODIUM_DB) ? process.env.PODIUM_DB : 'sqlite');
+/** --database: a database that is already there, used as it is and never dropped (#1624); '' when not given. */
+const DATABASE = arg('--database', '');
+if (DATABASE) {
+  if (args.includes('--db')) throw new Error('give --db or --database, not both');
+  if (!isServerUrl(DATABASE)) throw new Error('--database needs a postgres:// or mariadb:// URL');
+  if (new URL(DATABASE).pathname.length < 2) throw new Error(`--database must name a database (${labelOf(DATABASE)} names none)`);
+}
+const DB = DATABASE || arg('--db', isServerUrl(process.env.PODIUM_DB) ? process.env.PODIUM_DB : 'sqlite');
 /** The kind of database server --db names (postgres, mariadb), or null for SQLite. */
 const SERVER = isServerUrl(DB) ? kindOf(DB) : null;
 const PG = SERVER === 'postgres';
@@ -141,7 +150,6 @@ function makePool() {
 
 async function oneRun(pool, n) {
   const dir = mkdtempSync(path.join(tmpdir(), 'podium-perf-storage-'));
-  const token = randomBytes(24).toString('hex');
   const countFile = path.join(dir, 'count');
   let dbUrl = path.join(dir, 'podium.sqlite');
   let throwaway = null;
@@ -150,16 +158,16 @@ async function oneRun(pool, n) {
   let sse = null;
   try {
     if (SERVER) {
-      throwaway = await createDatabase(DB, 'perfstorage');
-      dbUrl = throwaway;
+      if (!DATABASE) throwaway = await createDatabase(DB, 'perfstorage');
+      dbUrl = DATABASE || throwaway;
       if (RTT > 0) {
-        const u = new URL(throwaway);
+        const u = new URL(dbUrl);
         proxy = await delayProxy(u.hostname, Number(u.port || adapter(SERVER).port), RTT / 2);
         u.hostname = '127.0.0.1';
         u.port = String(proxy.port);
         dbUrl = u.toString();
       }
-      log(`run ${n}: database ${labelOf(throwaway)}${proxy ? ` through a ${RTT} ms round-trip proxy` : ''}`);
+      log(`run ${n}: database ${labelOf(DATABASE || throwaway)}${DATABASE ? ' (--database, kept)' : ''}${proxy ? ` through a ${RTT} ms round-trip proxy` : ''}`);
     }
     const preload = path.join(dir, 'preload.mjs');
     writeFileSync(preload, PRELOAD(countFile, path.join(ROOT, 'package.json')));
@@ -168,7 +176,7 @@ async function oneRun(pool, n) {
     const out = openSync(path.join(dir, 'server.log'), 'w');
     child = spawn(process.execPath, [...(PG ? ['--import', preload] : []), path.join(ROOT, 'server/dist/index.js')], {
       cwd: ROOT,
-      env: { PATH: process.env.PATH, HOME: process.env.HOME, PORT: String(port), HOST: '127.0.0.1', PODIUM_DB: dbUrl, PODIUM_DATA_DIR: dir, PODIUM_TOKEN: token, PODIUM_LOG_LEVEL: 'warn' },
+      env: { PATH: process.env.PATH, HOME: process.env.HOME, PORT: String(port), HOST: '127.0.0.1', PODIUM_DB: dbUrl, PODIUM_DATA_DIR: dir, PODIUM_TLS_PORT: String(port + 1), PODIUM_LOG_LEVEL: 'warn' },
       stdio: ['ignore', out, out],
     });
     let up = false;
@@ -202,7 +210,7 @@ async function oneRun(pool, n) {
     const post = async (rep) => {
       const body = JSON.stringify({ ...rep, sentAt: Date.now() });
       const t0 = performance.now();
-      const res = await fetch(`${url}/api/fleet/report`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-podium-token': token }, body });
+      const res = await fetch(`${url}/api/fleet/report`, { method: 'POST', headers: { 'content-type': 'application/json' }, body });
       await res.arrayBuffer();
       if (!res.ok) throw new Error(`report refused: ${res.status}`);
       return performance.now() - t0;
@@ -246,7 +254,7 @@ async function oneRun(pool, n) {
     const sq0 = await queries();
     for (let i = 0; i < STATES; i++) {
       const t0 = performance.now();
-      const res = await fetch(`${url}/api/fleet/state`, { headers: { 'x-podium-token': token } });
+      const res = await fetch(`${url}/api/fleet/state`);
       const text = await res.text();
       st.push(performance.now() - t0);
       if (i === 0) {

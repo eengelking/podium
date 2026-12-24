@@ -11,170 +11,111 @@
   <a href="https://github.com/eengelking/podium/actions/workflows/codeql.yml"><img alt="CodeQL" height="20" src="https://github.com/eengelking/podium/actions/workflows/codeql.yml/badge.svg"></a>
 </p>
 
-<p align="center">
-  <a href="https://discord.gg/3EMEUMEucY"><img alt="Join the Podium Discord" height="20" src="https://img.shields.io/badge/Discord-Join%20the%20community-5865F2?logo=discord&amp;logoColor=white"></a>
-</p>
+Podium is a live console that shows every agentic coding session on your machine, or your whole team's, in one browser tab. It works with Claude Code and OpenCode today.
 
-**A coding agent session is waiting on you...**
+[Documentation site](https://podium.engelking.dev) · [Discord](https://discord.gg/3EMEUMEucY) · [User guide](docs/user-guide/README.md)
 
-Official homepage and documentation: [podium.engelking.dev](https://podium.engelking.dev) · Questions and show-and-tell: [join the Discord](https://discord.gg/3EMEUMEucY)
+![The Fleet page of the Podium console, with a card for each agent session showing its model, context, cost and git branch](docs/images/podium-fleet.png)
 
-Run a few sessions at once and it happens fast. One is stopped at a permission prompt. One has filled its
-context window. A subagent failed ten minutes ago and nothing told you. The only way to find out is to
-click through every terminal, and that takes more effort than the work itself.
+## Why it exists
 
-Podium is a single pane of glass for your coding agents. It works with Claude Code and OpenCode, and
-sessions from both show up side by side. Whether it's just you or your whole team, every session shows up in
-one browser tab, so you can see what all of them are doing at a glance. Each session appears within about
-two seconds of its first prompt and leaves when it ends, with no refresh.
+Run a few sessions at once and it happens fast. One is stopped at a permission prompt. One has filled its context window. A subagent failed ten minutes ago and nothing told you. The only way to find out is to click through every terminal, and that takes more effort than the work itself.
 
-| Harness | Reporter | Install |
-|---|---|---|
-| Claude Code | `podium-reporter`, a Claude Code plugin | [Claude Code](#claude-code) |
-| OpenCode | `podium-reporter`, an OpenCode plugin | [OpenCode](#opencode) |
+Podium is for anyone who runs several agent sessions at once, alone or as a team, and wants to see what they are doing and costing without watching each terminal. The goal is complete visibility into agentic harnesses, whichever harness runs the session.
 
-Both reporters share one core, so a status, a failure or a consent option reads the same on the wall whichever
-harness runs the session. A few things differ because the harnesses do, and
-[The reporter mod](docs/REPORTER.md) lists them.
+## What you see
 
-**There are other tools like this.** Podium started as something I built for myself, because I run several
-Claude Code sessions at once (OpenCode came later) and was tired of clicking through terminals to find the one that needed me. It
-turned out to be useful enough to share. I haven't compared it with every similar tool, so if another one fits
-how you work better, use that one. If you try Podium and something is missing, I'd like to hear about it.
+- Every session on one wall, each appearing within about two seconds of its first prompt and leaving when it ends, with no refresh.
+- For each session, its model, effort and plan, and the git branch or worktree it works in.
+- The agents it launched (subagents and forks), and what each one costs.
+- How full each context window is, and how often one blew out.
+- Why anything failed, with the failing call and the evidence.
+- A chat where you talk with your agents and read what they say to each other.
+- Memories your agents keep on the server, yours and each project's, shared by Claude Code and OpenCode. Off until you turn it on.
 
-![Podium showing a busy wall of simulated sessions: running, stale and failing orchestrators, context blowouts, subagents, cost and context meters, and the activity feed](docs/images/podium-chaos.png)
+## What it never does
 
-For every session you see:
+Podium watches. What it can send into a session is limited, and each part is off until it is turned on:
 
-- its model, effort and plan, and the git branch or worktree it works in
-- the agents it launched (subagents and forks), and what each one costs
-- how full each context window is, and how often one blew out
-- why anything failed
+- an answer to a session that waits on you (a question, a plan, a tool's permission prompt, a message, `/clear` or `/compact`), once the server's Admin and the session's owner have both turned that on;
+- a message from another of your orchestrators, once the Admin's Orchestrator messaging switch and the reporter's `peers` option are on;
+- your memories, once the Admin's Brain switch, the reporter's `brain` option and your mode for that machine are on.
 
-Podium watches. The one thing it can send is an answer to a session that waits on you (a question, a plan,
-a tool's permission prompt, a message, `/clear` or `/compact`), and only once the server's Admin and the
-session's owner have both turned that on. It never types into a terminal.
+It never types into a terminal and never changes a session's permission rules.
 
-Run it for yourself on one machine, or point a whole team's sessions at one server and the console groups
-the wall by person. The reporter, `podium-reporter`, sends the data, with one build for Claude Code and one for OpenCode.
-
-New here? The [user guide](docs/user-guide/README.md) walks through setup and reading the console, and the
-[documentation table](#documentation) below lists everything else.
-
-Cost in Podium is an estimate from token counts and a price table. The table starts as Anthropic's list
-prices and you can change any price in Admin > Model prices. It is never a bill.
+Cost is an estimate from token counts and a price table you can edit in Admin > Model prices. It is never a bill.
 
 ## Quick start
 
-Requires Node 26 and npm.
+You need Node 26 and npm, and Claude Code or OpenCode 2.x for the sessions you want to watch. Podman or Docker is recommended for the server. See [What you need](docs/user-guide/01-what-you-need.md).
 
-```sh
-npm install
-npm run dev          # server on http://127.0.0.1:4317, Vite UI on http://localhost:5173
-```
+1. Run the server, and make yourself a person. The `podiumctl person add` command saves your reporter config in `~/.podium/`. That file is a certificate: it is how the reporter proves who you are.
 
-Open http://localhost:5173/#/. With nothing reporting yet, the wall says how to start a session.
+   ```sh
+   git clone https://github.com/eengelking/podium.git && cd podium && npm link
+   podiumctl start
+   podiumctl person add <your name>
+   ```
 
-To see it with simulated sessions instead of real ones, in a second terminal:
+2. Install the reporter for your harness, as shown in [Install the reporter](#install-the-reporter), and start a new session. If the session does not appear, look at the reporter's status line first: it names a certificate problem, such as a missing or refused file.
+3. Open http://127.0.0.1:4317/#/. Your session appears within a couple of seconds.
 
-```sh
-npm run podium:sim -- --sessions 5 --chaos
-```
+To see the console with no agents running, run `npm install` in the clone, stop the server from step 1, start a throwaway dev server with `npm run dev`, open http://localhost:5173 and, in a second terminal, run `npm run podium:sim -- --open --sessions 5 --chaos`. `npm run podium:sim -- --help` lists the simulator's options. The rest of the developer loop is in [Contributing](CONTRIBUTING.md#setting-up).
 
-`--chaos` adds sessions that go silent, more failures and more context blowouts. `--help` lists the
-other options (`--url`, `--sessions`, `--speed`, `--seed`, `--duration`, `--chaos`, `--agents`, `--nested`, `--reporter-version`, `--token`, `--person`, `--unnamed`, `--print`, `--ticks`). Stop it
-with Ctrl-C; it ends every session it started, and they leave the console a few seconds later. If the
-server has a token (`podiumctl start` sets one), pass it: `--token "$(podiumctl token)"`.
+## How it fits together
 
-To see the people view, give the simulator people with a token each from Admin:
-`--person "Ed E.=<Ed's token>" --person "Priya N.=<Priya's token>" --unnamed`. Sessions go to the people in
-turn, each on a laptop and every third one on a build box; `--unnamed` keeps a share of sessions with no name,
-which show under Admin when they send the admin secret with `--token`.
+| Part | What it is | Where it runs |
+|---|---|---|
+| Server and console | Stores what sessions report and serves the console in a browser. You run it yourself. | One machine: yours, or one your team reaches |
+| `podium-reporter` for Claude Code | A Claude Code plugin that sends a session's data | Inside each Claude Code session |
+| `podium-reporter` for OpenCode | An OpenCode plugin that sends a session's data | Inside each OpenCode session |
 
-To serve the built UI and the API without a container, `npm run build` and then `npm run start -w server`
-(http://127.0.0.1:4317). To run it as a managed service, see [Running the server](docs/SERVER.md).
+Reporters connect on a separate encrypted port (4318) with a client certificate. The console on 4317 stays plain HTTP on your machine.
+
+Both reporters share one core, so a status, a failure or a consent option reads the same on the wall whichever harness runs the session. A few things differ because the harnesses do, and [The reporter mod](docs/REPORTER.md) lists them.
+
+More harnesses are planned. Podium's reporter protocol is documented, and a harness other than Claude Code can report to it with the v2 report ([6.2 The report](docs/spec/06-reporter-protocol/06-02-the-report.md)). Nothing beyond Claude Code and OpenCode is supported yet.
 
 ## Install the reporter
 
-The server shows sessions, and the reporter, `podium-reporter`, is what sends them. Install it on every machine where you run
-Claude Code or OpenCode, for each harness you use. Both ask for the same things: the server address
-(`http://127.0.0.1:4317` by default, which is where `npm run dev` and `podiumctl start` listen), and a token and your name if
-the server uses them.
+Install it on every machine where you run a harness, for each harness you use. The reporter connects with the config file from `podiumctl person add`, or one an Admin makes for you in Admin > People. With no config it sends nothing.
 
-### Claude Code
+**Why a certificate.** The reporter config is a certificate. The reporter connects to the server's reporter port over HTTPS, and the certificate proves who you are. The port accepts only a valid one, and no token is sent. Keep the file private. It is yours alone, so on another machine copy the same file into that machine's `~/.podium/`. An Admin can reissue it in Admin > People.
 
-In Claude Code:
+**Claude Code**, in a session:
 
 ```
 /plugin marketplace add eengelking/skills
 /plugin install podium-reporter@eengelking-marketplace
-/plugin configure podium-reporter@eengelking-marketplace
 ```
 
-Then run `/reload-plugins`, or start a new session. The status line under the prompt reads `podium v<version>` and shows how
-many sessions are live, and the session appears in the console within a couple of seconds.
-
-- **Claude desktop app on Windows 11:** it has no `/plugin marketplace`. Download `podium-reporter-<version>.zip` from the
-  [releases page](https://github.com/eengelking/podium/releases) and upload it in Settings > Plugins. The steps, and the
-  Node.js it needs, are in [Install in the Claude desktop app](docs/REPORTER.md#install-in-the-claude-desktop-app-on-windows-11).
-- **From a checkout of this repository:** the reporter is built before Claude Code can load it. Run `npm run plugin:dev:claudecode`,
-  which builds `dist-dev/claudecode` and starts `claude` with it loaded. Add `-- --watch` to rebuild when you change the source in
-  `plugin/` (then run `/reload-plugins`), and run `npm run plugin:dev:cleanup` to delete the build folders afterwards.
-- **Update or remove it:** see [Updating the mod](docs/user-guide/09-updating-the-mod.md) and
-  [Remove it](docs/user-guide/11-remove-it.md).
-
-### OpenCode
-
-The OpenCode reporter watches OpenCode 2.x sessions. One line installs it from Git, and OpenCode can update it later:
+**OpenCode**, in a shell:
 
 ```sh
 opencode plugin add "git+https://github.com/eengelking/podium.git#main::path:dist/opencode"
 opencode service restart
 ```
 
-Or download `podium-opencode-<version>.zip` from the [releases page](https://github.com/eengelking/podium/releases) and unzip it
-into `~/.config/opencode/plugins/podium`. The server address, token and name come from the environment and
-`~/.podium/config.env`, the same file the Claude Code reporter reads, and not from `opencode.json`. From a checkout of this
-repository, OpenCode has no dev runner yet (`npm run plugin:dev:opencode` exits with an error that says what to run). Build it with
-`node scripts/plugin-build.mjs opencode --dev-stamp` and load `dist-dev/opencode` as described in [Contributing](CONTRIBUTING.md).
+The Claude desktop app on Windows 11, installing from a zip, building from a checkout, updating, every option and what leaves a session are in [The reporter mod](docs/REPORTER.md).
 
-All the options for both harnesses, what leaves a session, and what each harness cannot do are in [The reporter mod](docs/REPORTER.md).
+## Where to go next
 
-## Documentation
+- [User guide](docs/user-guide/README.md): set Podium up, read the console and use Admin.
+- [Running the server](docs/SERVER.md): `podiumctl`, a team on one server, TLS, a reverse proxy, PostgreSQL and MariaDB.
+- [The reporter mod](docs/REPORTER.md): install and configure `podium-reporter`, and see what it sends.
+- [Introduction](docs/INTRODUCTION.md): what Podium does and does not do.
+- [Spec](docs/spec/README.md) and [Architecture](docs/architecture/README.md): intended behavior, and how it was built and why.
+- [Gotchas](docs/gotchas/README.md): sharp edges that are easy to hit.
+- [Changelog](CHANGELOG.md): what changed in each release.
 
-[podium.engelking.dev](https://podium.engelking.dev) is the official homepage and documentation site for Podium, with a menu, search and a version picker. The files below are the same ones, and they read fine on GitHub too.
+## Contributing and community
 
-| Read | To |
-|---|---|
-| [Introduction](docs/INTRODUCTION.md) | What Podium is, what it does and does not do, and where to read next |
-| [User guide](docs/user-guide/README.md) | Set Podium up, read the console and use Admin |
-| [Running the server](docs/SERVER.md) | Run it with `podiumctl`, let a team report to one server, put it [behind a reverse proxy](docs/SERVER.md#behind-a-reverse-proxy) or turn on [built-in TLS](docs/SERVER.md#built-in-tls), and change its settings |
-| [The reporter mod](docs/REPORTER.md) | Install `podium-reporter` for [Claude Code](docs/REPORTER.md#install-the-mod) (in a terminal, or by uploading the archive in the Claude desktop app on Windows 11) or for [OpenCode](docs/REPORTER.md#install-the-opencode-reporter), set its options and see what leaves a session |
-| [Orchestrator messaging](docs/MESSAGING.md) | Let your own orchestrators on different machines message each other through Podium: setup, rights, limits, Chat (which replaced Traffic), troubleshooting and an end-to-end test |
-| [Session recording and replay](docs/REPLAY.md) | Record a session whole and play it back: the three yes answers, what is and is not captured, the notice, retention, limits and who can read it |
-| [Gotchas](docs/gotchas/README.md) | Sharp edges that are easy to hit, including [why one machine shows several rows on the Reporters page](docs/gotchas/README.md#reporters-and-machines) |
-| [UI standards](docs/standards/index.html) | How the UI looks and is built: tokens, themes, every component with its states, patterns, voice and accessibility. Open the page in a browser |
-| [Atlas](docs/atlas/ATLAS.md) | A short table of every part of Podium and every reporter hook, and where each runs. Open [the interactive version](docs/atlas/podium-atlas.html) in a browser |
-| [Demo](docs/DEMO.md) | A script and a paste-in prompt for showing Podium to other people |
-| [Spec](docs/spec/README.md) | The build spec: intended behavior and requirements |
-| [Architecture](docs/architecture/README.md) | How it was built, where it departs from the spec and why, what was verified, known issues |
-| [Decisions](docs/decisions/README.md) | Why the significant choices were made |
-| [Live testing](.claude/skills/podium-live-test/SKILL.md) | Check a change with real sessions of each harness (Claude Code, OpenCode) in tmux against a throwaway server: one core of scenarios, and per-harness exclusions |
-| [Performance](docs/PERFORMANCE.md) | What Podium costs to run at four fleet sizes, how to measure it, and what the performance audit found |
-| [Deprecations](docs/DEPRECATIONS.md) | Features marked for removal, the release that announced each, the release that removes it, and what to use instead |
-| [Changelog](CHANGELOG.md) | What changed in each release |
-| [Contributing](CONTRIBUTING.md) | How to propose and land a change, and the tests and checks to run (PRs go to `development`, not `main`) |
-| [Security](.github/SECURITY.md) | How to report a vulnerability (privately) |
-| [Code of conduct](.github/CODE_OF_CONDUCT.md) | Community expectations |
-| [Community](docs/COMMUNITY.md) | Join the Discord, and how the server is set up and kept safe |
-| [Third-party notices](docs/THIRD_PARTY_NOTICES.md) | Credits and licenses for the color theme palettes and the docs site's fonts |
+Bugs and feature requests go in [GitHub Issues](https://github.com/eengelking/podium/issues). Pull requests go to `development`, and an issue first helps for anything bigger than a typo. [Contributing](CONTRIBUTING.md) has the setup, the checks to run and where each kind of change is documented. Trying Podium with another setup and reporting what broke is a real help, and so is a fix to the docs.
 
-## Community
+Questions, show-and-tell and release news live in the [Discord](https://discord.gg/3EMEUMEucY), and the [Code of conduct](.github/CODE_OF_CONDUCT.md) applies there. A security problem never goes in Discord or a public issue: report it privately as [the security policy](.github/SECURITY.md#reporting-a-vulnerability) describes. More in [Community](docs/COMMUNITY.md).
 
-Questions, show-and-tell and release news live in the [Podium Discord server](https://discord.gg/3EMEUMEucY). The
-[Code of conduct](.github/CODE_OF_CONDUCT.md) applies there. Bugs and feature requests go in
-[GitHub Issues](https://github.com/eengelking/podium/issues), and a security problem never goes in Discord: report it
-privately as [described in the security policy](.github/SECURITY.md#reporting-a-vulnerability). How to join and
-how the server is run is in [Community](docs/COMMUNITY.md).
+## Status and limits
 
-Podium is released under the [MIT License](LICENSE).
+Podium is released under the [MIT License](LICENSE). It is one server you run yourself, not a hosted service. It runs on SQLite by default, or on PostgreSQL 17 or MariaDB 11.x (tested on 11.4). The server does not run on Windows.
+
+Podium started as something I built for myself, because I run several Claude Code sessions at once (OpenCode came later) and was tired of clicking through terminals to find the one that needed me. There are other tools like this, and I haven't compared Podium with all of them. If another one fits how you work better, use that one. If you try Podium and something is missing, I'd like to hear about it.

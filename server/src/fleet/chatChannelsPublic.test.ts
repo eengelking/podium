@@ -7,6 +7,7 @@ import request from 'supertest';
 import { openSqliteStorage } from '../storage/sqlite/index.js';
 import { DEFAULT_CONFIG, Fleet } from './fleet.js';
 import { createFleetRouter } from './routes.js';
+import { standIn } from './testCertificates.js';
 import { createLogger } from '../logging/logger.js';
 import { createAdminRouter } from '../admin/adminRouter.js';
 import { Lockout } from './lockout.js';
@@ -34,7 +35,7 @@ async function setup(opts: { flag?: boolean } = {}) {
   const lines: string[] = [];
   const logger = createLogger({ format: 'json', level: 'debug', write: (l) => lines.push(l) });
   const app = express();
-  app.use('/api/fleet', createFleetRouter(fleet, { token: SECRET, people, reporters: storage.reporters, lockout, respondBridge, logger }));
+  app.use('/api/fleet', createFleetRouter(fleet, { ...standIn(app, storage), token: SECRET, people, reporters: storage.reporters, lockout, respondBridge, logger }));
   app.use('/api/admin', createAdminRouter({ secret: SECRET, storage, people, reporters: storage.reporters, peers: fleet.peers, chat: fleet.chat.settings, features: fleet.features, lockout, respondBridge, now, log: () => {} }));
   await fleet.init();
   closers.push(() => fleet.close());
@@ -82,7 +83,7 @@ async function world() {
   expect((await alexOne(s)).status).toBe(200);
   const edB = await signedIn(s, 'Ed', s.ed.token);
   const alexB = await signedIn(s, 'Alex', s.alex.token);
-  const admins = (await s.people.allGroups()).find((g) => g.name === 'Administrators')!;
+  const admins = (await s.people.allGroups()).find((g) => g.builtIn)!;
   const rootB = await signedIn(s, 'Root', (await s.people.createPerson('Root', admins.id)).token);
   const secretB = await signedIn(s, 'Admin', SECRET);
   return { ...s, edB, alexB, rootB, secretB };
@@ -158,10 +159,10 @@ describe('opening a public channel', () => {
   it('refuses a name that is not valid, reserved, taken or linked, with the reason for the form', async () => {
     const w = await world();
     expect((await open(w.edB, { name: 'staging', link: { kind: 'issue', ref: '#12' } })).status).toBe(201);
-    const bad = async (body: Record<string, unknown>, status: number, reason: string, words: RegExp) => {
+    const bad = async (body: Record<string, unknown>, status: number, code: string, words: RegExp) => {
       const r = await open(w.alexB, body);
       expect(r.status, JSON.stringify(body)).toBe(status);
-      expect(r.body, JSON.stringify(body)).toMatchObject({ ok: false, reason });
+      expect(r.body, JSON.stringify(body)).toMatchObject({ ok: false, code });
       expect(r.body.error).toMatch(words);
     };
     await bad({ name: 'has space' }, 422, 'invalid', /lowercase letters, digits or hyphens/);
@@ -194,7 +195,7 @@ describe('opening a public channel', () => {
     for (let i = 0; i < 50; i++) expect((await open(w.edB, { name: `c${i}` })).status, `c${i}`).toBe(201);
     const over = await open(w.alexB, { name: 'one-too-many' });
     expect(over.status).toBe(409);
-    expect(over.body).toMatchObject({ ok: false, reason: 'limit-reached', error: 'This server has 50 channels besides General, the most it keeps. An Admin can remove one that is no longer used.' });
+    expect(over.body).toMatchObject({ ok: false, code: 'limit-reached', error: 'This server has 50 channels besides General, the most it keeps. An Admin can remove one that is no longer used.' });
     expect((await remove(w.rootB, 'c7')).status).toBe(200);
     expect((await open(w.alexB, { name: 'one-too-many' })).status).toBe(201);
   });
@@ -339,7 +340,7 @@ describe('describing and removing a public channel', () => {
     expect((await w.edB.delete(`${CH}/channels/busy/messages`).set(H).send({})).status).toBe(403);
     const cleared = await w.rootB.delete(`${CH}/channels/busy/messages`).set(H).send({});
     expect(cleared.body).toEqual({ ok: true, removed: 2 });
-    expect((await noticesOf(w, 'dev')).at(-1)).toBe('Root (an Admin) removed all messages in busy.');
+    expect((await noticesOf(w, 'dev')).at(-1)).toBe('Root (an Admin) removed all but the pinned messages in busy.');
     w.tick(1);
     expect((await remove(w.rootB, 'busy')).status).toBe(200);
     expect((await noticesOf(w, 'dev')).at(-1)).toBe('Root (an Admin) removed the channel busy you opened.');
@@ -509,7 +510,7 @@ describe('posting and reading in a public channel', () => {
     const w = await world();
     await open(w.edB, { name: 'old' });
     await say(w.edB, 'old', 'ancient');
-    s_tick(w, 31 * 86_400_000);
+    s_tick(w, 91 * 86_400_000);
     const ed = await signedIn(w, 'Ed', w.ed.token);
     await say(ed, 'old', 'recent');
     await w.fleet.retain();
@@ -584,7 +585,7 @@ describe('an agent reads and posts a public channel exactly as it does General: 
     expect(r.body).not.toHaveProperty('more');
     expect(texts(r)).toEqual(['from Alex, recent', '@dev@ed-mbp look at this']);
     expect(JSON.stringify(r.body)).not.toMatch(/long ago/);
-    expect(Object.keys(r.body.messages[0]).sort()).toEqual(['authorKind', 'authorName', 'createdAt', 'id', 'replyTo', 'text']);
+    expect(Object.keys(r.body.messages[0]).sort()).toEqual(['authorKind', 'authorName', 'createdAt', 'id', 'replyTo', 'text', 'threadOf']);
     const posted = await agentPost(w, 'sess-dev', 'history', { text: 'on it' });
     expect(posted.status).toBe(201);
     expect(texts(await agentRead(w, 'sess-dev', 'history'))).toEqual(['from Alex, recent', '@dev@ed-mbp look at this', 'on it']);
@@ -639,7 +640,7 @@ describe('an agent reads and posts a public channel exactly as it does General: 
     await callIn(w.edB, 'closed');
     expect((await agentRead(w, 'sess-dev', 'closed')).status).toBe(200);
     expect((await agentRead(w, 'sess-dev', 'closed', '', w.alex.token)).status).toBe(403);
-    expect((await agentRead(w, 'sess-dev', 'closed', '', SECRET)).status).toBe(403);
+    expect((await agentRead(w, 'sess-dev', 'closed', '', SECRET)).status).toBe(401); // the admin secret is no reporter credential at all (#683)
     // A non-agent has no way in: a request with no token, and a browser's sign-in cookie (even an Administrator's), are refused and read nothing.
     const bare = await request(w.app).get('/api/fleet/sessions/sess-dev/chat/channels/closed/messages');
     expect([401, 403]).toContain(bare.status);
@@ -650,7 +651,7 @@ describe('an agent reads and posts a public channel exactly as it does General: 
     }
     expect(bare.body).not.toHaveProperty('messages');
     expect((await agentPost(w, 'sess-dev', 'closed', { text: 'x' }, w.alex.token)).status).toBe(403);
-    expect((await agentPost(w, 'sess-dev', 'closed', { text: 'x' }, SECRET)).status).toBe(403);
+    expect((await agentPost(w, 'sess-dev', 'closed', { text: 'x' }, SECRET)).status).toBe(401);
     expect((await agentRead(w, 'sess-dev', 'nowhere')).status).toBe(404);
     expect((await agentPost(w, 'sess-dev', 'nowhere', { text: 'x' })).status).toBe(404);
     expect((await agentRead(w, 'sess-unknown', 'closed')).status).toBe(404);
@@ -685,7 +686,7 @@ describe('an agent reads and posts a public channel exactly as it does General: 
     const r = await agentRead(w, 'sess-dev', 'general');
     expect(r.status).toBe(200);
     expect(r.body).not.toHaveProperty('more');
-    expect(Object.keys(r.body.messages[0]).sort()).toEqual(['authorKind', 'authorName', 'createdAt', 'id', 'replyTo', 'text']);
+    expect(Object.keys(r.body.messages[0]).sort()).toEqual(['authorKind', 'authorName', 'createdAt', 'id', 'replyTo', 'text', 'threadOf']);
     w.tick(2 * HOUR);
     expect((await agentRead(w, 'sess-dev', 'general')).status).toBe(403);
   });
@@ -918,7 +919,7 @@ describe('an agent lists the channels (#1035)', () => {
 
   it('refuses the admin secret, another person\'s agent, a browser sign-in, no credential, an unknown session and messaging off', async () => {
     const w = await world();
-    expect((await list(w, 'sess-dev', SECRET)).status).toBe(403);
+    expect((await list(w, 'sess-dev', SECRET)).status).toBe(401); // the admin secret is no reporter credential at all (#683)
     expect((await list(w, 'sess-dev', w.alex.token)).status).toBe(403);
     expect((await list(w, 'sess-unknown')).status).toBe(404);
     const bare = await request(w.app).get('/api/fleet/sessions/sess-dev/chat/channels');

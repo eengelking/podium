@@ -13,50 +13,68 @@ on:
 # Permissions are set on each job, not for the workflow: the two jobs need different ones (githubactions:S8264).
 
 # A newer push to a PR cancels the scan still running for the older one. Two overlapping scans finish in any order, and the one that
-# finishes last becomes the PR's analysis, so an older commit's result could replace the newer one's (#822).
+# finishes last becomes the PR's analysis, so an older commit's result could replace the newer one's (#822). The same holds for a push to
+# development or main: only the newest scan is the baseline a PR is compared against, so a burst of merges runs one scan, not one each, and
+# the runners go to PR checks.
 concurrency:
   group: sonar-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/development' }} # a scan of main always finishes (#510)
 jobs:
-  # Split from scan so the adapters' tests (#822, #823) can have a PostgreSQL and a MariaDB service: scan's self-hosted runner is a container
-  # on a shared Podman host, where a service's published port is not reachable as localhost. This job holds no secret; it hands scan the lcov
-  # files. Coverage needs every adapter's tests in one run, so both services are here, each on the one version tested (PostgreSQL 17, MariaDB 11.4).
+  # Decides whether this PR changes documentation only (scripts/ci-changed.mjs). A docs-only PR skips coverage and scan: a docs change has
+  # no code to measure. The workflow still triggers on every PR on purpose, because a required check (scan) that never starts leaves the PR
+  # waiting forever, while a job skipped with `if:` reports as skipped, which GitHub counts as passing for a required check. Only a PR into
+  # development can be docs only: a push and a PR into main (the release PR) are always scanned.
+  changes:
+    name: Which files changed
+    permissions:
+      contents: read # checkout only
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","Linux","X64"]') }}
+    timeout-minutes: 5
+    outputs:
+      docs_only: ${{ steps.classify.outputs.docs_only || 'false' }}
+    steps:
+      - uses: actions/checkout@v7
+        if: github.event_name == 'pull_request' && github.base_ref == 'development'
+        with:
+          fetch-depth: 0 # the diff against the base branch needs its history
+
+      - uses: actions/setup-node@v7
+        if: github.event_name == 'pull_request' && github.base_ref == 'development'
+        with:
+          node-version: 26
+
+      - name: Classify the changed files
+        id: classify
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.base_ref }}
+        run: |
+          if [ "$EVENT" = "pull_request" ] && [ "$BASE" = "development" ]; then
+            files=$(git diff --name-only "origin/$BASE...HEAD" || true)
+            # Anything in doubt (a failed diff, an empty list, a script error) is not docs only, so everything runs.
+            printf '%s\n' "$files" | node scripts/ci-changed.mjs --event "$EVENT" --base "$BASE" >> "$GITHUB_OUTPUT" || echo "docs_only=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+          fi
+          grep docs_only "$GITHUB_OUTPUT" || true
+
+  # Split from scan so the adapters' tests (#822, #823) can have a PostgreSQL and a MariaDB server, and so this job holds no secret: it hands scan
+  # the lcov files. The runners are containers on a shared Podman host, where a service container's published port is not reachable as
+  # localhost, so there are no `services:`: scripts/ci-in-containers.sh starts each database as a container on a private network and runs the
+  # server's tests in a container on it, with each database's URL (host: its name) in its test server variable (scripts/db-adapters.mjs holds the
+  # images, each on the one version tested). Coverage needs every adapter's tests in one run, so both are started (except on a push to development, below). The frontend's tests need
+  # no database and run on the runner.
   coverage:
+    needs: changes
     permissions:
       contents: read # checkout only; this job holds no secret
     if: >-
-      github.event_name == 'push' ||
-      (github.event.pull_request.head.repo.full_name == github.repository &&
-       (github.base_ref == 'development' || github.head_ref == 'development'))
-    runs-on: ubuntu-latest
-    timeout-minutes: 45 # three test attempts of up to 12 minutes, plus install
-    services:
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_HOST_AUTH_METHOD: trust # a throwaway service for one job, reachable only from the runner; no password
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 12
-      mariadb:
-        image: mariadb:11.4
-        env:
-          MARIADB_ALLOW_EMPTY_ROOT_PASSWORD: "1" # the same: a throwaway service for one job; no password
-          MARIADB_DATABASE: podium_test
-        ports:
-          - 3306:3306
-        options: >-
-          --health-cmd "healthcheck.sh --connect --innodb_initialized"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 24
-    env:
-      PODIUM_TEST_PG: postgres://postgres@localhost:5432/postgres
-      PODIUM_TEST_MARIADB: mariadb://root@127.0.0.1:3306/podium_test
+      !cancelled() && needs.changes.outputs.docs_only != 'true' &&
+      (github.event_name == 'push' ||
+       (github.event.pull_request.head.repo.full_name == github.repository &&
+        (github.base_ref == 'development' || github.head_ref == 'development')))
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","Linux","X64"]') }}
+    timeout-minutes: 90 # worst case: three server attempts of 18 minutes and three frontend attempts of 10 minutes (84), plus install
     steps:
       - uses: actions/checkout@v7
 
@@ -69,8 +87,31 @@ jobs:
         run: npm ci --ignore-scripts
 
       # SonarCloud reads coverage from lcov files; without them every file reports 0% (#371).
-      - name: Test with coverage (server, frontend)
-        run: scripts/ci-retry.sh --name "Test with coverage" --timeout 12m -- npm run test:coverage
+      # The server and frontend suites are two steps, each with its own attempts and limit (#1566). One 12 minute limit for both
+      # was too tight: a pass of both took about 10.5 minutes, the server suite alone takes about 10 minutes on the runner, and a
+      # slow runner pushed the pair past 12 and timed out attempts after the tests had passed.
+      - name: Test with coverage (server)
+        if: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/development') }} # a push to development has its own step below
+        env:
+          CI_RUNTIME: ${{ github.event.pull_request.head.repo.fork && 'docker' || 'podman' }} # Podman on the self-hosted runners, Docker on a fork's
+        run: scripts/ci-in-containers.sh --kinds "postgres mariadb" -- scripts/ci-retry.sh --name "Test with coverage, server" --timeout 18m -- npm run test:coverage -w server
+
+      # A push to development runs the server tests on SQLite only: the PostgreSQL and MariaDB suites were proven on the PR (and run again on the release PR into
+      # main and every night in nightly.yml), and starting both servers here queued behind PR checks on the shared runners. The scan still runs, so the
+      # development baseline for new issues stays current; its coverage figure for the two adapters' files reads low until the next scan of main.
+      - name: Test with coverage (server, SQLite only, a push to development)
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/development' }}
+        env:
+          PODIUM_TEST_ONLY: sqlite
+        run: scripts/ci-retry.sh --name "Test with coverage, server, SQLite only" --timeout 18m -- npm run test:coverage -w server
+
+      # A cancelled job can be killed before the script cleans up, and the engine keeps running what it started. This step runs after a cancel too.
+      - name: Remove this job's test containers
+        if: always()
+        run: scripts/ci-in-containers.sh --sweep
+
+      - name: Test with coverage (frontend)
+        run: scripts/ci-retry.sh --name "Test with coverage, frontend" --timeout 10m -- npm run test:coverage -w frontend
 
       # vitest writes paths relative to each workspace; the scanner resolves them from the repo root.
       - name: Make the lcov paths relative to the repo root
@@ -90,15 +131,17 @@ jobs:
           if-no-files-found: error
 
   scan:
-    needs: coverage
+    needs: [changes, coverage]
     permissions:
       contents: read
       pull-requests: read # the scanner reads the PR it decorates
-    # A fork's PR gets no SONAR_TOKEN, so it cannot be scanned.
+    # A fork's PR gets no SONAR_TOKEN, so it cannot be scanned. A docs-only PR is not scanned either (the same rule as coverage, whose skip
+    # would skip this job anyway; it is said here so the skip does not depend on that).
     if: >-
-      github.event_name == 'push' ||
-      (github.event.pull_request.head.repo.full_name == github.repository &&
-       (github.base_ref == 'development' || github.head_ref == 'development'))
+      !cancelled() && needs.coverage.result == 'success' && needs.changes.outputs.docs_only != 'true' &&
+      (github.event_name == 'push' ||
+       (github.event.pull_request.head.repo.full_name == github.repository &&
+        (github.base_ref == 'development' || github.head_ref == 'development')))
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","Linux","X64"]') }}
     timeout-minutes: 30
     steps:
@@ -122,6 +165,6 @@ jobs:
       - name: Install
         run: npm ci --ignore-scripts
 
-      - uses: SonarSource/sonarqube-scan-action@59202af334b4ba7b5db01b701b8e79f8b3bef0f4 # v8.5.0
+      - uses: SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079 # v9.0.0
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}

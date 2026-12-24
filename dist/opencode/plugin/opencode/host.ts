@@ -63,11 +63,24 @@ const IDS_KEPT = 200;
 export function messageIdFor(deliveryId: string, now: number, kept: Map<string, string>): string {
   const was = kept.get(deliveryId);
   if (was) return was;
+  const id = makeMessageId(deliveryId, now);
+  kept.set(deliveryId, id);
+  if (kept.size > IDS_KEPT) kept.delete(kept.keys().next().value as string);
+  return id;
+}
+
+/** The ids of the messages this reporter submitted (a message or notice from Podium): their prompt is not the person's own words, so memory mode does not search it (#1431). */
+const submittedIds = new Set<string>();
+
+/** Whether this reporter submitted the message with this id. */
+export const wasSubmitted = (messageId: string): boolean => submittedIds.has(messageId);
+
+function makeMessageId(deliveryId: string, now: number): string {
   const time = (BigInt(Math.max(0, Math.trunc(now))) * 0x1000n).toString(16).padStart(12, '0').slice(-12);
   const tail = Array.from(createHash('sha256').update(deliveryId).digest().subarray(0, 14), (b) => ID_CHARS[b % ID_CHARS.length]).join('');
   const id = `msg_${time}${tail}`;
-  kept.set(deliveryId, id);
-  if (kept.size > IDS_KEPT) kept.delete(kept.keys().next().value as string);
+  submittedIds.add(id);
+  if (submittedIds.size > IDS_KEPT) submittedIds.delete(submittedIds.values().next().value as string);
   return id;
 }
 

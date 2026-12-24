@@ -7,7 +7,13 @@ import { PeerMessages } from './peerMessages.js';
 import { PeerSettings } from './peerSettings.js';
 import { takesMessages, isPersonKey, type LinkPauser, type PersonLinkOp, type Actor, type MachineName, type RightRow, type AnswerOutcome, type MessageTrail, type OwnerRequestView, type PeerRequestRow, type Refusal, type PeerReporterLookup, type RightsTrail } from '../../fleet/peerTypes.js';
 import { PEER_LIMITS, type PeerAnswer, type PeerRequest, type Report } from '../../fleet/protocol.js';
-import { LEVEL_WORDS, type PeerReply, type OwnerPeersView, type AdminPeersView } from '../rows.js';
+import { LEVEL_WORDS, type PeerReply, type OwnerPeersView, type AdminPeersView, type PageIn, type PeerRequestWords } from '../rows.js';
+import { adminRequests, wordsOf } from '../peerRequestViews.js';
+import { clampPage } from './people.js';
+import { dropPinsOf, inSavepoint } from './chatPins.js';
+
+/** A message whose agent the server no longer holds; a person's end (`person:<id>`) is never a session. */
+const ORPHAN_WHERE = "(substr(from_session, 1, 7) <> 'person:' AND from_session NOT IN (SELECT id FROM sessions)) OR (substr(to_session, 1, 7) <> 'person:' AND to_session NOT IN (SELECT id FROM sessions))";
 
 export class PeerService {
   readonly settings: PeerSettings;
@@ -174,7 +180,7 @@ export class PeerService {
    * this reporter's pairs only, for Pause all links: working them out for every pair would cost a few queries per pair on
    * each poll, and the Grid reads levels from the rights.
    */
-  adminView(key: string): AdminPeersView | null {
+  adminView(key: string, page: Partial<PageIn> = {}): AdminPeersView | null {
     const ref = this.reporters.get(key);
     if (!ref) return null;
     const owner = ref.ownerId;
@@ -189,8 +195,14 @@ export class PeerService {
         { from: ref.key, to: o.key, ...this.rights.effective(ref.key, o.key) },
         ...(o.key === ref.key ? [] : [{ from: o.key, to: ref.key, ...this.rights.effective(o.key, ref.key) }]),
       ]),
-      requests: mine.length && owner !== null ? this.rights.openRequests(owner).filter((r) => keys.has(r.fromKey) && keys.has(r.toKey)).map((r) => this.ownerRequestView(r)) : [],
+      ...adminRequests(mine.length && owner !== null ? this.rights.openRequests(owner).filter((r) => keys.has(r.fromKey) && keys.has(r.toKey)).map((r) => this.ownerRequestView(r)) : [], clampPage(page)),
     };
+  }
+
+  /** One request with its words (#1389), or null. The Admin's read route records and tells the person before it answers any of it. */
+  requestWords(id: string): PeerRequestWords | null {
+    const r = this.rights.getRequest(id);
+    return r ? wordsOf(r, this.ownerRequestView(r), r.messageId ? this.messages.message(r.messageId) : null) : null;
   }
 
   /** Removes a link, and drops what still waits on it. */
@@ -227,10 +239,11 @@ export class PeerService {
   retain(): { messages: number; requests: number } {
     const cutoff = this.now() - this.settings.retainMs();
     const quiet = this.messages.retain(cutoff);
-    const orphans = Number(
-      // A person's end of a conversation (`person:<id>`, #1034) is not a session, so only a missing agent makes a message an orphan.
-      this.db.prepare("DELETE FROM peer_messages WHERE (substr(from_session, 1, 7) <> 'person:' AND from_session NOT IN (SELECT id FROM sessions)) OR (substr(to_session, 1, 7) <> 'person:' AND to_session NOT IN (SELECT id FROM sessions))").run().changes,
-    );
+    // A person's end of a conversation (`person:<id>`, #1034) is not a session, so only a missing agent makes a message an orphan. Its pins go with it, since no one can read it again (#1036).
+    const orphans = inSavepoint(this.db, 'retain_orphans', () => {
+      dropPinsOf(this.db, 'peer_messages', ORPHAN_WHERE);
+      return Number(this.db.prepare(`DELETE FROM peer_messages WHERE ${ORPHAN_WHERE}`).run().changes);
+    });
     return { messages: quiet + orphans, requests: this.rights.retain(cutoff) };
   }
 }

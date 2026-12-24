@@ -1,7 +1,7 @@
-// Browser routes for the notice a person gets when an Admin reads the content of their session (#1073 an ask, #1074 stored Activity; PROJECT.md "An Admin
-// Never Reads in Silence"). They live on responding's /respond router, so they share its sign-in, its cross-site check and its no-store header.
-// What an Admin reads is recorded by the route that serves it, through `AdminReads.noteSession` before anything is sent; these three routes only tell the
-// person. Nothing here carries any text: a name, a time and a kind.
+// Browser routes for the notice a person gets when an Admin reads the content of their session (#1073 an ask, #1074 stored Activity) or the words of a request
+// between their own reporters (#1389) (PROJECT.md "An Admin Never Reads in Silence"). They live on responding's /respond router, so they share its sign-in, its
+// cross-site check and its no-store header. What an Admin reads is recorded by the route that serves it, before anything is sent; these routes only tell the
+// person. Nothing here carries any text: names, a time and a kind.
 import { Router } from 'express';
 import { jsonBody } from '../jsonBody.js';
 import type { Fleet } from './fleet.js';
@@ -10,6 +10,9 @@ import { refuser } from './routeGate.js';
 import { LOOP_ID, isSessionReadKind, readNeedsLoop } from './sessionReads.js';
 import { MAIN_LOOP } from './protocol.js';
 import { asyncHandler } from './asyncHandler.js';
+
+/** How many records one call marks seen at most. */
+const SEEN_MAX = 100;
 
 export function mountSessionReadRoutes(browser: Router, d: PeerDeps, h: BrowserHelpers): void {
   const { fleet, logger } = d;
@@ -25,6 +28,26 @@ export function mountSessionReadRoutes(browser: Router, d: PeerDeps, h: BrowserH
     const v = await h.viewerOf(req);
     if (!v) return void refuse(req, res, 401, 'sign in to see who is reading your sessions');
     res.json({ ok: true, serverTime: fleet.now(), readers: v.personId === null ? {} : await reads().sessionReadersOf(v.personId) });
+  }));
+
+  // The reads of the words of the signed-in person's own requests (#1389): every record kept, newest first, each saying whether it is live and whether it is seen. It does
+  // not depend on the messaging flag, so a read made while messaging was on is still shown after it is switched off. Looking marks nothing: the console says which lines it drew.
+  browser.get('/request-reads', asyncHandler(async (req, res) => {
+    if (d.token === null) return void res.status(404).json({ ok: false, error: 'authentication is off' });
+    const v = await h.viewerOf(req);
+    if (!v) return void refuse(req, res, 401, 'sign in to see who read your requests');
+    res.json({ ok: true, serverTime: fleet.now(), records: v.personId === null ? [] : await reads().requestRecordsOf(v.personId) });
+  }));
+
+  browser.post('/request-reads/seen', asyncHandler(async (req, res) => {
+    if (d.token === null) return void res.status(404).json({ ok: false, error: 'authentication is off' });
+    const v = await h.viewerOf(req);
+    if (!v) return void refuse(req, res, 401, 'sign in first');
+    const ids = (req.body as { ids?: unknown } | undefined)?.ids;
+    if (!Array.isArray(ids) || ids.length > SEEN_MAX || !ids.every((x) => typeof x === 'string' && x.length <= 64)) return void refuse(req, res, 400, `ids must be a list of at most ${SEEN_MAX} record ids`);
+    const seen = v.personId === null ? 0 : await reads().seenRequests(v.personId, new Set(ids as string[]));
+    if (seen) fleet.sessionReadsChanged();
+    res.json({ ok: true, seen });
   }));
 
   // The person's own look at the record of reads of one of their sessions: who read, when, and who reads now. Loading it is the person seeing it.

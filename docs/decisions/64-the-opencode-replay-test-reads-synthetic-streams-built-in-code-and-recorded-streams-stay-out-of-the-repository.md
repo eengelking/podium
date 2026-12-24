@@ -45,3 +45,9 @@ stream a person can read in a test is easier to change when OpenCode changes a s
 
 The synthetic streams are written by hand, so they can drift from what OpenCode really sends. A new OpenCode event the reporter
 should handle needs its stream added here, from a live run the person makes and does not commit.
+
+<!-- nav:start -->
+---
+
+Previous: [63. A call that returns a person's content must be listed in a registry, or the build fails (#1080)](63-a-route-that-returns-a-persons-content-must-be-listed-in-a-registry-or-the-build-fails.md) · Up: [Decisions](README.md) · Next: [65. Closing the last OpenCode TUI ends the sessions that are quiet at once (#1029)](65-closing-the-last-opencode-tui-ends-the-sessions-that-are-quiet-at-once.md)
+<!-- nav:end -->

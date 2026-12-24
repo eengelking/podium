@@ -191,7 +191,7 @@ describe("the Usage page", () => {
     expect(row(table, "Maya Okafor")).toHaveTextContent("Platform221185.42026-10-07, 11 sessions");
     expect(row(table, "No owner")).toHaveTextContent("None6142.32026-10-09, 4 sessions");
     expect(row(table, "All 4 people")).toHaveTextContent("562374.22026-10-07, 21 sessions");
-    expect(screen.getByText("Showing 1 to 4 of 4")).toBeInTheDocument();
+    expect(screen.queryByText(/^Showing \d+ to /)).toBeNull();
   });
 
   it("draws the 24 hours as a chart that names the busiest, and as a table", async () => {

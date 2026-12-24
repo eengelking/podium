@@ -76,7 +76,7 @@ stops every recording, and what was recorded stays until it expires. The option 
 
 1. Open the session's orchestrator page. The **Recording** cell is the last in the facts panel, after Fork.
 2. Press **Record**. The picker lists the orchestrator, its agents and its forks, each with a box. It tells you before
-   you start if the owner has not allowed recording, how long a recording is kept, and which of its five states applies: you may record, recording has just started, the owner has not allowed it, the feature is off, or you are not the owner or an Admin.
+   you start if the owner has not allowed recording, how long a recording is kept, and which state applies: you may record, recording has just started, the owner has not allowed it, the feature is off, you are signed out, the session has ended, or you are not the owner or an Admin.
 3. Press **Start recording**. Nothing before that moment is kept, and a short delay before capture begins is normal.
    A loop that starts later is not recorded unless you add it by choosing again.
 
@@ -98,12 +98,12 @@ For each recorded loop, in the order things happened ([6.4](spec/06-reporter-pro
 | Result | That call's whole output: a file's contents for Read, command output for Bash, a Grep's matches. Marked failed when it failed |
 | Thinking | A mark where the model thought, with no text |
 | Clear, compact | A mark for a `/clear` or a compaction, with who sent it when it came from Podium |
-| Decision | An answer or approval sent from Podium that Claude Code took: a question's answer, a plan approved or sent back, a tool allowed once or denied |
+| Decision | An answer or approval sent from Podium that the harness took: a question's answer, a plan approved or sent back, a tool allowed once or denied |
 | Gap, stopped, limit | Marks where entries were lost on the machine, or where the recording ended |
 
 A text longer than 100,000 characters is redacted and then cut, with a visible `[cut off at 100,000 characters]` marker.
 
-Not captured: the system prompt, a request's whole message list, images, a file that is not a tool's result, the
+Not captured: a brain tool's call and result, the system prompt, a request's whole message list, images, a file that is not a tool's result, the
 settings and the environment. Cost, tokens and the plan are already in the session's state.
 
 ### Thinking text is not available
@@ -124,7 +124,7 @@ so it never reads as if the agent did not think.
   10 minutes, whitespace folded). A short message never marks a longer prompt that contains it, and a message Claude Code
   rewraps or rewrites before the mod sees it goes unmarked. An unmarked prompt is shown as a person's own, never under a
   wrong sender.
-- A decision is recorded only once Claude Code took it. A Podium answer the terminal beat, or one nobody collected,
+- A decision is recorded only once the harness took it. A Podium answer the terminal beat, or one nobody collected,
   leaves nothing. The mod names the sender itself, because only it knows what it took.
 
 ### Gaps

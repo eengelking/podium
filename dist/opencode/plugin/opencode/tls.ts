@@ -11,7 +11,7 @@ import { trimTrailingSlashes } from '../core/machine.ts';
 import { StartError } from '../core/tls/config.mjs';
 import { createTlsClient, type TlsClient } from '../core/tls/client.mjs';
 import { findConfig, readEnv, type ConfigSource, type FoundConfig } from '../core/tls/findConfig.ts';
-import { configProblemFor, nameMismatchProblem, problemFor, type Problem } from '../core/tls/problems.ts';
+import { configProblemFor, nameMismatchProblem, NO_CONFIG_PROBLEM, problemFor, refusedProblem, type Problem } from '../core/tls/problems.ts';
 import type { FetchLike } from '../core/transport.ts';
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -44,8 +44,8 @@ export interface TlsLink {
 }
 
 export interface LinkInputs {
-  /** The trusted settings (`optionsOf`): the name the session reports as, the configured server, and which file or context to use. */
-  options: { userName: string | null; serverUrl: string; reporterConfig: string; reporterContext: string };
+  /** The trusted settings (`optionsOf`): the name the session reports as, and which file or context to use. */
+  options: { userName: string | null; reporterConfig: string; reporterContext: string };
   env: Env;
   home: string;
   now: () => number;
@@ -73,6 +73,15 @@ export function nodeSource(env: Env, home: string, trusted: { reporterConfig: st
   };
 }
 
+/**
+ * True when a reporter config file was read and parsed, whether or not the link then works. A link that stands in for a file that could not
+ * be used (or for none) has no name (`user` is ''), though it may carry the path it was told. The Claude Code reporter asks the same of its
+ * link with `!!link.headers`, so a corrupt PODIUM_REPORTER_CONFIG reads as signed out in both harnesses.
+ */
+export function hasConfigFile(link: TlsLink | null | undefined): boolean {
+  return !!link && link.user !== '';
+}
+
 /** A link that never connects and says why: nothing is sent, over https or http. */
 function stoodIn(serverUrl: string, user: string, configPath: string, context: string | null, problem: Problem): TlsLink {
   return { serverUrl, user, context, configPath, fetch: () => Promise.reject(new Error(scrub(problem.text))), problem: () => problem, start: () => undefined, stop: () => undefined };
@@ -89,8 +98,8 @@ function startProblem(err: unknown, path: string): Problem {
 }
 
 /**
- * Finds the config file and makes the link, or null when there is no file (the reporter then works as it does without one, over the
- * configured server). Never rejects: a file that cannot be used becomes a link that says why.
+ * Finds the config file and makes the link. With no file the link is one that says so and sends nothing (#683); null only when the look
+ * itself failed outright. Never rejects: a file that cannot be used becomes a link that says why.
  */
 export async function openLink(i: LinkInputs): Promise<TlsLink | null> {
   const warn = i.warn ?? ((line: string) => console.warn(line));
@@ -114,9 +123,13 @@ export async function openLink(i: LinkInputs): Promise<TlsLink | null> {
   if (found.problem) {
     // A file that PODIUM_REPORTER_CONFIG names and that cannot be used: nothing is sent.
     say(found.problem);
-    return stoodIn(i.options.serverUrl, '', found.env.config ?? '', null, found.problem);
+    return stoodIn('', '', found.env.config ?? '', null, found.problem);
   }
-  if (!found.found) return null;
+  // No file: nothing goes out over plain HTTP any more (#683), and the link says what is missing.
+  if (!found.found) {
+    say(NO_CONFIG_PROBLEM);
+    return stoodIn('', '', found.env.config ?? '', null, NO_CONFIG_PROBLEM);
+  }
   return makeLink(i, found.found, say);
 }
 
@@ -152,7 +165,7 @@ function makeLink(i: LinkInputs, file: FoundConfig, say: (p: Problem | null) => 
       if (Number.isFinite(sent)) serverOffsetMs = sent - i.now();
       if (res.status === 401) {
         // The server read the certificate and turned it away. A person with a config file has no token to blame (#646).
-        problem = problemFor('CLIENT_CERT_REJECTED', host) ?? problem;
+        problem = refusedProblem(host, res.text) ?? problem;
         say(problem);
       } else if (res.ok) {
         problem = null;

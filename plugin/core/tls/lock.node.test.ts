@@ -72,30 +72,45 @@ const OLD_CHILD = `
   process.stdout.write(out);
 `;
 
+/**
+ * Runs `rounds` rounds of `kids` (and `oldKids`) children contending for one lock each. A round has its own folder, lock and children and shares nothing
+ * with another, so the rounds run `AT_ONCE` at a time (#1570); the children of one round still start together on its `go` file. All of them at once
+ * starts up to 48 processes together, which loads the machine enough to slow the other test files running beside this one.
+ */
+const AT_ONCE = 2;
 async function contend(startWith: (lock: string) => void, kids: number, rounds: number, oldKids = 0): Promise<string[]> {
   const results: string[] = [];
-  for (let round = 0; round < rounds; round++) {
-    const dir = tmp();
-    const lock = path.join(dir, "c.pem.lock");
-    const go = path.join(dir, "go");
-    startWith(lock);
-    const procs = Array.from({ length: kids + oldKids }, (_, i) => {
-      const args = i < kids ? [CHILD, pathToFileURL(LOCK_MODULE).href, lock, path.join(dir, "inside"), go] : [OLD_CHILD, lock, path.join(dir, "inside"), go];
-      const proc = spawn(process.execPath, ["--input-type=module", "-e", ...args], { stdio: ["ignore", "pipe", "pipe"] });
-      let out = "";
-      proc.stdout.on("data", (c) => (out += c));
-      return new Promise<string>((resolve) => proc.on("exit", () => resolve(out || "crashed")));
-    });
-    await until(() => fs.readdirSync(dir).filter((n) => n.startsWith("go.ready-")).length === kids + oldKids, "every child is ready", 15_000);
-    fs.writeFileSync(go, "");
-    results.push(...(await Promise.all(procs)));
-    // the lock is let go by aging its file, so one file is left, and it is stale
-    const left = files(dir).filter((n) => /\.lock\.\d+$/.test(n));
-    expect(files(dir).filter((n) => n.endsWith(".lock"))).toEqual([]);
-    expect(left.length).toBeLessThanOrEqual(1);
-    if (!left.length) continue;
-    expect(Date.now() - fs.statSync(path.join(dir, left[0]!)).mtimeMs).toBeGreaterThan(60_000);
+  for (let first = 0; first < rounds; first += AT_ONCE) {
+    const batch = Array.from({ length: Math.min(AT_ONCE, rounds - first) }, () => contendOnce(startWith, kids, oldKids));
+    // Every round of the batch finishes before a failure is reported, so no child of a sibling round is left running into the next test.
+    const settled = await Promise.allSettled(batch);
+    const failed = settled.find((s): s is PromiseRejectedResult => s.status === "rejected");
+    if (failed) throw failed.reason;
+    for (const s of settled) results.push(...(s as PromiseFulfilledResult<string[]>).value);
   }
+  return results;
+}
+
+async function contendOnce(startWith: (lock: string) => void, kids: number, oldKids: number): Promise<string[]> {
+  const dir = tmp();
+  const lock = path.join(dir, "c.pem.lock");
+  const go = path.join(dir, "go");
+  startWith(lock);
+  const procs = Array.from({ length: kids + oldKids }, (_, i) => {
+    const args = i < kids ? [CHILD, pathToFileURL(LOCK_MODULE).href, lock, path.join(dir, "inside"), go] : [OLD_CHILD, lock, path.join(dir, "inside"), go];
+    const proc = spawn(process.execPath, ["--input-type=module", "-e", ...args], { stdio: ["ignore", "pipe", "pipe"] });
+    let out = "";
+    proc.stdout.on("data", (c) => (out += c));
+    return new Promise<string>((resolve) => proc.on("exit", () => resolve(out || "crashed")));
+  });
+  await until(() => fs.readdirSync(dir).filter((n) => n.startsWith("go.ready-")).length === kids + oldKids, "every child is ready", 15_000);
+  fs.writeFileSync(go, "");
+  const results = await Promise.all(procs);
+  // the lock is let go by aging its file, so one file is left, and it is stale
+  const left = files(dir).filter((n) => /\.lock\.\d+$/.test(n));
+  expect(files(dir).filter((n) => n.endsWith(".lock"))).toEqual([]);
+  expect(left.length).toBeLessThanOrEqual(1);
+  if (left.length) expect(Date.now() - fs.statSync(path.join(dir, left[0]!)).mtimeMs).toBeGreaterThan(60_000);
   return results;
 }
 

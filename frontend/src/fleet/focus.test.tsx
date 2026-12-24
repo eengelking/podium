@@ -66,21 +66,20 @@ describe("orchestrator page", () => {
     expect(lead.textContent).toMatch(/^No heartbeat for .*\. Goes away in .*\.$/);
   });
 
-  it("the legend is a footer under the middle column on the wall and on this page, outside the scrolling main (#92)", () => {
+  it("the notifications area is under the middle column on the wall and on this page, outside the scrolling main, where the legend was (#1547)", () => {
     const st = stateFrom({ sessions: [makeSession({ agents })] });
     const { container } = render(<FleetView state={st} />);
-    const onWall = container.querySelectorAll(".legend");
-    expect(onWall).toHaveLength(1);
-    const main = container.querySelector("main.main")!;
-    expect(onWall[0]!.tagName).toBe("FOOTER");
-    expect(main.contains(onWall[0]!)).toBe(false);
-    expect(onWall[0]!.parentElement).toBe(main.parentElement);
+    const check = () => {
+      const areas = container.querySelectorAll(".cdock");
+      expect(areas).toHaveLength(1);
+      const main = container.querySelector("main.main")!;
+      expect(main.contains(areas[0]!)).toBe(false);
+      expect(areas[0]!.parentElement).toBe(main.parentElement);
+      expect(container.querySelector(".legend")).toBeNull();
+    };
+    check();
     fireEvent.click(container.querySelector(".wall .card")!);
-    const onPage = container.querySelectorAll(".legend");
-    expect(onPage).toHaveLength(1);
-    expect(container.querySelector("main.main")!.contains(onPage[0]!)).toBe(false);
-    expect(onPage[0]!.parentElement).toBe(container.querySelector("main.main")!.parentElement);
-    expect(onPage[0]).toHaveTextContent("Square color is the model:");
+    check();
   });
 
   it("has the facts grid with Recording as the last cell", () => {
@@ -469,7 +468,7 @@ describe("Plan and Files tabs", () => {
     fireEvent.click(screen.getAllByRole("tab")[1]!);
     expect(container.querySelectorAll(".files li")).toHaveLength(20);
     expect(container.textContent).toContain("1\u201320 of 47");
-    expect(screen.getByRole("button", { name: "Previous page" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Back to the previous page" })).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "Next page" }));
     expect(container.textContent).toContain("21\u201340 of 47");
     expect(container.querySelector(".files li")!.textContent).toContain("f020.ts");
@@ -540,7 +539,7 @@ describe("Plan and Files panel matches the mockup (#200)", () => {
       fireEvent.click(screen.getByRole("button", { name: "Next page" }));
       fireEvent.click(screen.getByRole("button", { name: "Next page" }));
       expect(texts(container)).toEqual(["Task 1", "Task 23", "Task 22"]);
-      fireEvent.click(screen.getByRole("button", { name: "Previous page" }));
+      fireEvent.click(screen.getByRole("button", { name: "Back to the previous page" }));
       expect(texts(container)[9]).toBe("Task 2");
     });
 
@@ -721,7 +720,7 @@ describe("Plan pager", () => {
     const { container } = render(<PlanPanel s={makeSession({ plan: planOf(23) })} />);
     expect(container.querySelectorAll(".step")).toHaveLength(10);
     expect(container.querySelector(".steps + .pager")!.textContent).toContain("Showing 1–10 of 23");
-    expect(screen.getByRole("button", { name: "Previous page" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Back to the previous page" })).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "Next page" }));
     expect(container.querySelector(".step")!.textContent).toContain("Step 11");
     expect(container.textContent).toContain("Showing 11–20 of 23");

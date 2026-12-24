@@ -15,7 +15,6 @@ import { issuePersonCert } from '../tlsPeople.js';
 import { caCanOverlap, retireCa, rotateCa, TrustStore } from '../tlsRotation.js';
 import { writeLegacyCa } from '../tlsTesting.js';
 import type { CaRotation } from '../tlsServer.js';
-import { ReporterTransport } from '../tlsHttp.js';
 import { createAdminRouter } from './adminRouter.js';
 
 const SECRET = 'the-admin-secret-0123456789';
@@ -25,7 +24,7 @@ afterEach(() => {
   for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true });
 });
 
-async function setup(tlsOn = true, openssl?: string) {
+async function setup(withCerts = true, openssl?: string) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'podium-certroutes-'));
   dirs.push(root);
   const dir = path.join(root, 'tls');
@@ -36,14 +35,13 @@ async function setup(tlsOn = true, openssl?: string) {
   const settings = new LiveTlsSettings(storage.tlsSettings, storage.tx);
     await settings.load();
   const swaps: unknown[] = [];
-  const transport = new ReporterTransport();
   const logger = createLogger({ format: 'json', write: () => {} });
   const renewer = new ServingRenewer({ dir, names, server: { setSecureContext: (o) => swaps.push(o) }, serving: material.serving, settings: () => settings.get(), logger, openssl, caCert: material.caCert }, material.cert);
   const app = express();
-  app.use('/api/admin', createAdminRouter({ secret: SECRET, storage, people, log: () => {}, certificates: { settings, transport, renewer: () => (tlsOn ? renewer : null) } }));
+  app.use('/api/admin', createAdminRouter({ secret: SECRET, storage, people, log: () => {}, certificates: withCerts ? { settings, renewer: () => renewer } : undefined }));
   const agent = request.agent(app);
   expect((await agent.post('/api/admin/unlock').set(H).send({ name: 'Admin', token: SECRET })).status).toBe(200);
-  return { agent, people, material, swaps, settings, transport };
+  return { agent, people, material, swaps, settings };
 }
 
 const logKinds = async (people: PeopleStoreApi) => (await people.listLog({ page: 1, pageSize: 100 })).rows.map((r) => r.kind);
@@ -72,8 +70,11 @@ describe('GET /api/admin/certificates', () => {
     expect((await agent.get('/api/admin/certificates').set(H)).body.reporter).toEqual({ lifetimeDays: 120 });
   });
 
-  it('answers 404 when TLS is off, on all the routes', async () => {
+  it('answers 404 on all the routes when it was given no certificates, and has no "TLS is off" answer (#683)', async () => {
     const { agent } = await setup(false);
+    const res = await agent.get('/api/admin/certificates').set(H);
+    expect(res.status).toBe(404);
+    expect(res.body.error).not.toMatch(/TLS is off/);
     expect((await agent.get('/api/admin/certificates').set(H)).status).toBe(404);
     expect((await agent.put('/api/admin/certificates').set(H).send({ 'tls.serving.lifetimeDays': 90 })).status).toBe(404);
     expect((await agent.post('/api/admin/certificates/renew').set(H)).status).toBe(404);
@@ -209,7 +210,7 @@ describe('a failure while answering', () => {
 });
 
 describe('rotating and retiring the CA (#588)', () => {
-  async function rotatable(tlsOn = true, legacy = false) {
+  async function rotatable(withCerts = true, legacy = false) {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'podium-carot-'));
     dirs.push(root);
     const dir = path.join(root, 'tls');
@@ -242,13 +243,13 @@ describe('rotating and retiring the CA (#588)', () => {
       }),
     };
     const app = express();
-    app.use('/api/admin', createAdminRouter({ secret: SECRET, storage, people, log: () => {}, certificates: { settings, renewer: () => (tlsOn ? renewer : null), rotation: () => (tlsOn ? rotation : null), people: { store, issuer: () => null } } }));
+    app.use('/api/admin', createAdminRouter({ secret: SECRET, storage, people, log: () => {}, certificates: withCerts ? { settings, renewer: () => renewer, rotation: () => rotation, people: { store, issuer: () => ({}) as never } } : undefined }));
     const agent = request.agent(app);
     expect((await agent.post('/api/admin/unlock').set(H).send({ name: 'Admin', token: SECRET })).status).toBe(200);
     return { agent, people, store, dir, trust, swaps, material };
   }
 
-  it('answers 404 when TLS is off', async () => {
+  it('answers 404 when it was given no certificates', async () => {
     const { agent } = await rotatable(false);
     expect((await agent.post('/api/admin/certificates/rotate-ca').set(H).send({ endOverlap: false })).status).toBe(404);
     expect((await agent.post('/api/admin/certificates/retire-ca').set(H)).status).toBe(404);
@@ -326,49 +327,19 @@ describe('rotating and retiring the CA (#588)', () => {
   });
 });
 
-describe('reporters over HTTP (#589)', () => {
-  it('reads the switch and how many reporters are on HTTP now', async () => {
-    const { agent, transport } = await setup();
-    transport.note('a', false, Date.now());
-    transport.note('b', false, Date.now());
-    transport.note('c', true, Date.now());
+describe('reporters over HTTP are gone (#683)', () => {
+  it('answers with no switch and no count of reporters on HTTP', async () => {
+    const { agent } = await setup();
     const res = await agent.get('/api/admin/certificates').set(H);
-    expect(res.body.http).toEqual({ allow: true, overHttp: 2, total: 3 });
-  });
-
-  it('turns it off, writes its own Admin log entry naming the count, and answers with the new state', async () => {
-    const { agent, people, settings, transport } = await setup();
-    transport.note('a', false, Date.now());
-    const res = await agent.put('/api/admin/certificates').set(H).send({ 'tls.allowReportersOverHttp': false });
     expect(res.status).toBe(200);
-    expect(res.body.http).toEqual({ allow: false, overHttp: 1, total: 1 });
-    expect(settings.allowReportersOverHttp()).toBe(false);
-    const row = (await people.listLog({ page: 1, pageSize: 20 })).rows.find((r) => r.kind === 'tls_http_changed');
-    expect(row?.detail).toBe('Stopped allowing reporters over HTTP; 1 reporter connected over HTTP is refused');
-    expect(await logKinds(people)).not.toContain('tls_settings_changed');
+    expect(res.body).not.toHaveProperty('http');
   });
 
-  it('turns it on again, and writes nothing when it did not change', async () => {
-    const { agent, people, settings } = await setup();
-    await settings.set({ 'tls.allowReportersOverHttp': false });
-    await agent.put('/api/admin/certificates').set(H).send({ 'tls.allowReportersOverHttp': true });
-    expect((await people.listLog({ page: 1, pageSize: 20 })).rows.find((r) => r.kind === 'tls_http_changed')?.detail).toBe('Allowed reporters to connect over HTTP');
-    await agent.put('/api/admin/certificates').set(H).send({ 'tls.allowReportersOverHttp': true });
-    expect((await logKinds(people)).filter((k) => k === 'tls_http_changed')).toHaveLength(1);
-  });
-
-  it('refuses a value that is not on or off, and says "reporters" for a count that is not one', async () => {
-    const { agent, people, transport } = await setup();
-    expect((await agent.put('/api/admin/certificates').set(H).send({ 'tls.allowReportersOverHttp': 'no' })).status).toBe(400);
-    transport.note('a', false, Date.now());
-    transport.note('b', false, Date.now());
-    await agent.put('/api/admin/certificates').set(H).send({ 'tls.allowReportersOverHttp': false });
-    expect((await people.listLog({ page: 1, pageSize: 20 })).rows.find((r) => r.kind === 'tls_http_changed')?.detail).toContain('2 reporters connected over HTTP are refused');
-  });
-
-  it('writes the settings entry as well when the change carries another setting', async () => {
+  it('refuses the setting that was removed, so nothing can turn reporters over HTTP back on, and writes no log entry', async () => {
     const { agent, people } = await setup();
-    await agent.put('/api/admin/certificates').set(H).send({ 'tls.allowReportersOverHttp': false, 'tls.header.countdown': false });
-    expect(await logKinds(people)).toEqual(expect.arrayContaining(['tls_http_changed', 'tls_settings_changed']));
+    const res = await agent.put('/api/admin/certificates').set(H).send({ 'tls.allowReportersOverHttp': true });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe('unknown setting: tls.allowReportersOverHttp');
+    expect(await logKinds(people)).not.toContain('tls_http_changed');
   });
 });

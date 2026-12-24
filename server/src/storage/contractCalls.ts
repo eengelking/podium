@@ -35,7 +35,7 @@ export function noting(adapter: ContractAdapter): ContractAdapter {
   return {
     ...adapter,
     available: () => adapter.available(),
-    open: async () => note(await adapter.open()),
+    open: async (options) => note(await adapter.open(options)),
     openUpgraded: async (rows, reporters, sessions, messages, rights, adminReads, publicMessages, extras, chat, daily) => note(await adapter.openUpgraded(rows, reporters, sessions, messages, rights, adminReads, publicMessages, extras, chat, daily)),
     schema: () => adapter.schema(),
     dispose: () => adapter.dispose(),

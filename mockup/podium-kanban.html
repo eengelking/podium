@@ -424,7 +424,7 @@ function render() {
     }
     // The same footer as the Files and Plan tabs: the range shown, then page buttons once there is more than one page.
     const pager = items.length > 0 ? '<div class="pager"><span>Showing ' + (from + 1) + '–' + (from + Math.min(PER, items.length - from)) + ' of ' + items.length + '</span>' +
-      (pages > 1 ? '<nav class="pg" aria-label="' + label + ' pages"><button aria-label="Previous page" data-pg="' + key + ':' + (at - 1) + '"' + (at === 0 ? " disabled" : "") + '>‹</button>' +
+      (pages > 1 ? '<nav class="pg" aria-label="' + label + ' pages"><button aria-label="Back to the previous page" data-pg="' + key + ':' + (at - 1) + '"' + (at === 0 ? " disabled" : "") + '>‹</button>' +
         Array.from({ length: pages }, (_, n) => '<button data-pg="' + key + ':' + n + '"' + (n === at ? ' aria-current="page"' : "") + '>' + (n + 1) + '</button>').join("") +
         '<button aria-label="Next page" data-pg="' + key + ':' + (at + 1) + '"' + (at === pages - 1 ? " disabled" : "") + '>›</button></nav>' : '<span>' + PER + ' per page</span>') + '</div>' : "";
     return '<section class="col c-' + key + (key === ctab ? " on" : "") + '" aria-label="' + label + ', ' + items.length + ' steps">' +

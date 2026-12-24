@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ACTIVITY_HISTORY_PAGE } from "../../../server/src/fleet/activityHistoryTypes";
 import { respondApi, RespondError } from "./respondApi";
+import { SignedInPerson, usePersonLeft } from "./signInTurn";
 import { readJson, writeJson } from "./storage";
 import type { ActivityEntryView, ActivityHistoryNote, ActivityHistoryPage, ActivityReply, BackgroundItem } from "./types";
 import { usePageVisible } from "./usePageVisible";
@@ -182,6 +183,32 @@ export function useActivityFeed(opts: {
     setStore(null);
   }, [sessionId, loop]);
 
+  // Who this loop was opened for: the first person signed in while it was open. A sign-out between two people does not make the second one the opener.
+  const person = useContext(SignedInPerson);
+  const opened = useRef({ sessionId, loop, person });
+  if (opened.current.sessionId !== sessionId || opened.current.loop !== loop) opened.current = { sessionId, loop, person };
+  opened.current.person ??= person;
+  const notTheOpener = useRef(false);
+  // "Nobody" is not the opener either: the server can know of the next sign-in before the page does.
+  notTheOpener.current = person !== opened.current.person;
+
+  // The person it was read for left (#1547): drop what is shown. Another who signed in is given the stored pages only by opening it again, so no read of them is made, recorded or told that nobody asked for.
+  const [left, setLeft] = useState({ n: 0, another: false });
+  usePersonLeft((another) => {
+    setState(EMPTY);
+    setStore(null);
+    setLeft((l) => ({ n: l.n + 1, another }));
+  });
+  useLayoutEffect(() => {
+    if (!left.n) return;
+    cursor.current = null;
+    loaded.current = left.another ? "done" : "none";
+    olderRef.current = null;
+    olderBusy.current = false;
+    runningBg.current = false;
+    epoch.current += 1;
+  }, [left]);
+
   useEffect(() => {
     if (!enabled || !visible) return;
     let cancelled = false;
@@ -201,7 +228,7 @@ export function useActivityFeed(opts: {
         setStore((st) => (st ? { ...st, note: h } : st));
         return;
       }
-      if (loaded.current === "loading") return;
+      if (loaded.current === "loading" || notTheOpener.current) return;
       loaded.current = "loading";
       const mine = epoch.current;
       try {
@@ -226,9 +253,11 @@ export function useActivityFeed(opts: {
       }
     };
     const tick = async () => {
+      // An answer asked for before the loop or the person changed is not drawn.
+      const asked = epoch.current;
       try {
         const r = await fetchRef.current(sessionId, loop, every);
-        if (cancelled) return;
+        if (cancelled || asked !== epoch.current) return;
         // Turned off by the Admin: the server holds nothing for us now, so neither do we. The next lease starts afresh.
         if (r.enabled === false) {
           cursor.current = null;
@@ -270,7 +299,7 @@ export function useActivityFeed(opts: {
           refused: null,
         }));
       } catch (err) {
-        if (cancelled) return;
+        if (cancelled || asked !== epoch.current) return;
         // Refused: nothing of the feed is shown, and the next poll asks again, so a sign-in made meanwhile opens it.
         if (err instanceof RespondError && (err.status === 401 || err.status === 403)) {
           cursor.current = null;

@@ -3,7 +3,7 @@ import { MariaDbConn, parseTarget } from './conn.js';
 import { MAIN_MIGRATIONS, MAIN_STEPS, migrate } from './schema.js';
 import { mariaTlsSettings } from './tlsSettings.js';
 import { TEST_MARIADB, createTestDatabase, type TestDatabase } from './testing.js';
-import { ALLOW_HTTP_KEY, COUNTDOWN_KEY, FIELDS, REPORTER_FIELDS, SERVING_DEFAULTS } from '../../tlsRenew.js';
+import { COUNTDOWN_KEY, FIELDS, REPORTER_FIELDS, SERVING_DEFAULTS } from '../../tlsRenew.js';
 
 describe.skipIf(!TEST_MARIADB)('mariadb TLS settings', () => {
   let td: TestDatabase;
@@ -28,19 +28,15 @@ describe.skipIf(!TEST_MARIADB)('mariadb TLS settings', () => {
     const s = mariaTlsSettings(db);
     expect(await s.get()).toEqual(SERVING_DEFAULTS);
     expect(await s.getReporter()).toEqual({ lifetimeDays: REPORTER_FIELDS[reporter].def });
-    expect(await s.allowReportersOverHttp()).toBe(true);
   });
 
-  it('saves serving, reporter, countdown and allow-HTTP settings and reads them back', async () => {
+  it('saves serving, reporter and countdown settings and reads them back', async () => {
     const s = mariaTlsSettings(db);
     const days = FIELDS[life].min;
-    const r = await s.set({ [life]: days, [COUNTDOWN_KEY]: false, [ALLOW_HTTP_KEY]: false, [reporter]: REPORTER_FIELDS[reporter].min });
-    expect(r).toMatchObject({ ok: true, changed: [life, COUNTDOWN_KEY, ALLOW_HTTP_KEY, reporter] });
+    const r = await s.set({ [life]: days, [COUNTDOWN_KEY]: false, [reporter]: REPORTER_FIELDS[reporter].min });
+    expect(r).toMatchObject({ ok: true, changed: [life, COUNTDOWN_KEY, reporter] });
     expect(await s.get()).toMatchObject({ lifetimeDays: days, headerCountdown: false });
     expect(await s.getReporter()).toEqual({ lifetimeDays: REPORTER_FIELDS[reporter].min });
-    expect(await s.allowReportersOverHttp()).toBe(false);
-    await s.set({ [ALLOW_HTTP_KEY]: true });
-    expect(await s.allowReportersOverHttp()).toBe(true);
   });
 
   it('refuses nothing to change, an unknown key and a bad value, saving nothing', async () => {
@@ -48,7 +44,7 @@ describe.skipIf(!TEST_MARIADB)('mariadb TLS settings', () => {
     expect(await s.set({})).toEqual({ ok: false, error: 'nothing to change' });
     expect(await s.set({ nope: 1 })).toEqual({ ok: false, error: 'unknown setting: nope' });
     expect(await s.set({ [COUNTDOWN_KEY]: 'yes' })).toEqual({ ok: false, error: 'The header countdown must be on or off' });
-    expect(await s.set({ [ALLOW_HTTP_KEY]: 1 })).toEqual({ ok: false, error: 'Allow reporters over HTTP must be on or off' });
+    expect(await s.set({ 'tls.allowReportersOverHttp': true })).toEqual({ ok: false, error: 'unknown setting: tls.allowReportersOverHttp' }); // removed with the token over HTTP (#683)
     expect(await s.set({ [life]: 1 })).toMatchObject({ ok: false });
     expect(await s.set({ [reporter]: 'x' })).toMatchObject({ ok: false });
     expect(await s.set({ [life]: FIELDS[life].min, [reporter]: 1 })).toMatchObject({ ok: false });
@@ -61,13 +57,5 @@ describe.skipIf(!TEST_MARIADB)('mariadb TLS settings', () => {
     await db.run('INSERT INTO settings (key, value) VALUES (?, ?)', [reporter, '1']);
     expect(await s.get()).toEqual(SERVING_DEFAULTS);
     expect(await s.getReporter()).toEqual({ lifetimeDays: REPORTER_FIELDS[reporter].def });
-  });
-
-  it('seeds allow-HTTP once and leaves an existing row alone', async () => {
-    const s = mariaTlsSettings(db);
-    await s.seedAllowReportersOverHttp(false);
-    expect(await s.allowReportersOverHttp()).toBe(false);
-    await s.seedAllowReportersOverHttp(true);
-    expect(await s.allowReportersOverHttp()).toBe(false);
   });
 });

@@ -125,7 +125,7 @@ describe("a reporter's Messaging section (#416)", () => {
     await waitFor(() => expect(cell("studio-m2", "ci-01").value).toBe("see"));
     // A pair between two other reporters is drawn too, from the same one read.
     expect(cell("ci-01", "ci-01").value).toBe("none");
-    expect(s.calls.filter((c) => c.endsWith("/peers"))).toEqual(["GET /reporters/9f3a1c7d2e40/peers"]);
+    expect(s.calls.filter((c) => c.includes("/peers"))).toEqual(["GET /reporters/9f3a1c7d2e40/peers?page=1&pageSize=50"]);
     expect(within(sec).getAllByText("Messaging is off on win-lab").length).toBeGreaterThan(0);
     // No live count: the Admin's read has none.
     expect(within(sec).queryByText(/live$/)).toBeNull();
@@ -276,6 +276,9 @@ describe("a reporter's Messaging section (#416)", () => {
     expect(await within(region).findByText("win-lab's reporter can't message")).toBeInTheDocument();
     expect(within(region).getByText(/has not said whether messaging is on.*PODIUM_PEERS=true/)).toBeInTheDocument();
     expect(within(region).queryByText(/too old/)).toBeNull();
+    // The row that shows the harness's version is labelled by that reporter's harness, never Claude Code (#1359).
+    expect(screen.getByText("OpenCode", { selector: "dt" })).toBeInTheDocument();
+    expect(screen.queryByText("Claude Code", { selector: "dt" })).toBeNull();
   });
 
   it("says when messaging is off on the machine, or its reporter is too old, and offers no choices", async () => {
@@ -295,6 +298,11 @@ describe("a reporter's Messaging section (#416)", () => {
     await openReporter("win-lab");
     expect(await within(await screen.findByRole("region", { name: "Messaging" })).findByText("win-lab's reporter can't message")).toBeInTheDocument();
     expect(screen.getByText("Reporter can't message: update it")).toBeInTheDocument();
+    expect(screen.getByText("Claude Code", { selector: "dt" })).toBeInTheDocument();
+    // No session says which harness runs on the machine, so both harnesses' steps are given (#1359).
+    expect(within(messaging()).getByText(/too old to message/)).toHaveTextContent(
+      "Update podium-reporter on that machine: in Claude Code there, run /plugin, pick podium-reporter on the Installed tab and choose Update now. In OpenCode there, run opencode plugin update, then opencode service restart.",
+    );
   });
 
   it("says a reporter with no owner belongs to no one", async () => {
@@ -328,7 +336,7 @@ describe("a reporter's Messaging section (#416)", () => {
       s.holdPeers = true;
       await openReporter("studio-m2");
       await within(await screen.findByRole("region", { name: "Messaging" })).findByText("Loading…");
-      const reads = () => s.calls.filter((c) => c.endsWith("/peers")).length;
+      const reads = () => s.calls.filter((c) => c.includes("/peers?")).length;
       expect(reads()).toBe(1);
       await act(async () => {
         await vi.advanceTimersByTimeAsync(REFRESH_MS * 2 + 100);
@@ -356,5 +364,81 @@ describe("the reads behind it (#416)", () => {
     expect(eligible(SECRET)).toBe(false);
     expect(eligible({ adminSecret: false, owner: "admin" })).toBe(false);
     expect(eligible({ adminSecret: false, owner: null })).toBe(false);
+  });
+});
+
+describe("Chat's retention in Admin > Settings (#1495)", () => {
+  it("shows what it covers, refuses a bad number in place and saves a good one", async () => {
+    const s = server();
+    s.chatRetainDays = 90;
+    await openTab(/^Settings/);
+    const days = (await screen.findByLabelText(/^Keep chat messages, in days/)) as HTMLInputElement;
+    expect(days.value).toBe("90");
+    const chat = screen.getByRole("region", { name: "Chat" });
+    expect(within(chat).getByText(/a group channel is deleted this long after it was sent/)).toBeInTheDocument();
+    expect(within(chat).getByText(/an archived channel is never removed by this/)).toBeInTheDocument();
+    fireEvent.change(days, { target: { value: "400" } });
+    fireEvent.blur(days);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Keep chat messages must be a whole number from 1 to 365. Nothing was saved. The saved value, 90, still applies.");
+    expect(s.bodies.some((b) => "chat" in (b as object))).toBe(false);
+    fireEvent.change(days, { target: { value: "14" } });
+    fireEvent.blur(days);
+    await waitFor(() => expect(s.chatRetainDays).toBe(14));
+    expect(s.bodies).toContainEqual({ chat: { retainDays: 14 } });
+  });
+
+  it("is not shown by a server that has no Chat settings", async () => {
+    server();
+    await openTab(/^Settings/);
+    await screen.findByLabelText(/^Round trips before/);
+    expect(screen.queryByRole("region", { name: "Chat" })).toBeNull();
+  });
+});
+
+describe("Chat's retention box when saving fails (#1495)", () => {
+  const typeDays = async (value: string) => {
+    const days = (await screen.findByLabelText(/^Keep chat messages, in days/)) as HTMLInputElement;
+    fireEvent.change(days, { target: { value } });
+    fireEvent.blur(days);
+  };
+
+  it("shows the server's refusal in the row and keeps the saved number", async () => {
+    const s = server();
+    s.chatRetainDays = 90;
+    s.chatError = "retainDays must be a whole number from 1 to 365";
+    await openTab(/^Settings/);
+    await typeDays("20");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Nothing was saved. The saved value, 90, still applies.");
+    expect(s.chatRetainDays).toBe(90);
+  });
+
+  it("locks Admin when the session has ended while saving the days", async () => {
+    const s = server();
+    s.chatRetainDays = 90;
+    await openTab(/^Settings/);
+    const days = (await screen.findByLabelText(/^Keep chat messages, in days/)) as HTMLInputElement;
+    s.expire = true;
+    fireEvent.change(days, { target: { value: "20" } });
+    fireEvent.blur(days);
+    expect(await screen.findByRole("button", { name: "Unlock Admin" })).toBeInTheDocument();
+  });
+
+  it("locks Admin when the session has ended while flipping a switch", async () => {
+    const s = server();
+    await openTab(/^Settings/);
+    const sw = await screen.findByRole("switch", { name: /Orchestrator messaging/ });
+    s.expire = true;
+    fireEvent.click(sw);
+    expect(await screen.findByRole("button", { name: "Unlock Admin" })).toBeInTheDocument();
+  });
+});
+
+describe("Settings when a switch cannot be saved (#1495)", () => {
+  it("says why in the page's error", async () => {
+    const s = server();
+    s.featureError = "the flag could not be saved";
+    await openTab(/^Settings/);
+    fireEvent.click(await screen.findByRole("switch", { name: /Orchestrator messaging/ }));
+    expect(await screen.findByText(/the flag could not be saved/)).toBeInTheDocument();
   });
 });

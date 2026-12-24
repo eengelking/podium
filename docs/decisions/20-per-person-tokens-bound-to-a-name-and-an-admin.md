@@ -10,6 +10,8 @@ order: 20
 
 # 20. Per-person tokens bound to a name, and an Admin section gated by the old shared secret
 
+*Amended by [87](87-tls-is-always-on-with-no-way-to-turn-it-off-and-the-server-does-not-start-without-it.md) (#683): a report is accepted only with the person's certificate, and the shared secret no longer reports. A person's token still signs in to the console.*
+
 **Decision.** The shared `PODIUM_TOKEN` becomes the *admin secret*. It opens an Admin section where the
 server owner makes a token for each person.
 

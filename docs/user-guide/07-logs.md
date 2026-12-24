@@ -17,13 +17,16 @@ repeats it held back. The other events below (sessions, reporters, sweeps, Admin
 | Event | Level | When |
 |---|---|---|
 | `server.start`, `server.stop` | info | The server started or stopped. In the JSON format and in VictoriaLogs, `server.start` also carries the port, database, whether auth is on, and the log and lifecycle settings |
+| `db.waiting` | warn | At start, the first try to reach a PostgreSQL or MariaDB database failed with a reason waiting can fix (refused, not resolved, timed out, still starting), so the server tries again each second for up to 60 s. Written once; `db` names the database as `host:port/dbname` and `reason` is the database's or driver's own words, with any password taken out |
+| `db.answered` | info | The database answered after the server waited for it; `waitedMs` says how long. Not written when it answered at the first try |
+| `db.start_failed` | error | The server stops before it opens a port. `code` is `DB_REFUSED` (a failure waiting cannot fix, such as a wrong password or an unknown database), `DB_UNREACHABLE` (no answer within 60 s) or `DB_CONFIG` (a refused setting, such as a password file that cannot be read or is empty, or one set for a SQLite file); `reason` says why, never with a password |
 | `report.rejected`, `hook.rejected` | warn | A report or hook payload failed validation; `reason` and `path` say why |
 | `auth.failed` | warn | A request had no token, a wrong or revoked one, or a token that does not belong to the report's name |
 | `auth.throttled` | warn | One address made more failed `/api` requests in a minute than `PODIUM_FAILURE_LIMIT` allows; logged once per address and minute |
-| `server.test_timings` | warn | The server started with shortened idle or lock times (`PODIUM_TEST_TIMINGS=1`, for the end-to-end suite); the fields carry the times in effect. It never appears on a real server |
+| `server.test_timings` | warn | The server started with shortened idle, lock, read-notice, sign-in check or reporting times (`PODIUM_TEST_TIMINGS=1`, for the end-to-end suite); the fields carry the times in effect. It never appears on a real server |
 | `server.weak_token` | warn | `PODIUM_TOKEN` is shorter than 24 characters; the `length` field says how long. Use a longer one (`podiumctl` makes one for you) |
 | `server.csp` | warn | The server could not read the page it serves to work out which inline script the content security policy allows, so none is allowed; `reason` says why |
-| `tls.*` | info, warn, error | Built-in TLS. Warnings and errors (`tls.failed`, `tls.renew_failed`, `tls.handshake_failed`, `tls.http_refused`, `tls.reporter_renew_refused`) print folded like `auth.failed`. Info lines (`tls.listening`, `tls.ca_created`, renewals, rotations) print in text only at `debug` |
+| `tls.*` | info, warn, error | Built-in TLS. Warnings and errors (`tls.openssl_missing`, `tls.failed` (the server then exits, with the `code` and cause in the line), `tls.renew_failed`, `tls.handshake_failed`, `tls.http_refused`, `tls.reporter_renew_refused`) print folded like `auth.failed`. Info lines (`tls.listening`, `tls.ca_created`, renewals, rotations) print in text only at `debug` |
 | `report.conflict` | warn | A report for a session that belongs to someone else |
 | `reporter.connected` | info | A reporter (owner, machine, mod or settings hooks) was heard for the first time, or again after a silence |
 | `reporter.silent` | warn | A session stopped reporting and turned stale |

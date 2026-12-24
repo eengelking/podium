@@ -233,7 +233,7 @@ describe('POST /recordings/:id/stop and DELETE /recordings/:id', () => {
   it('names the administrator who stopped it on the mark', async () => {
     const s = await setup();
     const boss = await s.people.createPerson('Boss');
-    await s.people.setGroup(boss.person.id, await s.people.administratorsGroupId());
+    await s.people.addToGroup(boss.person.id, (await s.people.administratorsGroupId())!);
     const agent = request.agent(s.app);
     expect((await agent.post('/api/admin/unlock').set(H).send({ name: 'Boss', token: boss.token })).status).toBe(200);
     await record(s.service, 's1');

@@ -15,7 +15,7 @@ describe('FeatureFlags', () => {
     expect(ACTIVITY_FEED).toBe('activity-feed');
     expect(RESPOND).toBe('respond');
     const flags = new FeatureFlags(openDb(':memory:'));
-    expect(flags.view()).toEqual({ 'activity-feed': true, 'activity-output': false, respond: false, 'file-diff': false, 'peer-messaging': false, 'chat-everyone': false, 'session-recording': false, 'my-usage': false, 'background-output': false, 'update-check': true });
+    expect(flags.view()).toEqual({ 'activity-feed': true, 'activity-output': false, respond: false, 'file-diff': false, 'peer-messaging': false, 'chat-everyone': false, 'session-recording': false, 'my-usage': false, 'background-output': false, brain: false, 'update-check': true });
   });
 
   it('lists Bash output in the activity feed under the feed, off by default, worded as the mockup says (#431)', () => {
@@ -35,7 +35,7 @@ describe('FeatureFlags', () => {
     expect(FEATURES[FEATURES.length - 1]).toEqual({
       id: UPDATE_CHECK,
       name: 'Release check',
-      description: 'Asks GitHub once a day for the latest Podium release and says at the bottom of the wall when a newer one is out. Off, this server makes no request to GitHub.',
+      description: 'Asks GitHub once a day for the latest Podium release and shows a notice when a newer one is out. Off, this server makes no request to GitHub.',
       defaultOn: true,
     });
     expect(new FeatureFlags(openDb(':memory:')).featureOn(UPDATE_CHECK)).toBe(true);

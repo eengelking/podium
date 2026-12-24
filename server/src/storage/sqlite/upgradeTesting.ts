@@ -139,5 +139,42 @@ export function openUpgradedSqlite(rows: LegacyRequest[], reporters: LegacyRepor
     }
     late.close();
   }
+  if (extras.members?.length) {
+    // A person's one group was kept in `people.group_id` from migration 6; migration 63 moved it into `person_groups` (#1390).
+    const late = openDb(file, 62);
+    for (const m of extras.members) {
+      const group = m.group === null ? null : nameKey(m.group);
+      if (group !== null && !late.prepare('SELECT 1 FROM groups WHERE name_lower = ?').get(group)) late.prepare('INSERT INTO groups (name, name_lower, created_at) VALUES (?, ?, 1000)').run(m.group, group);
+      late.prepare('INSERT INTO people (name, name_lower, key_id, token_hash, group_id, created_at, revoked_at) VALUES (?, ?, ?, ?, (SELECT id FROM groups WHERE name_lower = ?), ?, ?)')
+        .run(m.name, nameKey(m.name), `key${nameKey(m.name).replace(/\W/g, '')}`, '0'.repeat(64), group, m.createdAt, m.revoked ? m.createdAt + 1 : null);
+    }
+    late.close();
+  }
+  if (extras.brainLog) {
+    // The memory log is migration 76 and the record of what a session was shown migration 87 (#1406), which fills it from the log, so the rows go in at the schema before it.
+    const late = openDb(file, 86);
+    const insertMemory = late.prepare(
+      "INSERT INTO brain_memories (id, kind, owner_id, project_id, type, state, written_by, written_by_name, created_at, updated_at, rev, last_change, versions_checked_at) VALUES (?, ?, ?, ?, 'project', 'active', ?, 'w', 0, 0, 1, 'c', 0)",
+    );
+    for (const m of extras.brainLog.memories) {
+      insertMemory.run(m.id, m.kind, m.ownerId, m.projectId, m.writtenBy ?? 'agent:1');
+      if (m.name === undefined) continue;
+      const [kind, author] = m.askedBy === undefined ? ['agent', '1'] : ['request', m.writtenBy!.slice('request:'.length)];
+      late.prepare("INSERT INTO brain_versions (id, memory_id, author_kind, author_id, author_name, asked_by, t, hash, type, name, description, body) VALUES (?, ?, ?, ?, 'w', ?, 0, 'h', 'project', ?, 'd', 'b')").run(`v-${m.id}`, m.id, kind!, author!, m.askedBy ?? null, m.name);
+      late.prepare('UPDATE brain_memories SET version_id = ? WHERE id = ?').run(`v-${m.id}`, m.id);
+    }
+    const insertLog = late.prepare('INSERT INTO brain_log (t, act, memory_id, owner_id, project_id, person_id, agent_id, agent_name, session_id, loaded) VALUES (?, ?, ?, NULL, ?, NULL, NULL, NULL, ?, ?)');
+    for (const r of extras.brainLog.log) insertLog.run(r.t, r.act, r.memoryId, r.projectId, r.sessionId, r.loaded === null ? null : JSON.stringify(r.loaded));
+    late.close();
+  }
+  if (extras.brainRequests?.length) {
+    // The memory of the brain comes from migration 75; migration 84 gave a request the memory it was copied from, the other end of a link and when its outcome was seen (#1404), so the rows go in at the schema before it.
+    const late = openDb(file, 83);
+    const insertRequest = late.prepare(
+      'INSERT INTO brain_requests (id, action, memory_id, project_id, requester_id, requester_name, base_version, content_json, state, created_at, decided_at, decided_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    );
+    for (const r of extras.brainRequests) insertRequest.run(r.id, r.action, r.memoryId, r.projectId, r.requesterId, r.requesterName, r.baseVersion, r.contentJson, r.state, r.createdAt, r.decidedAt, r.decidedBy);
+    late.close();
+  }
   return { storage: openSqliteStorage(file, 0), dir };
 }

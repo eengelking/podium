@@ -10,7 +10,7 @@ import type { MessageRow } from '../fleet/peerTypes.js';
 import { ACTIVITY_HISTORY_DEFAULTS } from '../fleet/activityHistoryTypes.js';
 import { MAIN_LOOP, RECORDING_DEFAULTS, type ActivityEntry, type RecordingAdminRow, type RecordingBatch, type Report } from '../fleet/protocol.js';
 import { fixtureReport } from '../fleet/testing.js';
-import { PeopleError, nameKey } from './rows.js';
+import { PeopleError, REPORTING_MS, nameKey } from './rows.js';
 import { sortedText } from './contractSame.js';
 import { settingsCases } from './contractSettings.js';
 import { reportCases } from './contractReports.js';
@@ -19,9 +19,35 @@ import { activityCases } from './contractActivity.js';
 import { peerCases } from './contractPeers.js';
 import { chatCases } from './contractChat.js';
 import { conversationCases } from './contractConversations.js';
+import { chatPinCases } from './contractChatPins.js';
+import { pinMemoryCases } from './contractPinMemories.js';
+import { chatSearchCases } from '../brain/chatSearchContract.js';
 import { fleetCases, peopleCases, reporterCases } from './contractFleet.js';
 import type { StoredSessionRow } from '../fleet/activityHistoryTypes.js';
-import type { AgentRow, BlowoutRow, EventRow, GroupListRow, PersonListRow, PersonRow, ReporterRow, ReporterSeen, SampleRow, SessionRow } from './rows.js';
+import type { AgentRow, BlowoutRow, EventRow, GroupListRow, MembershipChangeRow, PersonGroupRow, PersonListRow, PersonMembership, PersonRow, ReporterRow, ReporterSeen, SampleRow, SessionRow } from './rows.js';
+import { groupCases } from './contractGroups.js';
+import { groupChannelCases } from './contractGroupChannels.js';
+import { groupNoticeCases } from './contractGroupNotices.js';
+import { channelDeleteCases } from './contractChannelDelete.js';
+import { brainAccessCases } from './contractBrainAccess.js';
+import { brainReviewCases } from './contractBrainReview.js';
+import { brainOffersCases } from './contractBrainOffers.js';
+import { accessAlertCases } from './contractAccessAlerts.js';
+import { accessNoticeCases } from './contractAccessNotices.js';
+import { credentialHistoryCases } from './contractCredentialHistory.js';
+import { brainCases } from './contractBrain.js';
+import { brainProjectCases } from './contractBrainProject.js';
+import { maintainerAskCases } from './contractMaintainerAsks.js';
+import { projectNoticeCases } from './contractProjectNotices.js';
+import { brainLogCases } from './contractBrainLog.js';
+import { brainSyncCases } from './contractBrainSync.js';
+import { brainWeightCases } from './contractBrainWeight.js';
+import { brainSearchStoreCases } from './contractBrainSearch.js';
+import { brainSearchCases } from '../brain/searchContract.js';
+import { brainSyncModelCases } from '../brain/syncModel.js';
+import { projectCases } from './contractProjects.js';
+import { credentialCases } from './contractCredentials.js';
+import { reachCases } from './contractReach.js';
 import type { ContractAdapter } from './contractAdapter.js';
 import type { Storage } from './types.js';
 
@@ -70,7 +96,7 @@ const SESSION_SHAPE: Shape<SessionRow> = {
   started_at: 'int', last_seen_at: 'int', ended_at: 'int?', dropped_at: 'int?', cwd: 'text', project_root: 'text?', repo_name: 'text?',
   git_json: 'text?', model: 'text?', effort: 'text?', context_tokens: 'int?', context_window: 'int?', context_percent: 'real?',
   cost_usd: 'real?', tok_in: 'int', tok_out: 'int', tok_cr: 'int', tok_cw: 'int', rate_limits_json: 'text?', blowouts: 'int',
-  plan_json: 'text?', plan_kept_json: 'text?', reporter_version: 'text?', reporter_build: 'text?', engine_version: 'text?',
+  plan_json: 'text?', plan_kept_json: 'text?', reporter_version: 'text?', reporter_build: 'text?', reporter_nightly: 'text?', engine_version: 'text?',
   loop_json: 'text?', files_json: 'text?', background_json: 'text?', usage_json: 'text?', attached: 'int?', detached_at: 'int?',
   owner: 'text?', owner_id: 'int?', machine_json: 'text?', cleared_from: 'text?', harness: 'text', cost_source: 'text?',
   capabilities_json: 'text?', model_label: 'text?', model_provider: 'text?', resume_window_days: 'int?', signals_json: 'text?',
@@ -86,17 +112,20 @@ const AGENT_SHAPE: Shape<AgentRow> = {
 const EVENT_SHAPE: Shape<EventRow> = { id: 'text', session_id: 'text', agent_id: 'text?', t: 'int', kind: 'text', text: 'text', data_json: 'text?' };
 const BLOWOUT_SHAPE: Shape<BlowoutRow> = { id: 'int', session_id: 'text', agent_id: 'text?', t: 'int', kind: 'text', tokens_before: 'int?', tokens_after: 'int?' };
 const SAMPLE_SHAPE: Shape<SampleRow> = { session_id: 'text', t: 'int', tokens_total: 'int', tokens_delta: 'int', peak_context: 'int', running_agents: 'int', cost_usd: 'real?', usage_json: 'text?' };
-const PERSON_SHAPE: Shape<PersonRow> = { id: 'int', name: 'text', keyId: 'text', tokenHash: 'text', groupId: 'int?', createdAt: 'int', rotatedAt: 'int?', revokedAt: 'int?', lastReportAt: 'int?' };
-const PERSON_LIST_SHAPE: Shape<PersonListRow> = { id: 'int', name: 'text', groupId: 'int?', createdAt: 'int', rotatedAt: 'int?', revokedAt: 'int?', lastReportAt: 'int?', credential: 'text', groupName: 'text?', machines: 'texts' };
-const GROUP_LIST_SHAPE: Shape<GroupListRow> = { id: 'int', name: 'text', createdAt: 'int', members: 'texts', builtIn: 'bool' };
+const PERSON_SHAPE: Shape<PersonRow> = { id: 'int', name: 'text', keyId: 'text', tokenHash: 'text', createdAt: 'int', rotatedAt: 'int?', revokedAt: 'int?', lastReportAt: 'int?' };
+const PERSON_LIST_SHAPE: Shape<PersonListRow> = { id: 'int', name: 'text', createdAt: 'int', rotatedAt: 'int?', revokedAt: 'int?', lastReportAt: 'int?', credential: 'text', groupCount: 'int', inAdministrators: 'bool', soleOtherGroup: 'text?', machineCount: 'int' };
+const GROUP_LIST_SHAPE: Shape<GroupListRow> = { id: 'int', name: 'text', createdAt: 'int', builtIn: 'bool', memberCount: 'int', activeCount: 'int', hasChannel: 'bool' };
+const PERSON_MEMBERSHIP_SHAPE: Shape<PersonMembership> = { id: 'int', name: 'text', revokedAt: 'int?', groupCount: 'int', inAdministrators: 'bool', soleOtherGroup: 'text?' };
+const PERSON_GROUP_SHAPE: Shape<PersonGroupRow> = { id: 'int', name: 'text', builtIn: 'bool', memberCount: 'int', addedAt: 'int' };
+const CHANGE_SHAPE: Shape<MembershipChangeRow> = { id: 'int', t: 'int', personId: 'int', groupId: 'int', groupName: 'text', action: 'text', byId: 'int?', byName: 'text' };
 const REPORTER_SHAPE: Shape<ReporterRow> = {
-  key: 'text', state: 'text', name: 'text', named: 'bool', who: 'text', whoId: 'int?', credential: 'text?', adminSecret: 'bool', version: 'text', reporterName: 'text', compat: 'text',
-  firstSeenAt: 'int', lastSeenAt: 'int', sessions: 'int', live: 'int', os: 'text?', peers: 'bool?',
+  key: 'text', state: 'text', name: 'text', named: 'bool', who: 'text', whoId: 'int?', credential: 'text?', adminSecret: 'bool', version: 'text', build: 'text?', nightly: 'text?', reporterName: 'text', compat: 'text',
+  firstSeenAt: 'int', lastSeenAt: 'int', sessions: 'int', live: 'int', os: 'text?', peers: 'bool?', credentialKind: 'text?',
 };
 const MESSAGE_SHAPE: Shape<MessageRow> = {
   id: 'text', owner: 'text', ownerId: 'int?', link: 'text', fromKey: 'text', toKey: 'text', fromSession: 'text', toSession: 'text', fromName: 'text', fromMachine: 'text',
   toName: 'text', toMachine: 'text', text: 'text', sentAt: 'int', state: 'text', stateAt: 'int', why: 'text?', approved: 'bool', author: 'text',
-  authorId: 'int?', fromAgent: 'int?', toAgent: 'int?', editedAt: 'int?', deletedAt: 'int?',
+  authorId: 'int?', fromAgent: 'int?', toAgent: 'int?', editedAt: 'int?', deletedAt: 'int?', threadOf: 'text?',
 };
 const RECORDING_SHAPE: Shape<RecordingAdminRow> = {
   sessionId: 'text', name: 'text', owner: 'text?', startedBy: 'text?', state: 'text', limit: 'text?', loops: 'int', label: 'text', bytes: 'int', keptUntil: 'int?',
@@ -117,13 +146,39 @@ export function runStorageContract(adapters: ContractAdapter[]): void {
     settingsCases(against);
     fleetCases(against);
     peopleCases(against);
+    groupCases(against);
+    groupChannelCases(against);
+    groupNoticeCases(against);
+    channelDeleteCases(against);
+    projectCases(against);
+    brainAccessCases(against);
+    brainReviewCases(against);
+    brainOffersCases(against);
+    accessAlertCases(against);
+    accessNoticeCases(against);
+    credentialHistoryCases(against);
+    brainCases(against);
+    brainProjectCases(against);
+    maintainerAskCases(against);
+    projectNoticeCases(against);
+    brainLogCases(against);
+    brainSyncCases(against);
+    brainSyncModelCases(against);
+    brainWeightCases(against);
+    brainSearchStoreCases(against);
+    brainSearchCases(against);
     reporterCases(against);
+    credentialCases(against);
     peerCases(against);
     chatCases(against);
     conversationCases(against);
+    chatPinCases(against);
+    pinMemoryCases(against);
+    chatSearchCases(against);
     activityCases(against);
     reportCases(against);
     txCases(against);
+    reachCases(against);
     for (const a of adapters) describe(a.name, () => ownCases(a));
   });
 }
@@ -205,7 +260,13 @@ function ownCases(adapter: ContractAdapter): void {
       const listed = await p.list({});
       expect(listed.rows.map((r) => r.name)).toEqual(['Ed', 'Una']);
       for (const r of listed.rows) expectShape(`person ${r.name} (listed)`, r, PERSON_LIST_SHAPE);
-      expect(listed.rows[0]!.machines).toEqual(['box (abcd)']);
+      expect(listed.rows[0]).toMatchObject({ groupCount: 1, machineCount: 1, inAdministrators: false, soleOtherGroup: 'crew' });
+      expectShape('membership', (await p.membershipOf(person.id))!, PERSON_MEMBERSHIP_SHAPE);
+      for (const r of (await p.membersOfGroup(group.id, {})).rows) expectShape(`member ${r.name}`, r, PERSON_MEMBERSHIP_SHAPE);
+      for (const g of (await p.groupsOfPerson(person.id, {})).rows) expectShape(`group ${g.name} of a person`, g, PERSON_GROUP_SHAPE);
+      expect((await p.machinesOfPerson(person.id, {})).rows).toEqual([{ name: 'box (abcd)', lastSeenAt: T0 + 1 }]);
+      for (const c of (await p.membershipChanges({})).rows) expectShape(`change ${c.id}`, c, CHANGE_SHAPE);
+      expectShape('group (summary)', (await p.groupSummary(group.id))!, { ...GROUP_LIST_SHAPE, onlyGroupCount: 'int' } as never);
       for (const k of ['total', 'page', 'pageSize'] as const) expect(typeof listed[k], `list.${k}`).toBe('number');
       await p.revoke((await p.findByName('Una'))!.id, T0 + 3);
       expectShape('person (revoked)', (await p.findByName('Una'))!, PERSON_SHAPE);
@@ -233,6 +294,33 @@ function ownCases(adapter: ContractAdapter): void {
       for (const k of ['serverStartedAt', 'recentTotal', 'recentPage', 'recentPageSize'] as const) expect(typeof detail[k], `detail.${k}`).toBe('number');
       expect(typeof detail.recent[0]!.lastSeenAt).toBe('number');
       await store.close();
+    });
+
+    // The end-to-end suite opens its test server's store with a shorter threshold (PODIUM_TEST_REPORTING_MS, #1623, DECISIONS 50); a real server never does.
+    it('calls a reporter reporting until the reporting threshold and idle from it, in every view, at the default 2 minutes and at a threshold the store was opened with (#1623)', async () => {
+      const states = async (store: Storage, key: string, now: number) => {
+        const { rows, counts } = await store.reporters.list({}, now);
+        return {
+          list: rows.map((r) => r.state),
+          counts: [counts.reporting, counts.idle, counts.silent, counts.restart],
+          detail: (await store.reporters.get(key, now))!.state,
+          seen: (await store.reporters.peerLookup().ofOwnerSeen(ED_PERSON, now)).map((r) => r.state),
+          // A person's own My reporters reads through the peer service's lookup, which is built apart from the reporter store's.
+          mine: (await store.peers({ now: () => now, flagOn: () => true, startedAt: 0 }).reporters.ofOwnerSeen(ED_PERSON, now)).map((r) => r.state),
+          reporting: await store.reporters.keys({ state: 'reporting' }, now),
+          idle: await store.reporters.keys({ state: 'idle' }, now),
+        };
+      };
+      for (const [threshold, store] of [[REPORTING_MS, () => adapter.open()], [15_000, () => adapter.open({ reportingMs: 15_000 })]] as const) {
+        const s = await store();
+        const key = await s.reporters.record(mkSeen('m-th', 'box'), T0);
+        expect(await states(s, key, T0 + threshold - 1), `${threshold} ms, 1 ms before`).toEqual({ list: ['reporting'], counts: [1, 0, 0, 0], detail: 'reporting', seen: ['reporting'], mine: ['reporting'], reporting: [key], idle: [] });
+        expect(await states(s, key, T0 + threshold), `${threshold} ms, at it`).toEqual({ list: ['idle'], counts: [0, 1, 0, 0], detail: 'idle', seen: ['idle'], mine: ['idle'], reporting: [], idle: [key] });
+        expect(await s.reporters.removeState('idle', T0 + threshold - 1), `${threshold} ms: nothing idle yet`).toBe(0);
+        expect(await s.reporters.removeState('idle', T0 + threshold), `${threshold} ms: idle at it`).toBe(1);
+        await s.close();
+      }
+      expect(REPORTING_MS).toBe(2 * 60_000);
     });
 
     it('keeps people names unique whatever their case or spacing', async () => {
@@ -299,8 +387,8 @@ function ownCases(adapter: ContractAdapter): void {
       for (const n of ['bob', 'Alice', 'Carol', 'alice-2']) await p.createPerson(n, null, T0);
       expect((await p.list({})).rows.map((r) => r.name)).toEqual(['Alice', 'alice-2', 'bob', 'Carol']);
       for (const n of ['crew', 'Beta', 'alpha']) await p.createGroup(n, T0);
-      expect((await p.allGroups()).map((g) => g.name)).toEqual(['Administrators', 'alpha', 'Beta', 'crew']);
-      expect((await p.listGroups({})).rows.map((g) => g.name)).toEqual(['Administrators', 'alpha', 'Beta', 'crew']);
+      expect((await p.allGroups()).map((g) => g.name)).toEqual(['administrators', 'alpha', 'beta', 'crew']);
+      expect((await p.listGroups({})).rows.map((g) => g.name)).toEqual(['administrators', 'alpha', 'beta', 'crew']);
       // The Admin log: newest first, and rows written in the same millisecond newest-written first.
       for (const d of ['first', 'second', 'third']) await p.log('k', d, 's', T0);
       expect((await p.listLog({})).rows.map((l) => l.detail)).toEqual(['third', 'second', 'first']);

@@ -10,18 +10,23 @@ export const OPENCODE_SETTINGS_FILE = "~/.podium/config.env";
 export const OPENCODE_RESTART = "opencode service restart";
 
 /** The harnesses that have a reporter, in the order a picker lists them. */
-export const SETUP_HARNESSES = [
+const SETUP_HARNESSES = [
   { id: "claude-code", name: "Claude Code" },
   { id: "opencode", name: "OpenCode" },
 ] as const;
+/** The names of the harnesses that have a reporter, as a sentence part: "Claude Code or OpenCode", and a third harness joins it with no wording change. */
+export const setupHarnessNames = (): string => {
+  const names = SETUP_HARNESSES.map((h) => h.name);
+  return names.length > 1 ? `${names.slice(0, -1).join(", ")} or ${names[names.length - 1]}` : (names[0] ?? "");
+};
 export type SetupHarness = (typeof SETUP_HARNESSES)[number]["id"];
 
 const isSetupHarness = (id: string): id is SetupHarness => SETUP_HARNESSES.some((h) => h.id === id);
 
 /**
- * Which reporters a machine has, from the harness of the sessions the console holds for it (#857). A reporter row carries no harness,
- * but every session does, and carries the machine's id, which is the row's key (a second reporter's key adds `@<name>`, #849). An
- * empty answer means no session is known on that machine, such as one with nothing live; a caller then shows every harness.
+ * Which reporters a machine has, from the harness of the sessions the console holds for it (#857), for a row that names no harness of
+ * its own. Each session carries a harness and the machine's id, which is the row's key (a second reporter's key adds `@<name>`, #849).
+ * An empty answer means no session is known on that machine, such as one with nothing live; a caller then shows every harness.
  */
 export function harnessesOnMachine(sessions: Iterable<{ harness?: string | null; machine?: { id: string } | null }>, key: string): SetupHarness[] {
   const id = key.split("@")[0];
@@ -32,6 +37,14 @@ export function harnessesOnMachine(sessions: Iterable<{ harness?: string | null;
     if (isSetupHarness(h)) found.add(h);
   }
   return SETUP_HARNESSES.map((h) => h.id).filter((h) => found.has(h));
+}
+
+/**
+ * The harnesses of one reporter: its own when the server knows it (#1740), since it has one with no session live and shares its machine
+ * with another harness's reporter. Only when the server knows none do the sessions on the machine say.
+ */
+export function harnessesOfReporter(r: { key: string; harness?: SetupHarness | null }, sessions: Parameters<typeof harnessesOnMachine>[0]): SetupHarness[] {
+  return r.harness ? [r.harness] : harnessesOnMachine(sessions, r.key);
 }
 
 /** The harnesses to explain: the ones known for the machine, or all of them when none is. */

@@ -83,6 +83,8 @@ export interface ShownRow {
   sentAt: number;
   toSession: string;
   fromName: string;
+  /** The root a reply belongs to (#1608); a row with one is not a message of the main conversation, so it is not counted and never merges. */
+  threadOf?: string | null;
 }
 
 /** Window in which a person's identical text to the agents of one conversation shows as one message (the thread's merge rule, #1034). */
@@ -96,6 +98,7 @@ export function shownCount(rows: readonly ShownRow[]): number {
   let shown = 0;
   let last: { row: ShownRow; to: Set<string> } | null = null;
   for (const m of rows) {
+    if (m.threadOf != null) continue;
     if (m.author === 'person' && last && last.row.author === 'person' && last.row.text === m.text && Math.abs(m.sentAt - last.row.sentAt) <= MERGE_MS && last.row.fromName === m.fromName && !last.to.has(m.toSession)) {
       last.to.add(m.toSession);
       continue;
@@ -113,7 +116,7 @@ export function shownCount(rows: readonly ShownRow[]): number {
 export const latestOf = (list: readonly number[]): number => list.reduce((m, n) => (n > m ? n : m), Number.NEGATIVE_INFINITY);
 
 /** What a paging read throws for a cursor it did not give out (a person or a script made it up). */
-const BAD_CURSOR = 'The cursor is not one this server gave out.';
+export const BAD_CURSOR = 'The cursor is not one this server gave out.';
 
 /** A paging cursor: the time and insertion number of the oldest row of the page, as `<ms>.<seq>`. A page back starts strictly before it, so the row itself need not exist any more. */
 export const encodeCursor = (at: number, seq: number): string => `${at}.${seq}`;

@@ -1,6 +1,6 @@
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { check, DIALECTS, expandMacros, nullableColumns, orderOf, run, subOrderOf } from "./storage-order-parity.mjs";
@@ -367,15 +367,38 @@ describe("this repository", () => {
   const fileIn = (adapter: string, file: string) => (adapter === "sqlite" && file === "fleet.ts" ? "db.ts" : file);
 
   /**
+   * A copy of a storage folder in a new temp repository, without its tests, contract files or node_modules. Returns the copy's root.
+   * The skip is matched against the path inside the folder, never the whole path: a checkout whose own path holds "contract" (#1627)
+   * would otherwise copy nothing.
+   */
+  function copyStorage(from: string): string {
+    const root = mkdtempSync(join(tmpdir(), "orderparity-real-"));
+    made.push(root);
+    cpSync(from, join(root, "server", "src", "storage"), { recursive: true, filter: (src) => !/\.test\.ts$|contract|node_modules/.test(relative(from, src)) });
+    return root;
+  }
+
+  it("copies the adapters when the checkout's own path holds a skipped word (#1627)", () => {
+    // A worktree named issue-1620-contract-open-cost made the five cases below fail: the skip was matched against the whole path.
+    const holder = mkdtempSync(join(tmpdir(), "orderparity-contract-"));
+    made.push(holder);
+    const from = join(holder, "node_modules", "storage");
+    cpSync(STORAGE, from, { recursive: true });
+    const copy = join(copyStorage(from), "server", "src", "storage");
+    for (const adapter of real) expect(existsSync(join(copy, adapter, fileIn(adapter, "fleet.ts"))), `${adapter}/${fileIn(adapter, "fleet.ts")}`).toBe(true);
+    expect(existsSync(join(copy, "contract.ts"))).toBe(false);
+    expect(existsSync(join(copy, "postgres", "contractAdapter.ts"))).toBe(false);
+    expect(readdirSync(copy, { recursive: true }).filter((f) => String(f).endsWith(".test.ts"))).toEqual([]);
+  });
+
+  /**
    * A copy of the real adapters' source with one edit in each adapter named, so the guard is shown to catch the drift it is for. Returns
    * the problems the edit adds: what the copy reports before the edit (a query an adapter is still being written in) is left out, and
    * the test above reports it.
    */
   function seeded(file: string, from: string, to: string, adapters: string[]): string[] {
-    const root = mkdtempSync(join(tmpdir(), "orderparity-real-"));
-    made.push(root);
+    const root = copyStorage(STORAGE);
     const dest = join(root, "server", "src", "storage");
-    cpSync(STORAGE, dest, { recursive: true, filter: (src) => !/\.test\.ts$|contract|node_modules/.test(src) });
     const key = (p: { adapter: string; method: string; message: string }) => `${p.adapter} ${p.method}: ${p.message}`;
     const before = new Set(check(root).problems.map(key));
     for (const adapter of adapters) {
@@ -416,10 +439,8 @@ describe("this repository", () => {
     // SQLite and PostgreSQL say NULLS LAST; MariaDB, which cannot say it, leaves NULLs first, its default in ASC.
     const order = "ORDER BY s.last_t DESC, s.session_id";
     const pick = (a: string) => (a === "mariadb" ? "ORDER BY s.oldest_t, s.session_id" : "ORDER BY s.oldest_t NULLS LAST, s.session_id");
-    const root = mkdtempSync(join(tmpdir(), "orderparity-real-"));
-    made.push(root);
+    const root = copyStorage(STORAGE);
     const dest = join(root, "server", "src", "storage");
-    cpSync(STORAGE, dest, { recursive: true, filter: (src) => !/\.test\.ts$|contract|node_modules/.test(src) });
     const before = new Set(check(root).problems.map((p) => `${p.adapter} ${p.method}`));
     for (const a of real) {
       const target = join(dest, a, "activityHistory.ts");

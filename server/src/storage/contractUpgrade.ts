@@ -110,6 +110,17 @@ export interface LegacyExtras {
   /** People made after every row the older database holds (at `NEWCOMER_AT`): a newcomer who took the name of an earlier holder, so a row that names one is not theirs (#1284). */
   newcomers?: string[];
   ownerSettings?: { owner: string; trust: boolean }[];
+  /** People as a database from before a person could be in several groups stores them (#1390): each with the one group they are in, made once however many are in it. */
+  members?: { name: string; group: string | null; createdAt: number; revoked?: boolean }[];
+  /** Memories and memory log rows as a database from before the record of what a session was shown stores them (#1406): a memory with only the columns the older schema requires, and a log row as the log wrote it. */
+  brainLog?: {
+    /** `name` gives the memory a current version of that name, as every memory that is not a tombstone has. */
+    /** `writtenBy` is who wrote it (an agent without it); with `askedBy` as well, the version is still the one the request made, as before trimming drops it (#1738). */
+    memories: { id: string; kind: 'personal' | 'project'; ownerId: number | null; projectId: number | null; name?: string; writtenBy?: string; askedBy?: string }[];
+    log: { t: number; act: string; memoryId: string | null; projectId: number | null; sessionId: string | null; loaded: string[] | null }[];
+  };
+  /** Requests for a project's memories as a database from before a request named a memory it was copied from, the other end of a link and when its outcome was seen stores them (#1404). */
+  brainRequests?: { id: string; action: string; memoryId: string | null; projectId: number; requesterId: number; requesterName: string; baseVersion: string | null; contentJson: string | null; state: string; createdAt: number; decidedAt: number | null; decidedBy: string | null }[];
 }
 
 /**
@@ -197,6 +208,10 @@ export function upgradeCases(o: UpgradeOpeners): void {
       const a = (await s.fleet.getSession('old1'))!;
       expect(a).toMatchObject({ name: 'first', model: 'claude-opus-4-5', cost_usd: 1.5, started_at: T0, harness: 'claude-code', cost_source: null });
       expect(await s.fleet.getSession('old2')).toMatchObject({ cost_usd: null, harness: 'claude-code', cost_source: null });
+      // Nor did a session keep the day of a nightly (#1394), so one stored before has none, and a later write sets it.
+      for (const id of ['old1', 'old2']) expect(await s.fleet.getSession(id)).toMatchObject({ reporter_nightly: null });
+      await s.fleet.upsertSession({ ...(await s.fleet.getSession('old2'))!, reporter_build: 'a1b2c3d4', reporter_nightly: '20261201' });
+      expect(await s.fleet.getSession('old2')).toMatchObject({ reporter_build: 'a1b2c3d4', reporter_nightly: '20261201' });
       // Nothing was declared before the columns existed (#940), so both read as not declared.
       for (const id of ['old1', 'old2']) expect(await s.fleet.getSession(id)).toMatchObject({ capabilities_json: null, model_label: null, model_provider: null });
       // Nor had a session a resume window (#1113), so one stored before reads as unknown: its chat follows the grace period, and a later report sets it.
@@ -219,6 +234,10 @@ export function upgradeCases(o: UpgradeOpeners): void {
     const s = await o.openUpgraded([], legacy);
     try {
       const { rows } = await s.reporters.list({ sort: 'last', dir: 1 }, T0 + 40);
+      // A reporter stored before the build and the nightly day were kept has neither (#1394): a later report sets them.
+      expect(rows.map((r) => [r.build, r.nightly])).toEqual([[null, null], [null, null], [null, null]]);
+      // Nor did it keep how a reporter proved who it is (#684): null until it reports again, and a certificate report then sets it.
+      expect(rows.map((r) => r.credentialKind)).toEqual([null, null, null]);
       expect(rows.map((r) => [r.key, r.reporterName, r.version, r.firstSeenAt, r.lastSeenAt, r.who])).toEqual([
         ['ma', 'podium-reporter-claudecode', '1.2.0', T0, T0 + 10, 'ed'],
         ['ma#eve', 'podium-reporter-claudecode', '1.3.0', T0 + 1, T0 + 20, 'eve'],
@@ -227,6 +246,11 @@ export function upgradeCases(o: UpgradeOpeners): void {
       // A report from the same machine by the same reporter lands on the row it already had; another reporter gets a row of its own.
       const same = await s.reporters.record({ kind: 'mod', machineId: 'ma', machineName: 'box-a', source: '127.0.0.1', owner: 'ed', credential: 'person', version: '1.4.0', engineVersion: null, sessionId: 'x1' }, T0 + 50);
       expect(same).toBe('ma');
+      expect(await s.reporters.get('ma', T0 + 51)).toMatchObject({ build: null, nightly: null });
+      await s.reporters.record({ kind: 'mod', machineId: 'ma', machineName: 'box-a', source: '127.0.0.1', owner: 'ed', credential: 'person', credentialKind: 'certificate', version: '1.4.0', engineVersion: null, sessionId: 'x5' }, T0 + 51);
+      expect(await s.reporters.get('ma', T0 + 51)).toMatchObject({ credentialKind: 'certificate' });
+      await s.reporters.record({ kind: 'mod', machineId: 'ma', machineName: 'box-a', source: '127.0.0.1', owner: 'ed', credential: 'person', version: '1.4.0', build: 'a1b2c3d4', nightly: '20261201', engineVersion: null, sessionId: 'x4' }, T0 + 51);
+      expect(await s.reporters.get('ma', T0 + 51)).toMatchObject({ version: '1.4.0', build: 'a1b2c3d4', nightly: '20261201' });
       // The Claude Code reporter's new wire name lands on the same row as the legacy one, with the same key (#967).
       const renamed = await s.reporters.record({ kind: 'mod', reporterName: 'podium-reporter-claudecode', machineId: 'ma', machineName: 'box-a', source: '127.0.0.1', owner: 'ed', credential: 'person', version: '1.4.0', engineVersion: null, sessionId: 'x3' }, T0 + 52);
       expect(renamed).toBe('ma');
@@ -682,9 +706,36 @@ export function upgradeCases(o: UpgradeOpeners): void {
       expect(await read('usage_daily')).toEqual([[D1, 'Admin', 0, ''], [D1, 'ghost', 0, ''], [D1, 'ANN', ann, ''], [D2, 'Ann', ann, '']]);
       expect((await s.fleet.rollupRows('usage_daily', D1, D2)).filter((r) => Number(r.owner_id) === again)).toEqual([]);
       // The same name, day, model and project under two ids is two rows, not a clash of keys.
-      const usage = (ownerId: number, costUsd: number) => ({ day: D1, ownerId, owner: 'Ann', group: '', model: 'm', project: 'p', sessions: 1, agents: 0, costUsd, unpricedSessions: 0, tokIn: 0, tokOut: 0, tokCr: 0, tokCw: 0 });
+      const usage = (ownerId: number, costUsd: number) => ({ day: D1, ownerId, owner: 'Ann', groupId: 0, group: '', model: 'm', project: 'p', sessions: 1, agents: 0, costUsd, unpricedSessions: 0, tokIn: 0, tokOut: 0, tokCr: 0, tokCw: 0 });
       await s.fleet.insertUsage([usage(ann, 1), usage(again, 2), usage(0, 4)]);
       expect((await s.fleet.rollupRows('usage_daily', D1, D1)).filter((r) => r.owner === 'Ann').map((r) => Number(r.cost_usd))).toEqual([4, 1, 2]);
+    } finally {
+      await s.close();
+    }
+  });
+  it('gives the daily rows an older database holds the id of the group their kept name is, without regard to case or, for a group the channel format renamed, by its old name, and leaves the others with 0 and their text, when the database is upgraded (#1505)', async () => {
+    const D1 = '2026-10-01';
+    const D2 = '2026-10-02';
+    const row = (table: LegacyDaily['table'], day: string, group: string): LegacyDaily => ({ table, day, owner: 'Ann', group, person: 'Ann' });
+    const s = await o.openUpgraded([], [], [], [], [], [], [], {
+      // Two groups the older database held: `Crew`, which the upgrade to the channel format lowercases, and `Front End`, which it renames to `front-end`.
+      members: [{ name: 'Gus', group: 'Crew', createdAt: 1000 }, { name: 'Hal', group: 'Front End', createdAt: 1000 }],
+    }, undefined, [
+      row('usage_daily', D1, 'CREW'),
+      row('usage_daily', D2, ''),
+      row('person_sessions_daily', D1, 'Front End'),
+      row('person_places_daily', D1, 'Gone'),
+      row('person_places_daily', D2, 'crew'),
+    ]);
+    try {
+      const names = await s.fleet.groupNamesById();
+      const crew = names.find((g) => g.name === 'crew')!.id;
+      const front = names.find((g) => g.name === 'front-end')!.id;
+      expect(new Set([crew, front]).size).toBe(2);
+      const read = async (table: LegacyDaily['table']) => (await s.fleet.rollupRows(table, D1, D2)).map((r) => [r.day, Number(r.group_id), r.group_name]);
+      expect(await read('usage_daily')).toEqual([[D1, crew, 'CREW'], [D2, 0, '']]);
+      expect(await read('person_sessions_daily')).toEqual([[D1, front, 'Front End']]);
+      expect(await read('person_places_daily')).toEqual([[D1, 0, 'Gone'], [D2, crew, 'crew']]);
     } finally {
       await s.close();
     }
@@ -812,6 +863,195 @@ export function upgradeCases(o: UpgradeOpeners): void {
     }
   });
 
+  it('keeps each person\'s group as a membership an older database holds only one of, with no recorded change, and adds more beside it, when the database is upgraded (#1390)', async () => {
+    const s = await o.openUpgraded([], [], [], [], [], [], [], {
+      members: [{ name: 'Ann', group: 'Crew', createdAt: 1000 }, { name: 'Bea', group: 'Administrators', createdAt: 2000 }, { name: 'Cy', group: null, createdAt: 3000 }, { name: 'Dee', group: 'Crew', createdAt: 4000 }],
+    });
+    try {
+      const id = async (name: string) => (await s.people.findByName(name))!.id;
+      const [ann, bea, cy, dee] = [await id('ann'), await id('bea'), await id('cy'), await id('dee')];
+      const groupsOf = async (person: number) => (await s.people.groupsOfPerson(person, {})).rows.map((g) => [g.name, g.addedAt]);
+      expect(await groupsOf(ann)).toEqual([['crew', 1000]]);
+      expect(await groupsOf(bea)).toEqual([['administrators', 2000]]);
+      expect(await groupsOf(cy)).toEqual([]);
+      expect(await groupsOf(dee)).toEqual([['crew', 4000]]);
+      expect(await s.people.isAdministrator(bea)).toBe(true);
+      expect(await s.fleet.groupOfOwner(ann)).toBe('crew');
+      expect((await s.people.membershipChanges({})).total).toBe(0);
+      // The group that was there stays the one used where one is needed, whatever is added after it.
+      const early = await s.people.createGroup('Aaa', T0);
+      expect(await s.people.addToGroup(ann, early.id, T0)).toMatchObject({ changed: true });
+      expect(await groupsOf(ann)).toEqual([['aaa', T0], ['crew', 1000]]);
+      expect(await s.fleet.groupOfOwner(ann)).toBe('crew');
+    } finally {
+      await s.close();
+    }
+  });
+
+  it('converts each group\'s name to the channel format, finds the built-in group by its flag, tells every Admin which were renamed and logs each, when the database is upgraded (#1504)', async () => {
+    const long = 'Abcdefghij Abcdefghij Abcdefghij Abcdefghij xyz';
+    const groups = ['Red Team', 'red-team', 'Gold Team', 'Gold-Team', 'Ops', long, 'Q&A Team!', '\u65E5\u672C\u8A9E'];
+    const s = await o.openUpgraded([], [], [], [], [], [], [], {
+      members: [{ name: 'Bea', group: 'Administrators', createdAt: 100 }, ...groups.map((group, i) => ({ name: `m${i}`, group, createdAt: 1000 + i }))],
+    }, { channels: [{ name: 'ops', createdBy: 'Ed', createdByName: 'Ed', createdAt: 500 }] });
+    try {
+      const all = await s.people.allGroups();
+      // A name with spaces and capitals, a name that clashes after conversion, a name that clashes with a public channel, and a name over 40 characters.
+      expect(all.map((g) => g.name)).toEqual([
+        'administrators', 'abcdefghij-abcdefghij-abcdefghij-abcdefg'.slice(0, 40), 'gold-team', 'gold-team-2', 'group-2', 'ops-2', 'qa-team', 'red-team', 'red-team-2',
+      ].sort((a, b) => (a < b ? -1 : 1)));
+      const idOf = (name: string) => all.find((g) => g.name === name)!.id;
+      expect(all.find((g) => g.name.startsWith('abcdefghij'))!.name).toHaveLength(40);
+      // The built-in group is the one the flag marks, and its member still opens Admin.
+      expect(all.filter((g) => g.builtIn).map((g) => g.name)).toEqual(['administrators']);
+      expect(await s.people.administratorsGroupId()).toBe(idOf('administrators'));
+      expect(await s.people.isAdministrator((await s.people.findByName('bea'))!.id)).toBe(true);
+      // The group that already fit kept its name, so the one converted into it took the next.
+      const renames = await s.people.groupRenames();
+      expect(renames.map((r) => [r.from, r.to])).toEqual([
+        ['Administrators', 'administrators'], ['Red Team', 'red-team-2'], ['Gold Team', 'gold-team'], ['Gold-Team', 'gold-team-2'], ['Ops', 'ops-2'],
+        [long, 'abcdefghij-abcdefghij-abcdefghij-abcdefg'], ['Q&A Team!', 'qa-team'], ['\u65E5\u672C\u8A9E', 'group-2'],
+      ]);
+      expect(renames.map((r) => r.seq)).toEqual([...renames.map((r) => r.seq)].sort((a, b) => a - b));
+      expect(new Set(renames.map((r) => r.groupId)).size).toBe(8);
+      expect(renames.every((r) => r.t > 0)).toBe(true);
+      // Each rename is in the Admin log, by the upgrade, with no one's text.
+      const log = (await s.people.listLog({ pageSize: 50 })).rows.filter((l) => l.kind === 'group_renamed');
+      const byRow = (a: (string | null)[], b: (string | null)[]): number => a.join('\n').localeCompare(b.join('\n'));
+      expect(log.map((l) => [l.actor, l.source, l.detail]).sort(byRow)).toEqual(renames.map((r) => ['Podium upgrade', 'upgrade', `Renamed the group ${r.from} to ${r.to}, so it follows the channel naming format`]).sort(byRow));
+      // Memberships stay with their groups, and the converted names are free of nothing: a name now taken is refused, and the public channel keeps its own.
+      expect((await s.people.groupsOfPerson((await s.people.findByName('m0'))!.id, {})).rows.map((g) => g.name)).toEqual(['red-team-2']);
+      await expect(s.people.createGroup('Gold-Team', T0)).rejects.toThrow('That group already exists');
+      await expect(s.people.createGroup('Ops', T0)).rejects.toThrow('There is already a channel named ops.');
+      expect((await s.chat({ now: () => T0 }).channels.list()).map((c) => c.name)).toEqual(['ops']);
+    } finally {
+      await s.close();
+    }
+  });
+
+  it('converts nothing and tells no one on a database that holds no one and no group but the built-in one, and keeps it named administrators (#1504)', async () => {
+    const s = await o.openUpgraded([]);
+    try {
+      expect((await s.people.allGroups()).map((g) => [g.name, g.builtIn])).toEqual([['administrators', true]]);
+      expect(await s.people.groupRenames()).toEqual([]);
+      expect((await s.people.listLog({ pageSize: 50 })).rows.filter((l) => l.kind === 'group_renamed')).toEqual([]);
+    } finally {
+      await s.close();
+    }
+  });
+
+  it('gives every group of two or more members a channel under its own id, made when its second member was added, and none to a group of one, when the database is upgraded (#1486)', async () => {
+    const s = await o.openUpgraded([], [], [], [], [], [], [], {
+      members: [
+        { name: 'Bea', group: 'Administrators', createdAt: 50 }, { name: 'Cal', group: 'Administrators', createdAt: 60 },
+        { name: 'a1', group: 'Duo Team', createdAt: 1000 }, { name: 'a2', group: 'Duo Team', createdAt: 2000 },
+        { name: 'b1', group: 'Trio', createdAt: 1500 }, { name: 'b2', group: 'Trio', createdAt: 3000 }, { name: 'b3', group: 'Trio', createdAt: 2500 },
+        { name: 'c1', group: 'Solo', createdAt: 100 },
+        // A revoked person does not count toward the two (#1486): this group has one current member, and the next has two once the revoked one is left out.
+        { name: 'd1', group: 'Half', createdAt: 100 }, { name: 'd2', group: 'Half', createdAt: 200, revoked: true },
+        { name: 'e1', group: 'Most', createdAt: 100 }, { name: 'e2', group: 'Most', createdAt: 150, revoked: true }, { name: 'e3', group: 'Most', createdAt: 400 },
+      ],
+    });
+    try {
+      const gc = s.chat({ now: () => T0 }).groupChannels;
+      const groups = await s.people.allGroups();
+      const idOf = (name: string): number => groups.find((g) => g.name === name)!.id;
+      expect(groups.map((g) => g.name)).toEqual(['administrators', 'duo-team', 'half', 'most', 'solo', 'trio']);
+      expect(await gc.get(idOf('half'))).toBeNull();
+      expect(await gc.get(idOf('most'))).toMatchObject({ id: idOf('most'), createdAt: 400 });
+      // One id for the group and its channel; the channel is named as the group is after the names were converted.
+      expect(await gc.get(idOf('duo-team'))).toEqual({ id: idOf('duo-team'), name: 'duo-team', createdAt: 2000, unarchivedAt: null });
+      expect(await gc.get(idOf('trio'))).toEqual({ id: idOf('trio'), name: 'trio', createdAt: 2500, unarchivedAt: null });
+      expect(await gc.get(idOf('administrators'))).toMatchObject({ name: 'administrators', createdAt: 60 });
+      expect(await gc.get(idOf('solo'))).toBeNull();
+      const a1 = (await s.people.findByName('a1'))!;
+      const c1 = (await s.people.findByName('c1'))!;
+      expect((await gc.listFor(a1.id)).map((c) => c.name)).toEqual(['duo-team']);
+      expect(await gc.listFor(c1.id)).toEqual([]);
+      // The channels are empty, and the members read and write at once; the membership of an older database has no lines.
+      expect(await gc.page(idOf('duo-team'), a1.id, { limit: 50 })).toEqual({ items: [], older: null });
+      expect(await gc.post(idOf('duo-team'), { authorKind: 'person', authorRef: 'a1', authorName: 'a1', authorId: a1.id, text: 'first' })).toMatchObject({ text: 'first', authorId: a1.id });
+      // The upgrade made the table of who is told empty (#1488): a membership an older database holds is owed to nobody, and no line it had is lost.
+      for (const name of ['a1', 'b1', 'c1', 'e3']) expect(await s.people.groupNoticesOwed((await s.people.findByName(name))!.id), name).toEqual([]);
+      expect((await s.people.membershipChanges({ pageSize: 100 })).total).toBe(0);
+      // A group of one that gets a second member now has its channel from then on, and its members are told of it.
+      const a2 = (await s.people.findByName('a2'))!;
+      await s.people.addToGroup(a2.id, idOf('solo'), T0 + 5);
+      expect(await gc.get(idOf('solo'))).toMatchObject({ id: idOf('solo'), createdAt: T0 + 5 });
+      expect((await s.people.groupNoticesOwed(c1.id)).map((n) => [n.action, n.groupName, n.personName, n.kind, n.severity])).toEqual([['added', 'solo', 'a2', 'member', 'info']]);
+      expect((await s.people.groupNoticesOwed(a2.id)).map((n) => n.kind)).toEqual(['member']);
+      expect(await s.people.acknowledgeGroupNotice((await s.people.groupNoticesOwed(c1.id))[0]!.changeId, c1.id, T0 + 6)).toBe(true);
+      expect(await s.people.groupNoticesOwed(c1.id)).toEqual([]);
+      // The upgraded group is archived and unarchived as any other.
+      expect((await s.people.deleteGroup(idOf('trio'), T0 + 10))!.map((p) => p.name)).toEqual(['b1', 'b2', 'b3']);
+      expect(await gc.get(idOf('trio'))).toBeNull();
+      expect(await s.people.unarchiveGroup(idOf('trio'), T0 + 11)).toEqual({ id: idOf('trio'), name: 'trio' });
+    } finally {
+      await s.close();
+    }
+  });
+
+  it('gives the Administrators group a channel whatever the number of Admins it holds, made once and kept, when the database is upgraded (#1493)', async () => {
+    for (const members of [[], [{ name: 'Bea', group: 'Administrators', createdAt: 50 }]]) {
+      const s = await o.openUpgraded([], [], [], [], [], [], [], { members });
+      try {
+        const gc = s.chat({ now: () => T0 }).groupChannels;
+        const admins = (await s.people.administratorsGroupId())!;
+        const row = (await s.people.listGroups({})).rows.find((g) => g.id === admins)!;
+        expect(row).toMatchObject({ name: 'administrators', builtIn: true, hasChannel: true });
+        // The channel is the group's own, made when the group was, and it is still found by id.
+        expect(await gc.get(admins)).toEqual({ id: admins, name: 'administrators', createdAt: row.createdAt, unarchivedAt: null });
+        // The Admin of an older database reads it at once; a person who is in no group does not.
+        for (const m of members) expect(await gc.page(admins, (await s.people.findByName(m.name))!.id, { limit: 50 })).toEqual({ items: [], older: null });
+        // A second Admin does not make a second channel.
+        const second = (await s.people.createPerson('Cal', [admins], T0 + 5)).person;
+        expect(await gc.get(admins)).toMatchObject({ createdAt: row.createdAt });
+        expect((await gc.listFor(second.id)).map((c) => c.id)).toEqual([admins]);
+      } finally {
+        await s.close();
+      }
+    }
+  });
+
+  it('leaves the groups, channels and lines an older database holds as they were, with no request to delete one for good, and lets an archived group be requested, answered and deleted, when the database is upgraded (#1496)', async () => {
+    const s = await o.openUpgraded([], [], [], [], [], [], [], {
+      members: [
+        { name: 'Bea', group: 'Administrators', createdAt: 50 }, { name: 'Cal', group: 'Administrators', createdAt: 60 },
+        { name: 'a1', group: 'Duo Team', createdAt: 1000 }, { name: 'a2', group: 'Duo Team', createdAt: 2000 },
+        { name: 'c1', group: 'Solo', createdAt: 100 },
+      ],
+    });
+    try {
+      const gc = s.chat({ now: () => T0 }).groupChannels;
+      const groups = await s.people.allGroups();
+      const idOf = (name: string): number => groups.find((g) => g.name === name)!.id;
+      const [bea, cal] = [(await s.people.findByName('Bea'))!, (await s.people.findByName('Cal'))!];
+      const duo = idOf('duo-team');
+      // The new tables hold nothing: no group has a request, and no group is marked deleted or has lost anything.
+      for (const g of groups) expect(await s.people.getChannelDelete(g.id), g.name).toBeNull();
+      expect((await s.people.listArchivedChannels({})).total).toBe(0);
+      expect(await gc.get(duo)).toMatchObject({ id: duo, name: 'duo-team' });
+      expect((await s.people.membersOfGroup(duo, {})).rows.map((m) => m.name)).toEqual(['a1', 'a2']);
+      // A live group is refused, then the group is archived, and archive and unarchive work as they did.
+      await expect(s.people.requestChannelDelete(duo, bea.id, T0 + 1)).rejects.toMatchObject({ code: 'not_archived' });
+      expect((await s.people.deleteGroup(duo, T0 + 2))!.map((p) => p.name)).toEqual(['a1', 'a2']);
+      expect((await s.people.listArchivedChannels({})).rows.map((r) => [r.id, r.group, r.request])).toEqual([[duo, 'duo-team', null]]);
+      expect(await s.people.unarchiveGroup(duo, T0 + 3)).toEqual({ id: duo, name: 'duo-team' });
+      // Archived again, two Admins are asked: the asker's approval counts, and the other's makes the delete, leaving the id and the group of one that was not touched.
+      await s.people.deleteGroup(duo, T0 + 4);
+      expect(await s.people.requestChannelDelete(duo, bea.id, T0 + 5)).toEqual({ state: 'open', approved: 1, of: 2, name: 'duo-team' });
+      expect((await s.people.groupNoticesOwed(cal.id)).filter((n) => n.action === 'delete_requested').map((n) => [n.groupName, n.byName, n.detail])).toEqual([['duo-team', 'Bea', { approved: 1, of: 2, admins: 2, expiresAt: T0 + 5 + 7 * 86_400_000 }]]);
+      expect(await s.people.answerChannelDelete(duo, cal.id, 'approve', T0 + 6)).toEqual({ state: 'deleted', approved: 2, of: 2, name: 'duo-team' });
+      expect(await s.people.getGroup(duo)).toBeUndefined();
+      expect(await gc.get(duo)).toBeNull();
+      expect((await s.people.allGroups()).map((g) => g.name)).toEqual(['administrators', 'solo']);
+      expect(await gc.get(idOf('solo'))).toBeNull();
+      expect((await s.people.findByName('c1'))!.name).toBe('c1');
+    } finally {
+      await s.close();
+    }
+  });
+
   it('keeps every message of a conversation an older database holds, with no delivery, and takes who a later message is for beside them, when the database is upgraded (#1282)', async () => {
     const CID = 'cnv_00000000_aaaaaaaaaaaaaaaaaaaaaaaa';
     const s = await o.openUpgraded([], [], [], [], [], [], [], { people: ['ed'] }, {
@@ -833,6 +1073,191 @@ export function upgradeCases(o: UpgradeOpeners): void {
       const next = await c.post(CID, { authorKind: 'person', authorRef: '1', authorName: 'Ed', authorId: 1, text: 'after', targets: [{ kind: 'agent', ref: 'sess-tester', name: 'Tester', named: true }] }, T0 + 10);
       expect(next?.deliveries).toEqual([{ kind: 'agent', ref: 'sess-tester', name: 'Tester', named: true, state: 'queued', stateAt: T0 + 10 }]);
       expect((await c.page(CID, { limit: 50 })).messages.map((m) => [m.text, m.deliveries.length])).toEqual([['before', 0], ['an answer', 0], ['after', 1]]);
+    } finally {
+      await s.close();
+    }
+  });
+  it('reads every message an older database holds in a channel, a group, a conversation and a direct message as one of the main chat, with no thread, and takes a reply beside them, when the database is upgraded (#1608)', async () => {
+    const CID = 'cnv_00000000_bbbbbbbbbbbbbbbbbbbbbbbb';
+    const old = (id: string, createdAt: number, seq: number, text: string, over: Partial<LegacyPublicMessage> = {}): LegacyPublicMessage => ({ id, authorKind: 'person', authorRef: 'ed', authorName: 'Ed', text, createdAt, mentionsJson: '[]', seq, ...over });
+    const wrote = (id: string, seq: number, text: string): LegacyMessage => ({ id, owner: 'ed', fromSession: 'person:ed', toSession: 'sb', text, sentAt: T0 + seq, seq, written: { author: 'person', fromName: 'Ed', state: 'ready', person: 'Ed' } });
+    const s = await o.openUpgraded([], [], [], [wrote('dlv_one', 1, 'direct one'), wrote('dlv_two', 2, 'direct two')], [], [], [
+      old('pub_00000000_a', T0, 1, 'public one'), old('pub_00000000_b', T0 + 1, 2, 'public two'),
+      old('grp_00000000_a', T0, 1, 'group one', { group: { owner: 'ed', groupId: 'g1' } }), old('grp_00000000_b', T0 + 1, 2, 'group two', { group: { owner: 'ed', groupId: 'g1' } }),
+    ], { people: ['ed'] }, {
+      conversations: [{
+        id: CID,
+        members: [{ kind: 'person', ref: '1', name: 'Ed' }, { kind: 'agent', ref: 'sess-tester', name: 'Tester' }],
+        messages: [
+          { id: 'cmg_00000000_000000000000000000000001', authorKind: 'person', authorRef: '1', authorName: 'Ed', authorId: 1, text: 'convo one', at: T0 },
+          { id: 'cmg_00000000_000000000000000000000002', authorKind: 'agent', authorRef: 'sess-tester', authorName: 'Tester', authorId: null, text: 'convo two', at: T0 + 1 },
+        ],
+      }],
+    });
+    try {
+      const chat = s.chat({ now: () => T0 + 1000 });
+      const ed = (await s.people.findByName('ed'))!.id;
+      const g = { ownerId: ed };
+      const author = { authorKind: 'person' as const, authorRef: 'ed', authorName: 'Ed', authorId: ed };
+      // Each row reads as a message of the main chat, still pages, counts and is found by id, and no thread has a reply yet.
+      const pub = await chat.public.page('general', { limit: 10 });
+      const grp = await chat.group.page(g, { limit: 10 });
+      expect(pub.messages.map((m) => [m.text, m.threadOf])).toEqual([['public one', null], ['public two', null]]);
+      expect(grp.messages.map((m) => [m.text, m.threadOf])).toEqual([['group one', null], ['group two', null]]);
+      expect([await chat.public.count('general'), await chat.group.count(g)]).toEqual([2, 2]);
+      expect((await chat.public.getMessage('general', 'pub_00000000_a'))?.threadOf).toBeNull();
+      expect(await chat.public.replyCounts('general', ['pub_00000000_a', 'pub_00000000_b'])).toEqual({});
+      expect(await chat.public.threadPage('general', 'pub_00000000_a', { limit: 10 })).toEqual({ messages: [], older: null, total: 0 });
+      const convo = await chat.conversations.page(CID, { limit: 10 });
+      expect(convo.messages.map((m) => [m.text, m.threadOf])).toEqual([['convo one', null], ['convo two', null]]);
+      expect((await chat.conversations.get(CID))?.messages).toBe(2);
+      const m = s.peers({ now: () => T0 + 100, flagOn: () => true, startedAt: T0 }).messages;
+      const direct = await m.conversation(personKeyOf(ed), 'sb');
+      expect(direct.map((x) => [x.id, x.threadOf])).toEqual([['dlv_one', null], ['dlv_two', null]]);
+      expect((await m.page(ed, personKeyOf(ed), 'sb', { limit: 10 })).messages.map((x) => x.id)).toEqual(['dlv_one', 'dlv_two']);
+      expect(await m.replyCounts(ed, personKeyOf(ed), 'sb', ['dlv_one', 'dlv_two'])).toEqual({});
+      // A reply posted after the upgrade is in the thread of an old root and not on the page, in every audience.
+      const reply = await chat.public.post('general', { ...author, text: 'public reply', threadOf: 'pub_00000000_a' });
+      expect(reply.threadOf).toBe('pub_00000000_a');
+      expect((await chat.public.page('general', { limit: 10 })).messages.map((x) => x.text)).toEqual(['public one', 'public two']);
+      expect((await chat.public.threadPage('general', 'pub_00000000_a', { limit: 10 })).messages.map((x) => x.text)).toEqual(['public reply']);
+      await chat.group.post(g, { ...author, text: 'group reply', threadOf: 'grp_00000000_a' });
+      expect((await chat.group.threadPage(g, 'grp_00000000_a', { limit: 10 })).total).toBe(1);
+      expect(await chat.group.count(g)).toBe(2);
+      await chat.conversations.post(CID, { ...author, authorRef: '1', authorId: 1, text: 'convo reply', threadOf: 'cmg_00000000_000000000000000000000001' }, T0 + 10);
+      expect((await chat.conversations.threadPage(CID, 'cmg_00000000_000000000000000000000001', { limit: 10 })).total).toBe(1);
+      expect((await chat.conversations.page(CID, { limit: 10 })).messages.map((x) => x.text)).toEqual(['convo one', 'convo two']);
+      // A group channel made after the upgrade has the column too (its table is made by an earlier step and widened by this one).
+      const crew = await s.people.createGroup('crew', T0);
+      const ann = (await s.people.createPerson('ann', [crew.id], T0 + 1)).person;
+      await s.people.createPerson('bob', [crew.id], T0 + 2);
+      const root = (await chat.groupChannels.post(crew.id, { authorKind: 'person', authorRef: 'ann', authorName: 'ann', authorId: ann.id, text: 'channel root' }))!;
+      await chat.groupChannels.post(crew.id, { authorKind: 'person', authorRef: 'ann', authorName: 'ann', authorId: ann.id, text: 'channel reply', threadOf: root.id });
+      expect(root.threadOf).toBeNull();
+      expect((await chat.groupChannels.threadPage(crew.id, ann.id, root.id, { limit: 10 }))?.total).toBe(1);
+    } finally {
+      await s.close();
+    }
+  });
+
+  it('keeps the requests for a project\'s memories an older database holds, with the new fields empty, and works on them as on new ones, when the database is upgraded (#1404)', async () => {
+    const proposal = JSON.stringify({ type: 'project', name: 'From before', description: 'd', body: 'an old proposal', tags: [], resources: [] });
+    const row = (id: string, state: string, createdAt: number, decidedAt: number | null) => ({ id, action: 'add', memoryId: null, projectId: 7, requesterId: 5, requesterName: 'sam', baseVersion: null, contentJson: state === 'open' ? proposal : null, state, createdAt, decidedAt, decidedBy: decidedAt === null ? null : 'person:1' });
+    const s = await o.openUpgraded([], [], [], [], [], [], [], { brainRequests: [row('r-open', 'open', T0, null), row('r-approved', 'approved', T0 + 1, T0 + 5), row('r-rejected', 'rejected', T0 + 2, T0 + 6)] });
+    try {
+      const listed = await s.brain.listRequests({ projectId: 7 }, undefined, { withContent: true });
+      expect(listed.rows.map((r) => [r.id, r.state, r.sourceMemory, r.targetMemory, r.linkKind, r.outcomeSeenAt])).toEqual([['r-rejected', 'rejected', null, null, null, null], ['r-approved', 'approved', null, null, null, null], ['r-open', 'open', null, null, null, null]]);
+      expect(listed.rows[2]!.content).toMatchObject({ body: 'an old proposal' });
+      // A request an older database rejected has no reason, which a new rejection requires.
+      expect(listed.rows.map((r) => r.decisionReason)).toEqual([null, null, null]);
+      expect(listed.rows.map((r) => r.requestReason)).toEqual([null, null, null]);
+      expect(listed.rows.map((r) => [r.memoryName, r.requestedByAgent, r.requestedByAgentName, r.decidedByAgent, r.decidedByAgentName])).toEqual([[null, null, null, null, null], [null, null, null, null, null], [null, null, null, null, null]]);
+      // The two that ended are outcomes their requester has not seen, the later decided first, and one is seen.
+      expect((await s.brain.unseenOutcomes(5)).rows.map((r) => r.id)).toEqual(['r-rejected', 'r-approved']);
+      expect(await s.brain.markOutcomeSeen('r-approved', 5, T0 + 10)).toMatchObject({ outcomeSeenAt: T0 + 10 });
+      expect((await s.brain.unseenOutcomes(5)).rows.map((r) => r.id)).toEqual(['r-rejected']);
+      // The open one is approved as a new request is, and what it made is flagged by people, hidden at three.
+      const decided = await s.brain.decideRequest('r-open', 'approved', { kind: 'person', id: '1', name: 'Root' }, T0 + 11);
+      expect(decided).toMatchObject({ state: 'approved', applied: { kind: 'project', projectId: 7, current: { content: { body: 'an old proposal' } } } });
+      const id = decided.applied!.id;
+      for (const name of ['a', 'b', 'c']) await s.brain.flag(id, (await s.people.createPerson(name, [], T0)).person.id, T0 + 12);
+      expect(await s.brain.isHidden(id)).toBe(true);
+      expect(await s.brain.flaggerCount(id)).toBe(3);
+    } finally {
+      await s.close();
+    }
+  });
+  it('fills the record of what a session was shown from the memory log an older database holds, under each memory\'s project, and keeps it working, when the database is upgraded (#1406)', async () => {
+    const own = { ownerId: 5, projectId: null };
+    const log = (t: number, act: string, sessionId: string | null, memoryId: string | null, projectId: number | null, loaded: string[] | null = null) => ({ t, act, memoryId, projectId, sessionId, loaded });
+    const s = await o.openUpgraded([], [], [], [], [], [], [], {
+      brainLog: {
+        memories: [{ id: 'm-a', kind: 'project', ownerId: null, projectId: 7 }, { id: 'm-b', kind: 'project', ownerId: null, projectId: 8 }, { id: 'm-own', kind: 'personal', ...own }],
+        log: [
+          log(T0, 'open', 's1', 'm-a', 7), log(T0 + 1, 'open', 's1', 'm-a', 7), log(T0 + 2, 'open', 's1', 'm-own', null),
+          log(T0 + 3, 'session-load', 's1', null, 7, ['m-a', 'm-b', 'm-own', 'gone']), log(T0 + 4, 'search', 's2', null, 7, ['m-b']),
+          log(T0 + 5, 'search', 's3', null, 7, []), log(T0 + 6, 'open', null, 'm-a', 7), log(T0 + 7, 'create', 's4', 'm-a', 7),
+        ],
+      },
+    });
+    try {
+      // An open and a load or a search that named a project memory are in the record, once for each memory, under the memory's project; a person's own memory, an id that is no memory and a row of no session are not.
+      expect(await s.brain.projectsShown('s1')).toEqual([{ projectId: 7, memories: 1 }, { projectId: 8, memories: 1 }]);
+      expect(await s.brain.projectsShown('s2')).toEqual([{ projectId: 8, memories: 1 }]);
+      for (const none of ['s3', 's4', 'nobody']) expect(await s.brain.projectsShown(none)).toEqual([]);
+      // It goes on as a record that was made new.
+      expect(await s.brain.recordShown([{ sessionId: 's2', t: T0 + 10, items: [{ id: 'm-a', projectId: 7 }, { id: 'm-b', projectId: 8 }] }])).toBe(2);
+      expect(await s.brain.projectsShown('s2')).toEqual([{ projectId: 7, memories: 1 }, { projectId: 8, memories: 1 }]);
+    } finally {
+      await s.close();
+    }
+  });
+  it("names each row of the memory log an older database holds by its memory's current name, leaves the rows of a memory with no text and of no memory without one, and writes new ones, when the database is upgraded (#1680)", async () => {
+    const log = (t: number, act: string, memoryId: string | null) => ({ t, act, memoryId, projectId: 7, sessionId: null, loaded: null });
+    const s = await o.openUpgraded([], [], [], [], [], [], [], {
+      brainLog: {
+        memories: [{ id: 'm-a', kind: 'project', ownerId: null, projectId: 7, name: 'Tabs rule' }, { id: 'm-gone', kind: 'project', ownerId: null, projectId: 7 }],
+        log: [log(T0, 'open', 'm-a'), log(T0 + 1, 'open', 'm-gone'), log(T0 + 2, 'request', null), log(T0 + 3, 'open', 'never-was')],
+      },
+    });
+    try {
+      const rows = (await s.brain.projectLog(7)).rows;
+      expect(rows.map((r) => [r.memoryId, r.memoryName])).toEqual([['never-was', undefined], [null, undefined], ['m-gone', undefined], ['m-a', 'Tabs rule']]);
+      await s.brain.appendLog([{ t: T0 + 4, act: 'change', memoryId: 'm-a', ownerId: null, projectId: 7, personId: null, agentId: null, agentName: null, sessionId: null, loaded: null, memoryName: 'Spaces rule', version: 2 }]);
+      expect((await s.brain.projectLog(7)).rows[0]).toMatchObject({ memoryName: 'Spaces rule', version: 2 });
+    } finally {
+      await s.close();
+    }
+  });
+  it('keeps who asked on every memory a request made, from its first version or else from the request, and on none where both are gone, when the database is upgraded (#1738)', async () => {
+    const memory = (id: string, writtenBy: string, askedBy?: string) => ({ id, kind: 'project' as const, ownerId: null, projectId: 7, name: id, writtenBy, ...(askedBy === undefined ? {} : { askedBy }) });
+    const request = (id: string, requesterId: number) => ({ id, action: 'add', memoryId: null, projectId: 7, requesterId, requesterName: 'sam', baseVersion: null, contentJson: null, state: 'approved', createdAt: T0, decidedAt: T0 + 1, decidedBy: 'person:1' });
+    const s = await o.openUpgraded([], [], [], [], [], [], [], {
+      brainLog: {
+        memories: [memory('m-version', 'request:r-gone', 'person:5'), memory('m-request', 'request:r-kept'), memory('m-lost', 'request:r-swept'), memory('m-agent', 'agent:1'), memory('m-other', 'request:r-other')],
+        log: [],
+      },
+      brainRequests: [request('r-kept', 5), request('r-other', 6)],
+    });
+    try {
+      for (const id of ['m-version', 'm-request', 'm-lost', 'm-agent', 'm-other']) {
+        const content = { type: 'project' as const, name: id, description: 'd', body: 'b2', tags: ['lint'], resources: [] };
+        await s.brain.saveMemory(id, { version: `v-${id}`, content, author: { kind: 'agent', id: '1', name: 'w' } }, T0 + 2);
+      }
+      const reader = { personId: 5, projectId: null, memberOf: [7], maintainerOf: [7], console: true };
+      expect((await s.brain.ownTagged(reader, 'lint')).map((m) => m.id)).toEqual(['m-request', 'm-version']);
+      expect((await s.brain.ownTagged({ ...reader, personId: 6 }, 'lint')).map((m) => m.id)).toEqual(['m-other']);
+    } finally {
+      await s.close();
+    }
+  });
+  it('makes the table of asks to maintain, empty and working, beside the requests an older database holds, when the database is upgraded (#1404)', async () => {
+    const s = await o.openUpgraded([], [], [], [], [], [], [], { brainRequests: [{ id: 'r-1', action: 'add', memoryId: null, projectId: 7, requesterId: 5, requesterName: 'sam', baseVersion: null, contentJson: null, state: 'approved', createdAt: T0, decidedAt: T0 + 1, decidedBy: 'person:1' }] });
+    try {
+      const p = await s.projects.create('shop', T0);
+      const crew = await s.people.createGroup('crew', T0);
+      const ann = (await s.people.createPerson('ann', [crew.id], T0)).person;
+      await s.projects.assignGroup(p.id, crew.id, T0, { id: 1, name: 'Root' });
+      expect(await s.projects.openAsks(p.id)).toEqual([]);
+      expect(await s.projects.askToMaintain(p.id, ann.id, T0 + 1)).toMatchObject({ madeWhenNoMaintainer: true, endedAt: null });
+      await s.projects.appoint(p.id, ann.id, T0 + 2, { id: 1, name: 'Root' });
+      expect(await s.projects.askOf(p.id, ann.id)).toMatchObject({ howEnded: 'appointed' });
+      // The upgraded request is still read.
+      expect((await s.brain.getRequest('r-1'))).toMatchObject({ state: 'approved', decisionReason: null });
+    } finally {
+      await s.close();
+    }
+  });
+  it('makes the table of project notices, empty and working, with the requests an older database holds, when the database is upgraded (#1404)', async () => {
+    const s = await o.openUpgraded([], [], [], [], [], [], [], { brainRequests: [{ id: 'r-1', action: 'add', memoryId: null, projectId: 7, requesterId: 5, requesterName: 'sam', baseVersion: null, contentJson: null, state: 'rejected', createdAt: T0, decidedAt: T0 + 1, decidedBy: 'agent:9' }] });
+    try {
+      const p = await s.projects.create('shop', T0);
+      const ann = (await s.people.createPerson('ann', [], T0)).person;
+      expect(await s.brain.projectNoticesOwed(ann.id, T0)).toEqual([]);
+      expect(await s.brain.raiseProjectNotice({ personIds: [ann.id], projectId: p.id, kind: 'flag', severity: 'info', head: 'Bo flagged a memory.', rest: 'Tabs rule.', key: 'k' }, T0 + 1)).toHaveLength(1);
+      expect(await s.brain.sweepProjectNotices(T0 + 2)).toBe(0);
+      // A request from before keeps no agent and no name, and a decision made by an agent before had no name for it.
+      expect(await s.brain.getRequest('r-1')).toMatchObject({ decidedBy: 'agent:9', decidedByAgent: null, decidedByAgentName: null, memoryName: null, requestedByAgent: null });
     } finally {
       await s.close();
     }

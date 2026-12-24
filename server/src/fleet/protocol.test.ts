@@ -23,6 +23,25 @@ describe('protocol', () => {
     expect(none.ok && none.report.signals).toBeUndefined();
   });
 
+  it('keeps the repository name of the origin as its own field and drops one that is no repository name, without refusing the report (#1396)', () => {
+    const base = loadFixture() as { session: Record<string, unknown> };
+    const withOrigin = (originRepo: unknown) => validateReport({ ...base, session: { ...base.session, originRepo } });
+    const origin = (v: unknown) => { const r = withOrigin(v); return r.ok ? r.report.session.originRepo : 'refused'; };
+    expect(origin('Podium')).toBe('Podium');
+    expect(origin(null)).toBeNull();
+    expect(origin('café')).toBeNull();
+    expect(origin('a'.repeat(101))).toBeNull();
+    expect(origin('two words')).toBeNull();
+    expect(origin(42)).toBeNull();
+    const { originRepo: _kept, ...without } = base.session;
+    const absent = validateReport({ ...base, session: without });
+    expect(absent.ok && 'originRepo' in absent.report.session).toBe(false);
+    // The sample report carries the field, as the spec's example does.
+    expect(base.session.originRepo).toBe('billing-service');
+    const sample = validateReport(base);
+    expect(sample.ok && sample.report.session.originRepo).toBe('billing-service');
+  });
+
   it('accepts the shared fixture', () => {
     const r = validateReport(loadFixture());
     expect(r.ok).toBe(true);
@@ -361,6 +380,24 @@ describe('protocol', () => {
     expect(at(undefined)).toBeUndefined();
   });
 
+  it('keeps the day of a nightly only beside a commit, and only as a real YYYYMMDD (#1394)', () => {
+    const at = (build: unknown, nightly: unknown) => {
+      const f = loadFixture() as { reporter: Record<string, unknown> };
+      f.reporter.build = build;
+      f.reporter.nightly = nightly;
+      const r = validateReport(f);
+      expect(r.ok).toBe(true);
+      return r.ok ? r.report.reporter.nightly : undefined;
+    };
+    expect(at('a1b2c3d4', '20261201')).toBe('20261201');
+    expect(at('a1b2c3d4-dirty', '20261201')).toBe('20261201');
+    expect(at(undefined, '20261201')).toBeUndefined();
+    expect(at('a1b2c3d4', '2026-12-01')).toBeUndefined();
+    expect(at('a1b2c3d4', '20261301')).toBeUndefined();
+    expect(at('a1b2c3d4', 20261201)).toBeUndefined();
+    expect(at('a1b2c3d4', undefined)).toBeUndefined();
+  });
+
   it('rejects wrong types with a path', () => {
     const f = loadFixture() as { session: Record<string, unknown> };
     f.session.startedAt = 'yesterday';
@@ -632,6 +669,28 @@ describe('protocol', () => {
       expect(ok(validateReport(bareFixture())).session.peers).toBeUndefined();
       (f.session as Record<string, unknown>).peers = 'yes';
       expect(validateReport(f)).toMatchObject({ ok: false, path: '$.session.peers' });
+    });
+
+    it('keeps the brain option, off, sync or memory, leaves it out for an older reporter, and reads any other string as off (#1395)', () => {
+      const f = top(loadFixture());
+      expect(ok(validateReport(f)).session.brain).toBe('memory');
+      delete (f.session as Record<string, unknown>).brain;
+      expect(ok(validateReport(f)).session.brain).toBeUndefined();
+      for (const mode of ['off', 'sync', 'memory']) {
+        (f.session as Record<string, unknown>).brain = mode;
+        expect(ok(validateReport(f)).session.brain).toBe(mode);
+      }
+      (f.session as Record<string, unknown>).brain = null;
+      expect(ok(validateReport(f)).session.brain).toBeUndefined();
+      // A value this server does not know is off, as the reporters read it, and never costs the whole report.
+      for (const unknown of ['readwrite', 'MEMORY', '', 'on']) {
+        (f.session as Record<string, unknown>).brain = unknown;
+        expect(ok(validateReport(f)).session.brain).toBe('off');
+      }
+      for (const bad of [true, 1, {}]) {
+        (f.session as Record<string, unknown>).brain = bad;
+        expect(validateReport(f)).toMatchObject({ ok: false, path: '$.session.brain' });
+      }
     });
 
     it('treats a null machine as none', () => {
@@ -1052,5 +1111,48 @@ describe('a fractional time or token count (#1007)', () => {
     f.session.context.percent = 12.5;
     f.session.costUsdEst = 0.0123;
     expect(validateReport(f)).toMatchObject({ ok: true });
+  });
+});
+
+describe('session.brainState is read beside the report (#1693)', () => {
+  const withState = (brainState: unknown) => {
+    const base = loadFixture() as { session: Record<string, unknown> };
+    return validateReport({ ...base, session: { ...base.session, brainState } });
+  };
+  const good = { line: 'x'.repeat(300), copy: { at: 5, memories: 2 }, waiting: 1, outbox: [{ name: `a\u0007${'n'.repeat(300)}`, kind: 'request', at: 3, project: `p${'q'.repeat(300)}`, text: 'never' }], path: '/never' };
+
+  it('keeps the known fields, clips the line and the names, and is never part of the report', () => {
+    const r = withState(good);
+    if (!r.ok) throw new Error(r.error);
+    expect(r.report.session).not.toHaveProperty('brainState');
+    expect(r.brainState).toEqual({ line: expect.any(String), copy: { at: 5, memories: 2 }, waiting: 1, outbox: [{ name: expect.any(String), kind: 'request', at: 3, project: expect.any(String) }] });
+    expect(r.brainState!.outbox[0]!.project!.length).toBeLessThanOrEqual(200);
+    expect(r.brainState!.line!.length).toBeLessThanOrEqual(200);
+    expect(r.brainState!.outbox[0]!.name.length).toBeLessThanOrEqual(200);
+    expect(r.brainState!.outbox[0]!.name).not.toContain('\u0007');
+  });
+
+  it('may have no line and no copy, and may be absent', () => {
+    for (const copy of [null, undefined]) expect(withState({ copy, waiting: 0, outbox: [] })).toMatchObject({ ok: true, brainState: { copy: null, waiting: 0, outbox: [] } });
+    for (const none of [null, undefined]) {
+      const r = withState(none);
+      expect(r.ok && 'brainState' in r).toBe(false);
+    }
+  });
+
+  it('refuses a malformed value, naming the path', () => {
+    const entry = { name: 'a', kind: 'save', at: 1 };
+    const bad: [unknown, string][] = [
+      ['x', '$.session.brainState'],
+      [{ ...good, line: 1 }, '$.session.brainState.line'],
+      [{ ...good, copy: 'x' }, '$.session.brainState.copy'],
+      [{ ...good, copy: { at: -1, memories: 0 } }, '$.session.brainState.copy.at'],
+      [{ ...good, copy: { at: 1 } }, '$.session.brainState.copy.memories'],
+      [{ ...good, waiting: 1.5 }, '$.session.brainState.waiting'],
+      [{ ...good, outbox: undefined }, '$.session.brainState.outbox'],
+      [{ ...good, outbox: Array(101).fill(entry) }, '$.session.brainState.outbox'],
+      [{ ...good, outbox: [{ ...entry, kind: 'vote' }] }, '$.session.brainState.outbox[0].kind'],
+    ];
+    for (const [v, path] of bad) expect(withState(v)).toMatchObject({ ok: false, path });
   });
 });

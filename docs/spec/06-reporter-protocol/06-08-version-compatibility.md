@@ -37,8 +37,8 @@ Only `major.minor` is compared, so a mod-only patch fix never warns. `checkRepor
 | `newer` | Above `max`. | Upgrade the server. |
 | `unknown` | The version is not `X.Y.Z` (the simulator's `0.1.0-sim`, for one). | Nothing. No warning is shown. |
 
-A mismatch is a warning, never an error. The server still accepts and shows every report it can read. (The one planned
-exception is the brain's tools and sync, which are not built: they accept three minor releases and refuse the rest, [13.7](../13-the-brain/13-07-the-reporters-tools.md#137-versions).)
+A mismatch is a warning, never an error. The server still accepts and shows every report it can read. (The one
+exception is the brain's tools, sync and memory mode, which accept three minor releases and refuse the rest, [13.7](../13-the-brain/13-07-the-reporters-tools.md#137-versions).)
 
 ## What the mod and the dashboard show
 
@@ -57,23 +57,43 @@ exception is the brain's tools and sync, which are not built: they accept three 
   and is kept five minutes. A feature is a hook, an event field or a tool name that at least 25% of the sessions on the previous version of the same harness sent and under a tenth of that
   share send now, with at least 20 sessions and 2 reporters on the new version.
 - `SessionView` carries `reporterVersion` (null for a hooks-only session, which has no mod), `reporterName` (the
-  reporter that serves the session's harness, which the warning names), `reporterBuild` (see Builds below) and
+  reporter that serves the session's harness, which the warning names), `reporterBuild` and `reporterNightly` (see Builds below) and
   `compat` (always `unknown` for hooks). The reporter rows in Admin and My reporters carry `reporterName` too, and
-  their `compat` is the reporter's own. `StateBody.server` carries
-  `{ version, build, reporterSupport }`, and the UI shows the server version, and its build for a dev build, in
+  their `compat` is the reporter's own, and they carry `build` and `nightly` beside `version`, as the Admin's About list of reporters does. `StateBody.server` carries
+  `{ version, build, nightly, reporterSupport }`, and the UI shows the server version, and its build for a dev build, in
   the left rail footer.
 - **Builds (#400).** A release is a clean checkout of exactly a `vMAJOR.MINOR.PATCH` tag. Every other build is a
   dev build, whatever branch it came from, and is named by the 8-character commit hash, with `-dirty` after it
   when the tree had local edits. A release has no build: the field is `null` and only the version shows. The
-  server's build comes from `PODIUM_BUILD`, which `podiumctl build` passes into the image, or from
-  `server/build.json`, which a standalone `podiumctl build` writes; with neither (a build made without git) it is
-  `null`. The mod finds its own only when it runs from a checkout of this repository:
-  an installed copy is a release. It sends `reporter.build` only for
+  server's build comes from `server/build.json`. A standalone `podiumctl build` writes it. An image build cannot run
+  git, so `podiumctl build` passes the commit as a build argument and the image writes the same file; the running container
+  has no variable for it. With no commit (a release, or a build made without git) it is `null`. The mod finds its own when it runs from a checkout of this repository, or from a folder that carries the stamp of a
+  stamped build (`npm run plugin:build`, and a nightly's reporter archives, [DECISIONS 84](../../decisions/84-a-version-is-set-when-its-release-cycle-starts.md)):
+  any other installed copy is a release. It sends `reporter.build` only for
   a dev build; the server keeps only a value that is a commit hash and stores it on the session as
-  `reporter_build`. The server's reply to a report carries `serverBuild` (null for a release). An older mod sends
+  `reporter_build`, and on the reporter's row (`reporters.reporter_build`, so Admin > Reporters and My reporters can label it). The server's reply to a report carries `serverBuild` (null for a release). An older mod sends
   no build and is a release, and an older server sends no `serverBuild`, so the mod shows the version alone.
-  The mod's status line shows `podium v1.1.0 | dev: a1b2c3d4 ● 2 live` in every connection state, and `/podium`
-  and the facts bar show `1.1.0 · Dev: a1b2c3d4`. A release shows what it showed before.
+- **Nightlies (#1394).** A nightly is a development build that also names the day it was made. The nightly workflow passes that day
+  (`YYYYMMDD`, UTC) to `scripts/plugin-build.mjs --dev-stamp --nightly <day>`, which records it as `nightly` in the stamp
+  `.claude-plugin/dev-build.json`; a mod that reads a stamp sends it as `reporter.nightly`, next to `reporter.build` and only with it. The server keeps
+  it only when it is a real calendar day and the report also carries a build (anything else is dropped, never refused), and stores it as
+  `reporter_nightly` on the session and on the reporter's row. A report that carries no build or day clears them on the reporter's row, so a reporter that
+  moves to a release stops being labelled a nightly. An older server ignores the field, and an older mod sends none.
+  The server learns it is a nightly the same way a mod does: the workflow puts `nightly.json` (`{ "commit", "date" }`) in the source tarball,
+  which has no `.git`, and `podiumctl build` reads it when git says nothing and records the commit and the day in `server/build.json`
+  (`{ "build": …, "nightly": … }`; the image build takes both as build arguments). The server reads `nightly` only beside a build. It exposes it as
+  `nightly` next to `build` in `StateBody.server`, Admin > About and `GET /api/admin/session`, as `serverNightly` in `GET /api/fleet/health`
+  and in the reply to a report, and in `server-version.json`. A server that predates it sends none.
+- **The label (#1394).** The committed versions and the `version` field on the wire stay a plain `X.Y.Z`. What a person is shown is put together by
+  one function, `versionLabel(version, build, nightly)` in `plugin/core/versionLabel.ts`, which the server, the reporters and the console share:
+  a release is `1.8.0`; a development build is `1.8.0-dev+a1b2c3d4`, with `.dirty` after the commit for local edits (the build's `-dirty`);
+  a nightly is `1.8.0-nightly.20261201+a1b2c3d4`. A version that is not `X.Y.Z` is returned as it came, a build that is not a commit hash is ignored,
+  and a day that is not a real `YYYYMMDD` is ignored.
+  Where it is shown: the mod's status line reads `podium v1.1.0-dev+a1b2c3d4 ● 2 live` in every connection state, and `/podium` (both harnesses, from one function, `versionsLine`)
+  prints `Versions: reporter 1.1.0-dev+a1b2c3d4, server 1.1.0-nightly.20261201+9f8e7d6c`, the server part from the `serverBuild` and `serverNightly` of the reply. The console
+  shows it in the rail and Admin footers (`Podium v` and the label, in one row, with no Dev row), in Admin > About (the Version row, which takes the place of the Build row, and the copied details), in the session page's Reporter cell and the notes that name a reporter,
+  and in the lists of reporters (Admin > Reporters, My reporters, About > Reporters). The card's chip keeps the number alone, the compatibility ranges and the report pages that count reporters stay plain numbers, and the wall's update notice names the release that is out as a number and shows the running label on hover.
+  `podiumctl` says it after a build (`Built localhost/podium:latest with podman (Podium 1.8.0-dev+a1b2c3d4)`), a backup and a refused restore; it keeps its own copy of the function, since it has no dependencies, and `scripts/podiumctl.test.ts` holds the copy to the same answers. A release shows the number alone.
 - The dashboard marks each affected card, counts them in the top bar, and says what to do on the session's
   page.
 
@@ -109,8 +129,21 @@ and the `sessionRecording` option ([5.9](../05-mod-api/05-09-mod-configuration-u
 - An older mod sends no `session.sessionRecording`, so the server reads its owner as not allowing it and never
   lists a loop to record. The console says "an older podium-reporter" in the picker's note.
 - An older server sends no `recording`, which a newer mod reads as `off`, so it captures nothing.
-- Which release carries it is decided in its `release-prep/<version>` PR, which then moves `plugin.json`, `VERSION`
+- Which release carries it is the one of the cycle it merges in. A version is set when the cycle starts
+  ([DECISIONS 84](../../decisions/84-a-version-is-set-when-its-release-cycle-starts.md)), which moves `plugin.json`, `VERSION`
   and, on a new minor, `max` in each reporter's entry of `REPORTER_SUPPORT` (`podium-reporter-claudecode`, `podium-reporter-opencode`). A feature PR for #353 changes none of them.
+
+## The brain's option and the range (#1395)
+
+The brain adds `session.brain` (`off`, `sync` or `memory`, [6.2](06-02-the-report.md)), the reporter's `brain` option
+([5.9](../05-mod-api/05-09-mod-configuration-userconfig.md)) and the brain routes ([13.11](../13-the-brain/13-11-interfaces.md)),
+all of them ignorable by the other side.
+
+- An older mod sends no `session.brain`, so the server reads its sessions as having the brain off, and the console says
+  the reporter needs an update.
+- An older server does not know `session.brain` and ignores it.
+- Which release carries it is the one of the cycle it merges in ([DECISIONS 84](../../decisions/84-a-version-is-set-when-its-release-cycle-starts.md)).
+  A feature PR for #1395 changes no version.
 
 ## The release check (#499, `mockup/podium-update-notice.html`, `mockup/podium-update-check-admin.html`)
 
@@ -126,9 +159,10 @@ reporter, and the reporter's own check above still covers the mod.
   ignored as well. Nothing about the install, the sessions or the people is sent.
 - **The comparison.** The tag's `MAJOR.MINOR.PATCH` against the server's own version (`StateBody.server.version`), all
   three numbers. A version that is not `MAJOR.MINOR.PATCH` (a dev build's `unknown`, the simulator's `0.1.0-sim`)
-  never shows a notice. The release link is built from the tag (`https://github.com/eengelking/podium/releases/tag/vX.Y.Z`); the
+  never shows a notice. A development or nightly build carries the number of the release it precedes, so it shows no notice for
+  that release. The release link is built from the tag (`https://github.com/eengelking/podium/releases/tag/vX.Y.Z`); the
   `html_url` in the reply is not used.
-- **Who sees it.** Every viewer of the wall, in the notice stack ([8.1](../08-ui/08-01-what-the-ui-must-do.md#wall-notices-114-mockuppodium-wall-noticeshtml)).
+- **Who sees it.** Every viewer of the console, among its notices ([8.1](../08-ui/08-01-what-the-ui-must-do.md#wall-notices-114-mockuppodium-wall-noticeshtml)).
 - **Dismissing it** hides the release it names, for everyone, until a newer release than that one is published. The
   version is kept in the `settings` table (`wall_update_dismissed`), so it survives reloads and a restart. It only ever
   moves forward: a tab closing an older release does not bring back a newer one already closed.
@@ -146,7 +180,7 @@ reporter, and the reporter's own check above still covers the mod.
 
 ## Authenticating by certificate (#577)
 
-Designed in DECISIONS 42. With TLS on ([7.7](../07-server/07-07-hardening.md), *Built-in TLS*), `POST /api/fleet/report` and every
+Designed in DECISIONS 42; on by default since DECISIONS 86 (#684) and always on since DECISIONS 87 (#683). This is the standard connection, and from 1.8 the only one. With TLS ([7.7](../07-server/07-07-hardening.md), *Built-in TLS*), `POST /api/fleet/report` and every
 other route the mod calls can be made over mutual TLS, through the helper ([5.9](../05-mod-api/05-09-mod-configuration-userconfig.md)), on
 the reporter port (4318 by default). That port serves only those routes and the renewal route, and only to a client
 with a valid certificate. The console is on the HTTP port.
@@ -156,10 +190,16 @@ with a valid certificate. The console is on the HTTP port.
   and the Podium CA(s) as `ca`, so a connection with no certificate, an expired one or one from another CA is dropped
   in the handshake and no route runs. The server then looks the certificate up by its SHA-256 fingerprint and checks it
   is not revoked, which the handshake cannot know. The report's `userName` must still equal that person (DECISIONS 20).
-- **The token.** A reporter that has a config file is identified by its certificate. A token set in the options or
-  in `PODIUM_TOKEN` is still sent with its requests, inside the TLS connection, and the server ignores it when a
-  certificate is present. A reporter without a file sends its token over HTTP, while the Admin allows reporters
-  over HTTP. The console signs in with a name and a token as before.
+- **The token.** A reporter is identified by its certificate and nothing else (#683): it sends no `X-Podium-Token`, a token in the
+  options or in `PODIUM_TOKEN` is ignored, and a reporter without a config file sends nothing. The reporter routes on the HTTP port
+  are refused with no loopback exception, and a token or the admin secret is no reporter credential on any route
+  ([DEPRECATIONS](../../DEPRECATIONS.md#reporter-tokens-over-plain-http)). The console signs in with a name and a token as before:
+  only the reporter lost the token. A server with sign-in off takes reports with no certificate, but it cannot make a
+  reporter config, so only the simulator reports to it.
+- **The server remembers a refused token reporter.** A reporter request over HTTP that carries a person's token and is refused
+  is recorded for that person (the token's key id decides who, and the token is never stored): its source address, the machine name when a reporter of that person has reported from the same address,
+  a count and the first and last time. The record goes when the same person's reporter next reports with a certificate from that address or machine,
+  and 30 days after the last refusal. Only the person reads it, on My reporters ([13.8](../13-the-brain/13-08-the-console.md), DECISIONS 83 and 86).
 - **Renewal.** `POST /api/reporter/renew` is authenticated by the person's current certificate. The body carries
   the reporter's new public key (no Node API builds a CSR), and the response carries a new certificate for it.
   The helper writes the new certificate and the CA(s) in one atomic write, so the file never holds one without
@@ -187,9 +227,8 @@ with a valid certificate. The console is on the HTTP port.
 ## Compatibility and the certificate reporter (#577)
 
 The reporter that reads a config file and starts the helper is a new minor version of the mod, so it ships with
-a release like any other mod change, and `max` in the reporter's entry of `REPORTER_SUPPORT` moves to that release's `MAJOR.MINOR.0` in the
-same release-prep PR. A mod without it keeps working against a server with TLS on while the Admin allows
-reporters over HTTP, and a mod with it keeps working against a server with TLS off by using no config file.
+a release like any other mod change, and `max` in the reporter's entry of `REPORTER_SUPPORT` moves to that release's `MAJOR.MINOR.0`
+when its version is set. A mod without it no longer works against a server with sign-in (a reporter needs a certificate, #683); a reporter always needs a config file, against a server with no sign-in too.
 The renewal response carries no new `reporterSupport` field.
 
 <!-- nav:start -->

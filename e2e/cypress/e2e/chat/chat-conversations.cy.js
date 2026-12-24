@@ -42,7 +42,7 @@ describe('chat: a conversation of people', () => {
 
   it('lets Ed message Maya, who has no orchestrator running, and shows his first message in his thread', () => {
     openChat('Ed');
-    cy.chatRow('p:Maya').should('contain.text', 'Person').find('button.ch-row').click();
+    cy.showChatRow('p:Maya').should('contain.text', 'Person').find('button.ch-row').click();
     cy.get('[role=dialog]').should('contain.text', 'New direct message');
     cy.tid('dm-form').find('input[type=checkbox]:checked').should('have.length', 1).and('have.value', 'p:Maya');
     cy.tid('dm-summary').should('have.text', 'To Maya.');
@@ -51,7 +51,10 @@ describe('chat: a conversation of people', () => {
     send(FIRST);
     cy.tid('chat-conversation').should('exist');
     cy.get('#th-h').should('contain.text', 'Maya');
-    cy.tid('chat-conversation-privacy').should('contain.text', 'Only you and Maya can read this. An Admin cannot.');
+    cy.tid('chat-conversation-privacy').should('contain.text', 'Only you and Maya can read this. An Admin cannot.').then(($p) => {
+      // The lock sits on the sentence's line (#1349): one line of 12 px text is about 17 px high, and a lock on a line of its own made it about 29.
+      expect($p[0].getBoundingClientRect().height).to.be.lessThan(24);
+    });
     // The same menu as every other chat (#1345): a right-click, not a button under the message.
     cy.tid('chat-message').should('have.length', 1).first().should('contain.text', FIRST).and('not.contain.text', 'Edit message').rightclick();
     cy.get('[role=menu][aria-label="Your message"]').within(() => {
@@ -82,7 +85,7 @@ describe('chat: a conversation of people', () => {
   it('reuses the one conversation when Ed messages the same person again, and says so in the dialog', () => {
     openChat('Ed');
     cy.get(ROW).should('have.length', 1);
-    cy.chatRow('p:Maya').find('button.ch-row').click();
+    cy.showChatRow('p:Maya').find('button.ch-row').click();
     cy.tid('dm-exists').should('contain.text', 'You already have a conversation with Maya. Your message goes into it.');
     send(SECOND);
     cy.tid('chat-conversation').should('exist');

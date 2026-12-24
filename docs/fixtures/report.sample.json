@@ -17,6 +17,7 @@
     "cwd": "/Users/dev/billing-service/.claude/worktrees/invoice-v2",
     "projectRoot": "/Users/dev/billing-service",
     "repoName": "acme/billing-service",
+    "originRepo": "billing-service",
     "git": { "branch": "refactor/invoice-v2", "detached": false, "isWorktree": true, "worktreePath": "/Users/dev/billing-service/.claude/worktrees/invoice-v2", "ahead": 7, "behind": 0, "dirty": 3 },
     "model": "claude-opus-5-5",
     "effort": "xhigh",
@@ -48,6 +49,7 @@
     "fileDiff": true,
     "fileDiffPreload": true,
     "sessionRecording": true,
+    "brain": "memory",
     "activity": [
       { "at": 1791647850000, "kind": "tool", "text": "Agent Port invoice endpoints" },
       { "at": 1791647880000, "kind": "text", "text": "The staging backfill failed on a database connection; I am checking the endpoint port first." }

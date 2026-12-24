@@ -88,6 +88,8 @@ describe("the Sessions page: mix and context", () => {
     expect(screen.getByText("sessions compacted on their own").previousSibling).toHaveTextContent("18");
     expect(screen.getByText("sessions continued after /clear").previousSibling).toHaveTextContent("7");
     expect(screen.getByText(/6 sessions reported no context size and are left out/)).toBeInTheDocument();
+    // The count is of stored compact events from any harness, so the note names none (#1359).
+    expect(screen.getByText(/Compacted counts sessions that were compacted on their own while their events are kept, 30 days/)).toBeInTheDocument();
   });
 
   it("narrows to one harness", async () => {

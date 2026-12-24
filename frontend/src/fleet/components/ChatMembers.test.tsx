@@ -3,7 +3,8 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { render, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { useState } from "react";
-import { filterMembers, membersOf, ChatMembersPanel, ChatMembersStack, MEMBER_PAGE, type Member } from "./ChatMembers";
+import { filterMembers, membersOf, ChatMembersView, ChatMembersStack, MEMBER_PAGE, type Member } from "./ChatMembers";
+import { ChatSidePanel, type SideTab } from "./ChatSidePanel";
 import { makeAgent, makeSession } from "../fixtures";
 import type { ChatOverview } from "../chatData";
 
@@ -108,12 +109,25 @@ describe("filterMembers", () => {
   });
 });
 
+/** The members view in the right panel (#1036), as a thread mounts them. */
 function Harness(p: { members: Member[]; partial?: boolean; onPick?: (k: string, a: string) => void; menu?: string | null }) {
   const [open, setOpen] = useState(false);
+  const [tab, setTab] = useState<SideTab>("members");
   return (
-    <div>
+    <div className="ch-split">
       <ChatMembersStack members={p.members} open={open} controls="mem" onToggle={() => setOpen(!open)} />
-      {open && <ChatMembersPanel id="mem" label="My group" members={p.members} partial={p.partial ?? false} menu={p.menu ?? null} onMenu={() => {}} mention={false} reading={false} onMenuClose={() => {}} onPick={p.onPick ?? (() => {})} onClose={() => setOpen(false)} />}
+      {open && (
+        <ChatSidePanel
+          id="mem"
+          label="My group"
+          tab={tab}
+          onTab={setTab}
+          onClose={() => setOpen(false)}
+          members={{ count: p.members.length, view: <ChatMembersView members={p.members} partial={p.partial ?? false} menu={p.menu ?? null} onMenu={() => {}} mention={false} reading={false} onMenuClose={() => {}} onPick={p.onPick ?? (() => {})} /> }}
+          pinned={{ count: 0, view: <p>No pinned messages yet. Pin one from its menu.</p> }}
+          thread={{ view: <p>No thread is open.</p> }}
+        />
+      )}
     </div>
   );
 }
@@ -138,24 +152,25 @@ describe("ChatMembersStack", () => {
   it("opens and closes the panel, and the name follows", () => {
     render(<Harness members={many(3)} />);
     fireEvent.click(screen.getByRole("button", { name: "Members, 3. Show the list" }));
-    expect(screen.getByRole("complementary", { name: "Members of My group" })).toBeTruthy();
+    expect(screen.getByRole("complementary", { name: "Right panel of My group" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Members, 3. Hide the list" }).getAttribute("aria-expanded")).toBe("true");
     fireEvent.click(screen.getByRole("button", { name: "Members, 3. Hide the list" }));
     expect(screen.queryByRole("complementary")).toBeNull();
   });
 });
 
-describe("ChatMembersPanel", () => {
+describe("ChatMembersView in the right panel", () => {
   const open = (members: Member[], partial = false) => {
     render(<Harness members={members} partial={partial} />);
     fireEvent.click(screen.getByRole("button", { name: /Show the list/ }));
-    return screen.getByRole("complementary", { name: "Members of My group" });
+    return screen.getByRole("complementary", { name: "Right panel of My group" });
   };
 
-  it("has a header with the count and a close button", () => {
+  it("opens on the Members tab with its count, and the X closes the panel", () => {
     const panel = open(many(3));
-    expect(within(panel).getByRole("heading", { name: "Members 3" })).toBeTruthy();
-    fireEvent.click(within(panel).getByRole("button", { name: "Close members" }));
+    const tab = within(panel).getByRole("tab", { name: "Members 3" });
+    expect(tab.getAttribute("aria-selected")).toBe("true");
+    fireEvent.click(within(panel).getByRole("button", { name: "Close panel" }));
     expect(screen.queryByRole("complementary")).toBeNull();
   });
 
@@ -225,7 +240,7 @@ describe("ChatMembersPanel", () => {
   it("offers a menu on a row's avatar and on a right-click anywhere on the row", () => {
     const onMenu = vi.fn();
     const m = many(2);
-    render(<ChatMembersPanel id="mem" label="My group" members={m} partial={false} menu={null} onMenu={onMenu} mention={false} reading={false} onMenuClose={() => {}} onPick={() => {}} onClose={() => {}} />);
+    render(<ChatMembersView members={m} partial={false} menu={null} onMenu={onMenu} mention={false} reading={false} onMenuClose={() => {}} onPick={() => {}} />);
     fireEvent.click(screen.getByRole("button", { name: "Actions for worker-0" }));
     expect(onMenu).toHaveBeenLastCalledWith("h:w0", "button");
     fireEvent.contextMenu(screen.getByText("worker-1").closest("li")!);
@@ -234,7 +249,7 @@ describe("ChatMembersPanel", () => {
 
   it("opens the agent's menu with Open orchestration page, and runs what is picked", () => {
     const onPick = vi.fn();
-    render(<ChatMembersPanel id="mem" label="My group" members={many(1)} partial={false} menu="h:w0" onMenu={() => {}} mention={false} reading={false} onMenuClose={() => {}} onPick={onPick} onClose={() => {}} />);
+    render(<ChatMembersView members={many(1)} partial={false} menu="h:w0" onMenu={() => {}} mention={false} reading={false} onMenuClose={() => {}} onPick={onPick} />);
     const item = screen.getByRole("menuitem", { name: "Open orchestration page" });
     expect(item.getAttribute("href")).toBe("#/?open=w0");
   });
@@ -242,7 +257,7 @@ describe("ChatMembersPanel", () => {
   it("gives you and a subagent no menu", () => {
     const you: Member = { key: "you", kind: "you", name: "Ed", line: "You", state: null, word: null };
     const sub: Member = { key: "g:1", kind: "agent", name: "Map call sites", line: "Haiku · subagent of x", state: "done", word: "Done", family: "haiku" };
-    render(<ChatMembersPanel id="mem" label="My group" members={[you, sub]} partial={false} menu={null} onMenu={() => {}} mention={false} reading={false} onMenuClose={() => {}} onPick={() => {}} onClose={() => {}} />);
+    render(<ChatMembersView members={[you, sub]} partial={false} menu={null} onMenu={() => {}} mention={false} reading={false} onMenuClose={() => {}} onPick={() => {}} />);
     expect(screen.queryByRole("button", { name: /^Actions for/ })).toBeNull();
   });
 });

@@ -13,6 +13,13 @@ on:
 permissions:
   contents: read
 
+# A newer push to development cancels the analysis still running for the older commit (one to main never does). Only the newest analysis of a branch is
+# the baseline a PR's alerts are compared against, so a burst of merges needs one run, not one each, and the runners go to PR checks.
+# A PR run is never cancelled here (its group is its own ref), and the weekly run has a group of its own.
+concurrency:
+  group: ${{ github.event_name == 'push' && github.ref == 'refs/heads/development' && 'codeql-development-push' || format('codeql-run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'push' && github.ref == 'refs/heads/development' }} # an analysis of main always finishes
+
 jobs:
   analyze:
     name: Analyze (javascript-typescript)
@@ -30,13 +37,13 @@ jobs:
           node-version: 26
 
       # TypeScript needs no build, so no install either: CodeQL reads the source.
-      - uses: github/codeql-action/init@33d7b85da1a04171e211befe2c739303b9a4c066 # v4
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
         with:
           languages: javascript-typescript
           build-mode: none
           queries: security-extended
           config-file: ./.github/codeql/codeql-config.yml
 
-      - uses: github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066 # v4
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
         with:
           category: /language:javascript-typescript

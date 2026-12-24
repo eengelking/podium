@@ -12,8 +12,6 @@ Declare the options in `plugin.json`. The syntax is checked with `claude plugin 
 
 | Option | Type | Default | Meaning |
 |---|---|---|---|
-| `serverUrl` | string | `http://127.0.0.1:4317` | Where to POST. |
-| `token` | string (secret, `"sensitive": true`) | empty | Sent as `X-Podium-Token` when non-empty: a person's token from Admin ([7.7](../07-server/07-07-hardening.md)), or the admin secret. |
 | `userName` | string | empty | The person's name as the server owner entered it (see below). |
 | `flushIntervalMs` | number | `1000` | Minimum time between reports while something changes. A report over 32 KB that only counted waits longer, up to `heartbeatMs` ([6.7](../06-reporter-protocol/06-07-reporting-cadence.md)). |
 | `heartbeatMs` | number | `5000` | Report at least this often even when nothing changed. |
@@ -29,16 +27,17 @@ Declare the options in `plugin.json`. The syntax is checked with `claude plugin 
 | `respond` | string, one of `off`, `questions`, `questions-and-plans`, `everything` | `off` | What this session accepts from Podium (see below). Title "Respond from Podium". |
 | `peers` | boolean | `false` | When true, this machine's orchestrators can message the owner's other orchestrators through Podium, within the rights the owner set ([5.3](05-03-events-the-reporter-hooks.md#orchestrator-messaging-from-the-reporter-347)). Title "Message my other orchestrators". The option is the machine's, and the server cannot change it. The report sends it for each session (`session.peers`, #412), true only with the option on and an interactive session, and the server treats a machine as taking part while any of its live sessions last reported true ([DECISIONS 52](../../decisions/52-a-machine-takes-part-in-messaging-while-any-live-session-does.md), #838), so a `claude -p` run does not switch it off. Read from `register`'s options (#414). |
 | `sessionRecording` | boolean | `false` | When true, this machine's sessions may be recorded whole when someone with the right chooses to ([6.4](../06-reporter-protocol/06-04-failure-and-excerpt-rules.md#session-recording-opt-in-353)). Title "Allow session recording". Set once per machine; the server cannot change it. The report sends `session.sessionRecording`. |
+| `brain` | string | `off` | What this machine allows the brain to do (#1395, [13.1](../13-the-brain/13-01-what-the-brain-is.md)): `off`, `sync` or `memory`; anything else reads as `off`. Title "Allow the brain". The option is the machine's, and the server cannot change it. The report sends it for each session (`session.brain`). A session does the lowest of it, the Admin's Brain switch and the person's mode for this reporter. Read from `register`'s options. |
 
 Read the options via the `options` argument of `register`. A config change reloads the module.
 
 A boolean option holds `true` or `false`. A value of another type, such as the text `"true"`, is not read as true: the mod uses the option's default, so a consent option is never turned on by a stray value, and `/podium` prints an `Option problem:` line that names the option and what it got, with any text other than `true` or `false` shown only as "a text" (#825).
 
-## Notes on seven options
+## Notes on eight options
 
 **`userName`**
-- Sent as `Report.userName`, with `Report.machine`. The server accepts a report made with a person's token
-  only when the name matches. Empty sends neither.
+- Sent as `Report.userName`, with `Report.machine`. The server accepts a report made with a person's certificate
+  only when the name matches. Empty, the mod sends the name in its reporter config file (with no config file it sends nothing at all).
 - Claude Code keeps it in `~/.claude/settings.json` under
   `pluginConfigs["podium-reporter@eengelking-marketplace"].options` (the key is `podium-reporter` for a
   `--plugin-dir` load).
@@ -111,14 +110,15 @@ A boolean option holds `true` or `false`. A value of another type, such as the t
 
 - The options are one set per Claude config directory, so two terminals on one machine share them, and a
   config change reloads every running session's module.
-- A session's name and token are therefore taken once, at `session.start`, and held in `$.state`
+- A session's name is therefore taken once, at `session.start`, and held in `$.state`
   (`podium-reporter.identity`, declared in the mod's `types/index.d.ts`) for the rest of the session. A reload
-  with different options does not change them.
+  with different options does not change it. The name is the whole identity: a reporter signs in with its
+  certificate (#683), so there is no token to hold beside it.
 - At that first start the mod uses, in order:
-  1. the terminal's `PODIUM_USER` and `PODIUM_TOKEN` environment variables, taken together (when either is
-     set, the shared `userName` and `token` are not used);
-  2. the `userName` and `token` options.
-- A session with no token holds nothing, so adding one later still applies.
+  1. the terminal's `PODIUM_USER` environment variable;
+  2. the `userName` option.
+- A session with no name holds nothing, so a name set later still applies, and a session that stays unnamed reports
+  as the person its reporter config file was issued to.
 - To change who a running session reports as, start a new session.
 - A session that belongs to someone else is still refused ([7.7](../07-server/07-07-hardening.md)).
 
@@ -128,15 +128,16 @@ mod one shared set of `userConfig` values and no storage for a single session's 
 - `$.state` is per session but only the mod can write it, and the mod cannot tell which session's person just
   signed in;
 - `$.store` is shared;
-- a `sensitive` field such as `token` is not a `/config` row, so no `config.set` hook sees it change.
+- a `sensitive` field is not a `/config` row, so no `config.set` hook sees it change (the mod has none today).
 
 Two logins on one machine are possible only through the environment variables above. If the engine gains a
 per-session login or a way to tell which session a sign-in came from, the mod should use it.
 
 ## The reporter config file (#577)
 
-With TLS on ([7.7](../07-server/07-07-hardening.md), *Built-in TLS*), a reporter authenticates with a certificate instead of a token.
-Everything it needs is in one file the Admin gives the person once. Designed in DECISIONS 42.
+TLS is always on ([7.7](../07-server/07-07-hardening.md), *Built-in TLS*, DECISIONS 86 and 87), and a reporter authenticates with a certificate instead of a token:
+this is the standard connection, and from 1.8 the only one. Everything it needs is in one file the Admin gives the person once. Designed in DECISIONS 42.
+A person has one live certificate, so a person with several machines copies the same file to each, and a reissue revokes the earlier certificate on all of them.
 
 - **Name.** `reporter-config-<name>-<epoch>.pem`, where `<epoch>` is the second the file was issued.
 - **Format.** A PEM-style text file, in this order:
@@ -150,7 +151,9 @@ Everything it needs is in one file the Admin gives the person once. Designed in 
   it does not know.
 - **Where it is found.** In this order (#606):
   1. `PODIUM_REPORTER_CONFIG`, if set, names the file. It is a plain environment variable read with `$.env.get`, not a
-     `userConfig` option.
+     `userConfig` option. The value `none` means no file at all (#930): nothing in `~/.podium/` is read, the
+     reporter sends nothing, and the status line says `reporter config off`. A named file is the only one tried, and one
+     that cannot be used never falls through to the steps below.
   2. The context `PODIUM_REPORTER_CONTEXT` names, if that is set, else the current context in
      `~/.podium/contexts.json` (see *Contexts* below).
   3. The newest `reporter-config-*.pem` in `~/.podium/`, by the epoch its name carries (`<epoch>` in
@@ -161,9 +164,9 @@ Everything it needs is in one file the Admin gives the person once. Designed in 
      name.
 
   `~/.podium/` is also `podiumctl`'s home, and the names do not collide.
-- **No file.** The reporter keeps working as today: the `serverUrl` and `token` options over HTTP, if the server
-  allows reporters over HTTP.
-- **With a file.** `serverUrl` is the address in the file. The reporter never sends a credential over `http://`
+- **No file.** The reporter sends nothing and says it needs a config (status `no reporter config`, #683): there is no token and no plain
+  HTTP to fall back to.
+- **With a file.** The server is the address in the file. The reporter never sends a credential over `http://`
   when the URL was `https://`, and never falls back to HTTP unasked.
 - **Permissions.** The file holds a private key. The reporter refuses, or tightens, a file that is group- or
   world-readable, as `ssh` does, and the box that shows the file says `chmod 600`.
@@ -234,7 +237,7 @@ the file, and the mod sends its requests to it over a Unix socket with `$.http.f
   retries with a back-off of at most 10 seconds, and `/podium` shows `offline, retrying` beside the reason.
 
 **Platforms.** macOS, Linux and Windows 11 are in scope for the reporter. On Windows it runs in Claude Code and in the Claude desktop app, installed from the archive
-([REPORTER.md](../../REPORTER.md#install-in-the-claude-desktop-app-on-windows-11), #834); the server runs on macOS and Linux. VS Code is not covered.
+([REPORTER.md](../../REPORTER.md#install-in-the-claude-desktop-app-on-windows-11), #834); the server runs on macOS and Linux.
 
 **How the reporter finds `node`.** The helper needs `node`, and a Claude Code started from a desktop launcher
 often has no `nvm` or Homebrew `PATH` (measured: the spawn fails with `ENOENT`). The reporter uses the file named

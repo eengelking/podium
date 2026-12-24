@@ -4,11 +4,14 @@ description: "The mod's token option is marked sensitive so Claude Code hides it
 group: "Project internals"
 number: 13
 date: "2026-10-11"
-status: "accepted"
+status: "superseded"
+superseded_by: 87
 order: 13
 ---
 
 # 13. The `token` option is sensitive
+
+*Superseded by [87](87-tls-is-always-on-with-no-way-to-turn-it-off-and-the-server-does-not-start-without-it.md) (#683): a reporter signs in with its certificate, and the mod has no `token` option. The text below records what was true then.*
 
 **Decision.** The mod's `token` option is marked `sensitive`.
 

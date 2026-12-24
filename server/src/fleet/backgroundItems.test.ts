@@ -10,6 +10,7 @@ import { openSqliteStorage, type SqliteStorage } from '../storage/sqlite/index.j
 import { DEFAULT_CONFIG, Fleet } from './fleet.js';
 import { LIMITS, MAIN_LOOP, validateReport, type BackgroundItem, type Report } from './protocol.js';
 import { createFleetRouter } from './routes.js';
+import { standIn } from './testCertificates.js';
 import { Lockout } from './lockout.js';
 import { createRespondBridge } from './respondBridge.js';
 import { fixtureReport } from './testing.js';
@@ -63,7 +64,7 @@ async function server(flags: { background?: boolean } = { background: true }) {
   // A feature that needs the sign-in is on, so a browser can sign in (the keep policy stores entries, never a background item).
   await fleet.activityHistorySettings.set({ policy: 'after', n: 1, unit: 'days' });
   const app = express();
-  app.use('/api/fleet', createFleetRouter(fleet, { token: ADMIN, people: storage.people, lockout: new Lockout(fleet.now), respondBridge: createRespondBridge(), log: (l) => lines.push(l) }));
+  app.use('/api/fleet', createFleetRouter(fleet, { ...standIn(app, storage), token: ADMIN, people: storage.people, lockout: new Lockout(fleet.now), respondBridge: createRespondBridge(), log: (l) => lines.push(l) }));
   /** A report whose orchestrator and first agent carry these items; `opt` is the backgroundOutput option (null: an older reporter). */
   const live = (agent: BackgroundItem[] | undefined, main?: BackgroundItem[], opt: boolean | null = true): Report => {
     const r = fixtureReport();
@@ -74,9 +75,11 @@ async function server(flags: { background?: boolean } = { background: true }) {
     if (agent) r.agents[0]!.backgroundItems = agent;
     return r;
   };
-  const send = (r: Report) => request(app).post('/api/fleet/report').set('X-Podium-Token', ADMIN).send(r);
+  // A reporter is a person with a certificate (#683), and a background item is that person's own content: the person reads it, signed in with their token.
+  const dana = await storage.people.createPerson('Dana');
+  const send = (r: Report) => request(app).post('/api/fleet/report').set('X-Podium-Token', dana.token).send({ ...r, userName: 'Dana' });
   const viewer = request.agent(app);
-  expect((await viewer.post('/api/fleet/respond/sign-in').set('X-Podium-Respond', '1').send({ name: 'Admin', token: ADMIN })).status).toBe(200);
+  expect((await viewer.post('/api/fleet/respond/sign-in').set('X-Podium-Respond', '1').send({ name: 'Dana', token: dana.token })).status).toBe(200);
   const feed = (loop = AID) => viewer.get(`/api/fleet/sessions/${encodeURIComponent(SID)}/agents/${encodeURIComponent(loop)}/activity?every=5`);
   return { fleet, app, live, send, feed };
 }

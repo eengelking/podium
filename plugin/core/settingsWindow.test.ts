@@ -66,7 +66,7 @@ describe('words', () => {
     expect(hintOf(row('idleSeconds'), 'opencode')).toBe('at least 5')
     expect(hintOf(row('context'), 'claudecode')).toMatch(/\/podium context use/)
     expect(hintOf(row('server'), 'claudecode')).toMatch(/\/plugin configure podium-reporter/)
-    expect(hintOf(row('server'), 'opencode')).toMatch(/PODIUM_SERVER/)
+    expect(hintOf(row('server'), 'opencode')).toMatch(/reporter config file/)
   })
   test('with no window, each harness says where its settings are, read at the next start', () => {
     expect(noWindowText('claudecode', null)).toBe('No settings window in this mode.\nRun /plugin configure podium-reporter.')
@@ -120,18 +120,18 @@ describe('checkValue', () => {
 })
 
 describe('writeSettingsLine', () => {
-  const file = '# mine\nPODIUM_SERVER=http://s\nPODIUM_TOKEN=secret\nexport PODIUM_RESPOND=off\nPODIUM_RESPOND = questions\n\n'
+  const file = '# mine\nEDITOR=vim\nLANG=C\nexport PODIUM_RESPOND=off\nPODIUM_RESPOND = questions\n\n'
   test('replaces every line for the key, keeps the rest and the token as they were', () => {
-    expect(writeSettingsLine(file, 'PODIUM_RESPOND', 'everything')).toBe('# mine\nPODIUM_SERVER=http://s\nPODIUM_TOKEN=secret\nPODIUM_RESPOND=everything\n')
+    expect(writeSettingsLine(file, 'PODIUM_RESPOND', 'everything')).toBe('# mine\nEDITOR=vim\nLANG=C\nPODIUM_RESPOND=everything\n')
   })
   test('starts a file that is not there', () => {
     expect(writeSettingsLine(null, 'PODIUM_PEERS', 'true')).toBe('PODIUM_PEERS=true\n')
   })
   test('a key off the allow-list is never written', () => {
-    for (const key of ['PODIUM_TOKEN', 'PODIUM_SERVER', 'PODIUM_USER', 'PODIUM_SESSION_RECORDING', 'PATH']) expect(writeSettingsLine(file, key, 'true')).toBeNull()
+    for (const key of ['EDITOR', 'PODIUM_USER', 'PODIUM_SESSION_RECORDING', 'PATH']) expect(writeSettingsLine(file, key, 'true')).toBeNull()
   })
   test('a value checkValue refuses is never written', () => {
-    expect(writeSettingsLine(file, 'PODIUM_RESPOND', 'off\nPODIUM_TOKEN=x')).toBeNull()
+    expect(writeSettingsLine(file, 'PODIUM_RESPOND', 'off\nEDITOR=x')).toBeNull()
     expect(writeSettingsLine(file, 'PODIUM_IDLE_SECONDS', '1')).toBeNull()
   })
   test('a key that only starts with the same letters is kept', () => {

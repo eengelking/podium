@@ -10,6 +10,8 @@ order: 74
 
 # 74. A Direct Message is a conversation of two or more people, and an Admin cannot read one that has no agent in it (#1278)
 
+*Amended by [88](88-an-admin-group-has-a-private-channel-that-an-admin-reads-only-by-name-and-with-every-member-told.md) (#1391): a group channel is not a conversation of people, and an Admin may read it as a named Admin with every member told.*
+
 *Amends 69's list of audiences (a fourth is added) and the spec's definition of a Direct Message in 7.1. Builds on 62, whose Admin read notices stay for every conversation an Admin may read.*
 
 ## Context

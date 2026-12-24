@@ -5,14 +5,17 @@
 import { chunksOf } from '../batches.js';
 import { decodeCursor, encodeCursor, pageSize } from '../peerText.js';
 import {
-  CHANNEL_COLS, CHAT_SCOPE_KEY, GENERAL_CHANNEL, MAX_PUBLIC_CHANNELS, adminKeyOf, channelKey, channelRefusal, chatSettingsOver, checkAuthorKind, checkDescription, checkNewChannel, bumpAnswers, emptyReadState, foldBumps, heldLikes, holdsHeld, holdsMention, idList, idText, mentionLike, mentionsOf, newChannelId, newServerScope, OWED_CAP_MS, refuseChange, toChannelMessage, toPublicChannel, toState, withMentionState, type DbChannelRow, type DbPublicChannel, type DbReadState,
+  CHANNEL_COLS, CHAT_SCOPE_KEY, GENERAL_CHANNEL, MAX_PUBLIC_CHANNELS, adminKeyOf, channelKey, channelRefusal, chatSettingsOver, checkAuthorKind, checkDescription, checkNewChannel, bumpAnswers, emptyReadState, foldBumps, heldLikes, holdsHeld, holdsMention, idList, idText, mentionLike, mentionsOf, newChannelId, newServerScope, OWED_CAP_MS, refuseChange, threadPageOf, toChannelMessage, toPublicChannel, toReplyCounts, toState, withMentionState, type DbChannelRow, type DbPublicChannel, type DbReadState, type DbReplyCount,
 } from '../chatRows.js';
-import type { AdminReadKind, AdminReadRow, ChannelChange, ChannelMessage, ChannelPage, ChannelPostInput, ChannelStoreApi, ChatAdminReadsApi, ChatReadStateApi, ChatStoreApi, ChatStoreOptions, GroupScope, MentionState, NewPublicChannel, PublicChannel, PublicChannelOutcome, PublicChannelsApi, PublicStoreApi, ReadBump, ThreadReadState } from '../types.js';
+import type { AdminReadKind, AdminReadRow, ChannelChange, ChannelMessage, ChannelPage, ChannelPostInput, ChannelStoreApi, ChannelThreadPage, ChatAdminReadsApi, ChatReadStateApi, ChatStoreApi, ChatStoreOptions, GroupScope, MentionState, NewPublicChannel, PublicChannel, PublicChannelOutcome, PublicChannelsApi, PublicStoreApi, ReadBump, ReplyCounts, ThreadReadState } from '../types.js';
 import type { PgDb } from './conn.js';
+import { pgGroupChannels } from './groupChannels.js';
 import { pgConversations } from './conversations.js';
+import { NOT_KEPT, NOT_PINNED, dropNoticesOf, dropPinsOf, isPinned, orphanReplies, pgChatPinDb } from './chatPins.js';
+import { chatPinStoreOver } from '../chatPinStore.js';
 
-const GROUP_COLS = 'id, owner_id, author_kind, author_ref, author_name, text, created_at, issue, project, milestone, reply_to, mentions_json, seq, author_id, edited_at, deleted_at';
-const PUBLIC_COLS = 'id, channel, author_kind, author_ref, author_name, text, created_at, issue, project, milestone, reply_to, mentions_json, seq, author_id, edited_at, deleted_at';
+const GROUP_COLS = 'id, owner_id, author_kind, author_ref, author_name, text, created_at, issue, project, milestone, reply_to, thread_of, mentions_json, seq, author_id, edited_at, deleted_at';
+const PUBLIC_COLS = 'id, channel, author_kind, author_ref, author_name, text, created_at, issue, project, milestone, reply_to, thread_of, mentions_json, seq, author_id, edited_at, deleted_at';
 
 /** Which messages of a table: one person's group, or one public channel (#1035). */
 type Scope = GroupScope | { channel: string };
@@ -50,20 +53,20 @@ class PgChannel {
       const at = this.now();
       const mentions = mentionsOf(input, at);
       const id = newChannelId(this.grouped ? 'grp' : 'pub', await this.scope());
-      const common = [id, kind, input.authorRef, input.authorName, input.text, at, input.issue ?? null, input.project ?? null, input.milestone ?? null, input.replyTo ?? null, JSON.stringify(mentions), kind === 'person' ? (input.authorId ?? null) : null] as const;
+      const common = [id, kind, input.authorRef, input.authorName, input.text, at, input.issue ?? null, input.project ?? null, input.milestone ?? null, input.replyTo ?? null, input.threadOf ?? null, JSON.stringify(mentions), kind === 'person' ? (input.authorId ?? null) : null] as const;
       // `seq` is the next number in the table: the gate in `PgDb.tx` lets one transaction at a time reach this insert.
       if (!('channel' in scope)) {
         await this.db.run(
-          `INSERT INTO group_messages (id, owner_id, author_kind, author_ref, author_name, text, created_at, issue, project, milestone, reply_to, mentions_json, author_id, seq)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(seq), 0) + 1 FROM group_messages))`,
+          `INSERT INTO group_messages (id, owner_id, author_kind, author_ref, author_name, text, created_at, issue, project, milestone, reply_to, thread_of, mentions_json, author_id, seq)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(seq), 0) + 1 FROM group_messages))`,
           [common[0], scope.ownerId, ...common.slice(1)],
         );
       } else {
         // A channel that is not General must exist, so a post can never fill a channel an Admin has just removed.
         if (scope.channel !== GENERAL_CHANNEL && !(await this.db.get('SELECT 1 AS x FROM public_channels WHERE name = ?', [scope.channel]))) throw new Error('There is no such public channel.');
         await this.db.run(
-          `INSERT INTO public_messages (id, channel, author_kind, author_ref, author_name, text, created_at, issue, project, milestone, reply_to, mentions_json, author_id, seq)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(seq), 0) + 1 FROM public_messages))`,
+          `INSERT INTO public_messages (id, channel, author_kind, author_ref, author_name, text, created_at, issue, project, milestone, reply_to, thread_of, mentions_json, author_id, seq)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(seq), 0) + 1 FROM public_messages))`,
           [common[0], scope.channel, ...common.slice(1)],
         );
       }
@@ -76,12 +79,35 @@ class PgChannel {
     const limit = pageSize(opts.limit);
     const w = this.where(scope);
     const rows = before
-      ? await this.db.all<DbChannelRow>(`SELECT ${this.cols} FROM ${this.table} WHERE ${w.sql} AND (created_at < ? OR (created_at = ? AND seq < ?)) ORDER BY created_at DESC, seq DESC LIMIT ?`, [...w.args, before.at, before.at, before.seq, limit + 1])
-      : await this.db.all<DbChannelRow>(`SELECT ${this.cols} FROM ${this.table} WHERE ${w.sql} ORDER BY created_at DESC, seq DESC LIMIT ?`, [...w.args, limit + 1]);
+      ? await this.db.all<DbChannelRow>(`SELECT ${this.cols} FROM ${this.table} WHERE ${w.sql} AND thread_of IS NULL AND (created_at < ? OR (created_at = ? AND seq < ?)) ORDER BY created_at DESC, seq DESC LIMIT ?`, [...w.args, before.at, before.at, before.seq, limit + 1])
+      : await this.db.all<DbChannelRow>(`SELECT ${this.cols} FROM ${this.table} WHERE ${w.sql} AND thread_of IS NULL ORDER BY created_at DESC, seq DESC LIMIT ?`, [...w.args, limit + 1]);
     // The extra row only says there is an older page; the cursor names the oldest row kept.
     const kept = rows.slice(0, limit).reverse();
     const oldest = kept[0];
     return { messages: kept.map(toChannelMessage), older: rows.length > limit && oldest ? encodeCursor(oldest.created_at, oldest.seq) : null };
+  }
+
+  /** The replies of one root of this scope, newest page first and oldest first within it, with every reply counted (#1608). */
+  async threadPage(scope: Scope, root: string, opts: { before?: string | null; limit: number }): Promise<ChannelThreadPage> {
+    const before = opts.before === undefined || opts.before === null ? null : decodeCursor(opts.before);
+    const limit = pageSize(opts.limit);
+    const w = this.where(scope);
+    const rows = before
+      ? await this.db.all<DbChannelRow>(`SELECT ${this.cols} FROM ${this.table} WHERE ${w.sql} AND thread_of = ? AND (created_at < ? OR (created_at = ? AND seq < ?)) ORDER BY created_at DESC, seq DESC LIMIT ?`, [...w.args, root, before.at, before.at, before.seq, limit + 1])
+      : await this.db.all<DbChannelRow>(`SELECT ${this.cols} FROM ${this.table} WHERE ${w.sql} AND thread_of = ? ORDER BY created_at DESC, seq DESC LIMIT ?`, [...w.args, root, limit + 1]);
+    const total = Number(((await this.db.get<{ n: number | string | bigint }>(`SELECT COUNT(*) AS n FROM ${this.table} WHERE ${w.sql} AND thread_of = ?`, [...w.args, root])) as { n: number | string | bigint }).n);
+    return threadPageOf(rows, limit, (r) => Number(r.created_at), (r) => Number(r.seq), toChannelMessage, total);
+  }
+
+  /** The reply count and newest reply of each of these roots of this scope (#1608), in batches so no statement binds more than `BATCH` values. */
+  async replyCounts(scope: Scope, roots: readonly string[]): Promise<ReplyCounts> {
+    const w = this.where(scope);
+    const rows: DbReplyCount[] = [];
+    for (const part of chunksOf([...new Set(roots)])) {
+      // order-insensitive: `toReplyCounts` puts the rows into a map by root.
+      rows.push(...(await this.db.all<DbReplyCount>(`SELECT thread_of, COUNT(*) AS n, MAX(created_at) AS last FROM ${this.table} WHERE ${w.sql} AND thread_of IN (${part.map(() => '?').join(', ')}) GROUP BY thread_of ORDER BY thread_of`, [...w.args, ...part])));
+    }
+    return toReplyCounts(rows);
   }
 
   setMention(scope: Scope, id: string, index: number, patch: { state: MentionState; why?: string | null; copyId?: string | null }): Promise<ChannelMessage | null> {
@@ -112,11 +138,12 @@ class PgChannel {
     });
   }
 
-  /** The author deletes their own message (#1269): the row stays, with no text and no mentions. */
+  /** The author deletes their own message (#1269): the row stays, with no text and no mentions. A pinned message is refused until it is unpinned (#1036). */
   deleteMessage(scope: Scope, id: string, x: { author: number; now: number }): Promise<ChannelChange> {
-    return this.db.tx(async () => {
+    return this.db.tx(async (): Promise<ChannelChange> => {
       const refused = refuseChange(await this.byId(id, scope), x.author);
       if (refused) return refused;
+      if (await isPinned(this.db, id)) return { ok: false, reason: 'pinned' };
       await this.db.run(`UPDATE ${this.table} SET text = '', mentions_json = '[]', deleted_at = ? WHERE id = ?`, [x.now, id]);
       return { ok: true, message: toChannelMessage((await this.byId(id, scope)) as DbChannelRow) };
     });
@@ -141,22 +168,26 @@ class PgChannel {
 
   /** How many messages each channel holds, in one query; a channel with none is absent (#1213). */
   async counts(): Promise<Record<string, number>> {
-    const rows = await this.db.all<{ channel: string; n: number | string | bigint }>(`SELECT channel, COUNT(*) AS n FROM ${this.table} GROUP BY channel ORDER BY channel`);
+    const rows = await this.db.all<{ channel: string; n: number | string | bigint }>(`SELECT channel, COUNT(*) AS n FROM ${this.table} WHERE thread_of IS NULL GROUP BY channel ORDER BY channel`);
     return Object.fromEntries(rows.map((r) => [r.channel, Number(r.n)]));
   }
 
+  /** Remove all messages but the pinned ones, which stay with their pins until they are unpinned (#1036). */
   clear(scope: Scope): Promise<number> {
     const w = this.where(scope);
-    return this.db.run(`DELETE FROM ${this.table} WHERE ${w.sql}`, w.args);
+    return this.db.run(`DELETE FROM ${this.table} WHERE ${w.sql} AND ${NOT_PINNED}`, w.args);
   }
 
   async count(scope: Scope): Promise<number> {
     const w = this.where(scope);
-    return ((await this.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM ${this.table} WHERE ${w.sql}`, w.args)) as { n: number }).n;
+    return ((await this.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM ${this.table} WHERE ${w.sql} AND thread_of IS NULL`, w.args)) as { n: number }).n;
   }
 
-  purge(olderThan: number): Promise<number> {
-    return this.db.run(`DELETE FROM ${this.table} WHERE created_at < ?`, [olderThan]);
+  /** Retention: a pinned message is kept until it is unpinned (#1036). */
+  async purge(olderThan: number): Promise<number> {
+    const roots = await this.db.run(`DELETE FROM ${this.table} WHERE created_at < ? AND ${NOT_KEPT}`, [olderThan, olderThan]);
+    // A reply whose root went with them goes too, so none is left with no root (#1608); a reply that is itself pinned stays.
+    return roots + (await this.db.run(orphanReplies(this.table), [olderThan]));
   }
 }
 
@@ -173,6 +204,7 @@ class PgPublicChannels {
     if ('ok' in c) return Promise.resolve(c);
     return this.db.tx(async () => {
       if (await this.row(c.name)) return channelRefusal('name-taken', `There is already a channel named ${c.name}.`);
+      if (await this.db.get('SELECT 1 AS x FROM groups WHERE name_lower = ?', [c.name])) return channelRefusal('name-taken', `There is already a group named ${c.name}.`);
       if (c.link && (await this.db.get('SELECT 1 AS x FROM public_channels WHERE link_key = ?', [c.link.key]))) return channelRefusal('link-taken', 'That link already has a channel.');
       const have = ((await this.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM public_channels')) as { n: number }).n;
       if (Number(have) >= MAX_PUBLIC_CHANNELS) return channelRefusal('limit-reached', `There are already ${MAX_PUBLIC_CHANNELS} channels besides General.`);
@@ -208,6 +240,9 @@ class PgPublicChannels {
     const key = channelKey(name);
     return this.db.tx(async () => {
       if (!(await this.row(key))) return { removed: false, messages: 0 };
+      // Its pins and the notices of its pins removed go with it, so a channel opened later under the same name starts with none (#1036).
+      await dropPinsOf(this.db, 'public_messages', 'channel = ?', [key]);
+      await dropNoticesOf(this.db, `public:${key}`);
       const messages = await this.db.run('DELETE FROM public_messages WHERE channel = ?', [key]);
       await this.db.run('DELETE FROM public_channels WHERE name = ?', [key]);
       return { removed: true, messages };
@@ -305,8 +340,25 @@ class PgAdminReads {
     return { record: row, started: true, previousSeenAt: null };
   }
 
-  mark(thread: string, admin: string, adminId: number | null, kind: Exclude<AdminReadKind, 'read'>, people: number[] = [], detail = ''): Promise<AdminReadRow> {
+  mark(thread: string, admin: string, adminId: number | null, kind: AdminReadKind, people: number[] = [], detail = ''): Promise<AdminReadRow> {
     return this.insert(thread, adminKeyOf(admin, adminId), admin, this.now(), kind, people, detail);
+  }
+
+  async extend(thread: string, admin: string, adminId: number | null, since: number): Promise<boolean> {
+    const key = adminKeyOf(admin, adminId);
+    const last = await this.db.get<{ started_at: number; last_seen_at: number }>("SELECT started_at, last_seen_at FROM chat_admin_reads WHERE thread = ? AND admin_key = ? AND kind = 'read' AND last_seen_at > ? ORDER BY last_seen_at DESC, started_at DESC LIMIT 1", [thread, key, since]);
+    if (!last) return false;
+    await this.db.run("UPDATE chat_admin_reads SET last_seen_at = ? WHERE thread = ? AND admin_key = ? AND started_at = ? AND kind = 'read'", [Math.max(this.now(), Number(last.last_seen_at)), thread, key, last.started_at]);
+    return true;
+  }
+
+  async under(prefix: string): Promise<(AdminReadRow & { thread: string })[]> {
+    const rows = await this.db.all<DbAdminRead>('SELECT thread, admin, started_at, last_seen_at, kind, detail FROM chat_admin_reads WHERE substr(thread, 1, ?) = ? ORDER BY started_at DESC, thread, admin_key, kind', [prefix.length, prefix]);
+    return rows.map((r) => ({ thread: r.thread, ...toRead(r) }));
+  }
+
+  seenRecord(thread: string, admin: string, startedAt: number, personId: number): Promise<number> {
+    return this.db.run('DELETE FROM chat_admin_owed WHERE person_id = ? AND thread = ? AND started_at = ? AND admin_key IN (SELECT admin_key FROM chat_admin_reads WHERE thread = ? AND started_at = ? AND admin = ?)', [personId, thread, startedAt, thread, startedAt, admin]);
   }
 
   /** One record at `at`, or the first free millisecond after it, since (thread, admin, time) is the key. */
@@ -406,6 +458,9 @@ export function pgChat(db: PgDb, opts: ChatStoreOptions): ChatStoreApi {
   const adminReads: ChatAdminReadsApi = {
     touch: (thread, admin, adminId, gapMs, people) => db.tx(() => reads.touch(thread, admin, adminId, gapMs, people)),
     mark: (thread, admin, adminId, kind, people, detail) => db.tx(() => reads.mark(thread, admin, adminId, kind, people, detail)),
+    extend: (thread, admin, adminId, since) => db.tx(() => reads.extend(thread, admin, adminId, since)),
+    under: (prefix) => reads.under(prefix),
+    seenRecord: (thread, admin, startedAt, person) => db.tx(() => reads.seenRecord(thread, admin, startedAt, person)),
     list: (thread) => reads.list(thread),
     live: (threads, since) => reads.live(threads, since),
     recent: (since) => reads.recent(since),
@@ -418,6 +473,8 @@ export function pgChat(db: PgDb, opts: ChatStoreOptions): ChatStoreApi {
   const groupApi: ChannelStoreApi<[GroupScope]> = {
     post: (s, input) => group.post(s, input),
     page: (s, o) => group.page(s, o),
+    threadPage: (s, root, o) => group.threadPage(s, root, o),
+    replyCounts: (s, roots) => group.replyCounts(s, roots),
     setMention: (s, id, index, patch) => group.setMention(s, id, index, patch),
     getMessage: (s, id) => group.getMessage(s, id),
     editMessage: (s, id, x) => group.editMessage(s, id, x),
@@ -431,6 +488,8 @@ export function pgChat(db: PgDb, opts: ChatStoreOptions): ChatStoreApi {
   const publicApi: PublicStoreApi = {
     post: (c, input) => pub.post(inChannel(c), input),
     page: (c, o) => pub.page(inChannel(c), o),
+    threadPage: (c, root, o) => pub.threadPage(inChannel(c), root, o),
+    replyCounts: (c, roots) => pub.replyCounts(inChannel(c), roots),
     setMention: (c, id, index, patch) => pub.setMention(inChannel(c), id, index, patch),
     getMessage: (c, id) => pub.getMessage(inChannel(c), id),
     editMessage: (c, id, x) => pub.editMessage(inChannel(c), id, x),
@@ -458,5 +517,5 @@ export function pgChat(db: PgDb, opts: ChatStoreOptions): ChatStoreApi {
     del: async (key) => void (await db.run('DELETE FROM settings WHERE key = ?', [key])),
     prefixed: (prefix) => db.all<{ key: string; value: string }>('SELECT key, value FROM settings WHERE substr(key, 1, ?) = ? ORDER BY key', [prefix.length, prefix]),
   });
-  return { serverScope: () => scope(), group: groupApi, public: publicApi, channels: channelsApi, conversations: pgConversations(db, scope), readState, adminReads, settings };
+  return { serverScope: () => scope(), group: groupApi, public: publicApi, channels: channelsApi, conversations: pgConversations(db, scope), readState, adminReads, settings, groupChannels: pgGroupChannels(db, scope, opts.now), pins: chatPinStoreOver(pgChatPinDb(db)) };
 }

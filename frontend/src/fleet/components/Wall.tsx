@@ -1,7 +1,8 @@
 import { fmtTok, fmtUsd } from "../format";
 import { SORTS, STATUS_FILTERS, type SortKey, type StatusFilter } from "../logic";
-import type { Kpis, LifecycleConfig, SessionView, UpdateNotice } from "../types";
+import type { Kpis, LifecycleConfig, SessionView } from "../types";
 import { mixedHarnesses } from "../harness";
+import { setupHarnessNames } from "../pluginOptions";
 import { NO_PRICE_TITLE } from "./Chips";
 import { splitText, type Split } from "./Rail";
 import { SessionCard } from "./SessionCard";
@@ -11,8 +12,6 @@ import type { ComponentProps, CSSProperties, JSX } from "react";
 import { useWallColumns } from "../useWallColumns";
 import { Sparkline } from "./Sparkline";
 import { placePinned, type Pin } from "../pins";
-import { CONCLUDED_NOTICE_ID, CONCLUDED_PREFIX, NoticeStack, UPDATE_NOTICE_ID, type NoticeItem } from "./NoticeStack";
-import { undeliveredWords, type Concluded } from "../chatData";
 
 const COST_TODAY_TITLE = "What the fleet has spent since midnight on the server, counting only the part of a session that came after midnight.";
 
@@ -158,15 +157,7 @@ export function Wall(props: {
   onOpen: (id: string) => void;
   onRemove?: (id: string) => void;
   /** Sessions nobody is attached to that were set aside, and whether they are being shown anyway. */
-  detached: { count: number; costUsd: number; show: boolean; onToggle: () => void };
-  /** Whether a notice is switched on in Admin > Settings (on unless turned off), and what closing one does. */
-  noticeOn?: (id: string) => boolean;
-  onCloseNotice?: (item: NoticeItem) => void;
-  /** Direct Messages concluded because an agent in them ended (#1283), one notice each. Closing one dismisses only that one; the Admin switch turns the kind off. */
-  concluded?: Concluded[];
-  /** A release newer than this server that nobody has closed the notice for, and the version running (#499). */
-  update?: UpdateNotice | null;
-  runningVersion?: string | null;
+  detached: { count: number; show: boolean };
   people?: WallPeople;
   /** The pinned cards (#496) and what the pin button does; the card goes to `slot` in its wall or band. */
   pins?: { list: readonly Pin[]; onToggle: (id: string, slot: number) => void };
@@ -196,53 +187,6 @@ export function Wall(props: {
     />
   );
   const banded = pv && !isFlat(pv.groupBy);
-  const notices: NoticeItem[] = [];
-  if (props.detached.count > 0 && (props.noticeOn?.("background-sessions") ?? true)) {
-    notices.push({
-      id: "background-sessions",
-      name: "Background sessions",
-      body: (
-        <>
-          <b>
-            {props.detached.count} background {props.detached.count === 1 ? "session" : "sessions"} {props.detached.show ? "shown" : "hidden"}
-          </b>
-          <span>nobody is attached{props.detached.costUsd > 0 ? `, ${fmtUsd(props.detached.costUsd)} so far` : ""}</span>
-          <button type="button" className="link" onClick={props.detached.onToggle}>
-            {props.detached.show ? "Hide them" : "Show them"}
-          </button>
-        </>
-      ),
-    });
-  }
-  if (props.noticeOn?.(CONCLUDED_NOTICE_ID) ?? true) {
-    for (const c of props.concluded ?? []) {
-      notices.push({
-        id: `${CONCLUDED_PREFIX}${c.id}`,
-        name: "Concluded direct messages",
-        body: (
-          <>
-            <b>{c.agent} {c.cleared ? "was cleared." : "ended."}</b>
-            <span>{c.cleared ? "It is still running under a new session. " : ""}Its direct message with {c.with.join(", ")} was concluded and deleted. A conversation with two or more people stays.{undeliveredWords(c.undelivered)}</span>
-          </>
-        ),
-      });
-    }
-  }
-  if (props.update) {
-    notices.push({
-      id: UPDATE_NOTICE_ID,
-      name: "Update available",
-      body: (
-        <>
-          <span className="pill good">Podium {props.update.latest} is available</span>
-          {props.runningVersion && <span>You are running {props.runningVersion}.</span>}
-          <a className="link" href={props.update.url} target="_blank" rel="noopener noreferrer">
-            Release notes
-          </a>
-        </>
-      ),
-    });
-  }
   return (
     <>
       <KpiStrip kpis={props.kpis} split={props.split} />
@@ -260,28 +204,28 @@ export function Wall(props: {
         <div className="none">No orchestrators match. Clear the filter to see all {props.totalLive}.</div>
       ) : props.detached.count ? null : (
         <div className="none">
-          <b>No Claude Code sessions are reporting.</b>
+          <b>No sessions are reporting.</b>
           <br />
-          Build the reporter mod with <code>npm run plugin:build</code>, then start one: <code>claude --plugin-dir dist-dev/claudecode</code>. Or run the simulator:{" "}
-          <code>npm run podium:sim</code>.
+          Start a session in an agentic harness that has podium-reporter: {setupHarnessNames()}. For Claude Code, build the reporter mod with <code>npm run plugin:build</code>, then start one: <code>claude --plugin-dir dist-dev/claudecode</code>. Or run the simulator with a reporter config:{" "}
+          <code>npm run podium:sim -- --config &lt;file&gt;</code>.
         </div>
       )}
-      <NoticeStack items={notices} onClose={(n) => props.onCloseNotice?.(n)} />
     </>
   );
 }
 
 /** The wall as bands: each band holds its shown sessions in the wall's sort order; a band with none shown is left out. */
 function Bands({ sessions, people, card, pins }: { sessions: SessionView[]; people: WallPeople; card: (s: SessionView, showName: boolean, slot: number) => JSX.Element; pins?: readonly Pin[] }) {
-  const unitOf = new Map<string, string>();
-  for (const u of people.units) for (const s of u.sessions) unitOf.set(s.id, u.key);
+  // A person in several groups is in several bands (#1491), so a session can be in more than one.
+  const unitsOf = new Map<string, string[]>();
+  for (const u of people.units) for (const s of u.sessions) unitsOf.set(s.id, [...(unitsOf.get(s.id) ?? []), u.key]);
   const shownBy = new Map<string, SessionView[]>();
   for (const s of sessions) {
-    const k = unitOf.get(s.id);
-    if (!k) continue;
-    const list = shownBy.get(k) ?? [];
-    list.push(s);
-    shownBy.set(k, list);
+    for (const k of unitsOf.get(s.id) ?? []) {
+      const list = shownBy.get(k) ?? [];
+      list.push(s);
+      shownBy.set(k, list);
+    }
   }
   return (
     <div className="bands">

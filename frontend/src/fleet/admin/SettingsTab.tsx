@@ -4,13 +4,16 @@ import { Panel, Section, SwitchRow } from "./Page";
 import { failText, useList } from "./useList";
 import { plainHttpCaution } from "./plainHttpCaution";
 import { PEER_FLAG, WarnIcon } from "./ReporterMessaging";
-import { ADMIN_LIMIT_FIELDS, PeerLimits, type PeerLimitKey } from "../components/PeerLimits";
+import { ADMIN_LIMIT_FIELDS, PEER_LIMIT_RANGES, PeerLimits, stillApplies, type PeerLimitField, type PeerLimitKey } from "../components/PeerLimits";
+import { BrainConfirm } from "./BrainConfirm";
 import { RecordingLimits, RecordingsTable, RecordingWarning, type RecordingState } from "./RecordingAdmin";
 
 /** The id of the session recording feature flag (#353). */
 const RECORDING_FLAG = "session-recording";
 const OUTPUT_FLAG = "activity-output";
 const BACKGROUND_FLAG = "background-output";
+/** The brain flag (#1403) asks before it changes: it starts or stops every agent call and sync. */
+const BRAIN_FLAG = "brain";
 
 /** The warning under the Bash output flag (#431, mockup/podium-feed-expand-admin.html): what output holds, and who can read it. Shown while the switch is on. */
 function OutputWarning() {
@@ -23,6 +26,18 @@ function OutputWarning() {
     </div>
   );
 }
+
+/** The one Chat limit this page sets (#1495): how long a channel keeps its messages. The server's range is the same whole numbers as a conversation's. */
+const CHAT_RETAIN: PeerLimitField = {
+  key: "retainDays",
+  label: "Keep chat messages, in days",
+  hint: "A message in General, a public channel, My group or a group channel is deleted this long after it was sent. The default is 90 days. A group channel's lines about its members are never removed, and an archived channel is never removed by this.",
+};
+const chatRetainCheck = (_key: PeerLimitKey, text: string, _max: number, saved: number | undefined): string | null => {
+  const { min, max } = PEER_LIMIT_RANGES.retainDays;
+  const n = text.trim() === "" ? Number.NaN : Number(text.trim());
+  return Number.isInteger(n) && n >= min && n <= max ? null : `Keep chat messages must be a whole number from ${min} to ${max}. ${stillApplies(saved)}`;
+};
 
 interface NoticeRow {
   id: string;
@@ -40,6 +55,8 @@ interface Settings {
   forgetReporters?: { enabled: boolean; days: number };
   /** Orchestrator messaging's limits (#347, #416). */
   peerMessaging?: Record<PeerLimitKey, number>;
+  /** Chat's limits (#1034, #1495); absent from a server that predates them. Only `retainDays` has a box here. */
+  chat?: { retainDays: number };
   /** Session recording's limits and totals (#353); absent from a server that predates it. */
   recording?: RecordingState;
 }
@@ -51,6 +68,7 @@ interface Settings {
 export function SettingsTab({ api, onLocked }: { api: AdminApi; onLocked: () => void }) {
   const list = useList<Settings>(api, "/settings", onLocked);
   const [err, setErr] = useState("");
+  const [askBrain, setAskBrain] = useState(false);
   const put = async (body: object) => {
     setErr("");
     try {
@@ -64,10 +82,24 @@ export function SettingsTab({ api, onLocked }: { api: AdminApi; onLocked: () => 
   const data = list.data;
   // The limits show only while the flag is on; the server refuses a bad one in the same words this checks with.
   const peersOn = data?.features?.some((f) => f.id === PEER_FLAG && f.on) ?? false;
+  const brainOn = data?.features?.some((f) => f.id === BRAIN_FLAG && f.on) ?? false;
   const recordingOn = data?.features?.some((f) => f.id === RECORDING_FLAG && f.on) ?? false;
   const saveLimit = async (key: PeerLimitKey, value: number | null): Promise<string | null> => {
     try {
       await api("PUT", "/settings", { peerMessaging: { [key]: value } });
+      list.reload();
+      return null;
+    } catch (e) {
+      if (e instanceof AdminError && e.status === 401) {
+        onLocked();
+        return null;
+      }
+      return failText(e);
+    }
+  };
+  const saveChatRetain = async (_key: PeerLimitKey, value: number | null): Promise<string | null> => {
+    try {
+      await api("PUT", "/settings", { chat: { retainDays: value } });
       list.reload();
       return null;
     } catch (e) {
@@ -83,11 +115,21 @@ export function SettingsTab({ api, onLocked }: { api: AdminApi; onLocked: () => 
   );
   return (
     <>
+      {askBrain && (
+        <BrainConfirm
+          on={brainOn}
+          onYes={() => {
+            setAskBrain(false);
+            void put({ features: { [BRAIN_FLAG]: !brainOn } });
+          }}
+          onClose={() => setAskBrain(false)}
+        />
+      )}
       <Section id="admin-features-h" title="Feature flags" help="Turn a feature off for everyone on this server. A flag that is off hides the feature in the console and stops its data. New features that can be switched off appear here.">
         <Panel>
           {data
             ? (data.features ?? []).flatMap((f) => [
-                row(`feature-${f.id}`, f.name, f.id === "respond" ? `${f.description} ${plainHttpCaution()}`.trim() : f.id === RECORDING_FLAG && data.recording?.authOn === false ? `${f.description} This server has no sign-in, so nothing can be recorded.` : f.description, f.on, () => put({ features: { [f.id]: !f.on } }), f.id),
+                row(`feature-${f.id}`, f.name, f.id === "respond" ? `${f.description} ${plainHttpCaution()}`.trim() : f.id === RECORDING_FLAG && data.recording?.authOn === false ? `${f.description} This server has no sign-in, so nothing can be recorded.` : f.description, f.on, () => (f.id === BRAIN_FLAG ? setAskBrain(true) : put({ features: { [f.id]: !f.on } })), f.id),
                 ...(f.id === RECORDING_FLAG && f.on ? [<RecordingWarning key={`${f.id}-warn`} />] : []),
                 ...((f.id === OUTPUT_FLAG || f.id === BACKGROUND_FLAG) && f.on ? [<OutputWarning key={`${f.id}-warn`} />] : []),
               ])
@@ -107,7 +149,14 @@ export function SettingsTab({ api, onLocked }: { api: AdminApi; onLocked: () => 
           </Panel>
         </Section>
       )}
-      <Section id="admin-notices-h" title="Wall notices" help="Notices sit at the bottom of the wall. Closing one there turns it off here, for everyone.">
+      {peersOn && data?.chat && (
+        <Section id="admin-chat-h" title="Chat" help="How long Chat keeps what people and agents write. Chat shows this number to everyone, and it changes there as soon as it is saved here.">
+          <Panel>
+            <PeerLimits idPrefix="chat" fields={[CHAT_RETAIN]} values={{ retainDays: data.chat.retainDays }} check={chatRetainCheck} onSave={saveChatRetain} />
+          </Panel>
+        </Section>
+      )}
+      <Section id="admin-notices-h" title="Wall notices" help="Notices show in the lower-right corner. Closing one there turns it off here, for everyone.">
         <Panel>
           {data
             ? data.notices.map((n) => row(`notice-${n.id}`, n.name, n.description, n.on, () => put({ notices: { [n.id]: !n.on } })))

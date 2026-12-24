@@ -48,7 +48,8 @@ Admin > Settings > Chat ([7.2](07-02-database.md#what-chat-keeps-and-where-1034)
 | A hidden conversation for the longest resume window of its agents (#1113) | Its messages are purged by the hourly run, and the conversation is gone. The window is what each reporter sent as `resumeWindowDays`: Claude Code's `cleanupPeriodDays`, else 30 days, and 30 days for OpenCode | the reporter's window (1 to 3650 days) |
 | A hidden conversation for `graceHours`, when neither agent has a window (a session stored before the window was reported) | The same purge | 24 hours (1 to 720) |
 | One of the same peers reports again within that time | The conversation is shown again, with its history | n/a |
-| A channel message older than `retainDays` | Deleted by the hourly run, in General and in every group | 30 days (1 to 365) |
+| A channel message older than `retainDays` | Deleted by the hourly run, in General, every public channel, every person's My group and every group channel that is not archived (#1494) | 90 days (1 to 365) |
+| A group channel that is archived, or was unarchived less than `retainDays` ago (#1494) | The hourly run deletes none of its messages. Its membership, archive, unarchive and rename lines are never deleted | n/a |
 | The server starts, and every hour | Every owner's conversations are checked against the live set, so what changed while the server was down is hidden or shown | hourly |
 
 - This replaces "kept until 30 days after the last message" for a conversation whose agents have all left. Before this, such a
@@ -61,11 +62,12 @@ Admin > Settings > Chat ([7.2](07-02-database.md#what-chat-keeps-and-where-1034)
   conversation. A person's message still waiting for the owner's approval is discarded with the conversation, its request is closed, and the person is told how many messages
   were not delivered. A new message to the ended agent is refused as `409` "has ended". Concluding twice finds nothing the second time and does nothing. The agent that remains
   gets a notice in Podium's own words (it starts `A direct message you were in has ended.`, and both reporters turn it into a turn), once per conversation. The people in it are told
-  in the console: a wall notice (a dismissible row, `concluded-direct-messages` in Admin > Settings > Wall notices, on by default; closing one dismisses only that one) and, in an
+  in the console: a notice in the lower-right corner (a dismissible card, `concluded-direct-messages` in Admin > Settings > Wall notices, on by default; closing one dismisses only that one) and, in an
   open thread, a banner. That list is kept in memory for 24 hours, at most 20 for a person, and holds names and times, never text. An Admin's record of reading the conversation is
   not removed with it (`forget` keeps a record a person has not seen), and the Admin log gets one `chat_concluded` row with counts and never text.
 - A conversation is hidden for the person who owns it; hiding it changes nothing about the link or the rights.
 - The hourly run writes one `chat_purged` entry to the Admin log when it removes something, with counts and never text.
+- The hourly run also ends every request to delete an archived channel that is past its 7 days as `expired` (#1496), tells every Admin, and writes one `channel_delete_expired` entry to the Admin log, by `Podium`, with no text. A list of archived channels, an answer and an unarchive end a lapsed request the same way when they meet it, so the hourly run is not the only way it lapses. It has no timer of its own.
 - A held message (a channel that is paused) waits until the channel resumes. If the agent it was for ends first, it is marked
   Dropped with the reason.
 

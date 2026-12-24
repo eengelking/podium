@@ -20,22 +20,27 @@ order: 3
 | Plan | The orchestrator's task list (`TaskCreate`/`TaskUpdate` tools, or `TodoWrite`), shown as steps. Without those tool calls there is no plan; plan mode is not a source (6.3). |
 | Blowout | A loop's context window filled up and was compacted automatically (at 80% full or more, or when the fill is unknown), or the API reported the window exceeded. The count per loop is the signal for lost context. |
 | Compaction | Summarizing older conversation to free context. Manual (`/compact`) is not a blowout. Automatic is, unless the context was below 80% full: Claude Code also compacts early, probably after a quiet stretch, and that is only a `compact` event, and the card shows it as the Comp pill. |
-| Reporter | The part that runs inside a harness and posts reports. For Claude Code it is the mod. |
+| Reporter | The part that runs inside a harness and posts reports. For Claude Code it is the mod, and for OpenCode its plugin. |
 | Report | One JSON snapshot of a session plus any new activity events, POSTed to the server. |
 | Stale | A session the server has not heard from for 15 seconds and that never reported ending. |
 | Effort | The reasoning-effort level: `low`, `medium`, `high`, `xhigh`, `max`. |
 | Mod / plugin | The Claude Code extension mechanism. This spec uses "mod" for the reporter. |
 | Ask | One thing a session waits on its person for, that Podium can answer (#206): an AskUserQuestion form, a plan (ExitPlanMode), or a tool's permission prompt. Its id is the tool call's `tool_use_id`. |
 | Delivery | One answer or message sent from the browser, held by the server until the mod fetches it and says whether the session took it (6.2, 7.1). |
-| Brain | The server's store of a person's memories, shared by their agents and found by search (13). |
+| My group | One person's own chat place: the person and all of their agents. It belongs to that person alone, and an Admin may read it with the person told (7.7). Reporters post to it with `channel:group` (DECISIONS 61). |
+| Group channel | A private channel for an Admin group of two or more people, made automatically and named after the group. Its members are the people in the group and the agents their owners joined. It is not My group, it is addressed by its own id and never by name, and an Admin who is not a member reads it only as a named Admin with every member told (7.7, DECISIONS 88). |
+| Brain | The server's store of memories, found by search (13). |
 | Memory | One note in the brain: a name, a description, a body, resources, tags, a type and a project, kept as a chain of versions (13.2). |
-| Project (brain) | Anything one or more people work on, one per name on the server, identified by the repository's name or named by hand. Every memory but a Global one belongs to one (13.3). |
+| Personal memory | A memory that belongs to a person. Only they and their agents use it (13.3). |
+| Project memory | A memory that belongs to a project. Members read it and maintainers manage it (13.3). |
+| Project (brain) | Anything one or more people work on, found by repository name, with any number of names given by an Admin (13.3). |
+| Maintainer | A person appointed to a project, or an Admin who is a member, who manages its memories (13.3). |
+| Request | A proposed add, update, removal or link of a project memory, waiting for a maintainer (13.3). |
+| Memory mode | A reporter setting in which the brain takes the place of the harness's own memory (13.12). |
 | Global memory | A person's memory that belongs to no project, for preferences. Only its owner reads it (13.3). |
 | Resource | A reference attached to a memory, read on its own after the body (13.2, 13.4). |
-| Scope | Who may read a memory: `personal` (the owner and the agents they allow) or `shared` (the members of its project) (13.3). |
-| Shared version | The version of a shared memory that members see. An agent's change waits for the owner's approval before it becomes the shared version (13.3). |
 | Mirror | One reporter's copy of a harness's memory folder, with the version of each memory both sides last agreed on (13.5). |
-| Tombstone | What stays when a memory is deleted: its id, owner and the time, and no text, so the delete reaches other machines (13.2). |
+| Tombstone | What stays when a memory is deleted: its id, kind, project, owner if personal, and the time, and no text, so the delete reaches other machines (13.2). |
 
 ---
 

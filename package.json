@@ -1,6 +1,6 @@
 {
   "name": "podium",
-  "version": "1.7.2",
+  "version": "1.8.0",
   "description": "A live fleet console for Claude Code: every session, agent, plan, cost and context window in one browser tab.",
   "license": "MIT",
   "author": "Ed Engelking",
@@ -45,14 +45,14 @@
     "podiumctl": "node bin/podiumctl",
     "e2e": "bash scripts/e2e-up.sh run",
     "e2e:fast": "node scripts/e2e-fast.mjs",
-    "e2e:down": "bash scripts/e2e-up.sh down",
     "e2e:map": "node scripts/e2e-map.mjs"
   },
   "devDependencies": {
     "@typescript/typescript6": "^6.0.2",
-    "@vitest/coverage-v8": "^5.1.1",
-    "concurrently": "^10.0.7",
-    "knip": "^6.46.1",
+    "@vitest/coverage-v8": "^5.1.2",
+    "concurrently": "^10.1.0",
+    "esbuild": "0.28.2",
+    "knip": "^6.57.0",
     "vitest": "^5.1.1"
   },
   "bin": {

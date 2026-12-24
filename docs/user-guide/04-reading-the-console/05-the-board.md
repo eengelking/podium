@@ -23,7 +23,7 @@ card to open its orchestrator. You cannot move a card: the state comes from Clau
   appears only while you are signed in) shows just your sessions, or everyone's.
 - A column shows 25 cards a page. Use the page buttons at its foot.
 - A session with no task list, or with every step done and finished, is listed in a strip pinned to the bottom of the page,
-  above the legend. Click the (i) there to see how to get a plan.
+  above the notifications area. Click the (i) there to see how to get a plan.
 - The board opens with the left and right panels collapsed so the columns get the width. Open either from its edge tab.
   The board remembers which panels you left open, apart from the fleet page.
 

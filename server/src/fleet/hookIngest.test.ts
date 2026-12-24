@@ -4,6 +4,7 @@ import request from 'supertest';
 import { openSqliteStorage } from '../storage/sqlite/index.js';
 import { DEFAULT_CONFIG, Fleet } from './fleet.js';
 import { createFleetRouter } from './routes.js';
+import { standIn } from './testCertificates.js';
 import { fixtureReport } from './testing.js';
 
 // Payloads as Claude Code's settings hooks receive them on stdin (BaseHookInput + the event's fields,
@@ -22,11 +23,12 @@ const P = {
 
 async function setup(token: string | null = null) {
   let now = 1_800_000_000_000;
-  const fleet = new Fleet(openSqliteStorage(':memory:'), { ...DEFAULT_CONFIG, home: '/Users/dev', dbPath: ':memory:' }, () => now);
+  const storage = openSqliteStorage(':memory:');
+  const fleet = new Fleet(storage, { ...DEFAULT_CONFIG, home: '/Users/dev', dbPath: ':memory:' }, () => now);
   await fleet.init();
   const app = express();
-  app.use('/api/fleet', createFleetRouter(fleet, { token, log: () => {} }));
-  return { app, fleet, tick: (ms: number) => (now += ms) };
+  app.use('/api/fleet', createFleetRouter(fleet, { ...standIn(app, storage), token, people: storage.people, log: () => {} }));
+  return { app, fleet, storage, tick: (ms: number) => (now += ms) };
 }
 
 describe('POST /api/fleet/hook', () => {
@@ -77,19 +79,21 @@ describe('POST /api/fleet/hook', () => {
     fleet.close();
   });
 
-  it('a repeated payload does not duplicate events; junk gets a 400; the token is required when set', async () => {
-    const { app, fleet } = await setup('tok');
+  it('a repeated payload does not duplicate events; junk gets a 400; a certificate is required when the server has sign-in', async () => {
+    const { app, fleet, storage } = await setup('tok');
+    const { token } = await storage.people.createPerson('Dana'); // the stand-in presents Dana's certificate for her token
     expect((await request(app).post('/api/fleet/hook').send(P.start)).status).toBe(401);
-    const ok = await request(app).post('/api/fleet/hook').set('X-Podium-Token', 'tok').send(P.start);
+    expect((await request(app).post('/api/fleet/hook').set('X-Podium-Token', 'tok').send(P.start)).status).toBe(401); // the admin secret is no credential for a hook
+    const ok = await request(app).post('/api/fleet/hook').set('X-Podium-Token', token).send(P.start);
     expect(ok.body).toEqual({ ok: true, sessionId: 'hk-1' });
-    await request(app).post('/api/fleet/hook').set('X-Podium-Token', 'tok').send(P.start);
+    await request(app).post('/api/fleet/hook').set('X-Podium-Token', token).send(P.start);
     expect((await fleet.events({ sessionId: 'hk-1', limit: 10 }))).toHaveLength(1);
     for (const bad of [{}, { hook_event_name: 'Stop' }, { session_id: 'x' }, { ...P.subStart, agent_id: undefined }]) {
-      const res = await request(app).post('/api/fleet/hook').set('X-Podium-Token', 'tok').send(bad);
+      const res = await request(app).post('/api/fleet/hook').set('X-Podium-Token', token).send(bad);
       expect(res.status).toBe(400);
       expect(res.body.ok).toBe(false);
     }
-    expect((await request(app).post('/api/fleet/hook').set('X-Podium-Token', 'tok').set('Content-Type', 'application/json').send('{oops')).status).toBe(400);
+    expect((await request(app).post('/api/fleet/hook').set('X-Podium-Token', token).set('Content-Type', 'application/json').send('{oops')).status).toBe(400);
     fleet.close();
   });
 

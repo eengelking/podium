@@ -3,6 +3,7 @@ import { vi } from "vitest";
 import type { CertInfo, CertsView } from "./certFormat";
 import type { ActivityHistoryPreview, ActivityHistoryState, StoredDeleteResult, StoredSessionRow } from "./adminApi";
 import type { RecordingAdminRow, RecordingSettings } from "../types";
+import { groupRoutes, listed, membershipOf, type FakeGroup, type FakeMemberships, type FakePerson } from "./fakeGroups";
 
 interface PriceSet {
   input: number;
@@ -11,14 +12,7 @@ interface PriceSet {
   cacheWrite: number;
   cacheWrite1h: number;
 }
-interface P {
-  id: number;
-  name: string;
-  groupId: number | null;
-  revokedAt: number | null;
-  /** The person's reporter certificate (#587): absent means none. */
-  certificate?: { notAfter: string; revoked: boolean } | null;
-}
+type P = FakePerson;
 
 /** Orchestrator messaging as the fake server keeps it (#416): one owner's reporters, the stored rights and the open requests. */
 export interface FakePeerRef {
@@ -44,10 +38,20 @@ export interface FakePeers {
   rights: FakeRight[];
   requests: { id: string; kind: string; fromKey: string; toKey: string; level: string | null; [k: string]: unknown }[];
   trust: boolean;
+  /** The reporter is the signed-in Administrator's own (#1389). */
+  own?: boolean;
+  /** The name a read would be told under. */
+  viewer?: string;
 }
 
-/** The Admin's read of one reporter, as GET /reporters/:key/peers answers it. */
-function peersRead(P: FakePeers, key: string) {
+/** The words of a request: a held message's text or an agent's reason. A proposal has none. */
+function wordsOf(r: FakePeers["requests"][number]): string {
+  const words = r.kind === "message" ? r.text : r.kind === "access" ? r.reason : null;
+  return typeof words === "string" ? words : "";
+}
+
+/** The Admin's read of one reporter, as GET /reporters/:key/peers answers it: the requests newest first, a page at a time, without their words. */
+function peersRead(P: FakePeers, key: string, params = new URLSearchParams()) {
   const ref = P.reporters.find((r) => r.key === key)!;
   const mine = ref.adminSecret || !ref.owner ? [] : P.reporters.filter((r) => !r.adminSecret && r.owner === ref.owner);
   const row = (a: string, b: string) => P.rights.find((r) => r.from === a && r.to === b);
@@ -60,7 +64,20 @@ function peersRead(P: FakePeers, key: string) {
     trust: mine.length > 0 && P.trust,
     rights: P.rights.filter((r) => keys.has(r.from) && keys.has(r.to)),
     effective: mine.flatMap((o) => [eff(key, o.key), ...(o.key === key ? [] : [eff(o.key, key)])]),
-    requests: P.requests.filter((r) => keys.has(r.fromKey) && keys.has(r.toKey)),
+    proposals: P.requests.filter((r) => r.kind === "proposal" && keys.has(r.fromKey) && keys.has(r.toKey)),
+    requests: requestPage(P.requests.filter((r) => keys.has(r.fromKey) && keys.has(r.toKey)), Number(params.get("page") ?? 1), Number(params.get("pageSize") ?? 50)),
+    own: P.own ?? false,
+    viewer: P.viewer ?? "Admin secret",
+  };
+}
+
+function requestPage(all: FakePeers["requests"], page: number, pageSize: number) {
+  const rows = [...all].reverse().slice((page - 1) * pageSize, page * pageSize);
+  return {
+    total: all.length,
+    page,
+    pageSize,
+    rows: rows.map((r) => ({ id: r.id, kind: r.kind, at: r.at, from: r.from, to: r.to, fromKey: r.fromKey, toKey: r.toKey, level: r.level, by: r.by, hasWords: wordsOf(r) !== "" })),
   };
 }
 
@@ -395,7 +412,6 @@ export function fakeCerts(over: Partial<CertsView> = {}): CertsView {
     previous: [fakeCert(-60, { serial: "0001" })],
     settings: { lifetimeDays: 365, renewBeforeDays: 30, headerCountdown: true },
     reporter: { lifetimeDays: 90 },
-    http: { allow: true, overHttp: 3, total: 6 },
     lastRenewed: null,
     lastFailure: null,
     ...over,
@@ -406,21 +422,40 @@ export function fakeCerts(over: Partial<CertsView> = {}): CertsView {
 const fakeConfig = (name: string) => ({ filename: `reporter-config-${name.toLowerCase()}-1760000000.pem`, content: "# podium-reporter-config v1\n", expires: "2027-01-19T00:00:00.000Z", fingerprint: "AA:BB" });
 
 /** A small in-memory stand-in for /api/admin. */
-export function fakeServer(opts: { people?: number; enabled?: boolean; unlocked?: boolean; respondAdmin?: boolean; build?: string | null } = {}) {
+export function fakeServer(opts: { people?: number; enabled?: boolean; unlocked?: boolean; respondAdmin?: boolean; build?: string | null; nightly?: string | null } = {}) {
   const state = {
     enabled: opts.enabled ?? true,
     unlocked: opts.unlocked ?? false,
     respondAdmin: opts.respondAdmin ?? false,
+    /** True once another sign-in to the console ended this browser's Admin session (#1547): GET /session says so while it is locked. */
+    endedByAnother: false,
     build: opts.build ?? null,
+    nightly: opts.nightly ?? null,
     unlockBodies: [] as unknown[],
-    people: Array.from({ length: opts.people ?? 0 }, (_, i): P => ({ id: i + 1, name: `person-${String(i).padStart(3, "0")}`, groupId: null, revokedAt: null })),
-    groups: [] as { id: number; name: string; builtIn?: boolean }[],
+    people: Array.from({ length: opts.people ?? 0 }, (_, i): P => ({ id: i + 1, name: `person-${String(i).padStart(3, "0")}`, groupIds: [], revokedAt: null })),
+    groups: [] as FakeGroup[],
+    me: null as number | null,
+    membershipError: null as FakeMemberships["membershipError"],
+    listsFail: false,
+    groupsFail: false,
+    groupError: null as FakeMemberships["groupError"],
+    lapsed: false,
+    renames: [] as FakeMemberships["renames"],
+    archived: [] as FakeMemberships["archived"],
+    /** While set, creating a person fails with this status and message. */
+    createError: null as { status: number; error: string } | null,
+    createBodies: [] as { name: string; groupIds?: number[] }[],
     calls: [] as string[],
+    /** The calls that said the page made them by itself. */
+    background: [] as string[],
+    /** While set, the session ends this long after the last thing a person did, as the server's idle lock does (a test with fake timers). */
+    idleMs: null as number | null,
+    activeAt: Date.now(),
     /** True makes GET /about fail with a 500. */
     aboutFails: false,
     /** What GET /about answers (#862). */
     about: {
-      server: { version: "1.1.0", build: null as string | null, runtime: "standalone", startedAt: 1_000_000, system: "darwin arm64" },
+      server: { version: "1.1.0", build: null as string | null, nightly: null as string | null, runtime: "standalone", startedAt: 1_000_000, system: "darwin arm64" },
       stack: { node: "24.11.0", express: "5.3.0" },
       database: { engine: "SQLite", version: "3.50.4", schemaVersion: 52, sizeBytes: 432_013_312 as number | null },
       reporters: [
@@ -450,10 +485,8 @@ export function fakeServer(opts: { people?: number; enabled?: boolean; unlocked?
     pageLimit: 50,
     rules: [] as { id: number; kind: string; pattern: string; createdAt: number }[],
     forget: { enabled: false, days: 30 },
-    /** Certificates (#586): null while TLS is off, which answers 404 "TLS is off". A test replaces it with `fakeCerts()`. */
-    certs: null as CertsView | null,
-    /** People's certificates (#587): whether TLS is on for the People list, and the reporter config a new person or a reissue gets. */
-    tls: false,
+    /** Certificates (#586): what the Certificates page reads. A test changes it; null answers 404, as a route that is not there does. */
+    certs: fakeCerts() as CertsView | null,
     certBodies: [] as Record<string, unknown>[],
     /** While set, saving a certificate setting is refused with this message and a 400; a renewal fails with it and a 500. */
     certError: "",
@@ -461,11 +494,22 @@ export function fakeServer(opts: { people?: number; enabled?: boolean; unlocked?
     /** Orchestrator messaging (#416): off unless a test sets it. */
     peers: null as FakePeers | null,
     peerLimits: null as Record<string, number> | null,
+    chatRetainDays: null as number | null,
+    chatError: "",
+    featureError: "",
     peerLimitError: "",
     proposeError: "",
     proposeBodies: [] as unknown[],
+    /** An Admin's read of a request's words (#1389), and its ping: refused with this status and error while set; `offline` makes the ping get no answer. */
+    readRefusal: null as { status: number; error: string } | null,
+    pingRefusal: null as { status: number; error: string } | null,
+    pingOffline: false,
+    /** While true, a read's answer waits in `held` too: a read still out. */
+    holdRead: false,
     /** While true, a read of a reporter's messaging waits in `held` until a test calls it: a read slower than the interval. */
     holdPeers: false,
+    /** While true, the sign-in to respond's answer waits in `held`: the network, between the lock and being let back in. */
+    holdReopen: false,
     held: [] as (() => void)[],
     /** Reporting (#484): a test replaces a report's reply by name, or makes the next reads fail with this status. */
     reports: {} as Record<string, unknown>,
@@ -513,7 +557,7 @@ export function fakeServer(opts: { people?: number; enabled?: boolean; unlocked?
     ] as { key: string; state: string; name: string; named: boolean; who: string; credential: string | null; adminSecret: boolean; version: string; reporterName: string; compat: string; firstSeenAt: number; lastSeenAt: number; sessions: number; live: number }[],
   };
   const json = (status: number, body: unknown) => Promise.resolve(new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } }));
-  const row = (p: P) => ({ id: p.id, name: p.name, credential: "pdm_0123456789ab", groupId: p.groupId, groupName: state.groups.find((g) => g.id === p.groupId)?.name ?? null, createdAt: 1, rotatedAt: null, revokedAt: p.revokedAt, lastReportAt: null, machines: [], certificate: state.tls ? (p.certificate ?? null) : null });
+  const row = (p: P) => ({ ...membershipOf(state, p), credential: "pdm_0123456789ab", createdAt: 1, rotatedAt: null, lastReportAt: null, machineCount: p.machines?.length ?? 0, certificate: p.certificate ?? null });
   /** The sessions of one page of a reporter's details: session-1 is the newest. */
   const recentPage = (total: number, url: URL) => {
     const size = Number(url.searchParams.get("pageSize") ?? 50);
@@ -525,11 +569,15 @@ export function fakeServer(opts: { people?: number; enabled?: boolean; unlocked?
     const method = init?.method ?? "GET";
     const path = url.pathname.replace(/^.*\/api\/admin/, "");
     state.calls.push(`${method} ${path}${url.search}`);
-    if (path === "/session") return json(200, { enabled: state.enabled, unlocked: state.unlocked, version: "1.1.0", build: state.build });
+    if (path === "/session") return json(200, { enabled: state.enabled, unlocked: state.unlocked, personId: state.unlocked ? state.me : null, ...(!state.unlocked && state.endedByAnother ? { ended: "another-sign-in" } : {}), version: "1.1.0", build: state.build, nightly: state.nightly });
     if (path === "/unlock/from-respond") {
       if (!state.respondAdmin) return json(401, { ok: false, error: "not signed in as an Administrator" });
-      state.unlocked = true;
-      return json(200, { ok: true });
+      const reopen = () => {
+        state.unlocked = true;
+        state.activeAt = Date.now();
+        return json(200, { ok: true });
+      };
+      return state.holdReopen ? new Promise<void>((go) => state.held.push(go)).then(reopen) : reopen();
     }
     if (path === "/unlock") {
       const body = JSON.parse(String(init?.body)) as { name?: string; token?: string };
@@ -540,24 +588,22 @@ export function fakeServer(opts: { people?: number; enabled?: boolean; unlocked?
       }
       return json(401, { ok: false, error: "wrong name or token" });
     }
+    if (state.idleMs !== null && Date.now() - state.activeAt > state.idleMs) state.unlocked = false;
     if (state.expire || !state.unlocked) return json(401, { ok: false, error: "locked" });
+    // As the server counts activity: not the header's count, not a read's ping, and not what a page asks again by itself.
+    const background = (init?.headers as Record<string, string> | undefined)?.["X-Podium-Background"] !== undefined;
+    if (background) state.background.push(`${method} ${path}`);
+    else if (url.pathname.includes("/api/admin/") && path !== "/notice" && !path.endsWith("/reading")) state.activeAt = Date.now();
     if (path === "/lock") {
       state.unlocked = false;
       return json(200, { ok: true });
     }
     if (path === "/people" && method === "GET") {
-      const page = Number(url.searchParams.get("page") ?? 1);
-      const size = Number(url.searchParams.get("pageSize") ?? 50);
-      const q = (url.searchParams.get("q") ?? "").toLowerCase();
-      const all = state.people.filter((p) => p.name.toLowerCase().includes(q));
-      return json(200, { total: all.length, page, pageSize: size, rows: all.slice((page - 1) * size, page * size).map(row), groups: state.groups, tls: state.tls });
+      const list = listed(url, state.people.map(row), { groups: (p) => p.groupCount, machines: (p) => p.machineCount, token: (p) => (p.revokedAt === null ? 0 : 1) });
+      return json(200, { ...list, groups: state.groups });
     }
-    const grp = /^\/people\/(\d+)\/group$/.exec(path);
-    if (grp && method === "PUT") {
-      const who = state.people.find((x) => x.id === Number(grp[1]))!;
-      who.groupId = (JSON.parse(String(init?.body)) as { groupId: number | null }).groupId;
-      return json(200, { ok: true });
-    }
+    const grouped = groupRoutes(state, url, path, method, () => JSON.parse(String(init?.body)) as unknown);
+    if (grouped) return json(...grouped);
     if (path === "/people/delete" && method === "POST") {
       const b = JSON.parse(String(init?.body)) as { ids: number[] };
       state.deleteBodies.push(b);
@@ -567,10 +613,13 @@ export function fakeServer(opts: { people?: number; enabled?: boolean; unlocked?
       return json(200, { ok: true, removed: before - state.people.length });
     }
     if (path === "/people" && method === "POST") {
-      const name = JSON.parse(String(init?.body)).name as string;
-      const p = { id: state.people.length + 1, name, groupId: null, revokedAt: null };
+      const body = JSON.parse(String(init?.body)) as { name: string; groupIds?: number[] };
+      state.createBodies.push(body);
+      if (state.createError) return json(state.createError.status, { ok: false, error: state.createError.error });
+      const { name } = body;
+      const p: P = { id: state.people.length + 1, name, groupIds: body.groupIds ?? [], revokedAt: null };
       state.people.push(p);
-      return json(201, { ok: true, person: row(p), token: "pdm_aaaaaaaaaaaa_" + "b".repeat(48), ...(state.tls ? { config: fakeConfig(name) } : {}) });
+      return json(201, { ok: true, person: row(p), token: "pdm_aaaaaaaaaaaa_" + "b".repeat(48), config: fakeConfig(name) });
     }
     const act = /^\/people\/(\d+)\/(rotate|revoke|revoke-all|certificate\/revoke|certificate\/reissue)$/.exec(path);
     if (act && method === "POST") {
@@ -625,6 +674,18 @@ export function fakeServer(opts: { people?: number; enabled?: boolean; unlocked?
       state.rules = state.rules.filter((r) => r.id !== id);
       return json(200, { ok: true });
     }
+    const rm = /^\/reporters\/([^/]+)\/peers\/requests\/([^/]+)\/(read|reading)$/.exec(path);
+    if (rm) {
+      const ping = rm[3] === "reading";
+      if (ping && state.pingOffline) return Promise.reject(new TypeError("offline"));
+      const refusal = ping ? state.pingRefusal : state.readRefusal;
+      if (refusal) return json(refusal.status, { ok: false, error: refusal.error });
+      const r = state.peers?.requests.find((x) => x.id === decodeURIComponent(rm[2]!));
+      if (!r) return json(404, { ok: false, error: "no such request" });
+      const answer = () => json(200, ping ? { ok: true } : { ok: true, own: state.peers!.own ?? false, requestId: r.id, kind: r.kind === "message" ? "message" : "access", text: wordsOf(r) });
+      if (!ping && state.holdRead) return new Promise<void>((go) => state.held.push(go)).then(answer);
+      return answer();
+    }
     const pm = /^\/reporters\/([^/]+)\/peers(\/propose|\/pause)?$/.exec(path);
     if (pm) {
       const key = decodeURIComponent(pm[1]!);
@@ -645,8 +706,8 @@ export function fakeServer(opts: { people?: number; enabled?: boolean; unlocked?
         pauseAll(P, key, (JSON.parse(String(init?.body)) as { paused: boolean }).paused);
         return json(200, { ok: true, links: 1 });
       }
-      if (state.holdPeers) return new Promise<void>((go) => state.held.push(go)).then(() => json(200, peersRead(P, key)));
-      return json(200, peersRead(P, key));
+      if (state.holdPeers) return new Promise<void>((go) => state.held.push(go)).then(() => (state.unlocked ? json(200, peersRead(P, key, url.searchParams)) : json(401, { ok: false, error: "locked" })));
+      return json(200, peersRead(P, key, url.searchParams));
     }
     if (path.startsWith("/reporters/")) {
       const key = decodeURIComponent(path.slice("/reporters/".length));
@@ -673,7 +734,7 @@ export function fakeServer(opts: { people?: number; enabled?: boolean; unlocked?
     }
     if (path.startsWith("/certificates")) {
       const c = state.certs;
-      if (!c) return json(404, { ok: false, error: "TLS is off" });
+      if (!c) return json(404, { ok: false, error: "not found" });
       if (path === "/certificates/renew" && method === "POST") {
         state.renewals += 1;
         if (state.certError) return json(500, { ok: false, error: state.certError });
@@ -699,7 +760,6 @@ export function fakeServer(opts: { people?: number; enabled?: boolean; unlocked?
         if (state.certError) return json(400, { ok: false, error: state.certError });
         for (const [k, v] of Object.entries(b)) {
           if (k === "tls.header.countdown") c.settings.headerCountdown = v as boolean;
-          else if (k === "tls.allowReportersOverHttp") c.http.allow = v as boolean;
           else if (k === "tls.serving.lifetimeDays") c.settings.lifetimeDays = v as number;
           else if (k === "tls.serving.renewBeforeDays") c.settings.renewBeforeDays = v as number;
           else if (k === "tls.reporter.lifetimeDays") c.reporter.lifetimeDays = v as number;
@@ -708,11 +768,11 @@ export function fakeServer(opts: { people?: number; enabled?: boolean; unlocked?
       }
       return json(200, { ok: true, ...c });
     }
-    if (path === "/groups") return json(200, { total: 0, page: 1, pageSize: 50, rows: [] });
     if (path === "/log") return json(200, { retainMs: 90 * 86_400_000, total: 1, page: 1, pageSize: 50, rows: [{ id: 1, t: 1, kind: "unlock_failed", detail: "Wrong secret (1)", source: "10.0.0.1" }] }); // NOSONAR S1313: a made-up private address in a fake server, never connected to
     if (path === "/settings" && method === "PUT") {
       const b = JSON.parse(String(init?.body));
       state.bodies.push(b);
+      if (b.features && state.featureError) return json(400, { ok: false, error: state.featureError });
       if (b.features) for (const [id, on] of Object.entries(b.features)) state.features[id] = on as boolean;
       if (b.notices) for (const [id, on] of Object.entries(b.notices)) state.notices[id] = on as boolean;
       if ("showBackgroundSessions" in b) state.showBackground = b.showBackgroundSessions;
@@ -721,6 +781,10 @@ export function fakeServer(opts: { people?: number; enabled?: boolean; unlocked?
       if (b.peerMessaging) {
         if (state.peerLimitError) return json(400, { ok: false, error: state.peerLimitError });
         state.peerLimits = { ...state.peerLimits, ...b.peerMessaging };
+      }
+      if (b.chat) {
+        if (state.chatError) return json(400, { ok: false, error: state.chatError });
+        state.chatRetainDays = b.chat.retainDays;
       }
       if (b.activityHistory) {
         if (state.activityError) return json(400, { ok: false, error: state.activityError });
@@ -807,7 +871,9 @@ export function fakeServer(opts: { people?: number; enabled?: boolean; unlocked?
         };
       });
       const features = Object.entries(state.features).map(([id, on]) =>
-        id === "peer-messaging"
+        id === "brain"
+          ? { id, name: "Brain", description: "Lets agents keep and find memories, which a person turns on in My reporters.", on }
+          : id === "peer-messaging"
           ? { id, name: "Orchestrator messaging", description: "Lets a person's orchestrators find and message each other, on the machines they choose, through this server.", on }
           : id === "background-output"
             ? { id, name: "Background shell output in the activity modal", description: "Lets a person open a background shell or monitor in the Activity modal to see its whole command and what it printed.", on }
@@ -817,7 +883,7 @@ export function fakeServer(opts: { people?: number; enabled?: boolean; unlocked?
             ? { id, name: "Session recording", description: "Lets a session's owner, or an Admin, record everything an orchestrator and its agents do, so a run can be replayed to see what happened and why.", on }
             : { id, name: "Agent activity feed", description: "Shows an agent's recent tool calls and text in its panel while someone watches.", on },
       );
-      return json(200, { allowAdminSecretReporting: true, features, notices, showBackgroundSessions: state.showBackground, cardTitleMachine: state.cardTitleMachine, forgetReporters: state.forget, modelPrices: { asOf: "2026-10-13", models }, activityHistory: state.activity, ...(state.peerLimits ? { peerMessaging: state.peerLimits } : {}), ...(state.recording ? { recording: state.recording } : {}) });
+      return json(200, { features, notices, showBackgroundSessions: state.showBackground, cardTitleMachine: state.cardTitleMachine, forgetReporters: state.forget, modelPrices: { asOf: "2026-10-13", models }, activityHistory: state.activity, ...(state.peerLimits ? { peerMessaging: state.peerLimits } : {}), ...(state.chatRetainDays !== null ? { chat: { retainDays: state.chatRetainDays } } : {}), ...(state.recording ? { recording: state.recording } : {}) });
     }
     return json(404, { ok: false, error: "nope" });
   });

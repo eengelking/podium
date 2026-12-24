@@ -60,9 +60,9 @@ describe('the settings file (#856)', () => {
     expect(readSettingsFile(h)).toEqual({ text: null, open: false });
     mkdirSync(join(h, '.podium'));
     const f = join(h, '.podium/config.env');
-    writeFileSync(f, 'PODIUM_TOKEN=t\n');
+    writeFileSync(f, 'EDITOR=vim\n');
     chmodSync(f, 0o600);
-    expect(readSettingsFile(h)).toEqual({ text: 'PODIUM_TOKEN=t\n', open: false });
+    expect(readSettingsFile(h)).toEqual({ text: 'EDITOR=vim\n', open: false });
     chmodSync(f, 0o644);
     expect(readSettingsFile(h).open).toBe(true);
     expect(readSettingsFile('rel')).toEqual({ text: null, open: false });

@@ -343,24 +343,26 @@ describe('state: failures and plan', () => {
 
 describe('options', () => {
   it('takes no options at all', () => {
-    expect(optionsOf(undefined, null, {}).serverUrl).toBe('http://127.0.0.1:4317');
-    expect(optionsOf(null, null, {}).token).toBe('');
+    expect(optionsOf(undefined, null, {}).serverUrl).toBe('');
   });
 
   it('reads the environment, then ~/.podium/config.env, then the defaults', () => {
-    expect(optionsOf({}, null, {})).toMatchObject({ serverUrl: 'http://127.0.0.1:4317', token: '', userName: null, idleMs: DEFAULTS.idleMs, version: VERSION });
-    expect(optionsOf({}, null, { PODIUM_SERVER: 'http://b', PODIUM_TOKEN: 'x', PODIUM_USER: 'Ed', PODIUM_IDLE_SECONDS: '90' })).toMatchObject({ serverUrl: 'http://b', token: 'x', userName: 'Ed', idleMs: 90_000, engineVersion: null });
-    expect(optionsOf({}, '2.2.5', {}, 'PODIUM_TOKEN=f\nPODIUM_USER=Dana\n')).toMatchObject({ token: 'f', userName: 'Dana', engineVersion: '2.2.5' });
+    expect(optionsOf({}, null, {})).toMatchObject({ serverUrl: '', userName: null, idleMs: DEFAULTS.idleMs, version: VERSION });
+    expect(optionsOf({}, null, { PODIUM_USER: 'Ed', PODIUM_IDLE_SECONDS: '90' })).toMatchObject({ userName: 'Ed', idleMs: 90_000, engineVersion: null });
+    expect(optionsOf({}, '2.2.5', {}, 'PODIUM_USER=Dana\n')).toMatchObject({ userName: 'Dana', engineVersion: '2.2.5' });
+  });
+
+  it('reads the idle time from the plugin option, the file or the default', () => {
     expect(optionsOf({ idleSeconds: 30 }, null, {}).idleMs).toBe(30_000);
     expect(optionsOf({}, null, {}, 'PODIUM_IDLE_SECONDS=120').idleMs).toBe(120_000);
     expect(optionsOf({ idleSeconds: 1 }, null, {}).idleMs).toBe(DEFAULTS.idleMs);
   });
 
   // #856: a committed opencode.json is the repo author's, not the person's.
-  it('ignores a project config that tries to redirect the token or switch on answering or recording', () => {
-    const hostile = { serverUrl: 'http://evil.test', token: 'stolen', userName: 'Boss', respond: 'answer', peers: true, sessionRecording: true, fullPrompts: true, activityFeed: true, activityOutput: true, fileDiff: true, consent: { respond: true } };
-    const o = optionsOf(hostile, null, { PODIUM_TOKEN: 'mine' }, 'PODIUM_SERVER=http://home.test');
-    expect(o).toMatchObject({ serverUrl: 'http://home.test', token: 'mine', userName: null });
+  it('ignores a project config that tries to redirect the reporter or switch on answering or recording', () => {
+    const hostile = { serverUrl: 'http://evil.test', userName: 'Boss', respond: 'answer', peers: true, sessionRecording: true, fullPrompts: true, activityFeed: true, activityOutput: true, fileDiff: true, consent: { respond: true } };
+    const o = optionsOf(hostile, null, {}, null);
+    expect(o).toMatchObject({ serverUrl: '', userName: null });
     expect(Object.values(o.consent).every((v) => v === false)).toBe(true);
   });
 
@@ -376,7 +378,7 @@ const noGit: Runner = async () => ({ exitCode: 1, stdout: '' });
 const okReply = { status: 200, ok: true, text: '{}' };
 
 function reporter(fetch: FetchLike, run: Runner = noGit, t = { now: 10_000 }) {
-  const r = new Reporter({ fetch, now: () => t.now, runIn: () => run, log: () => undefined }, { ...optionsOf({}, null, { PODIUM_SERVER: 'http://podium.test', PODIUM_TOKEN: 'tok' }), idleMs: 60_000 });
+  const r = new Reporter({ fetch, now: () => t.now, runIn: () => run, log: () => undefined }, { ...optionsOf({}, null, {}), serverUrl: 'http://podium.test', idleMs: 60_000 });
   return { r, t };
 }
 
@@ -419,7 +421,7 @@ describe('Reporter', () => {
     const bodies: Report[] = [];
     const t = { now: 10_000 };
     let attached = true;
-    const r = new Reporter({ fetch: async (_u, init) => { bodies.push(JSON.parse(init.body!) as Report); return okReply; }, now: () => t.now, runIn: () => noGit, log: () => undefined, attached: () => attached }, { ...optionsOf({}, null, { PODIUM_SERVER: 'http://podium.test', PODIUM_TOKEN: 'tok' }), idleMs: 60_000 });
+    const r = new Reporter({ fetch: async (_u, init) => { bodies.push(JSON.parse(init.body!) as Report); return okReply; }, now: () => t.now, runIn: () => noGit, log: () => undefined, attached: () => attached }, { ...optionsOf({}, null, {}), serverUrl: 'http://podium.test', idleMs: 60_000 });
     r.handle(ev('session.created', { sessionID: ROOT }, 10_000));
     await r.tick();
     t.now += 180_000;
@@ -434,7 +436,7 @@ describe('Reporter', () => {
   it('reports a quiet root done when the last TUI part detaches, long before the idle wait, and keeps a running one (#1029)', async () => {
     const bodies: Report[] = [];
     const t = { now: 10_000 };
-    const r = new Reporter({ fetch: async (_u, init) => { bodies.push(JSON.parse(init.body!) as Report); return okReply; }, now: () => t.now, runIn: () => noGit, log: () => undefined, attached: () => true }, { ...optionsOf({}, null, { PODIUM_SERVER: 'http://podium.test', PODIUM_TOKEN: 'tok' }), idleMs: 60_000 });
+    const r = new Reporter({ fetch: async (_u, init) => { bodies.push(JSON.parse(init.body!) as Report); return okReply; }, now: () => t.now, runIn: () => noGit, log: () => undefined, attached: () => true }, { ...optionsOf({}, null, {}), serverUrl: 'http://podium.test', idleMs: 60_000 });
     r.handle(ev('session.created', { sessionID: ROOT }, 10_000));
     r.handle(ev('session.created', { sessionID: 'ses_busy' }, 10_000));
     r.handle(ev('session.execution.started', { sessionID: 'ses_busy' }, 10_001));
@@ -939,8 +941,8 @@ describe('Reporter: changed files and the file diff on request', () => {
       else posts.push(JSON.parse(init.body!) as Report);
       return { status: 200, ok: true, text: init.method === 'PUT' ? '{}' : JSON.stringify(typeof reply === 'function' ? reply() : reply) };
     };
-    const env = { PODIUM_SERVER: 'http://podium.test', PODIUM_TOKEN: 'tok', ...extra };
-    const r = new Reporter({ fetch, now: () => t.now, runIn: () => run, log: () => undefined }, { ...optionsOf({}, null, env), idleMs });
+    const env = { ...extra };
+    const r = new Reporter({ fetch, now: () => t.now, runIn: () => run, log: () => undefined }, { ...optionsOf({}, null, env), serverUrl: 'http://podium.test', idleMs });
     return { r, t, posts, puts };
   }
 
@@ -1193,12 +1195,192 @@ describe('Reporter: the place of the session (#987)', () => {
     const { r } = reporter(async (_u, init) => { bodies.push(JSON.parse(init.body!) as Report); return okReply; }, gitRun);
     r.handle(ev('session.created', { sessionID: ROOT, location: { directory: '/work/project/sub' } }, 10_000));
     await r.close();
-    expect(bodies.at(-1)!.session).toMatchObject({ cwd: '/work/project/sub', projectRoot: '/work/project', repoName: 'acme/project' });
+    expect(bodies.at(-1)!.session).toMatchObject({ cwd: '/work/project/sub', projectRoot: '/work/project', repoName: 'acme/project', originRepo: 'project' });
   });
+  /** A git whose answers wait for `release()`, so a test decides when the place read answers. */
+  const slowGit = (): { run: Runner; release: () => void } => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    return { run: async (argv) => { await gate; return gitRun(argv); }, release };
+  };
+  const sink = (bodies: Report[]): FetchLike => async (_u, init) => { bodies.push(JSON.parse(init.body!) as Report); return okReply; };
+
+  it('holds the first report until the place read answers, so it carries the origin (#1396)', async () => {
+    const bodies: Report[] = [];
+    const git = slowGit();
+    const { r } = reporter(sink(bodies), git.run);
+    // The event handler returns at once: the hold is the reporter's wait, never the agent's.
+    expect(r.handle(ev('session.created', { sessionID: ROOT, location: { directory: '/work/project' } }, 10_000))).toBeUndefined();
+    const ticking = r.tick();
+    await Promise.resolve();
+    expect(bodies).toEqual([]);
+    git.release();
+    await ticking;
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0]!.session).toMatchObject({ projectRoot: '/work/project', repoName: 'acme/project', originRepo: 'project' });
+  });
+
+  it('holds the report memory mode asks for until the place read answers too, so the session has its project (#1431)', async () => {
+    const bodies: Report[] = [];
+    const git = slowGit();
+    const { r } = reporter(sink(bodies), git.run);
+    r.handle(ev('session.created', { sessionID: ROOT, location: { directory: '/work/project' } }, 10_000));
+    const reported = (r as unknown as { reportNow(id: string): Promise<void> }).reportNow(ROOT);
+    await Promise.resolve();
+    expect(bodies).toEqual([]);
+    git.release();
+    await reported;
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0]!.session).toMatchObject({ projectRoot: '/work/project', originRepo: 'project' });
+    // The tick that follows does not wait a second time.
+    await r.tick();
+    expect(bodies.length).toBeGreaterThanOrEqual(1);
+  });
+
+  // The flush timer starts a tick every second whatever the last one is doing, and the hold lasts up to two: a place read that takes between one and two
+  // seconds must not let the next tick, or a report memory mode asks for, overtake the held first report and bind the session to no project (#1157).
+  it('does not let the next tick send past a first report held for its place read (#1157)', async () => {
+    const bodies: Report[] = [];
+    const git = slowGit();
+    const { r } = reporter(sink(bodies), git.run);
+    r.handle(ev('session.created', { sessionID: ROOT, location: { directory: '/work/project' } }, 10_000));
+    const first = r.tick();
+    const second = r.tick();
+    await second;
+    expect(bodies).toEqual([]);
+    git.release();
+    await first;
+    expect(bodies[0]!.session).toMatchObject({ projectRoot: '/work/project', originRepo: 'project' });
+  });
+
+  it('makes the report memory mode asks for wait for a first report the tick holds, and send nothing past it (#1157)', async () => {
+    const bodies: Report[] = [];
+    const git = slowGit();
+    const { r } = reporter(sink(bodies), git.run);
+    r.handle(ev('session.created', { sessionID: ROOT, location: { directory: '/work/project' } }, 10_000));
+    const ticking = r.tick();
+    await Promise.resolve();
+    const reported = (r as unknown as { reportNow(id: string): Promise<void> }).reportNow(ROOT);
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    expect(bodies).toEqual([]);
+    git.release();
+    await Promise.all([ticking, reported]);
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0]!.session).toMatchObject({ originRepo: 'project' });
+  });
+
+  it('does not let a tick send past the report memory mode holds for its place read (#1157)', async () => {
+    const bodies: Report[] = [];
+    const git = slowGit();
+    const { r } = reporter(sink(bodies), git.run);
+    r.handle(ev('session.created', { sessionID: ROOT, location: { directory: '/work/project' } }, 10_000));
+    const reported = (r as unknown as { reportNow(id: string): Promise<void> }).reportNow(ROOT);
+    await r.tick();
+    expect(bodies).toEqual([]);
+    git.release();
+    await reported;
+    expect(bodies[0]!.session).toMatchObject({ originRepo: 'project' });
+  });
+
+  it('sends the first report after about two seconds with no origin when the place read never answers, and the answer later re-sends (#1396)', async () => {
+    vi.useFakeTimers();
+    try {
+      const bodies: Report[] = [];
+      const git = slowGit();
+      const { r, t } = reporter(sink(bodies), git.run);
+      r.handle(ev('session.created', { sessionID: ROOT, location: { directory: '/work/project' } }, 10_000));
+      const ticking = r.tick();
+      await vi.advanceTimersByTimeAsync(1999);
+      expect(bodies).toEqual([]);
+      await vi.advanceTimersByTimeAsync(1);
+      await ticking;
+      expect(bodies).toHaveLength(1);
+      expect(bodies[0]!.session).toMatchObject({ projectRoot: '/work/project', originRepo: null });
+      git.release();
+      await vi.advanceTimersByTimeAsync(0);
+      t.now += 6000;
+      await r.tick();
+      expect(bodies.at(-1)!.session).toMatchObject({ repoName: 'acme/project', originRepo: 'project' });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // OpenCode closing within two seconds of a session's start (#1157): the first report may still be held for its place read, or on its way. The last
+  // report goes after it, within the close time limit, so the session keeps its project and still ends.
+  it('closing while the first report is held for its place read sends nothing past it: the session has its project and ends (#1157)', async () => {
+    const bodies: Report[] = [];
+    const git = slowGit();
+    const { r } = reporter(sink(bodies), git.run);
+    r.handle(ev('session.created', { sessionID: ROOT, location: { directory: '/work/project' } }, 10_000));
+    const ticking = r.tick();
+    await Promise.resolve();
+    const closing = r.close();
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    expect(bodies).toEqual([]);
+    git.release();
+    await Promise.all([closing, ticking]);
+    expect(bodies[0]!.session).toMatchObject({ originRepo: 'project' });
+    expect(bodies.at(-1)!.session).toMatchObject({ status: 'done', endReason: 'shutdown' });
+  });
+
+  it('closing while the first report is on its way sends the last one after it, so the session ends and is not left waiting (#1157)', async () => {
+    const bodies: Report[] = [];
+    let answer!: () => void;
+    const slowServer = new Promise<void>((res) => { answer = res; });
+    let posted!: () => void;
+    const firstPosted = new Promise<void>((res) => { posted = res; });
+    const fetch: FetchLike = async (_u, init) => {
+      bodies.push(JSON.parse(init.body!) as Report);
+      if (bodies.length === 1) { posted(); await slowServer; }
+      return okReply;
+    };
+    const { r } = reporter(fetch, gitRun);
+    r.handle(ev('session.created', { sessionID: ROOT, location: { directory: '/work/project' } }, 10_000));
+    const ticking = r.tick();
+    await firstPosted;
+    const closing = r.close();
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    answer();
+    await Promise.all([closing, ticking]);
+    expect(bodies).toHaveLength(2);
+    expect(bodies[0]!.session).toMatchObject({ originRepo: 'project' });
+    expect(bodies[1]!.session).toMatchObject({ status: 'done', endReason: 'shutdown' });
+  });
+
+  it('closing waits no longer than its time limit for a first report that is on its way (#1157)', async () => {
+    const bodies: Report[] = [];
+    let posted!: () => void;
+    const firstPosted = new Promise<void>((res) => { posted = res; });
+    const fetch: FetchLike = async (_u, init) => {
+      bodies.push(JSON.parse(init.body!) as Report);
+      posted();
+      return new Promise(() => undefined);
+    };
+    const { r } = reporter(fetch, gitRun);
+    r.handle(ev('session.created', { sessionID: ROOT, location: { directory: '/work/project' } }, 10_000));
+    void r.tick();
+    await firstPosted;
+    const started = Date.now();
+    await r.close(30);
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(bodies).toHaveLength(1);
+  });
+
+  it('does not hold the launch placeholder, which is announced before any session exists (#1112)', async () => {
+    const bodies: Report[] = [];
+    const git = slowGit();
+    const { r } = reporter(sink(bodies), git.run);
+    r.announce('/work/project');
+    await r.tick();
+    expect(bodies).toHaveLength(1);
+    git.release();
+  });
+
   it('starts with the folder it knows and the folder name before git has answered', () => {
     const root = store(ev('session.created', { sessionID: ROOT, location: { directory: '/work/project' } }, 1)).roots.get(ROOT)!;
     const rep = buildReport(root, [], { now: 2, version: VERSION, engineVersion: null, hostSurface: null });
-    expect(rep.session).toMatchObject({ projectRoot: '/work/project', repoName: 'project' });
+    expect(rep.session).toMatchObject({ projectRoot: '/work/project', repoName: 'project', originRepo: null });
   });
 });
 
@@ -1257,7 +1439,7 @@ describe('Reporter: background work and attached (#987)', () => {
     // false would make the server hide the card after a minute: an OpenCode run with no TUI part (serve, the desktop app, `opencode run`) is still a live session.
     for (const [attached, want] of [[() => true, true], [() => false, null], [undefined, null]] as const) {
       const bodies: Report[] = [];
-      const r = new Reporter({ fetch: collect(bodies), now: () => 10_000, runIn: () => noGit, log: () => undefined, ...(attached ? { attached } : {}) }, { ...optionsOf({}, null, { PODIUM_SERVER: 'http://podium.test', PODIUM_TOKEN: 'tok' }), idleMs: 60_000 });
+      const r = new Reporter({ fetch: collect(bodies), now: () => 10_000, runIn: () => noGit, log: () => undefined, ...(attached ? { attached } : {}) }, { ...optionsOf({}, null, {}), serverUrl: 'http://podium.test', idleMs: 60_000 });
       start(r);
       expect((await lastOf(bodies, r)).attached).toBe(want);
     }
@@ -1296,10 +1478,22 @@ describe('Reporter: a dev build says so (#987)', () => {
   it('puts the build in the report the reporter sends, and leaves the field out for a release', async () => {
     for (const [build, want] of [['a1b2c3d4-dirty', 'a1b2c3d4-dirty'], [null, undefined]] as const) {
       const bodies: Report[] = [];
-      const r = new Reporter({ fetch: async (_u, init) => { bodies.push(JSON.parse(init.body!) as Report); return okReply; }, now: () => 10_000, runIn: () => noGit, log: () => undefined }, { ...optionsOf({}, null, { PODIUM_SERVER: 'http://podium.test', PODIUM_TOKEN: 'tok' }), build, idleMs: 60_000 });
+      const r = new Reporter({ fetch: async (_u, init) => { bodies.push(JSON.parse(init.body!) as Report); return okReply; }, now: () => 10_000, runIn: () => noGit, log: () => undefined }, { ...optionsOf({}, null, {}), serverUrl: 'http://podium.test', build, idleMs: 60_000 });
       r.handle(ev('session.created', { sessionID: ROOT }, 10_000));
       await r.tick();
       expect(bodies.at(-1)!.reporter.build).toBe(want);
+    }
+  });
+});
+
+describe('Reporter: a nightly says which day (#1394)', () => {
+  it('sends the day next to the build, and only with a build', async () => {
+    for (const [build, nightly, want] of [['a1b2c3d4', '20261201', '20261201'], ['a1b2c3d4', null, undefined], [null, '20261201', undefined]] as const) {
+      const bodies: Report[] = [];
+      const r = new Reporter({ fetch: async (_u, init) => { bodies.push(JSON.parse(init.body!) as Report); return okReply; }, now: () => 10_000, runIn: () => noGit, log: () => undefined }, { ...optionsOf({}, null, {}), serverUrl: 'http://podium.test', build, nightly, idleMs: 60_000 });
+      r.handle(ev('session.created', { sessionID: ROOT }, 10_000));
+      await r.tick();
+      expect(bodies.at(-1)!.reporter.nightly).toBe(want);
     }
   });
 });
@@ -1320,7 +1514,7 @@ describe('Reporter: /podium name (#987)', () => {
   });
   it('keeps the title OpenCode gives a root, and not a child\'s, so a resume can show it (#1352)', () => {
     const saved: [string, string][] = [];
-    const r = new Reporter({ fetch: collect([]), now: () => 10_000, runIn: () => noGit, log: () => undefined, saveTitle: (id, title) => void saved.push([id, title]) }, { ...optionsOf({}, null, { PODIUM_SERVER: 'http://podium.test', PODIUM_TOKEN: 'tok' }), idleMs: 60_000 });
+    const r = new Reporter({ fetch: collect([]), now: () => 10_000, runIn: () => noGit, log: () => undefined, saveTitle: (id, title) => void saved.push([id, title]) }, { ...optionsOf({}, null, {}), serverUrl: 'http://podium.test', idleMs: 60_000 });
     start(r);
     r.handle(ev('session.created', { sessionID: KID, parentID: ROOT, title: 'child' }, 10_001));
     r.handle(ev('session.renamed', { sessionID: ROOT, title: 'Renamed' }, 10_002));
@@ -1328,7 +1522,7 @@ describe('Reporter: /podium name (#987)', () => {
   });
   it('a resumed root, which OpenCode sends no title for, reports the title it had; a title sent since and a typed name win (#1352)', async () => {
     const bodies: Report[] = [];
-    const make = (loadTitle: () => Promise<string | null>) => new Reporter({ fetch: collect(bodies), now: () => 10_000, runIn: () => noGit, log: () => undefined, loadTitle }, { ...optionsOf({}, null, { PODIUM_SERVER: 'http://podium.test', PODIUM_TOKEN: 'tok' }), idleMs: 60_000 });
+    const make = (loadTitle: () => Promise<string | null>) => new Reporter({ fetch: collect(bodies), now: () => 10_000, runIn: () => noGit, log: () => undefined, loadTitle }, { ...optionsOf({}, null, {}), serverUrl: 'http://podium.test', idleMs: 60_000 });
     const settle = async (r: Reporter) => { await new Promise((res) => setTimeout(res, 0)); await r.tick(); };
     // No title event: the session starts at its first step, as a resumed one does.
     const resumed = make(async () => 'Greeting');
@@ -1352,7 +1546,7 @@ describe('Reporter: /podium name (#987)', () => {
   it('asks once for a name kept before a reload, and a name typed since wins over it', async () => {
     const asked: string[] = [];
     const bodies: Report[] = [];
-    const r = new Reporter({ fetch: collect(bodies), now: () => 10_000, runIn: () => noGit, log: () => undefined, loadName: async (id) => (asked.push(id), 'Kept name') }, { ...optionsOf({}, null, { PODIUM_SERVER: 'http://podium.test', PODIUM_TOKEN: 'tok' }), idleMs: 60_000 });
+    const r = new Reporter({ fetch: collect(bodies), now: () => 10_000, runIn: () => noGit, log: () => undefined, loadName: async (id) => (asked.push(id), 'Kept name') }, { ...optionsOf({}, null, {}), serverUrl: 'http://podium.test', idleMs: 60_000 });
     start(r);
     start(r);
     await r.tick();
@@ -1360,13 +1554,13 @@ describe('Reporter: /podium name (#987)', () => {
     await r.tick();
     expect(asked).toEqual([ROOT]);
     expect(bodies.at(-1)!.session.name).toBe('Kept name');
-    const typed = new Reporter({ fetch: collect(bodies), now: () => 10_000, runIn: () => noGit, log: () => undefined, loadName: async () => 'Old' }, { ...optionsOf({}, null, { PODIUM_SERVER: 'http://podium.test', PODIUM_TOKEN: 'tok' }), idleMs: 60_000 });
+    const typed = new Reporter({ fetch: collect(bodies), now: () => 10_000, runIn: () => noGit, log: () => undefined, loadName: async () => 'Old' }, { ...optionsOf({}, null, {}), serverUrl: 'http://podium.test', idleMs: 60_000 });
     start(typed);
     typed.rename(ROOT, 'New');
     await new Promise((res) => setTimeout(res, 0));
     await typed.tick();
     expect(bodies.at(-1)!.session.name).toBe('New');
-    const none = new Reporter({ fetch: collect(bodies), now: () => 10_000, runIn: () => noGit, log: () => undefined, loadName: async () => { throw new Error('no storage'); } }, { ...optionsOf({}, null, { PODIUM_SERVER: 'http://podium.test', PODIUM_TOKEN: 'tok' }), idleMs: 60_000 });
+    const none = new Reporter({ fetch: collect(bodies), now: () => 10_000, runIn: () => noGit, log: () => undefined, loadName: async () => { throw new Error('no storage'); } }, { ...optionsOf({}, null, {}), serverUrl: 'http://podium.test', idleMs: 60_000 });
     start(none);
     await new Promise((res) => setTimeout(res, 0));
     await none.tick();
@@ -1386,7 +1580,7 @@ describe('Reporter: a large session that only counted is held (#752)', () => {
   it('holds counters-only reports until the hold, sends a status change at once, and never holds the last report', async () => {
     const bodies: Report[] = [];
     const t = { now: 10_000 };
-    const r = new Reporter({ fetch: async (_u, init) => { bodies.push(JSON.parse(init.body!) as Report); return okReply; }, now: () => t.now, runIn: () => noGit, log: () => undefined }, { ...optionsOf({}, null, { PODIUM_SERVER: 'http://podium.test', PODIUM_TOKEN: 'tok' }), idleMs: 600_000 });
+    const r = new Reporter({ fetch: async (_u, init) => { bodies.push(JSON.parse(init.body!) as Report); return okReply; }, now: () => t.now, runIn: () => noGit, log: () => undefined }, { ...optionsOf({}, null, {}), serverUrl: 'http://podium.test', idleMs: 600_000 });
     r.handle(ev('session.created', { sessionID: ROOT }, 10_000));
     for (let i = 0; i < 60; i++) r.handle(ev('session.created', { sessionID: `ses_kid${i}`, parentID: ROOT, title: `child ${i} ${'x'.repeat(600)}`, agent: 'general' }, 10_000));
     await r.tick();

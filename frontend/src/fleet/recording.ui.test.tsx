@@ -510,9 +510,8 @@ describe("signing in to record", () => {
     await flush();
     expect(api.me).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
-    expect(screen.getByText("To record, and to open the recordings of, your own sessions")).toBeInTheDocument();
-    expect(screen.getByText(/can choose, open and delete a recording\./)).toBeInTheDocument();
-    expect(screen.queryByText(/To answer and message/)).toBeNull();
+    expect(screen.getByText("Use your username and token to sign into Podium. If you do not have a username or token, reach out to your Administrator.")).toBeInTheDocument();
+    expect(screen.queryByText(/To record, and to open|To answer and message|can choose, open and delete/)).toBeNull();
   });
 
   it("keeps the other wording when something else is on too", async () => {
@@ -523,6 +522,7 @@ describe("signing in to record", () => {
     );
     await flush();
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
-    expect(screen.getByText("To answer and message your own sessions")).toBeInTheDocument();
+    expect(screen.getByText("Use your username and token to sign into Podium. If you do not have a username or token, reach out to your Administrator.")).toBeInTheDocument();
+    expect(screen.queryByText(/To answer and message/)).toBeNull();
   });
 });

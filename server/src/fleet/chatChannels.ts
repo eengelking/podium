@@ -3,10 +3,12 @@
 // read by different code, and `chatSeparation.test.ts` holds this file to it.
 import { nameKey } from '../storage/rows.js';
 import type { LiveOrchestrator } from './peerTypes.js';
-import type { ChannelFlags, ChannelMention, ChannelMessage, ChannelPage, ChannelPostInput, ChatAuthorKind, GroupScope, MentionState } from '../storage/types.js';
+import type { ChannelFlags, ChannelMention, ChannelMessage, ChannelPage, ChannelPostInput, ChannelThreadPage, ChatAuthorKind, GroupScope, MentionState, ReplyCounts } from '../storage/types.js';
 import { parseMentions, type ParsedMention } from './chatMentions.js';
-import { ChatCore, changeRefusal, changeState, sentWords, type AcrossUpdate, type ChangeRefusal, type ChangeWords, type ChatLimits } from './chatCore.js';
+import { ChatCore, approvalWords, changeRefusal, changeState, copiesOf, heldIn, outcomePatch, sentWords, type AcrossUpdate, type ChangeRefusal, type ChangeWords, type ChatLimits } from './chatCore.js';
+import { AGENT_THREAD_REPLIES, chatFrame, checkedRoot, groupsThatFit, rootOf, withReplies } from './chatThreads.js';
 import { groupSubject, type AdminReads, type Told } from './chatAdminReads.js';
+import type { ChatPins, PinMark, PinPlace } from './chatPins.js';
 import { CHANNEL_NAME, lockedByDelivery } from '../storage/chatRows.js';
 import {
   GENERAL, GROUP, channelGlobalScope, channelName, channelPersonScope, channelThread, fail, groupScope, groupThread, isPublicChannel, noOwnMessages, scopeOf, type ChannelId, type ChatViewer, type Fail, type PersonRef,
@@ -48,6 +50,12 @@ export interface ChannelMessageView {
   createdAt: number;
   updatedAt: number;
   replyTo: string | null;
+  /** The id of the root this message replies to in a thread (#1608), or null for a message of the main chat. One level only: a root has none. Unrelated to `replyTo`, which quotes. */
+  threadOf: string | null;
+  /** How many replies a message that is a root has (#1608); 0 for a message with none and for a reply. */
+  replyCount: number;
+  /** When the newest reply was written (#1608); null when there is none. */
+  lastReplyAt: number | null;
   issue: string | null;
   project: string | null;
   milestone: string | null;
@@ -63,6 +71,8 @@ export interface ChannelMessageView {
   canChange: boolean;
   /** In words, why the author cannot change it now: it has been sent to an agent, or it waits for another person's approval. Null when they can, when it is deleted and when the viewer is not its author. */
   changeWhy: string | null;
+  /** Who pinned it and when (#1036), or null when it is not pinned. A pinned message cannot be deleted until it is unpinned; it can still be edited. */
+  pinned: PinMark | null;
 }
 
 /** The agents a person's message was sent to, as they were typed: the names of the mentions that lock it (`lockedByDelivery`, asked of each one). */
@@ -75,22 +85,13 @@ function lockedWords(m: Pick<ChannelMessage, 'mentions'>): string {
   return sentWords(sentTo(m as ChannelMessage));
 }
 
-/** The words for a message that waits for another person to approve it with no copy kept for it (stored before copies were kept): the copy cannot be reached from here (#1269). */
-function approvalWords(m: Pick<ChannelMessage, 'mentions'>): string | null {
-  // A mention that waits with a copy kept for it can be changed with it; one stored before copies were kept cannot (#1269).
-  const waiting = m.mentions.find((x) => x.state === 'approval' && !x.copyId);
-  if (!waiting) return null;
-  const who = /^Waiting for (.+) to approve$/.exec(waiting.why ?? '')?.[1] ?? 'another person';
-  return `This message is waiting for ${who} to approve, so it cannot be changed now.`;
-}
-
 /** Whether the viewer may change this message, and when not, why: by the author's id, never the name. The lock is the store's predicate. */
 function changeOf(m: ChannelMessage, viewer: ChatViewer | null): { canChange: boolean; changeWhy: string | null } {
   const mine = m.deletedAt === null && viewer !== null && viewer.personId !== null && m.authorKind === 'person' && m.authorId !== null && m.authorId === viewer.personId;
   return changeState(mine, lockedByDelivery(m.mentions), () => lockedWords(m), approvalWords(m));
 }
 
-export function messageView(m: ChannelMessage, viewer: ChatViewer | null, owners: ReadonlyMap<string, string | null> = new Map()): ChannelMessageView {
+export function messageView(m: ChannelMessage, viewer: ChatViewer | null, owners: ReadonlyMap<string, string | null> = new Map(), pins: ReadonlyMap<string, PinMark> = new Map(), counts: ReplyCounts = {}): ChannelMessageView {
   return {
     id: m.id,
     authorKind: m.authorKind,
@@ -100,6 +101,9 @@ export function messageView(m: ChannelMessage, viewer: ChatViewer | null, owners
     createdAt: m.createdAt,
     updatedAt: m.updatedAt,
     replyTo: m.replyTo,
+    threadOf: m.threadOf,
+    replyCount: counts[m.id]?.count ?? 0,
+    lastReplyAt: counts[m.id]?.lastAt ?? null,
     issue: m.issue,
     project: m.project,
     milestone: m.milestone,
@@ -109,6 +113,7 @@ export function messageView(m: ChannelMessage, viewer: ChatViewer | null, owners
     editedAt: m.editedAt,
     deletedAt: m.deletedAt,
     ...changeOf(m, viewer),
+    pinned: pins.get(m.id) ?? null,
   };
 }
 
@@ -122,16 +127,22 @@ function mentionsAgent(m: ChannelMention, o: LiveOrchestrator): boolean {
  * text and `editedAt`; a message its author deleted shows `deleted: true` and `deletedAt` and has no `text` field at all (#1269).
  */
 export type AgentMessageView =
-  | { id: string; authorKind: ChatAuthorKind; authorName: string; text: string; createdAt: number; replyTo: string | null; editedAt?: number }
-  | { id: string; authorKind: ChatAuthorKind; authorName: string; createdAt: number; replyTo: string | null; deleted: true; deletedAt: number };
+  | { id: string; authorKind: ChatAuthorKind; authorName: string; text: string; createdAt: number; replyTo: string | null; threadOf: string | null; editedAt?: number }
+  | { id: string; authorKind: ChatAuthorKind; authorName: string; createdAt: number; replyTo: string | null; threadOf: string | null; deleted: true; deletedAt: number };
 export const agentMessageView = (m: ChannelMessage): AgentMessageView =>
   m.deletedAt !== null
-    ? { id: m.id, authorKind: m.authorKind, authorName: m.authorName, createdAt: m.createdAt, replyTo: m.replyTo, deleted: true, deletedAt: m.deletedAt }
-    : { id: m.id, authorKind: m.authorKind, authorName: m.authorName, text: m.text, createdAt: m.createdAt, replyTo: m.replyTo, ...(m.editedAt === null ? {} : { editedAt: m.editedAt }) };
+    ? { id: m.id, authorKind: m.authorKind, authorName: m.authorName, createdAt: m.createdAt, replyTo: m.replyTo, threadOf: m.threadOf, deleted: true, deletedAt: m.deletedAt }
+    : { id: m.id, authorKind: m.authorKind, authorName: m.authorName, text: m.text, createdAt: m.createdAt, replyTo: m.replyTo, threadOf: m.threadOf, ...(m.editedAt === null ? {} : { editedAt: m.editedAt }) };
 
-/** Whether two texts name the same @mentions, by what was typed, folded as the stored `typed` is: an edit may not add or remove one (#1269). */
-function sameMentions(before: string, after: string): boolean {
-  const names = (t: string): string[] => parseMentions(t).map((m) => m.typed.toLowerCase()).sort((x, y) => x.localeCompare(y));
+/** The addresses a message's stored mentions name, without an `#id`, so an edit reads a name with a space as the post did even after its agent has gone (#1157). */
+export const storedAddresses = (m: Pick<ChannelMessage, 'mentions'>): string[] => m.mentions.map((x) => x.typed.replace(/#[A-Za-z0-9_-]*$/, '')).filter((t) => t.includes('@'));
+
+/**
+ * Whether two texts name the same @mentions, by what was typed, folded as the stored `typed` is: an edit may not add or remove one (#1269). `known` is the addresses read whole
+ * (`parseMentions`), the same for both texts.
+ */
+export function sameMentions(before: string, after: string, known: readonly string[]): boolean {
+  const names = (t: string): string[] => parseMentions(t, known).map((m) => m.typed.toLowerCase().replaceAll(/ +/g, ' ')).sort((x, y) => x.localeCompare(y));
   const a = names(before);
   const b = names(after);
   return a.length === b.length && a.every((x, i) => x === b[i]);
@@ -149,10 +160,6 @@ export interface ChannelState {
 /** The folded name the Admin log and the console's signals carry for a person (#1284). It is text for people to read and is never what a group, a count or a notice is found by. */
 const oname = (owner: PersonRef | null): string | null => (owner === null ? null : nameKey(owner.name));
 
-/** The held mentions in these messages, each with its place in its message; with `sessionId`, only that session's. */
-const heldIn = (messages: ChannelMessage[], sessionId?: string): { message: ChannelMessage; index: number }[] =>
-  messages.flatMap((message) => message.mentions.flatMap((m, index) => (m.state === 'held' && (sessionId === undefined || m.sessionId === sessionId) ? [{ message, index }] : [])));
-
 /** A mention worked out: what to store, the person it gives a mention badge (`people.id`, #1284), and the agent to hand it to. */
 type Planned = { input: NonNullable<ChannelPostInput['mentions']>[number]; bump: number | null; deliver: LiveOrchestrator | null };
 
@@ -166,6 +173,7 @@ export class ChannelChat {
   constructor(
     private readonly core: ChatCore,
     private readonly reads: AdminReads,
+    private readonly pins: ChatPins,
   ) {}
 
   private get store() {
@@ -197,6 +205,8 @@ export class ChannelChat {
       return {
         post: (i: ChannelPostInput) => st.group.post(g, i),
         page: (o: { before?: string | null; limit: number }) => st.group.page(g, o),
+        threadPage: (root: string, o: { before?: string | null; limit: number }) => st.group.threadPage(g, root, o),
+        replyCounts: (roots: string[]) => st.group.replyCounts(g, roots),
         setMention: (id: string, index: number, patch: { state: MentionState; why?: string | null; copyId?: string | null }) => st.group.setMention(g, id, index, patch),
         heldMentions: (f: { sessionId?: string }) => st.group.heldMentions(g, f),
         getMessage: (id: string) => st.group.getMessage(g, id),
@@ -209,6 +219,8 @@ export class ChannelChat {
     return {
       post: (i: ChannelPostInput) => st.public.post(channel, i),
       page: (o: { before?: string | null; limit: number }) => st.public.page(channel, o),
+      threadPage: (root: string, o: { before?: string | null; limit: number }) => st.public.threadPage(channel, root, o),
+      replyCounts: (roots: string[]) => st.public.replyCounts(channel, roots),
       setMention: (id: string, index: number, patch: { state: MentionState; why?: string | null; copyId?: string | null }) => st.public.setMention(channel, id, index, patch),
       heldMentions: (f: { sessionId?: string }) => st.public.heldMentions(channel, f),
       getMessage: (id: string) => st.public.getMessage(channel, id),
@@ -219,7 +231,7 @@ export class ChannelChat {
     };
   }
 
-  private threadOf(channel: ChannelId, owner: PersonRef | null): string {
+  private stateThread(channel: ChannelId, owner: PersonRef | null): string {
     return channel === GROUP ? groupThread((owner as PersonRef).id) : channelThread(channel);
   }
 
@@ -288,6 +300,28 @@ export class ChannelChat {
     }
   }
 
+  /** The reply count and the newest reply's time of each of these messages that is a root with replies: one grouped read for a page, never one for each message (#1608). */
+  replyCounts(channel: ChannelId, owner: PersonRef | null, messages: ChannelMessage[]): Promise<ReplyCounts> {
+    const roots = messages.filter((m) => m.threadOf === null).map((m) => m.id);
+    return roots.length === 0 ? Promise.resolve({}) : this.handle(channel, owner).replyCounts(roots);
+  }
+
+  /**
+   * The replies of one root, the newest page first and oldest first within it, for a reader who may read the channel (the route has resolved the scope as for `page`): the root itself, and the page.
+   * A root that is not a message of this channel is 404 and one that is a reply is 400, so a thread of another place says nothing. The Admin record of the read is `readRecord`, as for `page`.
+   */
+  async replies(channel: ChannelId, owner: PersonRef | null, root: string, opts: { before?: string | null; limit: number }): Promise<{ root: ChannelMessage; page: ChannelThreadPage } | Fail> {
+    const h = this.handle(channel, owner);
+    const found = root.length <= MAX_ID ? await h.getMessage(root) : null;
+    const refused = checkedRoot(found);
+    if (refused) return refused;
+    try {
+      return { root: found as ChannelMessage, page: await h.threadPage(root, opts) };
+    } catch (err) {
+      return fail(400, (err as Error).message);
+    }
+  }
+
   /**
    * An Admin read a person's group: recorded (and the person told) before it is answered. Returns the thread's records, which its person and an Admin may read:
    * for the group, the readings and the Admin's stops; for General and every other public channel, which are public and never read-recorded, only the Admin's stops
@@ -315,6 +349,42 @@ export class ChannelChat {
     return this.handle(channel, owner).count();
   }
 
+  // ---- Pins (#1036) ----------------------------------------------------------------------------------------------------
+
+  /** The pins among these messages, for the marker each one's view carries. */
+  pinMarks(messages: ChannelMessage[]): Promise<Map<string, PinMark>> {
+    return this.pins.marks(messages.map((m) => m.id));
+  }
+
+  /**
+   * The place a pin route is about (#1036), after `scopeFor`: General or a public channel, which every signed-in person reads and where a removal is told to everyone; or a person's My group, their own
+   * (where their own unpin tells no one) or, for an Admin who named it, another person's, which the Admin works on only inside a live read of it. A message is found by id in this channel only.
+   */
+  pinPlace(viewer: ChatViewer, channel: ChannelId, owner: PersonRef | null): PinPlace<ChannelMessageView> {
+    const h = this.handle(channel, owner);
+    const group = channel === GROUP ? (owner as PersonRef) : null;
+    const got = async (ids: string[]): Promise<ChannelMessage[]> => (await Promise.all(ids.map((id) => h.getMessage(id)))).filter((m): m is ChannelMessage => m !== null);
+    return {
+      thread: this.stateThread(channel, owner),
+      scope: scopeOf(channel),
+      where: group ? 'your Podium group' : channel === GENERAL ? 'General' : `the channel ${channel}`,
+      reader: group && group.id !== viewer.personId ? 'admin' : 'member',
+      shared: group === null,
+      kind: group === null ? 'channel' : 'own',
+      subject: async () => (group ? groupSubject(group.id, group.name) : null),
+      message: async (id) => {
+        const m = await h.getMessage(id);
+        return m ? { deleted: m.deletedAt !== null, text: m.text, authorSession: m.authorKind === 'person' ? null : m.authorRef, threadOf: m.threadOf } : null;
+      },
+      views: async (ids, marks) => {
+        const ms = await got(ids);
+        const owners = await this.ownersOf(ms);
+        const counts = await this.replyCounts(channel, owner, ms);
+        return new Map(ms.map((m) => [m.id, messageView(m, viewer, owners, marks, counts)]));
+      },
+    };
+  }
+
   /**
    * What an agent may read of a channel (#1034): the last hour of it, and only when the agent was called into it (a stored mention of this agent that was
    * delivered, in that hour). The newest messages that fit in about 30,000 characters, oldest first, and the cursor for the ones before them that are
@@ -340,27 +410,29 @@ export class ChannelChat {
         return { messages, older };
       };
       const page = await inHour(before, 50);
-      let used = 0;
-      let keep = 0;
-      for (let i = page.messages.length - 1; i >= 0; i--) {
-        used += page.messages[i]!.text.length;
-        if (used > AGENT_READ_CHARS && keep > 0) break;
-        keep++;
-      }
-      return keep < page.messages.length ? await inHour(before, keep) : page;
+      // Each root's replies come right after it, oldest first, and a root with its replies counts as one for the cap (#1608). The replies of a root that is not on this page are not read here.
+      const io = { counts: (ids: string[]) => h.replyCounts(ids), replies: async (root: string) => (await h.threadPage(root, { limit: AGENT_THREAD_REPLIES })).messages };
+      const groups = await withReplies(page.messages, io);
+      const keep = groupsThatFit(groups, AGENT_READ_CHARS);
+      const shown = keep < groups.length ? await inHour(before, keep) : page;
+      return { messages: groups.slice(groups.length - shown.messages.length).flat(), older: shown.older };
     } catch (err) {
       return fail(400, (err as Error).message);
     }
   }
 
   /** Whether a delivered mention of this agent is in the channel's messages since `since`. Pages back from the newest and stops at the hour's edge. */
-  private async calledInto(h: { page: (o: { before?: string | null; limit: number }) => Promise<ChannelPage> }, o: LiveOrchestrator, since: number): Promise<boolean> {
+  private async calledInto(h: { page: (o: { before?: string | null; limit: number }) => Promise<ChannelPage>; replyCounts: (roots: string[]) => Promise<ReplyCounts>; threadPage: (root: string, o: { before?: string | null; limit: number }) => Promise<ChannelThreadPage> }, o: LiveOrchestrator, since: number): Promise<boolean> {
     let cursor: string | null = null;
     for (let i = 0; i < CALLED_PAGES; i++) {
       const page: ChannelPage = await h.page({ before: cursor, limit: HELD_PAGE });
       // A mention in the agent's own message is its own word and calls no one in (#1051).
       const own = (m: ChannelMessage): boolean => m.authorKind === 'orchestrator' && m.authorRef === o.sessionId;
-      if (page.messages.some((m) => m.deletedAt === null && !own(m) && m.createdAt >= since && m.mentions.some((x) => CALLED.has(x.state) && mentionsAgent(x, o)))) return true;
+      const calls = (m: ChannelMessage): boolean => m.deletedAt === null && !own(m) && m.createdAt >= since && m.mentions.some((x) => CALLED.has(x.state) && mentionsAgent(x, o));
+      if (page.messages.some(calls)) return true;
+      // A mention in a reply calls the agent in as one in the main chat does (#1608): the replies of the roots on this page that were written in the hour are looked at too.
+      const counts = await h.replyCounts(page.messages.map((m) => m.id));
+      for (const root of Object.keys(counts)) if (counts[root]!.lastAt >= since && (await h.threadPage(root, { limit: HELD_PAGE })).messages.some(calls)) return true;
       if (!page.older || (page.messages[0]?.createdAt ?? 0) < since) return false;
       cursor = page.older;
     }
@@ -380,6 +452,11 @@ export class ChannelChat {
     out.push({ typed: 'group', label: 'Everyone in My group', role: 'group', sessionId: null, ...(everyone ? {} : off) });
     out.push({ typed: 'everyone', label: 'Everyone signed in', role: 'everyone', sessionId: null, ...(everyone ? {} : off) });
     return out;
+  }
+
+  /** The address of each agent and person a typed `@` can mean in this channel, as the address list gives it, which `parseMentions` reads whole when a name has a space (#1157). */
+  private async known(channel: ChannelId, owner: PersonRef | null): Promise<string[]> {
+    return (await this.addressBook(channel, owner)).map((a) => a.typed);
   }
 
   /** Works out each typed mention. Fails (nothing stored) for an `@group` or `@everyone` that is off, and for a name two agents share. */
@@ -434,14 +511,24 @@ export class ChannelChat {
     const checked = await this.core.screen(body.text, `person:${nameKey(viewer.name)}`, limits);
     if ('ok' in checked) return checked;
     // A reply to a message that is not in this channel is refused, as an agent's is, so a post never points at an id nothing holds (#1051).
+    // A reply in a thread names its root, a main-chat message of this channel (#1608). The same screening, rate limit and mention plan apply to it as to any message.
+    const named = rootOf(body);
+    if ('ok' in named) return named;
+    const rootMessage = named.root === null ? null : await this.handle(channel, owner).getMessage(named.root);
+    if (named.root !== null) {
+      const refused = checkedRoot(rootMessage);
+      if (refused) return refused;
+    }
     const replyTo = typeof body.replyTo === 'string' && body.replyTo ? body.replyTo : null;
-    if (replyTo && (replyTo.length > MAX_ID || !(await this.find(channel, owner, replyTo)))) return fail(404, 'There is no such message to reply to in this channel.');
+    // A quote inside a thread may name another reply, which the pages of the main chat do not hold, so it is looked up by id.
+    const quoted = replyTo === null || replyTo.length > MAX_ID ? null : named.root === null ? await this.find(channel, owner, replyTo) : await this.handle(channel, owner).getMessage(replyTo);
+    if (replyTo && !quoted) return fail(404, 'There is no such message to reply to in this channel.');
     const text = this.core.redact(checked.raw);
-    const parsed = parseMentions(text);
+    const parsed = parseMentions(text, await this.known(channel, owner));
     const planned = await this.plan(parsed, channel, owner, viewer, limits);
     if ('ok' in planned) return planned;
     const warnings: string[] = [];
-    const framed = `From Podium Chat, ${channelName(channel)}, ${viewer.name} wrote:\n${text}`;
+    const framed = chatFrame(channelName(channel), viewer.name, text, rootMessage);
     const inputs: NonNullable<ChannelPostInput['mentions']> = [];
     const sentTo = new Map<number, { sessionId: string; deliveryId: string }>();
     // An @ of another person's agent (#1034) is a request for that agent's owner. It is made after the message is stored, so a message that fails to store leaves no request behind.
@@ -486,6 +573,7 @@ export class ChannelChat {
         authorId: viewer.personId,
         text,
         replyTo,
+        threadOf: named.root,
         issue: this.core.label(body.issue),
         project: this.core.label(body.project),
         milestone: this.core.label(body.milestone),
@@ -548,7 +636,7 @@ export class ChannelChat {
   /** What becomes of a delivered mention moves its state: taken is working, refused is not delivered, a drop is dropped. */
   private follow(channel: ChannelId, owner: PersonRef | null, messageId: string, index: number, deliveryId: string, sessionId: string): void {
     this.core.watch(deliveryId, (o) => {
-      const patch = o.kind === 'took' ? { state: 'working' as const } : o.kind === 'queued' ? null : o.kind === 'dropped' ? { state: 'dropped' as const, why: o.why } : { state: 'not-delivered' as const, why: o.why };
+      const patch = outcomePatch(o);
       if (!patch) return;
       this.core.also(
         this.handle(channel, owner)
@@ -564,7 +652,7 @@ export class ChannelChat {
 
   /** The counts a post changes, and the stream signal. A person's own post never counts against them. */
   private async afterPost(channel: ChannelId, owner: PersonRef | null, authorId: number | null, planned: Planned[]): Promise<void> {
-    const thread = this.threadOf(channel, owner);
+    const thread = this.stateThread(channel, owner);
     const audience: PersonRef[] = channel === 'group' ? (owner ? [owner] : []) : await this.core.persons();
     const mentioned = new Set(planned.flatMap((p) => (p.bump !== null ? [p.bump] : [])));
     const counted = audience.filter((who) => who.id !== authorId);
@@ -597,7 +685,8 @@ export class ChannelChat {
       parent = await this.find(channel, owner, replyTo);
       if (!parent) return fail(404, 'There is no such message to reply to in this channel.');
     }
-    const planned = await this.plan(parseMentions(text), channel, channel === 'group' ? owner : null, null, { ...limits, everyone: false }).catch(() => [] as Planned[]);
+    const scope = channel === 'group' ? owner : null;
+    const planned = await this.plan(parseMentions(text, await this.known(channel, scope)), channel, scope, null, { ...limits, everyone: false }).catch(() => [] as Planned[]);
     const mentions = (Array.isArray(planned) ? planned : []).map((p) => (p.deliver ? { ...p.input, state: 'not-delivered' as const, why: NOT_YET } : p.input));
     const message = await h.post({ authorKind: 'orchestrator', authorRef: o.sessionId, authorName: o.name, text, replyTo, mentions });
     if (parent) {
@@ -639,40 +728,6 @@ export class ChannelChat {
     this.core.signal(scopeOf(channel));
   }
 
-  /** The copies of a message that waits for another person's approval, with the id each kept; `null` when one has none (stored before copies were kept), which cannot be reached. */
-  private copiesOf(m: ChannelMessage): string[] | null {
-    const waiting = m.mentions.filter((x) => x.state === 'approval');
-    return waiting.every((x) => x.copyId) ? waiting.map((x) => x.copyId as string) : null;
-  }
-
-  /**
-   * Changes every copy the message has for another person's owner, in the order of its mentions, BEFORE the channel's own row. The channel row is changed last because the
-   * copies are what another person can still act on (approve), and they are the only part that can refuse for a reason the channel store cannot see: the owner approved, and the
-   * agent was handed the text. If a copy refuses, the copies already changed are put back as far as an edit can be (an edit is written again with the old text); a delete cannot be
-   * undone, so those copies stay withdrawn, and the mention of each moves to `dropped` through the answer the direct-message side already gives for a dropped copy. Nothing in the
-   * channel row is changed in either case. Returns the refusal, or the copies changed (for `undo`).
-   */
-  private async changeCopies(viewer: ChatViewer, copies: string[], op: { kind: 'edit'; text: string; old: string } | { kind: 'delete' }): Promise<{ ok: true; done: string[] } | Fail> {
-    const done: string[] = [];
-    for (const copyId of copies) {
-      const out = this.core.changeAcross ? await this.core.changeAcross(viewer, copyId, op.kind === 'edit' ? { kind: 'edit', text: op.text } : op) : fail(503, "Podium cannot reach the other person's copy of this message now.");
-      if (!out.ok) {
-        if (op.kind === 'edit') await this.restoreCopies(viewer, done, op.old);
-        return out;
-      }
-      done.push(copyId);
-    }
-    return { ok: true, done };
-  }
-
-  /** Writes the old text back to copies that were edited, when the channel row then refused. Best effort: a copy that cannot be put back is reported to the server log. */
-  private async restoreCopies(viewer: ChatViewer, copies: string[], text: string): Promise<void> {
-    for (const copyId of copies) {
-      const back = this.core.changeAcross ? await this.core.changeAcross(viewer, copyId, { kind: 'edit', text }) : null;
-      if (!back?.ok) this.core.host.warn('the copy of an edited channel message could not be put back', new Error(back ? back.error : 'no bridge'));
-    }
-  }
-
   /** The author edits their own message: the new text goes through the checks of a new message, and it never delivers anything, so it may not add or remove an @mention. */
   editMessage(viewer: ChatViewer, channel: ChannelId, owner: PersonRef | null, id: string, body: Record<string, unknown>): Promise<{ ok: true; message: ChannelMessage } | Fail> {
     return this.change(viewer, channel, owner, id, body);
@@ -685,7 +740,7 @@ export class ChannelChat {
 
   /**
    * An edit (`edit` is the request's body) or a delete (null) of the author's own message. The store decides who may and whether it is locked. A mention that waits for another
-   * person's approval has a copy of the text for them: it is changed first (`changeCopies`), under that person's own length limit, and put back if the row then refuses an edit.
+   * person's approval has a copy of the text for them: it is changed first (`ChatCore.changeCopies`), under that person's own length limit, and put back if the row then refuses an edit.
    */
   private async change(viewer: ChatViewer, channel: ChannelId, owner: PersonRef | null, id: string, edit: Record<string, unknown> | null): Promise<{ ok: true; message: ChannelMessage } | Fail> {
     const gate = this.mayChange(viewer, channel, owner);
@@ -701,21 +756,23 @@ export class ChannelChat {
     const h = this.handle(channel, owner);
     const found = id.length <= MAX_ID ? await h.getMessage(id) : null;
     if (!found) return this.refusal('not-found', null);
+    // A pinned message is refused a delete before its copies are touched (#1036): a deleted copy cannot be put back, so the store's own refusal would come too late for them.
+    if (edit === null && found.authorKind === 'person' && found.authorId === viewer.personId && found.deletedAt === null && (await this.store.pins.get(id))) return this.refusal('pinned', null);
     let copies: string[] = [];
     // Only the author's own live, unlocked message gets these checks; for any other the store gives its refusal below.
     if (found.authorKind === 'person' && found.authorId === viewer.personId && found.deletedAt === null && !lockedByDelivery(found.mentions)) {
-      const reachable = this.copiesOf(found);
+      const reachable = copiesOf(found);
       if (reachable === null) return fail(409, approvalWords(found) as string, 'approval');
-      if (edit !== null && !sameMentions(found.text, text)) return fail(422, 'To change who is mentioned, delete this message and send a new one.');
+      if (edit !== null && !sameMentions(found.text, text, [...(await this.known(channel, owner)), ...storedAddresses(found)])) return fail(422, 'To change who is mentioned, delete this message and send a new one.');
       copies = reachable;
     }
-    const changed = await this.changeCopies(viewer, copies, edit !== null ? { kind: 'edit', text, old: found.text } : { kind: 'delete' });
+    const changed = await this.core.changeCopies(viewer, copies, edit !== null ? { kind: 'edit', text, old: found.text } : { kind: 'delete' });
     if (!changed.ok) return changed;
     const by = { author: viewer.personId as number, now: this.core.host.now() };
     const out = edit !== null ? await h.editMessage(id, { ...by, text }) : await h.deleteMessage(id, by);
     if (!out.ok) {
       // Only a race gets here (the checks above passed a moment ago). An edited copy is put back; a deleted one cannot be, so it stays withdrawn and its mention reads `dropped`, which is true of it.
-      if (edit !== null) await this.restoreCopies(viewer, changed.done, found.text);
+      if (edit !== null) await this.core.restoreCopies(viewer, changed.done, found.text);
       return this.refusal(out.reason, out.reason === 'locked' ? await h.getMessage(id) : null);
     }
     this.changed(edit !== null ? 'message_edited' : 'message_deleted', viewer, channel, owner, id);
@@ -749,39 +806,25 @@ export class ChannelChat {
 
   /** Delivers what was held for a channel, in order. `only` limits it to the agents of one person. Returns how many reached an agent. */
   private async release(channel: ChannelId, owner: PersonRef | null, only: number | null): Promise<number> {
-    let delivered = 0;
     const h = this.handle(channel, owner);
     const everyoneOn = (await this.core.limits()).everyone;
-    for (const { message, index } of await this.held(channel, owner)) {
-      const m = message.mentions[index]!;
-      const target = this.retarget(m);
-      if (!target) {
-        await h.setMention(message.id, index, { state: 'dropped', why: 'the agent ended while the message was held' });
-        continue;
-      }
-      if (only !== null && target.ownerId !== only) continue;
-      if ((m.typed === 'group' || m.typed === 'everyone') && !everyoneOn) {
-        await h.setMention(message.id, index, { state: 'not-delivered', why: `@${m.typed} was turned off by an Admin while the message was held` });
-        continue;
-      }
-      const flags = await this.bindingFlags(channel, owner, target.ownerId);
-      if (flags.paused) continue;
-      if (flags.disconnected) {
-        await h.setMention(message.id, index, { state: 'not-delivered', why: `${channelName(channel)} is disconnected for ${target.name}'s person` });
-        continue;
-      }
-      // The state change comes first, so a message its author deleted since it was read is never handed over: the store answers null for a tombstone (#1269). It answers the message
-      // as it is now, so the text handed over is the edited one. Once it is `waiting` the author can no longer change it.
-      const claimed = await h.setMention(message.id, index, { state: 'waiting' });
-      if (!claimed) continue;
-      // The message goes out as its author's, not as the one who resumed the channel (an Admin resuming for everyone sent nothing, #1051).
-      const sent = this.core.deliver(target.sessionId, claimed.authorName, target.name, `From Podium Chat, ${channelName(channel)}, ${claimed.authorName} wrote:\n${claimed.text}`, 'channel', false, target.peers === true ? channelName(channel) : null, claimed.authorId ?? null);
-      if (sent.ok) {
-        this.follow(channel, owner, message.id, index, sent.delivery.id, target.sessionId);
-        delivered++;
-      } else await h.setMention(message.id, index, { state: 'not-delivered', why: sent.error });
-    }
-    return delivered;
+    // The message goes out as its author's, not as the one who resumed the channel (an Admin resuming for everyone sent nothing, #1051); a tombstone is never handed over (#1269).
+    return this.core.releaseHeld({
+      held: await this.held(channel, owner),
+      only,
+      target: (m) => this.retarget(m),
+      blocked: async (m, target) => {
+        if ((m.typed === 'group' || m.typed === 'everyone') && !everyoneOn) return { state: 'not-delivered', why: `@${m.typed} was turned off by an Admin while the message was held` };
+        const flags = await this.bindingFlags(channel, owner, target.ownerId);
+        if (flags.paused) return 'wait';
+        return flags.disconnected ? { state: 'not-delivered', why: `${channelName(channel)} is disconnected for ${target.name}'s person` } : null;
+      },
+      setMention: (id, index, patch) => h.setMention(id, index, patch),
+      where: channelName(channel),
+      channel: channelName(channel),
+      follow: (messageId, index, deliveryId, target) => this.follow(channel, owner, messageId, index, deliveryId, target.sessionId),
+      root: (id) => h.getMessage(id),
+    });
   }
 
   /** A target left the live set: the mentions held for it are dropped, unless another live session can take its place. */
@@ -811,7 +854,7 @@ export class ChannelChat {
     const byAdmin = paused && viewer.admin && (everyone || !mine) ? viewer.actor : undefined;
     // The record and the Admin log come first, then the stop (#1051): a stop that could not be recorded is not done, and one that fails midway is already on both.
     // An Admin's stop on what is not theirs stays on the record, and the people it stops are told (#1034).
-    if (viewer.admin && before.paused !== paused && (everyone || (channel === 'group' && !mine))) await this.reads.stopped(viewer, this.threadOf(channel, owner), paused ? 'paused' : 'resumed', this.stopTells(channel, owner, everyone ? `${channelName(channel)} for everyone` : 'your Podium group'), this.peopleOf(channel, owner));
+    if (viewer.admin && before.paused !== paused && (everyone || (channel === 'group' && !mine))) await this.reads.stopped(viewer, this.stateThread(channel, owner), paused ? 'paused' : 'resumed', this.stopTells(channel, owner, everyone ? `${channelName(channel)} for everyone` : 'your Podium group'), this.peopleOf(channel, owner));
     this.core.onEvent({ kind: paused ? 'paused' : 'resumed', channel, owner: oname(scope.owner), by: viewer.actor, everyone, count: 0 });
     await this.store.settings.setFlags(scope.key, { paused, ...(byAdmin ? { pausedByAdmin: byAdmin } : {}) });
     let delivered = 0;
@@ -826,7 +869,7 @@ export class ChannelChat {
     if ('ok' in scope) return scope;
     // An Admin's disconnect of a group that is not theirs stays on the record, and the group's person is told (#1034). Recorded and logged before it is done (#1051).
     const aboutGroup = channel === 'group' && scope.owner !== null && scope.owner.id !== viewer.personId;
-    if (viewer.admin && aboutGroup) await this.reads.stopped(viewer, this.threadOf(channel, owner), disconnected ? 'disconnected' : 'reconnected', this.stopTells(channel, owner, 'your Podium group'), this.peopleOf(channel, owner));
+    if (viewer.admin && aboutGroup) await this.reads.stopped(viewer, this.stateThread(channel, owner), disconnected ? 'disconnected' : 'reconnected', this.stopTells(channel, owner, 'your Podium group'), this.peopleOf(channel, owner));
     this.core.onEvent({ kind: disconnected ? 'disconnected' : 'reconnected', channel, owner: oname(scope.owner), by: viewer.actor, everyone: false, count: 0 });
     await this.store.settings.setFlags(scope.key, { disconnected });
     this.core.signal(scopeOf(channel));
@@ -851,17 +894,18 @@ export class ChannelChat {
   }
 
   /**
-   * Remove all messages: a group's person or an Admin, General's Admin. The messages go; the record of who read the thread does not, and an Admin's removal
-   * of what is not theirs is added to it (#1034).
+   * Remove all messages: a group's person or an Admin, General's Admin. The messages go but the pinned ones, which stay with their pins until they are unpinned
+   * (#1036); the record of who read the thread stays too, and an Admin's removal of what is not theirs is added to it (#1034). `removed` is how many went.
    */
   async clear(viewer: ChatViewer, channel: ChannelId, owner: PersonRef | null): Promise<{ ok: true; removed: number } | Fail> {
     if (isPublicChannel(channel) && !viewer.admin) return fail(403, `Only an Admin can remove the messages of ${channelName(channel)}.`);
     const h = this.handle(channel, owner);
-    // Recorded and logged first (#1051): an Admin's removal that could not be recorded is not done. The count is what is there to remove.
-    if (viewer.admin && (isPublicChannel(channel) || (owner as PersonRef).id !== viewer.personId)) await this.reads.stopped(viewer, this.threadOf(channel, owner), 'cleared', this.stopTells(channel, owner, channel === GROUP ? 'your Podium group' : channelName(channel)), this.peopleOf(channel, owner));
-    this.core.onEvent({ kind: 'cleared', channel, owner: oname(owner), by: viewer.actor, everyone: false, count: await h.count() });
+    // Recorded first (#1051): an Admin's removal that could not be recorded is not done.
+    if (viewer.admin && (isPublicChannel(channel) || (owner as PersonRef).id !== viewer.personId)) await this.reads.stopped(viewer, this.stateThread(channel, owner), 'cleared', this.stopTells(channel, owner, channel === GROUP ? 'your Podium group' : channelName(channel)), this.peopleOf(channel, owner));
     const removed = await h.clear();
-    await this.store.readState.forget(this.threadOf(channel, owner));
+    // Logged with how many went, which leaves out the pinned messages that stay (#1036).
+    this.core.onEvent({ kind: 'cleared', channel, owner: oname(owner), by: viewer.actor, everyone: false, count: removed });
+    await this.store.readState.forget(this.stateThread(channel, owner));
     this.core.signal(scopeOf(channel));
     return { ok: true, removed };
   }

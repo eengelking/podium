@@ -7,7 +7,8 @@
 // at the top of the file and always spelled `$.noun.event(...)`. So every helper that touches `$` is
 // a top-level function taking `$`, and the runtime lives in module variables (a hot reload re-runs
 // register, which resets them, and session.start rebuilds the state from the engine).
-import { modBuild } from '../../core/build.ts';
+import { modBuild, modNightly } from '../../core/build.ts';
+import { versionsLine } from '../../core/versionLabel.ts';
 import type { OutputFs, OutputStat } from '../../core/background.ts';
 import { backgroundStartOf, bgFile, bgListed, bgStarted, readBackground, setTasksDir, setWatchedBackground, tasksDirOf } from './background.ts';
 import type { EngineInterface, Register } from 'claude-code';
@@ -17,6 +18,7 @@ import { readFileDiff } from '../../core/fileDiff.ts';
 import { follow } from './place.ts';
 import { shortName } from './models.ts';
 import { buildReport, repoFromRemote } from './report.ts';
+import { originFromRemote } from '../../core/place.ts';
 import {
   addEvent,
   agentRequested,
@@ -63,6 +65,7 @@ import { bumpSignals, reportSignals, type Signals } from '../../core/signals.ts'
 import { CLAUDE_FIELDS } from './signals.ts';
 import { findLinkConfig, startLink, unusableLink, type Link } from './tlsLink.ts';
 import { readHome } from '../../core/tls/findConfig.ts';
+import { NO_CONFIG_PROBLEM } from '../../core/tls/problems.ts';
 import { contextArgs } from '../../core/podiumCommand.ts';
 import { isConfigArgs } from '../../core/settingsWindow.ts';
 import { registerConfigPane } from './configPane.tsx';
@@ -71,10 +74,19 @@ import { activityText, cap, explainPrompt } from '../../core/failures.ts';
 import { activityEntry, finishedCall, type BashResult } from './activityDetail.ts';
 import { nameArg, pickIdentity, worthHolding, type Identity } from './identity.ts';
 import { pinnedMachineName, readOsName, type HostIO } from '../../core/machineHost.ts';
+import { OfflineSessions, statusLine } from '../../core/brainOffline.ts';
+import { hostOfflineFs } from './offlineFs.ts';
+import { MemoryMode, type MemoryHost } from './memoryMode.ts';
+import { findMemoryFolder } from './memoryFolder.ts';
+import { importListing } from './memoryImport.ts';
+import { SyncSession, tookSave, type SyncPlace, type SyncSessionHost } from './syncSession.ts';
+import { hostSyncFs, syncHostIO, type SyncEngineSubset } from './syncHost.ts';
+import { hostSyncState } from './syncState.ts';
+import { SYNC_TOOL, syncToolDefinition } from './syncTool.ts';
 import { claudeSettingsPath, resumeWindowFromSettings } from '../../core/resumeWindow.ts';
-import { chooseMachineId, sharedMachineIdPath, isMachineId, MACHINE_ID_KEY, machineIdPath, machineNamePath, machineInfo, newMachineId, platformRandom, type RandomSource, parseMachineIdFile, trimTrailingSlashes } from '../../core/machine.ts';
-import { MAIN_LOOP, RECORDING_LIMITS, type ActivityEntry, type Ask, type Delivery, type DeliveryResult, type MachineInfo, type PeerDelivery, type PeerRequest, type PeerResult, type RecordingGrant, type RespondInfo, type RespondKind, type RespondLevel } from '../../core/protocol.ts';
-import { isRecordingGrant } from '../../core/transport.ts';
+import { chooseMachineId, sharedPodiumDir, sharedMachineIdPath, isMachineId, MACHINE_ID_KEY, machineIdPath, machineNamePath, machineInfo, newMachineId, platformRandom, type RandomSource, parseMachineIdFile, trimTrailingSlashes } from '../../core/machine.ts';
+import { brainModeOf, MAIN_LOOP, RECORDING_LIMITS, type ActivityEntry, type BrainMode, type Ask, type Delivery, type DeliveryResult, type MachineInfo, type PeerDelivery, type PeerRequest, type PeerResult, type RecordingGrant, type RespondInfo, type RespondKind, type RespondLevel } from '../../core/protocol.ts';
+import { connectFailed, isRecordingGrant } from '../../core/transport.ts';
 import { forSession, makeHeld, withHeldContext } from './midTurn.ts';
 import { limitLine, Recorder, refusedLine, startLine, stoppedLine, unframeSent } from './recording.ts';
 import {
@@ -90,12 +102,15 @@ import {
   refusalAnswer,
   requestLine,
   requestToast,
+  REQUEST_TOAST_MS,
   podiumPrompt,
   withChatHint,
   shortId,
 } from '../../core/peers.ts';
 import { peerPath, peerToolDefinitions, RequestBook, runPeerTool, type PeerCallOutcome, type PeerToolName } from '../../core/peerTools.ts';
+import { BRAIN_TOOL_NAMES, brainToolDefinitions, isBrainTool, runBrainTool, type BrainToolName } from '../../core/brainTools.ts';
 import { ADMIN_NOTICE_TOAST_MS, AdminNoticeSeen, adminNoticeLine, adminNoticeToast } from '../../core/adminNotice.ts';
+import { rankOfSeverity, ToastBatch, TOAST_RANK, type Toast, type ToastRank } from '../../core/toastBatch.ts';
 import { connectionLine, messagingLine, optionProblem, messagingOffReason, nonBooleanOptions, type MessagingFacts } from './messagingStatus.ts';
 import {
   answeredLine,
@@ -116,12 +131,16 @@ import {
   toolDenied,
 } from './respond.ts';
 
-export const VERSION = '1.7.2';
+export const VERSION = '1.8.0';
 const GIT_POLL_MS = 10_000;
 /** The app's title is read on every third git poll, so about every 30 s: it costs a process each time (#595). */
 const APP_TITLE_EVERY = 3;
 /** session.end has one ~1.5 s bound for every hook and core together; stay well inside it. */
 const END_FLUSH_MS = 1000;
+/** The courtesy sync of a session's end, made before the final report (the server refuses a sync once that report marks the session done), has this much of `END_FLUSH_MS` at most. The report keeps the rest. */
+const END_COURTESY_MS = 500;
+/** The courtesy sync stops its calls this long before `END_COURTESY_MS` is spent, so its lock on the memory folder is let go of. */
+const END_SYNC_MARGIN_MS = 200;
 const ERRORS_KEPT = 20;
 /** Text read from one watched step before the rest is let through unread: far more than one 300-character entry needs. */
 const STEP_TEXT_MAX = 8000;
@@ -129,8 +148,6 @@ const STEP_TEXT_MAX = 8000;
 type Engine = EngineInterface;
 
 interface Options {
-  serverUrl: string;
-  token: string;
   flushIntervalMs: number;
   heartbeatMs: number;
   sessionName: string;
@@ -153,6 +170,8 @@ interface Options {
   peers: boolean;
   /** The owner's consent to a recording of this machine's sessions (#353): off by default, enforced here and never by the server. */
   sessionRecording: boolean;
+  /** What this machine allows the brain to do (#1395): `off`, `sync` or `memory`. A value that is none of the three reads as `off`. The server does the lower of it and the person's mode for this reporter. */
+  brain: BrainMode;
 }
 
 interface HookStat {
@@ -170,6 +189,37 @@ interface Runtime {
    * the timer's does (#414). `first` runs just before it.
    */
   flushSoon: (first: () => void) => { cancel: () => void };
+  /**
+   * The brain's offline copy and outbox in `memory` mode (#1432, SPEC 13.12), kept in `~/.podium/brain`, the reporter's own folder and never Claude Code's; null where there is no home folder. Its files and its calls go
+   * through the engine the timers run on (session.start's), because what it sends from the outbox outlives the tool call that started it.
+   */
+  offline: OfflineSessions | null;
+  /** One call to Podium from that engine: what the offline copy sends with. */
+  callOn: (method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown, waitMs?: number) => Promise<PeerCallOutcome>;
+  /** Until when Podium is remembered as not reached by memory mode's own calls (the load and the search): they are not tried and the offline copy answers at once (#1430). */
+  downUntil: number;
+  /** What memory mode needs of the engine outside the hook that asked (#1430): its load can outlive that hook, so these run on session.start's engine, as the timers do. */
+  engine: {
+    /** The engine's clock (the one the deadlines run on). */
+    now: () => Promise<number>;
+    sleep: (ms: number) => Promise<unknown>;
+    /** How many surfaces draw the session now. */
+    surfaces: () => Promise<number>;
+    /** A notice for the person: a toast and a line in the transcript. */
+    tell: (text: string) => void;
+    /** A report now (`flush`). */
+    flush: () => Promise<void>;
+    /** The status line, drawn again. */
+    status: () => void;
+    /** The engine asks `prompt.section` and `prompt.context` again. */
+    invalidate: () => void;
+    /** One call to Podium by the flush timer, giving up after `waitMs` (the sync of the memory files, #1409). */
+    call: (method: 'GET' | 'POST' | 'PUT', path: string, body: unknown, waitMs: number) => Promise<PeerCallOutcome>;
+    /** The memory folder of this session's project, with its files and the reporter's state of it, or null (#1409). */
+    place: () => Promise<SyncPlace | null>;
+    /** Whether `CLAUDE_CODE_DISABLE_AUTO_MEMORY` turns Claude Code's auto memory off. */
+    autoMemoryOff: () => Promise<boolean>;
+  };
   /** The flush a tool asked for, waiting to run; null when none waits (`kickFlush`). */
   kick: { cancel: () => void } | null;
   storedName: string | null;
@@ -183,8 +233,10 @@ interface Runtime {
   hostSurface: string | null;
   /** Whether the session started on the desktop surface or a desktop client has been on its roster; the app keeps such a session open while another is on screen (#594). */
   sawDesktop: boolean;
-  /** The commit of a dev build of this mod, found once per load (#400); null for a release or an installed copy. */
+  /** The commit of a dev build of this mod, found once per load (#400); null for a release. */
   build: string | null;
+  /** The day (YYYYMMDD) of the nightly this build is, from its stamp (#1394); null otherwise. */
+  nightly: string | null;
   /** The days Claude Code lets a person resume a closed session, from its `cleanupPeriodDays` (#1113). Read when the runtime is made. */
   resumeWindowDays: number;
   flushing: boolean;
@@ -193,8 +245,6 @@ interface Runtime {
   lastStatus: string | null;
   toastedOk: boolean;
   toastedFail: boolean;
-  /** Whether the plain-HTTP notice has been toasted in this session (#306). */
-  toastedPlain: boolean;
   /** The refusal notice last toasted, so a later refusal is news again once a report has gone through. */
   toastedRefusal: string | null;
   /** The version notice last toasted, so each distinct one shows once. */
@@ -217,8 +267,6 @@ export function readOptions(o: Record<string, unknown>): Options {
   const s = (v: unknown, d: string) => (typeof v === 'string' ? v : d);
   const n = (v: unknown, d: number, min: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(min, v) : d);
   return {
-    serverUrl: s(o.serverUrl, 'http://127.0.0.1:4317') || 'http://127.0.0.1:4317',
-    token: s(o.token, ''),
     flushIntervalMs: n(o.flushIntervalMs, 1000, 200),
     heartbeatMs: n(o.heartbeatMs, 5000, 1000),
     sessionName: s(o.sessionName, ''),
@@ -234,6 +282,7 @@ export function readOptions(o: Record<string, unknown>): Options {
     respond: respondLevel(o.respond),
     peers: o.peers === true,
     sessionRecording: o.sessionRecording === true,
+    brain: brainModeOf(o.brain),
   };
 }
 
@@ -242,8 +291,8 @@ export function readOptions(o: Record<string, unknown>): Options {
 let opts: Options = readOptions({});
 /** The switch options whose value was not true or false, as the mod got them: `/podium` names each (#825). `readOptions` stays strict, so a mistyped consent option never turns itself on. */
 let badOptions: { name: string; got: string }[] = [];
-/** The name and token this session reports as: taken once at session.start and held (#226), never read live from the options. */
-let who: Identity = { userName: '', token: '' };
+/** The name this session reports as: taken once at session.start and held (#226), never read live from the options. */
+let who: Identity = { userName: '' };
 const IDENTITY = { plugin: 'podium-reporter', key: 'identity' } as const;
 const CHOSEN_CONFIG = { plugin: 'podium-reporter', key: 'chosenConfig' } as const;
 let rt: Runtime | null = null;
@@ -251,7 +300,7 @@ let rt: Runtime | null = null;
 let nameSource = '';
 /** True when that name is a setting the person can empty (the option or PODIUM_USER), false for the held identity. */
 let nameIsSetting = false;
-/** The helper that makes the TLS connection, when a reporter config file exists (#584); null sends reports as before, through `$.http.fetch`. */
+/** The helper that makes the TLS connection, when a reporter config file exists (#584). With none, nothing is sent (#683): a stand-in link says what is missing. */
 let link: Link | null = null;
 /** The context the link was chosen by and the reason a named one was not used (#606); both belong to the link and end with it. */
 let linkContext: { name: string | null; problem: string | null } = { name: null, problem: null };
@@ -340,7 +389,7 @@ const EXPLAIN_MODEL = 'haiku';
 
 /** A call a messaging tool waits on, made by the flush timer (Esc aborts a hook's own fetches). */
 interface PeerCall {
-  method: 'GET' | 'POST';
+  method: 'GET' | 'POST' | 'PUT' | 'DELETE';
   path: string;
   body?: unknown;
   /** The timer has started the request: the hook can no longer take it back. */
@@ -354,14 +403,28 @@ interface PeerCall {
 const PEER_CALL_WAIT_MS = 8000;
 /** How soon after a tool queues a call the flush timer runs for it: at once, but from a timer (`kickFlush`). */
 const PEER_KICK_MS = 50;
+/** How long Podium is remembered as not reached by memory mode's own calls (#1430). */
+const UNREACHABLE_MS = 30_000;
 
 let peerCalls: PeerCall[] = [];
 /** The tools were registered in this load: once the reply first says the session takes part. */
 let peerToolsRegistered = false;
+/** The brain's tools were registered in this load: once the session has reported with the `brain` option on (#1401). */
+let brainToolsRegistered = false;
+let syncToolRegistered = false;
+/** The registration of core's brain tools, which `podium_brain_sync` waits for. */
+let brainRegistering: Promise<void> = Promise.resolve();
+/** `memory` mode in this load (#1430): the load, the search on each prompt and what is done about Claude Code's own memory. Made by `register`. */
+let memoryMode: MemoryMode | null = null;
+/** The sync of the brain with Claude Code's memory files in this load (#1409, SPEC 13.5): at a session's start, by `podium_brain_sync`, after a save and, as a courtesy, at the session's end. Made by `register`. */
+let syncSession: SyncSession | null = null;
 /** The requests seen in this load: each new one is toasted once. */
 let peerRequests = new RequestBook();
 /** The callouts an Admin's reading earned, shown already (#1034). */
 let adminNoticesSeen = new AdminNoticeSeen();
+/** Every toast of one step, raised as one (#1157): on the notification bar a newer toast takes the place of the plugin's own waiting one, and that one is never seen. */
+const newToastBatch = (): ToastBatch => new ToastBatch((fn) => void Promise.resolve().then(fn));
+let toastBatch = newToastBatch();
 /** Messages handed over mid-turn, waiting for the main loop's next tool result (#1264). */
 const peerHeld = makeHeld();
 
@@ -461,7 +524,7 @@ function messagingFacts(r: Runtime): MessagingFacts {
     interactive: r.interactive,
     surface: r.hostSurface,
     serverSays: t.peers,
-    signedIn: !!link?.headers || (who.userName.trim() !== '' && who.token.trim() !== ''),
+    signedIn: !!link?.headers,
     reported: t.sent > 0,
     ended: r.state.ended,
   };
@@ -491,6 +554,7 @@ function metaOf(r: Runtime, now: number) {
     engineVersion: r.engineVersion,
     hostSurface: r.hostSurface,
     build: r.build,
+    nightly: r.nightly,
     resumeWindowDays: r.resumeWindowDays,
     signals: reportSignals(signals, (k) => k.slice(0, 120)),
     now,
@@ -506,6 +570,7 @@ function metaOf(r: Runtime, now: number) {
     fileDiff: opts.fileDiff,
     fileDiffPreload: opts.fileDiffPreload,
     sessionRecording: opts.sessionRecording,
+    brain: opts.brain,
     respond: respondNow(r),
     asks: r.transport.respond && opts.respond !== 'off' ? openAsks(r) : null,
     clearedFrom: r.clearedFrom,
@@ -513,14 +578,15 @@ function metaOf(r: Runtime, now: number) {
   };
 }
 
-/** A version with `· Dev: <commit>` after it for a dev build (#400). */
-function devNote(version: string, build: string | null | undefined): string {
-  return build ? `${version} · Dev: ${build}` : version;
+/** What the status line is made of: the connection, and for a session whose memory is the brain whether it reads the live brain or an offline copy and its date (#1430, SPEC 13.12). */
+function statusParts(r: Runtime): { base: string; words: string | null | undefined } {
+  return { base: r.transport.statusText(link?.problem()?.status, linkContext.problem ? 'context unusable' : linkContext.name), words: memoryMode?.status() };
 }
 
 function showStatus($: Engine, r: Runtime): void {
   if (!opts.showStatus) return;
-  const text = r.transport.statusText(link?.problem()?.status, linkContext.problem ? 'context unusable' : linkContext.name);
+  const { base, words } = statusParts(r);
+  const text = statusLine(base, words);
   if (text === r.lastStatus) return;
   r.lastStatus = text;
   try {
@@ -531,41 +597,22 @@ function showStatus($: Engine, r: Runtime): void {
 }
 
 function toastOnce($: Engine, r: Runtime, ok: boolean): void {
-  try {
-    if (ok && !r.toastedOk) {
-      r.toastedOk = true;
-      $.ui.toast(`Podium: reporting to ${serverBase()}`);
-    } else if (!ok && !r.toastedFail) {
-      r.toastedFail = true;
-      $.ui.toast(`Podium: cannot reach ${serverBase()}; will keep retrying`);
-    }
-  } catch {
-    // no toasts on this host
+  if (ok && !r.toastedOk) {
+    r.toastedOk = true;
+    toast($, `Podium: reporting to ${serverBase()}`, TOAST_RANK.status);
+  } else if (!ok && !r.toastedFail) {
+    r.toastedFail = true;
+    toast($, `Podium: cannot reach ${serverBase()}; will keep retrying`, TOAST_RANK.status);
   }
 }
 
 function toastRefusalOnce($: Engine, r: Runtime): void {
-  // With a config file there is no token to blame: the link's certificate message stands in for the token one (#646).
+  // The link's certificate message stands in for the generic refusal one (#646).
   const refusal = r.transport.refused && link?.problem() ? link.problem()?.text : r.transport.refusalNotice();
   const notice = refusal ?? r.transport.ownerNotice();
   if (!notice || notice === r.toastedRefusal) return;
   r.toastedRefusal = notice;
-  try {
-    $.ui.toast(`Podium: ${notice}`);
-  } catch {
-    // no toasts on this host
-  }
-}
-
-function toastPlainHttpOnce($: Engine, r: Runtime): void {
-  const notice = r.transport.plainHttpNotice();
-  if (!notice || r.toastedPlain) return;
-  r.toastedPlain = true;
-  try {
-    $.ui.toast(`Podium: ${notice}`);
-  } catch {
-    // no toasts on this host
-  }
+  toast($, `Podium: ${notice}`, TOAST_RANK.status);
 }
 
 function toastVersionOnce($: Engine, r: Runtime): void {
@@ -576,11 +623,7 @@ function toastVersionOnce($: Engine, r: Runtime): void {
   }
   if (notice === r.toastedVersion) return;
   r.toastedVersion = notice;
-  try {
-    $.ui.toast(`Podium: ${notice}`);
-  } catch {
-    // no toasts on this host
-  }
+  toast($, `Podium: ${notice}`, TOAST_RANK.status);
 }
 
 /** Moves queued events to the transport and posts one report if one is due (or `force`). */
@@ -592,11 +635,14 @@ async function flushOnce($: Engine, r: Runtime, now: number, force: boolean): Pr
   const snapshot = r.state;
   r.state = { ...r.state, dirty: false };
   let sentTexts: SentTexts = {};
-  const outcome = await r.transport.send((evs) => {
-    const report = buildReport(snapshot, evs, metaOf(r, now));
+  const build = (evs: Parameters<typeof buildReport>[1], brainState?: Parameters<typeof buildReport>[2]['brainState']) => {
+    const report = buildReport(snapshot, evs, { ...metaOf(r, now), ...(brainState ? { brainState } : {}) });
     sentTexts = Object.fromEntries(report.agents.map((a) => [a.id, { promptText: a.promptText, answerText: a.answerText }]));
     return report;
-  }, now, force);
+  };
+  // With the brain on, the report says what this machine keeps of it (#1693), read from the reporter's own files first.
+  const offline = opts.brain === 'off' ? null : r.offline;
+  const outcome = await r.transport.send(offline ? async (evs) => build(evs, await offline.report(opts.showStatus ? statusParts(r) : null)) : (evs) => build(evs), now, force);
   if (outcome === 'failed') {
     r.state = { ...r.state, dirty: true };
     toastOnce($, r, false);
@@ -619,13 +665,13 @@ async function flushOnce($: Engine, r: Runtime, now: number, force: boolean): Pr
     handleDiffs($, r);
     handleAdminNotices($, r);
     handlePeers($, r);
+    handleBrain($, r);
     messagesLine($, r);
     takeRecording($, r.transport.recording);
   }
   // A report held back for being a large one that only counted (#752) is still owed: the next flush builds it again.
   else if (outcome === 'busy' || outcome === 'held') r.state = { ...r.state, dirty: true };
   toastVersionOnce($, r);
-  toastPlainHttpOnce($, r);
   showStatus($, r);
 }
 
@@ -682,7 +728,18 @@ async function movePlace($: Engine, r: Runtime, hookCwd?: string): Promise<boole
   return !!m.place;
 }
 
-/** The commit this mod runs from when that is a dev checkout (#400); null for a release or an installed copy. */
+/** The day of the nightly this mod was built for (#1394), from the stamp in its folder; null when it is not one. */
+async function findNightly($: Engine): Promise<string | null> {
+  const root = await attempt<string | null>(() => Promise.resolve($.plugin.root), null);
+  if (!root) return null;
+  return modNightly(root, async (path) => {
+    if (!(await $.fs.exists(path).catch(() => false))) return null;
+    const t = await $.fs.read(path);
+    return typeof t === 'string' ? t : null;
+  });
+}
+
+/** The commit this mod runs from when that is a dev checkout (#400) or a stamped build, such as a nightly's archive (#1394); null for a release. */
 async function findBuild($: Engine): Promise<string | null> {
   const root = await attempt<string | null>(() => Promise.resolve($.plugin.root), null);
   if (!root) return null;
@@ -991,13 +1048,13 @@ async function attempt<T>(fn: () => Promise<T>, fallback: T): Promise<T> {
 // ---- responding: talking to the server (#206) -------------------------------------------------
 
 function serverBase(): string {
-  return trimTrailingSlashes(link?.serverUrl ?? opts.serverUrl);
+  return trimTrailingSlashes(link?.serverUrl ?? '');
 }
 
 /** The shared answering client over this hook's own fetch (Esc aborts a hook's fetches, so each call brings its own) and clock. */
 function responderFor($: Engine, afterSend?: () => Promise<void>): Responder {
   return new Responder(
-    (url, init) => (link ? link.fetch(url, init) : $.http.fetch(url, init)),
+    (url, init) => (link ? link.fetch(url, init) : Promise.reject(new Error(NO_CONFIG_PROBLEM.text))),
     responderConfig,
     { now: nowMs, sleep: (ms) => pause($, ms) },
     respondState,
@@ -1016,20 +1073,17 @@ function responderFor($: Engine, afterSend?: () => Promise<void>): Responder {
   );
 }
 
-/** The server and the token are read when a call is made, because they are settled after register. */
+/** The server is read when a call is made, because it is settled after register. */
 const responderConfig = {
   get serverUrl(): string {
     return serverBase();
-  },
-  get token(): string {
-    return who.token;
   },
 };
 
 /** For queueing only: a call waiting for the flush timer needs no engine, and this one cannot make a call or wait. */
 const queuer = (): Responder => new Responder(() => Promise.reject(new Error('queue only')), responderConfig, { now: nowMs, sleep: async () => false }, respondState);
 
-/** One request to the server with the reporter's token; null when it could not be made (offline, or aborted by Esc). */
+/** One request to the server over the reporter's certificate connection; null when it could not be made (offline, or aborted by Esc). */
 function podiumCall($: Engine, method: string, path: string, body?: unknown): Promise<{ status: number; text: string } | null> {
   return responderFor($).call(method, path, body);
 }
@@ -1040,6 +1094,20 @@ function transcriptLine($: Engine, text: string): void {
     $.ui.log(text);
   } catch {
     // no transcript on this host
+  }
+}
+
+/** A toast for the person. The toasts of one step are raised together, as one, once the step is over, a request first and then the weightiest (#1157). */
+function toast($: Engine, text: string, rank: ToastRank, timeoutMs?: number): void {
+  toastBatch.add(text, rank, timeoutMs, (t) => raiseToast($, t));
+}
+
+function raiseToast($: Engine, t: Toast): void {
+  try {
+    if (t.timeoutMs === undefined) $.ui.toast(t.text);
+    else $.ui.toast(t.text, { timeoutMs: t.timeoutMs });
+  } catch {
+    // no toasts on this host
   }
 }
 
@@ -1493,11 +1561,7 @@ function handleAdminNotices($: Engine, r: Runtime): void {
   const list = r.transport.adminNotices;
   r.transport.adminNotices = [];
   for (const n of adminNoticesSeen.fresh(list)) {
-    try {
-      $.ui.toast(adminNoticeToast(n), { timeoutMs: ADMIN_NOTICE_TOAST_MS });
-    } catch {
-      // no toasts on this host
-    }
+    toast($, adminNoticeToast(n), rankOfSeverity(n.severity), ADMIN_NOTICE_TOAST_MS);
     transcriptLine($, adminNoticeLine(n));
   }
 }
@@ -1515,6 +1579,72 @@ function handlePeers($: Engine, r: Runtime): void {
   }
   for (const d of deliveries) peerDelivery($, r, d);
   showRequests($, requests);
+}
+
+/**
+ * The brain's tools (#1401, SPEC 13.1 and 13.7): offered only while the machine's `brain` option is not `off`, and registered once, after the session has reported once (`transport.sent`, as OpenCode's `offersBrain` does). A harness cannot take a tool back,
+ * so one that stays after the option or the console turns the brain off is refused by the server in words the model reads. With the option off at the start they are never registered.
+ */
+function handleBrain($: Engine, r: Runtime): void {
+  if (!brainOn(r) || r.transport.sent === 0) return;
+  if (!brainToolsRegistered) {
+    brainToolsRegistered = true;
+    brainRegistering = (async () => {
+      try {
+        for (const def of brainToolDefinitions()) await $.tool.register(def);
+      } catch (err) {
+        brainToolsRegistered = false;
+        record($, 'tool.register', err);
+      }
+    })();
+  }
+  // `podium_brain_sync` is Claude Code's alone (OpenCode has no memory files) and is offered only in `sync` mode (SPEC 13.7). It is registered in a step and with a flag of its own, so a failure of it is tried again alone and never registers the others a second time.
+  if (opts.brain === 'sync' && !syncToolRegistered) {
+    syncToolRegistered = true;
+    const first = brainRegistering;
+    void (async () => {
+      try {
+        await first; // after the others, so the tools are listed in the same order
+        await $.tool.register(syncToolDefinition());
+      } catch (err) {
+        syncToolRegistered = false;
+        record($, 'tool.register', err);
+      }
+    })();
+  }
+}
+
+/** Whether the brain's tools may run now: the machine's option is on and the session is live. The server judges the rest (the console's switch, the Admin flag, the person). */
+function brainOn(r: Runtime | null): r is Runtime {
+  return !!r && opts.brain !== 'off' && !r.state.ended;
+}
+
+/** One brain tool's call: what each does is `core/brainTools.ts`; here it is the hook's own (who called, whether the brain is on, the call by the flush timer). */
+async function brainTool($: Engine, name: BrainToolName, e: { agentId?: unknown }): Promise<string> {
+  const r = rt;
+  const io = brainOn(r) ? { sessionId: r.state.id, call: (method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown) => peerCall($, method, path, body) } : null;
+  // In `memory` mode a call that cannot reach Podium is answered from the offline copy, and a save waits in the outbox (#1432, SPEC 13.12).
+  const offline = r?.offline?.for(r.state.id, r.callOn) ?? null;
+  let saved = false;
+  const base = io && offline ? { ...io, call: offline.call } : io;
+  // A save that the server took (its reply is the raw one: this is beneath the tool's own handling) is written to its file by a sync, when this session's folder syncs (#1409, SPEC 13.5).
+  const watched = base && name === 'podium_brain_save' ? { ...base, call: async (method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown) => {
+    const out = await base.call(method, path, body);
+    if (tookSave(method, path, out)) saved = true;
+    return out;
+  } } : base;
+  const answer = await runBrainTool(name, e, {
+    subagent: fromSubagent(e),
+    io: watched,
+    off: (prefix) => `${prefix} The brain is off on this machine (the reporter's brain option), or the session has not reported yet.`,
+  });
+  if (saved) syncSession?.afterSave();
+  return answer;
+}
+
+/** `podium_brain_sync` (#1409): a sync now, by the session's `SyncSession`. */
+async function syncTool(e: { agentId?: unknown }): Promise<string> {
+  return syncSession ? syncSession.tool(fromSubagent(e)) : 'Not done. The session has not started.';
 }
 
 /** One message or notice, acted on once (responding's dedupe). A message only ever becomes a framed prompt. */
@@ -1603,11 +1733,7 @@ async function submitNotice($: Engine, prompt: string, where: string): Promise<v
 function showRequests($: Engine, list: PeerRequest[]): void {
   for (const q of peerRequests.take(list)) {
     const s = shortId(q.id);
-    try {
-      $.ui.toast(requestToast(q, s), { timeoutMs: 30_000 });
-    } catch {
-      // no toasts on this host
-    }
+    toast($, requestToast(q, s), TOAST_RANK.request, REQUEST_TOAST_MS);
     transcriptLine($, requestLine(q, s));
   }
 }
@@ -1659,16 +1785,16 @@ async function sendPeerCalls($: Engine, r: Runtime, now: number): Promise<void> 
 }
 
 /**
- * Queues a call for the flush timer and waits for its answer, at most PEER_CALL_WAIT_MS. One the timer never started
+ * Queues a call for the flush timer and waits for its answer, at most `waitMs` (PEER_CALL_WAIT_MS unless the caller has a deadline of its own, as the brain's load and search do, #1430). One the timer never started
  * is taken back (nothing left the machine); one it started and that has not come back is `unanswered`.
  */
-async function peerCall($: Engine, method: 'GET' | 'POST', path: string, body?: unknown): Promise<PeerCallOutcome> {
+async function peerCall($: Engine, method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown, waitMs = PEER_CALL_WAIT_MS): Promise<PeerCallOutcome> {
   let resolve: PeerCall['resolve'] = () => {};
   const answered = new Promise<{ status: number; text: string } | null>((res) => (resolve = res));
   const call: PeerCall = { method, path, body, sent: false, abandoned: false, resolve };
   peerCalls.push(call);
   if (rt) kickFlush(rt);
-  const timedOut = $.clock.sleep(PEER_CALL_WAIT_MS).then(
+  const timedOut = $.clock.sleep(waitMs).then(
     () => 'timeout' as const,
     () => 'timeout' as const,
   );
@@ -1715,8 +1841,8 @@ function answerRequest($: Engine, answer: 'allow' | 'decline' | 'deliver', arg: 
 
 /**
  * The identity this session reports as (#226): the one it already holds (a reload re-runs register with the
- * options as they are now, which may be someone else's), else this terminal's PODIUM_USER and PODIUM_TOKEN,
- * else the shared options. Held for the rest of the session once it has a token.
+ * options as they are now, which may be someone else's), else this terminal's PODIUM_USER, else the shared
+ * options. Held for the rest of the session once it has a name.
  */
 async function takeIdentity($: Engine): Promise<Identity> {
   nameSource = '';
@@ -1729,17 +1855,17 @@ async function takeIdentity($: Engine): Promise<Identity> {
     readable = false;
     record($, 'identity', err);
   }
-  const env = { user: await attempt(() => $.env.get('PODIUM_USER'), undefined), token: await attempt(() => $.env.get('PODIUM_TOKEN'), undefined) };
-  const picked = pickIdentity({ held, env, options: { userName: opts.userName, token: opts.token } });
+  const env = { user: await attempt(() => $.env.get('PODIUM_USER'), undefined) };
+  const picked = pickIdentity({ held, env, options: { userName: opts.userName } });
   if (picked.userName.trim()) {
     if (held && worthHolding(held)) nameSource = 'the identity this session already holds';
     else {
-      nameSource = (env.user ?? '').trim() || (env.token ?? '').trim() ? 'PODIUM_USER' : 'the userName option';
+      nameSource = (env.user ?? '').trim() ? 'PODIUM_USER' : 'the userName option';
       nameIsSetting = true;
     }
   }
   // When the held identity could not be read, do not overwrite what may be there.
-  if (readable && worthHolding(picked) && (!held || held.userName !== picked.userName || held.token !== picked.token)) {
+  if (readable && worthHolding(picked) && (!held || held.userName !== picked.userName)) {
     await attempt(() => $.state.set(IDENTITY, picked), undefined);
   }
   return picked;
@@ -1762,7 +1888,7 @@ async function start($: Engine, e: { cwd: string; surface: string | null }): Pro
   // A /clear that reaches here as a start under the new id: the host still answers with the old session's figure (#1014).
   const hold = { staleContext: same && rt ? rt.staleContext : (rt?.state.context.tokens ?? null) };
   let state = same && rt ? rt.state : newSession({ id, cwd: e.cwd, startedAt: usage?.startedAt || now, model });
-  state = setIdentity(state, { cwd: e.cwd, projectRoot, repoName: repo?.name ?? repoFromRemote(repo?.remote) ?? lastSegment(projectRoot), model });
+  state = setIdentity(state, { cwd: e.cwd, projectRoot, repoName: repo?.name ?? repoFromRemote(repo?.remote) ?? lastSegment(projectRoot), originRepo: originFromRemote(repo?.remote), model });
   if (usage) state = measure(state, { context: freshContext(hold, usage.context), cost: usage.cost ?? null, rateLimits: usage.rateLimits, startedAt: usage.startedAt });
   if (!same) state = addEvent(state, 'start', null, `session.start · ${shortName(model)}`, now, { surface: e.surface });
   if (recorder.sessionId !== id) recorder.begin(id);
@@ -1785,24 +1911,29 @@ async function start($: Engine, e: { cwd: string; surface: string | null }): Pro
       if (found?.contextProblem) record($, 'tls', new Error(found.contextProblem.text));
       linkContext = { name: found?.found?.context ?? null, problem: found?.contextProblem?.text ?? null };
       if (found) linkHome = { home: found.env.home, from: found.env.homeFrom, note: found.homeNote };
-      if (found?.problem) link = unusableLink(found.env.config ?? '', opts.serverUrl, found.problem);
+      if (found?.problem) link = unusableLink(found.env.config ?? '', '', found.problem);
       else if (found?.found) link = await startLink($ as never, found.found, found.env, { sessionName: who.userName.trim(), nameSource, nameIsSetting, now: nowMs, log: (line) => void remember('tls', line) });
+      // No config file: nothing goes out over plain HTTP any more (#683), and the link says why.
+      else link = unusableLink(found?.env.config ?? '', '', NO_CONFIG_PROBLEM);
     })().finally(() => {
       linking = null;
     });
     await linking;
   }
   if (link?.headers && !who.userName.trim() && link.problem()?.code !== 'NAME_MISMATCH') who = { ...who, userName: link.user };
-  const fetch: FetchLike = (url, init) => (link ? link.fetch(url, init) : $.http.fetch(url, init));
+  const fetch: FetchLike = (url, init) => (link ? link.fetch(url, init) : Promise.reject(new Error(NO_CONFIG_PROBLEM.text)));
   // Looked up once per load: the folder does not move, and a reload starts over.
   const build = rt ? rt.build : await findBuild($);
+  const nightly = rt ? rt.nightly : build ? await findNightly($) : null;
   const transport =
     rt?.transport ??
-    new Transport(fetch, { serverUrl: link?.serverUrl ?? opts.serverUrl, token: who.token, heartbeatMs: opts.heartbeatMs, version: VERSION, build }, (line) => remember('transport', line));
+    new Transport(fetch, { serverUrl: link?.serverUrl ?? '', heartbeatMs: opts.heartbeatMs, version: VERSION, build, nightly }, (line) => remember('transport', line));
+  const offlineDir = sharedPodiumDir((await readHome($)).home);
   rt = {
     state,
     transport,
     build,
+    nightly,
     resumeWindowDays: await readResumeWindow($),
     timers: [],
     flushSoon: (first) =>
@@ -1810,6 +1941,43 @@ async function start($: Engine, e: { cwd: string; surface: string | null }): Pro
         first();
         void flush($, true);
       }),
+    offline: offlineDir ? new OfflineSessions({ fs: hostOfflineFs(hostIO($)), dir: offlineDir, now: nowMs, mode: () => opts.brain, user: () => who.userName.trim(), server: () => serverBase(), tell: tellPersonOfConflict }) : null,
+    downUntil: 0,
+    callOn: async (method, path, body, waitMs) => {
+      // Memory mode's own calls (the load and a prompt's search) are not tried again for a while after Podium was not reached: the offline copy answers at once, and a hung server costs one deadline and not one a prompt.
+      const own = /\/brain\/(load|search)$/.test(path);
+      if (own && rt && rt.downUntil > (await engineNow($))) return 'unreachable';
+      const out = await peerCall($, method, path, body, waitMs);
+      if (own && rt) rt.downUntil = out === 'unreachable' || out === 'unanswered' || connectFailed(out) ? (await engineNow($)) + UNREACHABLE_MS : 0;
+      return out;
+    },
+    engine: {
+      now: () => engineNow($),
+      sleep: (ms) => $.clock.sleep(ms),
+      call: (method, path, body, waitMs) => peerCall($, method, path, body, waitMs),
+      place: () => syncPlace($),
+      autoMemoryOff: async () => {
+        const v = await attempt(() => $.env.get('CLAUDE_CODE_DISABLE_AUTO_MEMORY'), undefined);
+        return typeof v === 'string' && /^(1|true|yes|on)$/i.test(v.trim());
+      },
+      surfaces: async () => (await $.session.surfaces()).length,
+      tell: (text) => {
+        toast($, text, TOAST_RANK.warning, 30_000);
+        transcriptLine($, text);
+      },
+      flush: () => flush($),
+      status: () => {
+        if (rt) showStatus($, rt);
+      },
+      invalidate: () => {
+        try {
+          $.ui.invalidate('prompt.section');
+          $.ui.invalidate('prompt.context');
+        } catch (err) {
+          record($, 'ui.invalidate', err);
+        }
+      },
+    },
     kick: null,
     storedName: await loadName($, id),
     claudeName: same && rt ? rt.claudeName : null,
@@ -1823,7 +1991,6 @@ async function start($: Engine, e: { cwd: string; surface: string | null }): Pro
     lastStatus: null,
     toastedOk: rt?.toastedOk ?? false,
     toastedFail: rt?.toastedFail ?? false,
-    toastedPlain: rt?.toastedPlain ?? false,
     toastedRefusal: rt?.toastedRefusal ?? null,
     toastedVersion: rt?.toastedVersion ?? null,
     skillCalls: 0,
@@ -1861,6 +2028,8 @@ async function start($: Engine, e: { cwd: string; surface: string | null }): Pro
   r.timers.push($.clock.every(BACKGROUND_POLL_MS, () => void refreshBackground($, r)));
   void pollGit($, r);
   showStatus($, r);
+  // The SessionStart hook may have said so before the session was known: the sync of a start or a resume goes now, in the background.
+  syncSession?.launch();
 }
 
 /** A hook carries Claude Code's current `cwd`: take it when the session has moved there, and read git in the new folder at once (#382). */
@@ -1885,6 +2054,12 @@ async function end($: Engine, e: { reason: string; sessionId: string; resume?: {
     const deadline = $.clock.sleep(END_FLUSH_MS, signal ? { signal } : undefined).catch(() => undefined);
     await Promise.race([
       (async () => {
+        // A courtesy sync of the memory files (SPEC 13.5) goes BEFORE the final report, because the server closes the session's sync routes (404) once that report marks it done. It has the first half of the
+        // bound at most, stops its calls shortly before that half is spent so the engine lets go of the folder's lock, and says nothing; a server that does not answer cannot take the report's half. A /clear is no end.
+        if (e.reason !== 'clear' && syncSession) {
+          const half = $.clock.sleep(END_COURTESY_MS, signal ? { signal } : undefined).catch(() => undefined);
+          await Promise.race([syncSession.courtesy(now + END_COURTESY_MS - END_SYNC_MARGIN_MS), half]);
+        }
         await r.transport.idle();
         await flushOnce($, r, now, true);
         await sendRecording($, now);
@@ -1952,15 +2127,15 @@ async function podiumCommand($: Engine, args: string): Promise<string> {
     .map(([k, s]) => `${k} ${(s.totalMs / s.calls).toFixed(2)} ms avg, ${s.maxMs.toFixed(2)} max`)
     .slice(0, 8);
   return [
-    `Podium fleet console: ${serverBase()}/#/`,
+    serverBase() ? `Podium fleet console: ${serverBase()}/#/` : 'Podium fleet console: no server address, because there is no reporter config file',
     link ? `TLS: ${link.problem()?.text ?? `connected over HTTPS with the certificate in ${link.configPath}`}` : '',
-    link && linkContext.name ? `Context: ${linkContext.name} (${link.serverUrl}). Switch it for the next session with /podium context use <name>.` : '',
+    link && linkContext.name ? `Context: ${linkContext.name}${link.serverUrl ? ` (${link.serverUrl})` : ''}. Switch it for the next session with /podium context use <name>.` : '',
     linkContext.problem ? `Context problem: ${linkContext.problem}` : '',
     linkHome.home ? `Home folder: ${linkHome.home} (from ${linkHome.from})` : linkHome.note ? `Home folder: ${linkHome.note}` : '',
     `Connection: ${t.online === null ? 'not tried yet' : t.online ? 'online' : 'offline, retrying'}${t.liveSessions !== null ? ` (${t.liveSessions} live sessions)` : ''}`,
-    `Versions: reporter ${devNote(VERSION, r.build)}${t.serverVersion ? `, server ${devNote(t.serverVersion, t.serverBuild)}` : ''}`,
+    versionsLine({ version: VERSION, build: r.build, nightly: r.nightly }, { version: t.serverVersion, build: t.serverBuild, nightly: t.serverNightly }),
     t.ownerNotice() ?? t.versionNotice() ?? t.updateNotice() ?? '',
-    connectionLine({ configPath: link?.headers ? link.configPath : null, tokenSet: who.token.trim() !== '' }),
+    connectionLine({ configPath: link?.headers ? link.configPath : null }),
     messagingLine(messagingFacts(r)),
     ...badOptions.map(optionProblem),
     `Reports sent: ${t.sent}, failed: ${t.failed}, rejected: ${t.rejected}; events queued: ${t.queue.length}${t.dropped ? `, dropped: ${t.dropped}` : ''}`,
@@ -2064,12 +2239,103 @@ async function sendRecording($: Engine, now: number): Promise<void> {
   if (rec.closing) rec.finish();
 }
 
+// ---- memory mode (#1430) ------------------------------------------------------------------------
+
+/** A save made offline that could not be applied (#1686): one toast and transcript line, for the person only. With no screen attached nobody would see it, so it is kept for later. */
+async function tellPersonOfConflict(line: string): Promise<boolean> {
+  if (!rt || (await rt.engine.surfaces()) === 0) return false
+  rt.engine.tell(line)
+  return true
+}
+
+/** What `MemoryMode` needs of this reporter: its session, one call to Podium (through the offline copy), a clock, and a way to tell the person. */
+function memoryHost(): MemoryHost {
+  return {
+    wanted: () => !!rt && opts.brain === 'memory' && !rt.state.ended,
+    unreachable: async () => !!rt && rt.downUntil > (await rt.engine.now()),
+    markUnreachable: async () => {
+      if (rt) rt.downUntil = (await rt.engine.now()) + UNREACHABLE_MS;
+    },
+    sessionId: () => rt?.state.id ?? null,
+    reported: () => (rt?.transport.sent ?? 0) > 0,
+    report: async () => {
+      const r = rt;
+      if (!r) return;
+      await r.engine.flush();
+      // A flush that was already running returns at once: wait for its report in short steps.
+      for (let i = 0; i < 20 && r.transport.sent === 0; i++) await r.engine.sleep(100);
+    },
+    call: () => {
+      const r = rt;
+      if (!r) return null;
+      return r.offline?.for(r.state.id, r.callOn)?.call ?? r.callOn;
+    },
+    sleep: (ms) => (rt ? rt.engine.sleep(ms) : Promise.resolve()),
+    personThere: async () => (rt ? (await rt.engine.surfaces()) > 0 : false),
+    // For the person only: a toast and a line in the transcript, never sent to the model.
+    notify: (text) => rt?.engine.tell(text),
+    changed: () => rt?.engine.status(),
+    invalidate: () => rt?.engine.invalidate(),
+    // The person asked for this machine's memory files to be listed once (#1411): the folder of the session is read and the list is uploaded for them to approve.
+    listFiles: () =>
+      importListing({
+        sessionId: () => rt?.state.id ?? null,
+        place: async () => (rt ? rt.engine.place() : null),
+        call: (method, path, body, waitMs) => (rt ? rt.engine.call(method, path, body, waitMs) : Promise.resolve('unreachable')),
+        notify: (text) => rt?.engine.tell(text),
+      }),
+    now: nowMs,
+  };
+}
+
+// ---- sync with Claude Code's memory files (#1409) -----------------------------------------------
+
+/**
+ * The memory folder of the session's project, the files of a sync over it and the reporter's state of the folder (`~/.podium/brain`), or null when the home or the folder cannot be worked out. It runs on the engine of the hook that
+ * made the session's `rt.engine`, as the timers do, and the engine is never kept (a hook may not assign `$`).
+ */
+async function syncPlace($: Engine): Promise<SyncPlace | null> {
+  const r = rt;
+  const home = (await readHome($)).home;
+  const shared = sharedPodiumDir(home);
+  if (!r || !shared) return null;
+  const io = syncHostIO($ as unknown as SyncEngineSubset);
+  const configDir = await attempt(() => $.env.get('CLAUDE_CONFIG_DIR'), undefined);
+  const root = await findMemoryFolder(io, { configDir, home, cwd: r.state.cwd ?? r.state.projectRoot ?? '', projectRoot: r.state.projectRoot ?? r.state.cwd ?? '' });
+  if (!root) return null;
+  const name = (r.state.projectRoot ?? r.state.cwd ?? '').split('/').filter(Boolean).pop();
+  return { root, ...(name ? { label: `The ${name} memory folder` } : {}), fs: hostSyncFs(io, () => random().toString(36).slice(2, 10)), state: hostSyncState({ io, dir: `${shared}/brain`, harness: 'claudecode', now: nowMs, random, sleep: (ms) => $.clock.sleep(ms) }) };
+}
+
+/** What `SyncSession` needs of this reporter: the session, a report, one call to Podium, the memory folder with its files and state, a clock, and a way to tell the person. */
+function syncSessionHost(): SyncSessionHost {
+  return {
+    wanted: () => !!rt && opts.brain === 'sync',
+    live: () => !!rt && !rt.state.ended,
+    sessionId: () => rt?.state.id ?? null,
+    reported: () => (rt?.transport.sent ?? 0) > 0,
+    report: async () => {
+      const r = rt;
+      if (!r) return;
+      await r.engine.flush();
+      // A flush that was already running returns at once: wait for its report in short steps.
+      for (let i = 0; i < 20 && r.transport.sent === 0; i++) await r.engine.sleep(100);
+    },
+    call: (method, path, body, waitMs) => (rt ? rt.engine.call(method, path, body, waitMs) : Promise.resolve('unreachable')),
+    place: async () => (rt ? rt.engine.place() : null),
+    autoMemoryOff: async () => (rt ? rt.engine.autoMemoryOff() : false),
+    sleep: (ms) => (rt ? rt.engine.sleep(ms) : Promise.resolve()),
+    now: () => (rt ? rt.engine.now() : Promise.resolve(nowMs())),
+    notify: (text) => rt?.engine.tell(text),
+  };
+}
+
 // ---- registration -------------------------------------------------------------------------------
 
 export const register: Register = (on, rawOptions) => {
   opts = readOptions(rawOptions as Record<string, unknown>);
   badOptions = nonBooleanOptions(rawOptions as Record<string, unknown>);
-  who = { userName: '', token: '' };
+  who = { userName: '' };
   link?.stop();
   link = null;
   linking = null;
@@ -2096,8 +2362,14 @@ export const register: Register = (on, rawOptions) => {
   for (const c of peerCalls) c.resolve(null);
   peerCalls = [];
   peerToolsRegistered = false;
+  brainToolsRegistered = false;
+  syncToolRegistered = false;
+  brainRegistering = Promise.resolve();
+  memoryMode = new MemoryMode(memoryHost());
+  syncSession = new SyncSession(syncSessionHost());
   peerRequests = new RequestBook();
   adminNoticesSeen = new AdminNoticeSeen();
+  toastBatch = newToastBatch();
 
   on('session.start', async ($, e, next) => {
     seen('session.start', e);
@@ -2221,6 +2493,8 @@ export const register: Register = (on, rawOptions) => {
       r.state = compaction(r.state, { agentId: e.agentId, trigger: e.trigger, tokensBefore: res.tokensBefore, tokensAfter: res.tokensAfter }, nowMs());
       recorder.compact(recLoop(e.agentId), nowMs(), e.agentId ? undefined : takePodiumCommand('compact'));
     });
+    // The context is built again after a compaction: the brain's load is a new one (#1430).
+    if (e.trigger !== 'precompute' && res && res.skip === undefined && res.messages && !e.agentId) memoryMode?.reset();
     // The transcript was emptied: the owner is told again that this session is being recorded.
     if (recorder.capturing && recorder.grant && e.trigger !== 'precompute' && res && res.skip === undefined && res.messages) transcriptLine($, startLine(recorder.grant, nowMs()));
     return res;
@@ -2281,7 +2555,8 @@ export const register: Register = (on, rawOptions) => {
     const input = e as unknown as Record<string, unknown>;
     safe('tool.call', (r) => {
       r.state = toolStarted(r.state, e.agentId, tool, nowMs());
-      if (opts.activityFeed && isWatched(r.state, e.agentId)) {
+      // A brain tool's input is a memory's text or a query: it is never in the feed (SPEC 13.7); the recorder leaves it out too.
+      if (opts.activityFeed && isWatched(r.state, e.agentId) && !isBrainTool(tool)) {
         const entry = activityEntry(tool, input, e.tool_use_id, nowMs());
         const st = steps.get(loopKey(e.agentId));
         if (st) st.held.push(entry);
@@ -2340,7 +2615,10 @@ export const register: Register = (on, rawOptions) => {
       // A shell started in the background, or a monitor, belongs to the loop whose call it was (#897). Only with the feed on.
       if (opts.activityFeed) {
         const started = backgroundStartOf(tool, input, (res ?? {}) as Record<string, unknown>);
-        if (started) r.state = bgStarted(r.state, { ...started, agentId: e.agentId, now: nowMs() });
+        if (started) {
+          const { tasksDir, ...task } = started;
+          r.state = setTasksDir(bgStarted(r.state, { ...task, agentId: e.agentId, now: nowMs() }), tasksDir, true);
+        }
       }
       recorder.outcome(recLoop(e.agentId), tool, input, callSeq, res, nowMs());
       if (e.tool_use_id) callSeqs.delete(e.tool_use_id);
@@ -2375,6 +2653,14 @@ export const register: Register = (on, rawOptions) => {
   on('tool.call', { tool: 'mcp__podium-reporter__podium_send' }, async ($, e) => ({ result: await peerTool($, 'podium_send', e as never) })).catch(() => peerFallback);
   on('tool.call', { tool: 'mcp__podium-reporter__podium_chat_read' }, async ($, e) => ({ result: await peerTool($, 'podium_chat_read', e as never) })).catch(() => peerFallback);
   on('tool.call', { tool: 'mcp__podium-reporter__podium_request_access' }, async ($, e) => ({ result: await peerTool($, 'podium_request_access', e as never) })).catch(() => peerFallback);
+
+  // The brain's tools (#1401): answered here the same way. A refusal from the server is the answer in its own words and is never retried.
+  const brainFallback = { result: 'podium-reporter could not finish this call, so the brain may not have taken it. /podium shows the connection.' };
+  for (const name of BRAIN_TOOL_NAMES) {
+    on('tool.call', { tool: `mcp__podium-reporter__${name}` }, async ($, e) => ({ result: await brainTool($, name, e as never) })).catch(() => brainFallback);
+  }
+  // `podium_brain_sync` (#1409) is Claude Code's alone: it is not in core's list, which OpenCode registers whole.
+  on('tool.call', { tool: `mcp__podium-reporter__${SYNC_TOOL}` }, async (_$, e) => ({ result: await syncTool(e as never) })).catch(() => brainFallback);
 
   on('skill.prompt', async ($, e, next) => {
     seen('skill.prompt', e);
@@ -2429,12 +2715,38 @@ export const register: Register = (on, rawOptions) => {
     return next(e);
   }).catch(($, e, next) => next(e));
 
+  // Memory mode (#1430, SPEC 13.12): the brain takes the place of Claude Code's own memory. Each hook leaves the engine's answer as it is when the brain is not this session's memory, and a hook that fails leaves native memory on.
+  on('prompt.section', { name: 'memory' }, async ($, e, next) => {
+    seen('prompt.section', e);
+    const out = await next(e);
+    // Core's text is null when Claude Code's auto memory is off: then the files a sync writes are not loaded, which the person is told (#1409).
+    syncSession?.nativeMemory(out.text !== null);
+    return memoryMode ? memoryMode.section(out) : out;
+  }).catch(($, e, next) => next(e));
+
+  on('prompt.context', async ($, e, next) => {
+    seen('prompt.context', e);
+    const out = await next(e);
+    return (await memoryMode?.context(out)) ?? out;
+  }).catch(($, e, next) => next(e));
+
+  on('prompt.submit', async ($, e, next) => {
+    seen('prompt.submit', e);
+    const context = await memoryMode?.submit(e);
+    return next(context ? { ...e, context } : e);
+  }).catch(($, e, next) => next(e));
+
   // Claude Code's own session name (#322): the title rides on these two hooks, so a rename shows from the next prompt.
   on('classic.SessionStart', async ($, e, next) => {
     seen('classic.SessionStart', e);
     classicSeen = true;
     safe('classic.SessionStart', (r) => takeClaudeName(r, e));
+    // A resumed or forked session keeps the brain's load it started with until /compact or /clear (SPEC 13.5): the person is told; a /clear starts the load again.
+    if (e.source === 'clear') memoryMode?.reset();
+    else if (e.source) memoryMode?.resumed(e.source);
     await movedBy($, e.cwd);
+    // A start or a resume syncs the memory files, in the background (SPEC 13.5; after the hook's own folder is taken); a compaction and a /clear do not.
+    syncSession?.begin(e.source);
     return next(e);
   }).catch(($, e, next) => next(e));
 

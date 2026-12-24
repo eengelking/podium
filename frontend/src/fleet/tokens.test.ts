@@ -5,7 +5,7 @@ import { THEMES } from "./themes";
 
 // #354: tokens.css is the one place a color token is defined. The app, the standards pages and new mockups all read it.
 const read = (f: string) => readFileSync(resolve(__dirname, f), "utf8");
-const TOKEN_DEF = /^\s*--(bg|surface|raised|ink|ink2|muted|grid|axis|border|hover|sel|opus|sonnet|haiku|fable|other|good|good-text|warn|serious|crit|crit-text|deleg|deleg-text|admin-text|on-good|eff-[a-z0-9-]+):/m;
+const TOKEN_DEF = /^\s*--(bg|surface|raised|ink|ink2|muted|grid|axis|border|hover|sel|opus|sonnet|haiku|fable|other|good|good-text|brand|warn|serious|crit|crit-text|deleg|deleg-text|admin-text|on-good|eff-[a-z0-9-]+):/m;
 
 describe("token source (#354)", () => {
   it("has tokens.css, and themes.css is folded into it", () => {
@@ -20,6 +20,16 @@ describe("token source (#354)", () => {
     expect(css).toContain("@media (prefers-color-scheme: light)");
     for (const t of THEMES.filter((x) => x.id !== "podium"))
       for (const m of t.modes) expect(css).toContain(`:root[data-theme-name="${t.id}"][data-theme="${m}"] .podium {`);
+  });
+
+  it("gives the top-bar mark the documentation's gold in every block, and draws the mark with it", () => {
+    const css = read("tokens.css");
+    const dark = (css.match(/--brand: #F2B544;\n\s*color-scheme: dark;/g) ?? []).length;
+    const light = (css.match(/--brand: #9A6200;\n\s*color-scheme: light;/g) ?? []).length;
+    // Podium's dark base, its two light blocks, and the dark and light block of each of the other five palettes.
+    expect(dark).toBe(1 + (THEMES.length - 1));
+    expect(light).toBe(2 + (THEMES.length - 1));
+    expect(read("fleet.css")).toMatch(/\.podium \.logo svg \{[^}]*color: var\(--brand\);/);
   });
 
   it("is imported by fleet.css, which defines no color token of its own", () => {

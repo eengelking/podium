@@ -12,6 +12,8 @@ order: 66
 
 *Amends 61 (#1034): a hidden Direct Message was deleted after the Admin's flat grace period. The harness's resume window now decides when it is known.*
 
+*Amended by [75](75-a-direct-message-ends-when-an-agent-in-it-finishes-and-the-agents-that-remain-are-told.md) (#1283): the window now holds only for an agent that lost its heartbeat. A finished agent's conversation is deleted at once.*
+
 ## Context
 
 A closed harness leaves the chat's People and agents list, but its session can still be resumed. Claude Code keeps a session's

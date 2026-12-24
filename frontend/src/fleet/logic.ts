@@ -246,7 +246,7 @@ export function branchTotals(agents: readonly AgentView[], id: string): BranchTo
   return out;
 }
 
-export const COST_HINT_SESSION = "The whole session: the orchestrator and every agent, nested ones included. Claude Code's own figure. The rows in the agent table add up to it, give or take the agents' estimates.";
+export const COST_HINT_SESSION = "The whole session: the orchestrator and every agent, nested ones included. The rows in the agent table add up to it, give or take the agents' estimates.";
 export const AGENTS_HINT = "Every agent counted once, including those launched by other agents, and the orchestrator itself: running while the session runs, done once it is done.";
 export const AGENT_TIME_HINT = "The orchestrator's time plus every agent's own. It can be longer than Running for when agents run at the same time.";
 export const COST_HINT_ORCHESTRATOR = "The orchestrator's own share: the session's cost less each agent's estimate. With the agents' rows it adds up to the session figure, unless the estimates overshoot it (then this is $0) or an agent has no price (it counts as $0, so its cost lands here).";
@@ -295,7 +295,7 @@ export function sessionTokens(s: SessionView): number {
   return (s.context.tokens ?? 0) + s.agents.reduce((n, a) => n + agentTokens(a), 0);
 }
 
-export const TOKENS_HINT = "Tokens in the context window now: input, cache read and cache write of the latest request. The same figure Claude Code shows. A running total is in the side panel.";
+export const TOKENS_HINT = "Tokens in the context window now: input, cache read and cache write of the latest request. A running total is in the side panel.";
 
 export function agentElapsedSec(a: AgentView, now: number): number {
   return Math.max(0, ((a.endedAt ?? now) - a.startedAt) / 1000);

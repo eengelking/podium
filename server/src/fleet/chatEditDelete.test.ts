@@ -7,6 +7,7 @@ import request from 'supertest';
 import { openSqliteStorage } from '../storage/sqlite/index.js';
 import { DEFAULT_CONFIG, Fleet } from './fleet.js';
 import { createFleetRouter } from './routes.js';
+import { standIn } from './testCertificates.js';
 import { createLogger } from '../logging/logger.js';
 import { createAdminRouter } from '../admin/adminRouter.js';
 import { Lockout } from './lockout.js';
@@ -33,7 +34,7 @@ async function setup() {
   const respondBridge = createRespondBridge();
   const logger = createLogger({ format: 'json', level: 'debug', write: () => {} });
   const app = express();
-  app.use('/api/fleet', createFleetRouter(fleet, { token: SECRET, people, reporters: storage.reporters, lockout, respondBridge, logger }));
+  app.use('/api/fleet', createFleetRouter(fleet, { ...standIn(app, storage), token: SECRET, people, reporters: storage.reporters, lockout, respondBridge, logger }));
   app.use('/api/admin', createAdminRouter({ secret: SECRET, storage, people, reporters: storage.reporters, peers: fleet.peers, chat: fleet.chat.settings, features: fleet.features, lockout, respondBridge, now, log: () => {} }));
   await fleet.init();
   closers.push(() => fleet.close());
@@ -174,6 +175,18 @@ describe('a person edits their own channel message (#1269)', () => {
     expect(ok.body.message.mentions[0]).toMatchObject({ typed: 'Tester@ci-runner-01', state: 'held' });
   });
 
+  it('reads a mention of a name with spaces whole in an edit, so keeping it is no change and dropping it is refused (#1157)', async () => {
+    const w = await world();
+    expect((await post(w, w.ed.token, report('Ed', 'sess-spaced', 'Say ready one word', MAC))).status).toBe(200);
+    expect((await w.edB.put(`${CH}/channels/group/pause`).set(H).send({ paused: true })).status).toBe(200);
+    const sent = await say(w.edB, 'group', '@Say ready one word@ed-mbp please run it');
+    expect(sent.body.message.mentions).toEqual([expect.objectContaining({ typed: 'Say ready one word@ed-mbp', state: 'held' })]);
+    const id = sent.body.message.id as string;
+    expect((await edit(w.edB, 'group', id, 'Could you run it, @SAY READY ONE WORD@ED-MBP?')).status).toBe(200);
+    // Only the first word left: the word-by-word reading would see a plain @Say, which names nobody; the mention is gone, so it is refused.
+    expect((await edit(w.edB, 'group', id, '@Say please run it')).status).toBe(422);
+  });
+
   it('lets a person edit a message that mentions a person, and refuses a change of who', async () => {
     const w = await world();
     const sent = await say(w.edB, 'general', 'hello @Alex@console');
@@ -211,7 +224,7 @@ describe('a person deletes their own channel message (#1269)', () => {
     expect((await del(w.edB, 'general', id)).status).toBe(200);
     for (const res of [await del(w.edB, 'general', id), await edit(w.edB, 'general', id, 'back again')]) {
       expect(res.status).toBe(409);
-      expect(res.body).toMatchObject({ ok: false, reason: 'deleted' });
+      expect(res.body).toMatchObject({ ok: false, code: 'message-deleted' });
       expect(res.body.error).toBe('This message has already been deleted.');
     }
   });
@@ -302,7 +315,7 @@ describe('who may change a channel message, and when (#1269)', () => {
     if (state !== 'waiting') await w.fleet.chat.core.store.group.setMention(group(w), id, 0, { state });
     for (const res of [await edit(w.edB, 'group', id, 'run another suite @Tester@ci-runner-01'), await del(w.edB, 'group', id)]) {
       expect(res.status).toBe(409);
-      expect(res.body).toMatchObject({ ok: false, reason: 'locked', error: LOCKED_WORDS });
+      expect(res.body).toMatchObject({ ok: false, code: 'locked', error: LOCKED_WORDS });
     }
     const view = (await read(w.edB, 'group')).body.messages[0];
     expect(view).toMatchObject({ text: '@Tester@ci-runner-01 run the suite', editedAt: null, deletedAt: null, canChange: false, changeWhy: LOCKED_WORDS });
@@ -440,7 +453,7 @@ describe('what an agent reads of an edited or a deleted message (#1269)', () => 
     expect(by(called)).not.toHaveProperty('deleted');
     expect(by(plain)).toMatchObject({ text: 'plain v2', editedAt: expect.any(Number) });
     const tomb = by(gone);
-    expect(Object.keys(tomb).sort()).toEqual(['authorKind', 'authorName', 'createdAt', 'deleted', 'deletedAt', 'id', 'replyTo']);
+    expect(Object.keys(tomb).sort()).toEqual(['authorKind', 'authorName', 'createdAt', 'deleted', 'deletedAt', 'id', 'replyTo', 'threadOf']);
     expect(tomb).toMatchObject({ id: gone, authorKind: 'person', authorName: 'Ed', replyTo: null, deleted: true, deletedAt: expect.any(Number) });
     expect(JSON.stringify(res.body)).not.toMatch(/plain v1|plain to delete/);
   });
@@ -508,7 +521,7 @@ describe('a person edits and deletes their own direct message (#1269)', () => {
     // A second delete, and an edit of the tombstone.
     for (const again of [await dmDel(w.edB, 'me/sess-alex', m.id), await dmEdit(w.edB, 'me/sess-alex', m.id, 'back')]) {
       expect(again.status).toBe(409);
-      expect(again.body).toMatchObject({ ok: false, reason: 'deleted', error: 'This message has already been deleted.' });
+      expect(again.body).toMatchObject({ ok: false, code: 'message-deleted', error: 'This message has already been deleted.' });
     }
     // Nothing is handed to the agent.
     expect(((await alexOne(w)).body.peerDeliveries ?? []) as unknown[]).toHaveLength(0);
@@ -523,7 +536,7 @@ describe('a person edits and deletes their own direct message (#1269)', () => {
     expect((await thread(w.edB)).body.messages[0]).toMatchObject({ state: 'ready', canChange: false, changeWhy: words });
     for (const res of [await dmEdit(w.edB, 'me/sess-alex', m.id, 'edited while ready'), await dmDel(w.edB, 'me/sess-alex', m.id)]) {
       expect(res.status).toBe(409);
-      expect(res.body).toMatchObject({ ok: false, reason: 'locked', error: words });
+      expect(res.body).toMatchObject({ ok: false, code: 'locked', error: words });
     }
     expect((await thread(w.edB)).body.messages[0]).toMatchObject({ text: MSG, editedAt: null, deletedAt: null });
     // The agent gets the text the owner approved.
@@ -551,7 +564,7 @@ describe('a person edits and deletes their own direct message (#1269)', () => {
     const words = 'Podium has already sent this message to review, so it can no longer be changed.';
     for (const res of [await dmEdit(w.edB, 'me/sess-alex', m.id, 'too late'), await dmDel(w.edB, 'me/sess-alex', m.id)]) {
       expect(res.status).toBe(409);
-      expect(res.body).toMatchObject({ ok: false, reason: 'locked', error: words });
+      expect(res.body).toMatchObject({ ok: false, code: 'locked', error: words });
     }
     expect((await thread(w.edB)).body.messages[0]).toMatchObject({ text: MSG, state: 'handed', canChange: false, changeWhy: words, editedAt: null, deletedAt: null });
   });
@@ -565,7 +578,7 @@ describe('a person edits and deletes their own direct message (#1269)', () => {
     if (state === 'delivered') expect(await w.fleet.peers.messages.result('sess-tester', id, 'took')).toBe('new');
     for (const res of [await dmEdit(w.edB, 'me/sess-tester', id, 'x'), await dmDel(w.edB, 'me/sess-tester', id)]) {
       expect(res.status).toBe(409);
-      expect(res.body).toMatchObject({ reason: 'locked', error: LOCKED_WORDS });
+      expect(res.body).toMatchObject({ code: 'locked', error: LOCKED_WORDS });
     }
     const page = await thread(w.edB, 'me/sess-tester');
     expect(page.body.messages[0]).toMatchObject({ text: 'please run the suite', canChange: false, changeWhy: LOCKED_WORDS });
@@ -654,7 +667,7 @@ describe('a person edits and deletes their own direct message (#1269)', () => {
     expect(m.changeWhy).toBe('Podium has already sent this message to Tester, so it can no longer be changed.');
     const res = await dmEdit(w.edB, 'sess-dev/sess-tester', m.id, 'x');
     expect(res.status).toBe(409);
-    expect(res.body.reason).toBe('locked');
+    expect(res.body.code).toBe('locked');
   });
 
   it('does not let a person who was deleted and made again under the same name change the old one\'s message', async () => {
@@ -674,12 +687,12 @@ describe('a person edits and deletes their own direct message (#1269)', () => {
     const missing = await edit(w.edB, 'general', 'msg_nothere', 'x');
     expect([missing.status, missing.body.error]).toEqual([404, 'There is no such message in this channel.']);
     expect((await del(w.edB, 'general', id)).status).toBe(200);
-    for (const res of [await edit(w.edB, 'general', id, 'again'), await del(w.edB, 'general', id)]) expect([res.status, res.body.error, res.body.reason]).toEqual([409, 'This message has already been deleted.', 'deleted']);
+    for (const res of [await edit(w.edB, 'general', id, 'again'), await del(w.edB, 'general', id)]) expect([res.status, res.body.error, res.body.code]).toEqual([409, 'This message has already been deleted.', 'message-deleted']);
     const m = await toAlex(w);
     const nope = await dmEdit(w.edB, 'me/sess-alex', 'msg_nothere', 'x');
     expect([nope.status, nope.body.error]).toEqual([404, 'There is no such message in this conversation.']);
     expect((await dmDel(w.edB, 'me/sess-alex', m.id)).status).toBe(200);
-    for (const res of [await dmEdit(w.edB, 'me/sess-alex', m.id, 'again'), await dmDel(w.edB, 'me/sess-alex', m.id)]) expect([res.status, res.body.error, res.body.reason]).toEqual([409, 'This message has already been deleted.', 'deleted']);
+    for (const res of [await dmEdit(w.edB, 'me/sess-alex', m.id, 'again'), await dmDel(w.edB, 'me/sess-alex', m.id)]) expect([res.status, res.body.error, res.body.code]).toEqual([409, 'This message has already been deleted.', 'message-deleted']);
   });
 });
 
@@ -735,7 +748,7 @@ describe('a message that waits for another person\'s approval, and the copy Alex
     await w.fleet.chat.core.store.public.setMention('general', id, 0, { state: 'approval' });
     for (const res of [await edit(w.edB, 'general', id, `${ASK} changed`), await del(w.edB, 'general', id)]) {
       expect(res.status).toBe(409);
-      expect(res.body).toMatchObject({ reason: 'locked', error: 'Podium has already sent this message to review, so it can no longer be changed.' });
+      expect(res.body).toMatchObject({ code: 'locked', error: 'Podium has already sent this message to review, so it can no longer be changed.' });
     }
     expect((await read(w.edB, 'general')).body.messages[0]).toMatchObject({ text: ASK, editedAt: null, deletedAt: null });
     expect((await copies(w.alexB))[0]).toMatchObject({ text: ASK, deletedAt: null });
@@ -752,7 +765,7 @@ describe('a message that waits for another person\'s approval, and the copy Alex
     expect((await copies(w.alexB))[0]).toMatchObject({ state: 'ready' });
     for (const res of [await edit(w.edB, 'general', id, `${ASK} changed`), await del(w.edB, 'general', id)]) {
       expect(res.status).toBe(409);
-      expect(res.body).toMatchObject({ reason: 'locked', error: 'Podium has already sent this message to review, so it can no longer be changed.' });
+      expect(res.body).toMatchObject({ code: 'locked', error: 'Podium has already sent this message to review, so it can no longer be changed.' });
     }
     expect((await read(w.edB, 'general')).body.messages[0]).toMatchObject({ text: ASK, editedAt: null, deletedAt: null });
     expect((await copies(w.alexB))[0]).toMatchObject({ text: ASK, deletedAt: null });
@@ -775,7 +788,7 @@ describe('a message that waits for another person\'s approval, and the copy Alex
     await w.fleet.chat.core.store.public.setMention('general', id, 1, { state: 'approval' });
     const res = await edit(w.edB, 'general', id, '@review@alex-box @second@alex-box2 changed words');
     expect(res.status).toBe(409);
-    expect(res.body.reason).toBe('locked');
+    expect(res.body.code).toBe('locked');
     expect((await copies(w.alexB, 'sess-alex'))[0]!.text).toBe('@review@alex-box @second@alex-box2 both of you');
     expect((await read(w.edB, 'general')).body.messages[0].text).toBe('@review@alex-box @second@alex-box2 both of you');
   });
@@ -787,7 +800,7 @@ describe('a message that waits for another person\'s approval, and the copy Alex
     expect(view).toMatchObject({ canChange: false, changeWhy: 'This message is waiting for Alex to approve, so it cannot be changed now.' });
     for (const res of [await edit(w.edB, 'general', old.id, '@review@alex-box changed'), await del(w.edB, 'general', old.id)]) {
       expect(res.status).toBe(409);
-      expect(res.body.reason).toBe('approval');
+      expect(res.body.code).toBe('approval');
     }
   });
 

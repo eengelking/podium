@@ -1,9 +1,13 @@
 // Admin > About (#862): the page's data, and the plain text its Copy details button puts on the clipboard.
 import { fmtBytes } from "./activityFormat";
+import { labelOf } from "../versionLabel";
 
 export interface AboutReporter {
   reporterName: string;
   version: string;
+  /** The build and the nightly day that with `version` label it (#1394); null for a release, absent from a server that predates them. */
+  build?: string | null;
+  nightly?: string | null;
   machines: number;
   compat: "ok" | "outdated" | "newer" | "unknown";
   support: { min: string; max: string } | null;
@@ -11,7 +15,7 @@ export interface AboutReporter {
 
 /** What `GET /about` answers. */
 export interface AboutView {
-  server: { version: string; build: string | null; runtime: "container" | "standalone"; startedAt: number; system: string };
+  server: { version: string; build: string | null; nightly?: string | null; runtime: "container" | "standalone"; startedAt: number; system: string };
   stack: { node: string; express: string };
   database: { engine: string; version: string; schemaVersion: number; sizeBytes: number | null };
   reporters: AboutReporter[];
@@ -58,7 +62,7 @@ export const startedText = (t: number) =>
 export function aboutText(a: AboutView): string {
   const s = a.server;
   const lines = [
-    `Podium ${s.version}${s.build ? ` (build ${s.build})` : ""}`,
+    `Podium ${labelOf(s)}`,
     `Running as: ${RUNTIME_LABEL[s.runtime].toLowerCase()} · started ${startedText(s.startedAt)} · up ${upText(a.serverTime - s.startedAt)} · ${s.system}`,
     `Node.js v${a.stack.node} · Express ${a.stack.express} · React ${CONSOLE_BUILD.react} · TypeScript ${CONSOLE_BUILD.typescript}`,
     `Database: ${a.database.engine} ${a.database.version} · schema ${a.database.schemaVersion}${a.database.sizeBytes === null ? "" : ` · ${fmtBytes(a.database.sizeBytes)}`}`,
@@ -68,7 +72,7 @@ export function aboutText(a: AboutView): string {
     lines.push(`Reporters (${a.reporters.reduce((n, r) => n + r.machines, 0)} machines):`);
     for (const r of a.reporters) {
       const note = r.compat === "outdated" || r.compat === "newer" ? ` (${r.compat}; this server reads ${rangeText(r.support)})` : "";
-      lines.push(`  ${reporterLabel(r.reporterName)} ${r.version} x${r.machines}${note}`);
+      lines.push(`  ${reporterLabel(r.reporterName)} ${labelOf(r)} x${r.machines}${note}`);
     }
   }
   return lines.join("\n");

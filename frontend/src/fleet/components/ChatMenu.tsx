@@ -2,11 +2,11 @@
 // buttons, and an agent's. They open on right-click and on the "..." button, move with the arrow keys, close on Escape (the
 // caller puts the focus back) and offer only what the viewer may do, as the overview's `can` flags say.
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { adminPauseOf, adminWho, hasLink, dmName, whoWord, type ChatChannel, type Cross, type DirectInfo } from "../chatData";
-import { ChAt, ChMsg, ChNo, ChPause, ChPlay, ChTrash } from "./ChatIcons";
+import { adminPauseOf, adminWho, hasLink, dmName, whoWord, type ChatChannel, type Cross, type DirectInfo, type GroupChannelInfo } from "../chatData";
+import { ChAt, ChMsg, ChNo, ChPause, ChPlay, ChThread, ChTrash } from "./ChatIcons";
 import { StateIcon, type StateKind } from "./Chips";
 
-export type MenuAct = "pause-link" | "allow-link" | "remove-link" | "delete-dm" | "pause" | "disconnect" | "pause-all" | "clear" | "message" | "mention" | "open" | "edit" | "remove-channel" | "edit-message" | "delete-message" | "leave";
+export type MenuAct = "pause-link" | "allow-link" | "remove-link" | "delete-dm" | "pause" | "disconnect" | "pause-all" | "clear" | "message" | "mention" | "open" | "edit" | "remove-channel" | "edit-message" | "delete-message" | "leave" | "pin-message" | "unpin-message" | "open-thread" | "pin-thread" | "unpin-thread";
 
 interface MenuItem {
   act: MenuAct;
@@ -99,6 +99,18 @@ export function channelMenu(c: ChatChannel, reading?: { owner: string }): MenuSp
   return { label: `Actions for ${c.name}`, items, ...(why ? { why } : {}) };
 }
 
+/**
+ * A group channel's stop buttons (#1492): a member pauses or disconnects their own agents in it. Nobody clears a group channel, and the menu says so; it is archived and renamed with its
+ * group, in Admin, never from Chat. An Admin's pause for everyone holds until an Admin lifts it, so its person sees the item and the reason.
+ */
+export function groupChannelMenu(c: GroupChannelInfo): MenuSpec {
+  const heldByMe = c.paused && !c.pausedForEveryone;
+  const items: MenuItem[] = [];
+  if (c.can.pause) items.push({ act: "pause", label: c.pausedForEveryone ? `Resume agents in ${c.name}` : `${heldByMe ? "Resume" : "Pause"} my agents in ${c.name}`, icon: heldByMe || c.pausedForEveryone ? <ChPlay /> : <ChPause />, ...(c.pausedForEveryone ? { disabled: `Paused for everyone by ${adminWho(c.pausedByAdmin)}. Only an Admin can resume it.` } : {}) });
+  if (c.can.disconnect) items.push({ act: "disconnect", label: `${c.disconnected ? "Reconnect" : "Disconnect"} my agents`, icon: <ChPause />, ...(c.disconnectedForEveryone ? { disabled: "Disconnected for everyone by an Admin. Only an Admin can reconnect them." } : {}) });
+  return { label: `Actions for ${c.name}`, items, why: "No one can remove the messages of a group channel. An Admin can pause or disconnect the agents in it." };
+}
+
 /** What a sender's menu may offer: Mention only where a channel is open, and nothing that sends while an Admin reads (#1235). */
 export interface SenderOpts {
   /** The open conversation is a channel, so an @ means something there. */
@@ -141,21 +153,85 @@ const ChEdit = () => (
   </svg>
 );
 
+/** A pin, for Pin message and the pinned marker (#1036). */
+export const ChPin = () => (
+  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+    <path d="M9.5 1.8l4.7 4.7-2 .8-2.4 2.4.2 3-1 1-2.7-2.7-3.8 3.8-.7-.7 3.8-3.8L3 7.6l1-1 3 .2 2.4-2.4z" />
+  </svg>
+);
+/** A pin struck through, for Unpin message. */
+const ChUnpin = () => (
+  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+    <path d="M9.5 1.8l4.7 4.7-2 .8-2.4 2.4.2 3-1 1-2.7-2.7-3.8 3.8-.7-.7 3.8-3.8L3 7.6l1-1 3 .2 2.4-2.4z" />
+    <path d="M2 2l12 12" />
+  </svg>
+);
+
+/** The words of a delete refused because the message is pinned: the server's (#1036). */
+export const PINNED_WORDS = "This message is pinned, so it is a memory and cannot be removed. Unpin it first.";
+/** Why someone may not unpin a pin another person placed. */
+export const NOT_YOUR_PIN = "Only the person who pinned it, or an Admin, can unpin it.";
+
 /**
- * The menu on one of your own messages (#1269): Edit message and Delete message. A message that cannot change (Podium has already sent
- * it to an agent) keeps both, disabled and focusable, with the reason under them, so the person learns why.
+ * What the viewer may do with a message's pin (#1036): pin it (`can` when they read it as one of its people), or unpin it (`mayUnpin` when they placed the pin or are an Admin). Null offers neither:
+ * an Admin reading a conversation they are not in unpins and never pins, and a deleted message is neither.
  */
-export function messageMenu(m: { canChange?: boolean; changeWhy?: string | null }): MenuSpec {
+export interface PinChoice {
+  pinned: boolean;
+  can: boolean;
+  mayUnpin: boolean;
+}
+
+/**
+ * What a message offers of its thread (#1608, A9, Q2): Open thread on a message of the main chat, which is a root once it has replies. A reply has none (a thread is one level) and neither has a message
+ * that is gone with nothing under it. `replies` is how many the root has; with some, its pin is also Pin thread, the same pin underneath.
+ */
+export interface ThreadChoice {
+  replies: number;
+}
+
+/** The pin items of a message's menu, or none. An unpin the viewer may not make stays in the menu, off, and says who can. A root with replies is pinned as a thread: Pin message and Pin thread, and Unpin thread. */
+function pinItems(c: PinChoice | null, thread: ThreadChoice | null = null): MenuItem[] {
+  if (!c) return [];
+  const threaded = (thread?.replies ?? 0) > 0;
+  if (c.pinned) {
+    const off = c.mayUnpin ? {} : { disabled: NOT_YOUR_PIN };
+    return [threaded ? { act: "unpin-thread", label: "Unpin thread", icon: <ChUnpin />, ...off } : { act: "unpin-message", label: "Unpin message", icon: <ChUnpin />, ...off }];
+  }
+  if (!c.can) return [];
+  return [{ act: "pin-message", label: "Pin message", icon: <ChPin /> }, ...(threaded ? [{ act: "pin-thread" as const, label: "Pin thread", icon: <ChPin /> }] : [])];
+}
+
+/** The pin item of a message's menu, or none (the one a message with no replies has). */
+export function pinItem(c: PinChoice | null): MenuItem | null {
+  return pinItems(c)[0] ?? null;
+}
+
+const openThreadItem = (t: ThreadChoice | null): MenuItem[] => (t ? [{ act: "open-thread", label: "Open thread", icon: <ChThread /> }] : []);
+
+/**
+ * The menu on one of your own messages (#1269): Edit message and Delete message, Open thread (#1608), and Pin message or Unpin message (#1036). A message that cannot change (Podium has already sent
+ * it to an agent) keeps Edit and Delete, disabled and focusable, with the reason under them, so the person learns why. A pinned message keeps Edit and has Delete off until it is unpinned.
+ */
+export function messageMenu(m: { canChange?: boolean; changeWhy?: string | null }, pin: PinChoice | null = null, thread: ThreadChoice | null = null): MenuSpec {
   const off = m.canChange !== true;
+  const held = !off && pin?.pinned === true;
   return {
     label: "Your message",
     cls: "ed-menu",
     items: [
       { act: "edit-message", label: "Edit message", icon: <ChEdit />, hint: "E", off },
-      { act: "delete-message", label: "Delete message", icon: <ChTrash />, hint: "Del", danger: true, off },
+      ...openThreadItem(thread),
+      ...pinItems(pin, thread),
+      { act: "delete-message", label: "Delete message", icon: <ChTrash />, hint: "Del", danger: true, off: off || held },
     ],
-    ...(off && m.changeWhy ? { why: m.changeWhy } : {}),
+    ...(off && m.changeWhy ? { why: m.changeWhy } : held ? { why: PINNED_WORDS } : {}),
   };
+}
+
+/** The menu on someone else's message (#1036, #1608): Open thread, Pin message or Unpin message, then what its sender's menu offers, so the keyboard reaches both from the message. */
+export function othersMenu(author: string, pin: PinChoice | null, sender: MenuSpec | null, thread: ThreadChoice | null = null): MenuSpec {
+  return { label: `Message by ${author}`, cls: "ed-menu", items: [...openThreadItem(thread), ...pinItems(pin, thread), ...(sender?.items ?? [])], ...(sender?.why ? { why: sender.why } : {}) };
 }
 
 /** How long after a menu opens a scroll leaves it open: the one that brought its message into view. */

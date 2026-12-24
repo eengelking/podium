@@ -158,15 +158,27 @@ describe('podium-seed-history: the history', () => {
     db.close();
   });
 
+  it('writes nothing when one of its writes fails', () => {
+    const f = path.join(tmp(), 'h.db');
+    const db = openDb(f);
+    // The Admin log is written last, so everything before it has to be taken back.
+    db.exec("CREATE TRIGGER refuse BEFORE INSERT ON admin_log BEGIN SELECT RAISE(ABORT, 'refused'); END");
+    db.close();
+    expect(() => seedHistory(f, { days: 20, seed: 1, today: TODAY })).toThrow('refused');
+    const after = openDb(f);
+    expect(after.prepare('SELECT (SELECT COUNT(*) FROM people) AS p, (SELECT COUNT(*) FROM usage_daily) AS u').get()).toEqual({ p: 0, u: 0 });
+    after.close();
+  });
+
   it('keeps the people and groups that are already there', () => {
     const f = path.join(tmp(), 'h.db');
     const db = openDb(f);
-    const ids = db.prepare("INSERT INTO groups (name, name_lower, created_at) VALUES ('Backend', 'backend', 1)").run();
+    const ids = db.prepare("INSERT INTO groups (name, name_lower, created_at) VALUES ('backend', 'backend', 1)").run();
     db.close();
     seedHistory(f, { days: 20, seed: 3, today: TODAY });
     const after = openDb(f);
-    expect(after.prepare("SELECT COUNT(*) AS n FROM groups WHERE name = 'Backend'").get()).toEqual({ n: 1 });
-    expect(after.prepare("SELECT group_id AS g FROM people WHERE name = 'Priya'").get()).toEqual({ g: Number(ids.lastInsertRowid) });
+    expect(after.prepare("SELECT COUNT(*) AS n FROM groups WHERE name = 'backend'").get()).toEqual({ n: 1 });
+    expect(after.prepare("SELECT pg.group_id AS g FROM person_groups pg JOIN people p ON p.id = pg.person_id WHERE p.name = 'Priya'").all()).toEqual([{ g: Number(ids.lastInsertRowid) }]);
     after.close();
   });
 
@@ -191,6 +203,36 @@ describe('podium-seed-history: the history', () => {
     expect(stopped.rows.map((r) => `${r.harness} ${r.feature}`).sort()).toEqual(['claude-code hook:tool.check']);
     expect((await runReport(d, 'tools', { breakdown: 'skills', from: '2026-09-05', to: TODAY })).rows.length).toBeGreaterThan(0);
     expect((await runReport(d, 'workload', { breakdown: 'places', from: '2026-09-05', to: TODAY })).rows.length).toBeGreaterThan(0);
+  });
+});
+
+describe("podium-seed-history: the demo's options (#1614)", () => {
+  const one = (file: string, sql: string) => {
+    const db = openDb(file);
+    const v = Object.values(db.prepare(sql).get() as Record<string, number>)[0];
+    db.close();
+    return v;
+  };
+
+  it("writes another name for a person and a project, keeps each row under that person's id, and can leave out the reporters and the harness finding", async () => {
+    const f = path.join(tmp(), 'h.db');
+    seedHistory(f, { days: 45, seed: 1, today: TODAY, rename: { Ed: 'Jordan', 'claude-dashboard': 'web-portal' }, reporters: false, harnessFindings: false });
+    for (const t of ['usage_daily', 'failures_daily', 'person_sessions_daily', 'skills_daily', 'person_places_daily']) {
+      expect(one(f, `SELECT COUNT(*) FROM ${t} WHERE owner = 'Ed'`), t).toBe(0);
+      expect(one(f, `SELECT COUNT(*) FROM ${t} WHERE owner = 'Jordan'`), t).toBeGreaterThan(0);
+      expect(one(f, `SELECT COUNT(*) FROM ${t} r LEFT JOIN people p ON p.id = r.owner_id AND p.name = r.owner WHERE p.id IS NULL`), t).toBe(0);
+    }
+    expect(one(f, "SELECT COUNT(*) FROM usage_daily WHERE project = 'claude-dashboard'")).toBe(0);
+    expect(one(f, "SELECT COUNT(*) FROM usage_daily WHERE project = 'web-portal'")).toBeGreaterThan(0);
+    expect(one(f, 'SELECT COUNT(*) FROM reporters')).toBe(0);
+    const stopped = await runReport(deps(f), 'harness', { from: '2026-09-05', to: TODAY, by: 'week' });
+    expect(stopped.rows).toEqual([]);
+  });
+
+  it('reads --rename, --no-reporters and --no-harness-findings', () => {
+    expect(parseArgs(['--db', 'x', '--rename', 'Ed=Jordan', '--rename', 'claude-dashboard=web-portal', '--no-reporters', '--no-harness-findings'], NOW)).toMatchObject({ rename: { Ed: 'Jordan', 'claude-dashboard': 'web-portal' }, reporters: false, harnessFindings: false });
+    for (const bad of ['Ed', '=x', 'a=', 'a=b=c', 'Nobody=x', 'Ed=priya']) expect(() => parseArgs(['--rename', bad], NOW)).toThrow('--rename');
+    expect(() => parseArgs(['--rename', 'Ed=Jo', '--rename', 'Sam=Jo'], NOW)).toThrow('--rename');
   });
 });
 

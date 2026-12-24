@@ -361,7 +361,7 @@ describe("stepping through the files (#630)", () => {
     since: "start",
   });
   const diffFor = (path: string) => ok({ path, text: `@@ -1 +1 @@\n-old ${path}\n+new ${path}` });
-  const prev = () => screen.getByRole("button", { name: /^Previous file/ }) as HTMLButtonElement;
+  const prev = () => screen.getByRole("button", { name: /^Back to the previous file/ }) as HTMLButtonElement;
   const next = () => screen.getByRole("button", { name: /^Next file/ }) as HTMLButtonElement;
   // A step asks for its file after a short pause (STEP_DELAY_MS), so a test waits that out.
   const pause = () => act(async () => void (await new Promise((r) => setTimeout(r, STEP_DELAY_MS + 40))));
@@ -387,12 +387,12 @@ describe("stepping through the files (#630)", () => {
     expect(dlg.querySelector("h2")!.textContent).toBe("docs/new.md");
     expect(dlg.querySelector(".sub2")!.textContent).toContain("A · +3−0");
     expect(pos(dlg)).toBe("Showing file 2 of 3");
-    expect(prev().getAttribute("aria-label")).toBe("Previous file: src/a.ts");
+    expect(prev().getAttribute("aria-label")).toBe("Back to the previous file: src/a.ts");
     await stepTo(prev());
     expect(dlg.querySelector("h2")!.textContent).toBe("src/a.ts");
     expect(fileDiff.mock.calls.map((c) => c[1])).toEqual(["src/a.ts", "docs/new.md", "src/a.ts"]);
   });
-  it("disables Previous at the first file and Next at the last, and does not wrap", async () => {
+  it("disables Back at the first file and Next at the last, and does not wrap", async () => {
     await openAt(REPORT, "src/a.ts");
     expect(prev().disabled).toBe(true);
     expect(next().disabled).toBe(false);
@@ -410,7 +410,7 @@ describe("stepping through the files (#630)", () => {
     expect(pos(dlg)).toBe("Showing file 1 of 1");
     expect(prev().disabled).toBe(true);
     expect(next().disabled).toBe(true);
-    expect(prev().getAttribute("aria-label")).toBe("Previous file");
+    expect(prev().getAttribute("aria-label")).toBe("Back to the previous file");
   });
   it("announces the position politely", async () => {
     const { dlg } = await openAt(REPORT, "src/a.ts");

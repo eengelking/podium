@@ -56,14 +56,14 @@ const scripted = (answers: (string | undefined)[]) => {
 describe('the rows the server part hands over (#1001)', () => {
   it('are the live settings, with what decides a row the window cannot change', () => {
     const env = { PODIUM_PEERS: 'true' };
-    const options = optionsOf({}, null, env, 'PODIUM_RESPOND=everything\nPODIUM_PEERS=false\nPODIUM_SERVER=http://f\nPODIUM_USER=Dana\nPODIUM_TOKEN=secret');
+    const options = optionsOf({}, null, env, 'PODIUM_RESPOND=everything\nPODIUM_PEERS=false\nPODIUM_USER=Dana');
     const e = configEvent({ options, env, projectOptions: {}, context: 'work', host: 'box', path: PATH, sessionID: 's1' });
     expect(e).toMatchObject({ sessionID: 's1', host: 'box', path: PATH });
     const by = Object.fromEntries(e.rows.map((r) => [r.id, r]));
     expect(by.respond).toEqual({ id: 'respond', value: 'everything', lock: null });
     // The environment won over the file, so the window shows the live value and says what sets it.
     expect(by.peers).toEqual({ id: 'peers', value: 'true', lock: 'PODIUM_PEERS' });
-    expect(by.server).toEqual({ id: 'server', value: 'http://f', lock: null });
+    expect(by.server).toEqual({ id: 'server', value: '', lock: null });
     expect(by.userName!.value).toBe('Dana');
     expect(by.idleSeconds!.value).toBe('60');
     expect(by.context!.value).toBe('work');
@@ -120,10 +120,10 @@ describe('the window', () => {
     expect(menu.options[0].description).toBeUndefined();
   });
   it('a pick and a value write that one key, and the menu shows the new value', async () => {
-    const io = memIO('PODIUM_TOKEN=secret\n');
+    const io = memIO('EDITOR=vim\n');
     const s = scripted(['respond', 'everything', 'peers', 'true', undefined]);
     await runConfigWindow(s.ui, event(), here, io);
-    expect(io.text).toBe('PODIUM_TOKEN=secret\nPODIUM_RESPOND=everything\nPODIUM_PEERS=true\n');
+    expect(io.text).toBe('EDITOR=vim\nPODIUM_RESPOND=everything\nPODIUM_PEERS=true\n');
     expect(s.toasts.map((t) => t.variant)).toEqual(['success', 'success']);
     expect(s.toasts[0]!.message).toContain('next start');
     const last = s.calls.filter((c) => c.kind === 'select' && c.o.title === 'Podium settings').at(-1)!.o;
@@ -152,7 +152,7 @@ describe('the window', () => {
     await runConfigWindow(s.ui, event(), here, io);
     const alerts = s.calls.filter((c) => c.kind === 'alert').map((c) => c.o.message);
     expect(alerts[0]).toBe('Set by PODIUM_ACTIVITY_FEED. Change it where it is set. This window cannot.');
-    expect(alerts[1]).toContain('PODIUM_SERVER and PODIUM_USER');
+    expect(alerts[1]).toContain('PODIUM_USER in ~/.podium/config.env');
     expect(alerts[2]).toContain('/podium context use');
     expect(io.writes).toBe(0);
   });
@@ -174,7 +174,7 @@ describe('the window', () => {
     expect(saveSetting(broken, PATH, 'PODIUM_PEERS', 'true')).toEqual({ ok: false, message: `Could not read ${PATH}, so nothing was changed.` });
     const readonly = { read: () => null, write: () => { throw new Error('EROFS'); } };
     expect(saveSetting(readonly, PATH, 'PODIUM_PEERS', 'true')).toEqual({ ok: false, message: `Could not write ${PATH}.` });
-    expect(saveSetting(memIO(), PATH, 'PODIUM_TOKEN', 'x')).toEqual({ ok: false, message: 'PODIUM_TOKEN cannot be set to that here.' });
+    expect(saveSetting(memIO(), PATH, 'EDITOR', 'x')).toEqual({ ok: false, message: 'EDITOR cannot be set to that here.' });
   });
 });
 
@@ -237,9 +237,9 @@ describe('the real file', () => {
     const home = scratchHome();
     mkdirSync(join(home, '.podium'));
     const path = join(home, '.podium', 'config.env');
-    writeFileSync(path, 'PODIUM_TOKEN=secret\nPODIUM_PEERS=true\n', { mode: 0o644 });
+    writeFileSync(path, 'EDITOR=vim\nPODIUM_PEERS=true\n', { mode: 0o644 });
     expect(saveSetting(fileIO, path, 'PODIUM_PEERS', 'false').ok).toBe(true);
-    expect(readFileSync(path, 'utf8')).toBe('PODIUM_TOKEN=secret\nPODIUM_PEERS=false\n');
+    expect(readFileSync(path, 'utf8')).toBe('EDITOR=vim\nPODIUM_PEERS=false\n');
     expect(statSync(path).mode & 0o777).toBe(0o600);
   });
   it('a file that cannot be read for another reason is an error, and a failed write leaves no scratch file', () => {

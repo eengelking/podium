@@ -9,21 +9,29 @@ import { lastSegment, readChanges, readGitState, type Runner } from '../core/git
 import { gitPlace } from '../core/place.ts';
 import { isLaunchId, LAUNCH_ENDED, launchId, launchName } from '../core/launch.ts';
 import { readFileDiff } from '../core/fileDiff.ts';
-import type { AdminNotice, DiffRequest, MachineInfo, RecordingGrant } from '../core/protocol.ts';
+import type { AdminNotice, BrainMode, DiffRequest, MachineInfo, RecordingGrant } from '../core/protocol.ts';
 import { ADMIN_NOTICE_TOAST_MS, AdminNoticeSeen, adminNoticeToast } from '../core/adminNotice.ts';
 import { Responder, sessionPath } from '../core/respond.ts';
-import { isRecordingGrant, Transport, type FetchLike } from '../core/transport.ts';
+import { connectFailed, isRecordingGrant, Transport, type FetchLike } from '../core/transport.ts';
 import { setTitle } from '../core/plan.ts';
 import type { PeerToolName } from '../core/peerTools.ts';
+import { runBrainTool, type BrainToolName } from '../core/brainTools.ts';
+import { OfflineSessions, statusLine, type OfflineCall, type OfflineFs } from '../core/brainOffline.ts';
+import { UNREACHABLE_MS } from '../core/brainMemorySession.ts';
+import { isOwnMemoryPath } from '../core/brainMemory.ts';
+import { OpenCodeMemory, type OpenCodeMemoryHost } from './memoryMode.ts';
+
+/** How long a brain tool waits for Podium: inside a tool call's patience, as the messaging tools do. */
+const BRAIN_CALL_WAIT_MS = 8000;
 import { Peers } from './peers.ts';
 import { Answering, RESPOND_OFF, type Consent, type Host } from './answering.ts';
 import { buildReport, type ReportMeta } from './report.ts';
+import { holdForPlace } from '../core/firstReport.ts';
 import { limitLine, refusedLine, startLine, stoppedLine } from './recordingLines.ts';
 import { announce as announceRoot, apply, endQuiet, finish, newStore, setWatched, setWatchedBackground, setWatchedOutput, sweep, setBackground, loopChain, type BusEvent, type IdleJob, type Root, type Store } from './state.ts';
 
 export interface ReporterOptions {
   serverUrl: string;
-  token: string;
   userName: string | null;
   machine: MachineInfo | null;
   /** How long a root is quiet before it reports `done`. At or below the location's idle timeout. */
@@ -33,12 +41,16 @@ export interface ReporterOptions {
   sessionName?: string | null;
   version: string;
   build?: string | null;
+  /** The day (YYYYMMDD) of the nightly this build is (#1394). */
+  nightly?: string | null;
   engineVersion: string | null;
   hostSurface: string | null;
   /** The file diff consent (`PODIUM_FILE_DIFF`): answer requests for one file's diff. Off when absent. */
   fileDiff?: boolean;
   /** The `fileDiffPreload` option, on unless turned off. Only meaningful with `fileDiff`. */
   fileDiffPreload?: boolean;
+  /** What this machine allows the brain to do (`PODIUM_BRAIN`, #1395): `off` when absent. Sent in each report; the server takes the lower of it and the person's mode for this reporter. */
+  brain?: BrainMode;
   /** The activity feed consent (`PODIUM_ACTIVITY_FEED`): keep and send the feed of each loop the server says is watched. Off when absent. */
   activityFeed?: boolean;
   /** The activity output consent (`PODIUM_ACTIVITY_OUTPUT`): a shell call's output may go out, for a loop a viewer has open. Needs `activityFeed`. */
@@ -74,7 +86,7 @@ export interface ReporterDeps {
    */
   attached?: () => boolean;
   /** Tells the person something once, in a place they see: what a recording of their session is doing (#353). Absent: nothing is shown. */
-  notify?: (line: string, opts?: { durationMs?: number; id?: string; admin?: boolean }) => void;
+  notify?: (line: string, opts?: { durationMs?: number; id?: string; admin?: boolean; severity?: string }) => void;
   /** What is wrong with the secure connection right now, or null (#948). Its status word leads `statusText`. */
   problem?: () => { status: string } | null;
   /** What answering may do in OpenCode, and what the person allowed. Absent: the reporter only watches. */
@@ -97,6 +109,13 @@ export interface ReporterDeps {
    * Absent: this reporter takes no part in messaging, whatever the person allowed.
    */
   prompt?: (sessionId: string, id: string, text: string) => Promise<void>;
+  /** Where the brain's offline copy and outbox are kept (#1432): `dir` is `~/.podium`. Absent: no copy is kept, as for a reporter that has no home folder. */
+  offline?: { fs: OfflineFs; dir: string };
+  /**
+   * What `memory` mode needs of OpenCode (#1431): whose child a session is (`ctx.session.get`), a synthetic message (`ctx.session.synthetic`, `resume: false`), whether a prompt was submitted by this reporter
+   * (a message or notice from Podium, not the person's words) and the status words changing. Absent: this reporter does not make the brain the memory, whatever the option says.
+   */
+  memory?: Omit<OpenCodeMemoryHost, 'enabled' | 'wanted' | 'reported' | 'report' | 'call' | 'sleep' | 'unreachable' | 'markUnreachable' | 'now'>;
   answering?: { host: Host; consent: Consent; sleep?: (ms: number) => Promise<boolean>; answerMs?: number };
 }
 
@@ -127,6 +146,9 @@ export interface Summary {
   online: boolean | null;
   liveSessions: number | null;
   serverVersion: string | null;
+  /** The server's commit and, for a nightly, its day (#1394): what labels `serverVersion`. */
+  serverBuild: string | null;
+  serverNightly: string | null;
   sent: number;
   failed: number;
   rejected: number;
@@ -140,6 +162,8 @@ export interface Summary {
   messaging: { option: boolean; canPrompt: boolean; reported: boolean; serverSays: boolean };
 }
 
+/** The callouts held for a TUI part that has not attached; past it only information lines are given up. */
+const ADMIN_HELD_MAX = 200;
 /** How long after a callout was offered to the TUI part, with no word that it was shown, it is offered again. A report goes out every few seconds, so this is a few reports. */
 const ADMIN_OFFER_AGAIN_MS = 10_000;
 
@@ -152,6 +176,16 @@ export class Reporter {
   private readonly gitAt = new Map<string, number>();
   /** Branch reads in flight: a final flush waits for them (within its time limit) so a short-lived run still reports its branch. */
   private readonly gitPending = new Set<Promise<void>>();
+  /** The roots whose first report has gone out, or been let go, so only the first one waits for the place read (#1396). */
+  private readonly firstSent = new Set<string>();
+  /** The place read of each root that is still waiting for git, which its first report waits on (#1396). */
+  private readonly placeReads = new Map<string, Promise<void>>();
+  /**
+   * The first report of each root while it waits for its place read and goes out (#1157). The flush timer starts a tick every second whatever the last
+   * one is doing, and the hold lasts up to two, so nothing else may send for that root meanwhile: a report that overtook it would reach the server first
+   * with no origin, and the server decides the project from the first report only (SPEC 13.3).
+   */
+  private readonly firstSends = new Map<string, Promise<void>>();
   private closed = false;
   /** Ids of the latest events folded: a reload can leave two subscriptions open on one reporter, and each would fold every event. */
   private readonly seen = new Set<string>();
@@ -174,6 +208,14 @@ export class Reporter {
   /** Diff requests already taken, so one listed in two replies is read once (#319). */
   private readonly diffsDone: string[] = [];
   private explaining = 0;
+  /** The brain's offline copy for each root, in `memory` mode (#1432). */
+  private readonly offline: OfflineSessions | null;
+  /** `memory` mode's load and search (#1431); null where the host cannot say whose child a session is or add a message. */
+  private readonly memory: OpenCodeMemory | null;
+  /** The one call to Podium of each root: the brain's tools and memory mode share it, and with it the offline copy that wraps it (the copy keeps the first call it is given). */
+  private readonly calls = new Map<string, OfflineCall>();
+  /** Until when Podium is remembered as not reached by memory mode's own calls, by root. */
+  private readonly downUntil = new Map<string, number>();
   /** File diffs being read: a final flush waits for them, within its time limit. */
   private readonly diffPending = new Set<Promise<void>>();
 
@@ -183,8 +225,10 @@ export class Reporter {
   ) {
     const a = deps.answering;
     // Also the way a file diff goes back to the server, so it exists with answering off.
-    this.responder = new Responder(deps.fetch, { serverUrl: opts.serverUrl, token: opts.token }, { now: deps.now, sleep: a?.sleep ?? ((ms) => new Promise<boolean>((r) => setTimeout(() => r(true), ms))) });
+    this.responder = new Responder(deps.fetch, { serverUrl: opts.serverUrl }, { now: deps.now, sleep: a?.sleep ?? ((ms) => new Promise<boolean>((r) => setTimeout(() => r(true), ms))) });
     this.answering = a ? new Answering(this.responder, a.host, a.consent, deps.now, deps.log) : null;
+    this.offline = deps.offline ? new OfflineSessions({ fs: deps.offline.fs, dir: deps.offline.dir, now: deps.now, mode: () => opts.brain ?? 'off', user: () => opts.userName ?? '', server: () => opts.serverUrl, tell: (line, id) => this.tellConflict(line, id) }) : null;
+    this.memory = deps.memory ? new OpenCodeMemory(this.memoryHost(deps.memory)) : null;
     this.peers = opts.peers && deps.prompt ? new Peers({ responder: this.responder, prompt: deps.prompt, notify: deps.notify, now: deps.now, owner: () => opts.userName, machine: () => opts.machine?.name ?? null, callMs: deps.peerCallMs, log: deps.log }) : null;
   }
 
@@ -272,6 +316,8 @@ export class Reporter {
       online: ts.some((t) => t.online === false) ? false : ts.some((t) => t.online === true) ? true : null,
       liveSessions: ts.find((t) => t.liveSessions !== null)?.liveSessions ?? null,
       serverVersion: ts.find((t) => t.serverVersion)?.serverVersion ?? null,
+      serverBuild: ts.find((t) => t.serverVersion)?.serverBuild ?? null,
+      serverNightly: ts.find((t) => t.serverVersion)?.serverNightly ?? null,
       sent: sum((t) => t.sent),
       failed: sum((t) => t.failed),
       rejected: sum((t) => t.rejected),
@@ -348,7 +394,7 @@ export class Reporter {
   private transportOf(root: Root): Transport {
     let t = this.transports.get(root.id);
     if (!t) {
-      t = new Transport(this.deps.fetch, { serverUrl: this.opts.serverUrl, token: this.opts.token, heartbeatMs: this.opts.heartbeatMs, version: this.opts.version, build: this.opts.build }, this.deps.log);
+      t = new Transport(this.deps.fetch, { serverUrl: this.opts.serverUrl, heartbeatMs: this.opts.heartbeatMs, version: this.opts.version, build: this.opts.build, nightly: this.opts.nightly }, this.deps.log);
       this.transports.set(root.id, t);
     }
     return t;
@@ -363,7 +409,7 @@ export class Reporter {
 
   private meta(now: number): ReportMeta {
     const o = this.opts;
-    return { now, version: o.version, engineVersion: this.engineVersion ?? o.engineVersion, hostSurface: o.hostSurface, build: o.build, userName: o.userName, optionName: o.sessionName, machine: o.machine, ...(this.deps.attached?.() ? { attached: true } : {}), fileDiff: o.fileDiff === true, fileDiffPreload: o.fileDiffPreload, activity: o.activityFeed === true, activityOutput: o.activityFeed === true && o.activityOutput === true, backgroundOutput: o.activityFeed === true && o.backgroundOutput === true, fullText: o.fullPrompts === true, sessionRecording: o.sessionRecording === true, peers: o.peers === true && !!this.peers, windowOf: (p, m) => (p && m ? (this.windows.get(`${p}\u0000${m}`)?.window ?? null) : null) };
+    return { now, version: o.version, engineVersion: this.engineVersion ?? o.engineVersion, hostSurface: o.hostSurface, build: o.build, nightly: o.nightly, userName: o.userName, optionName: o.sessionName, machine: o.machine, ...(this.deps.attached?.() ? { attached: true } : {}), fileDiff: o.fileDiff === true, fileDiffPreload: o.fileDiffPreload, activity: o.activityFeed === true, activityOutput: o.activityFeed === true && o.activityOutput === true, backgroundOutput: o.activityFeed === true && o.backgroundOutput === true, fullText: o.fullPrompts === true, sessionRecording: o.sessionRecording === true, peers: o.peers === true && !!this.peers, brain: o.brain ?? 'off', windowOf: (p, m) => (p && m ? (this.windows.get(`${p}\u0000${m}`)?.window ?? null) : null) };
   }
 
   /** What a report says about answering: what the session takes, and the asks open now while the server takes answers. */
@@ -377,12 +423,14 @@ export class Reporter {
     root.dirty = false;
     // The full texts this report carries, by agent, so only those are marked sent when it is accepted.
     let texts: Record<string, { promptText?: string; answerText?: string }> = {};
-    const build = (events: Parameters<Parameters<Transport['send']>[0]>[0]) => {
-      const report = buildReport(root, events, { ...this.meta(now), respond: this.respondFor(root, t) });
+    const build = (events: Parameters<Parameters<Transport['send']>[0]>[0], brainState?: ReportMeta['brainState']) => {
+      const report = buildReport(root, events, { ...this.meta(now), respond: this.respondFor(root, t), ...(brainState ? { brainState } : {}) });
       texts = Object.fromEntries(report.agents.map((a) => [a.id, { promptText: a.promptText, answerText: a.answerText }]));
       return report;
     };
-    return t.send(build, now, force).then((outcome) => {
+    // With the brain on, the report says what this machine keeps of it (#1693), read from the reporter's own files first.
+    const offline = (this.opts.brain ?? 'off') === 'off' ? null : this.offline;
+    return t.send(offline ? async (events) => build(events, await offline.report(this.statusParts())) : (events) => build(events), now, force).then((outcome) => {
       // A report that did not get through must go again, and so must one held back for being a large one that only counted (#752).
       if (outcome === 'failed' || outcome === 'refused' || outcome === 'rejected' || outcome === 'held') root.dirty = true;
       if (outcome === 'ok') this.accepted(root, t, texts);
@@ -405,6 +453,8 @@ export class Reporter {
     setWatchedBackground(root, o.activityFeed && o.backgroundOutput ? t.watchBackground.filter((id) => root.watched.includes(id)) : []);
     this.takeRecording(root, t.recording);
     this.takeAdminNotices(t);
+    // A conflict line that nobody could see yet is offered again (#1686).
+    void this.offline?.tellPending();
   }
 
   /**
@@ -417,9 +467,12 @@ export class Reporter {
   private takeAdminNotices(t: Transport): void {
     const confirms = !!this.deps.attached;
     if (confirms && !this.deps.attached!()) {
-      // Held, not dropped: none that was shown (or is held already) is added again, and the oldest go past 50.
+      // Held, not dropped: none that was shown (or is held already) is added again. Past the room only information lines go, the oldest first (#1686).
       for (const n of t.adminNotices) if (!this.adminSeen.has(n.id)) this.adminHeld.set(n.id, n);
-      for (const id of this.adminHeld.keys()) if (this.adminHeld.size <= 50) break; else this.adminHeld.delete(id);
+      for (const [id, n] of this.adminHeld) {
+        if (this.adminHeld.size <= ADMIN_HELD_MAX) break;
+        if (n.severity === 'info') this.adminHeld.delete(id);
+      }
       return;
     }
     const list = [...new Map([...this.adminHeld, ...t.adminNotices.map((n): [string, AdminNotice] => [n.id, n])]).values()];
@@ -432,15 +485,34 @@ export class Reporter {
       if (confirms && told !== undefined && now - told < ADMIN_OFFER_AGAIN_MS) continue;
       if (!confirms) this.adminSeen.add(n.id);
       else this.adminOffered.set(n.id, now);
-      this.deps.notify?.(adminNoticeToast(n), { durationMs: ADMIN_NOTICE_TOAST_MS, id: n.id, admin: true });
+      this.deps.notify?.(adminNoticeToast(n), { durationMs: ADMIN_NOTICE_TOAST_MS, id: n.id, admin: true, ...(n.severity ? { severity: n.severity } : {}) });
     }
-    for (const id of this.adminOffered.keys()) if (this.adminOffered.size <= 100) break; else this.adminOffered.delete(id);
+    for (const id of this.adminOffered.keys()) if (this.adminOffered.size <= 500) break; else this.adminOffered.delete(id);
   }
 
-  /** The TUI part showed the Admin callout `id` (#1051): it is not offered again. */
+  /** The TUI part showed the callout `id` (#1051), an Admin's or a conflict's: it is not offered again. */
   adminShown(id: string): void {
     this.adminSeen.add(id);
     this.adminOffered.delete(id);
+    void this.offline?.told(id);
+  }
+
+  /**
+   * A save made offline that could not be applied (#1686): a line for the person only, shown the way an Admin callout is. False while it is not known to have been shown, so it is kept and offered
+   * again: with no TUI part attached nobody would see it, and one that is attached says when it did (`adminShown`).
+   */
+  private tellConflict(line: string, id: string): boolean {
+    const say = this.deps.notify;
+    if (!say) return false;
+    const confirms = !!this.deps.attached;
+    if (confirms) {
+      if (this.adminSeen.has(id)) return true;
+      const told = this.adminOffered.get(id);
+      if (!this.deps.attached!() || (told !== undefined && this.deps.now() - told < ADMIN_OFFER_AGAIN_MS)) return false;
+      this.adminOffered.set(id, this.deps.now());
+    }
+    say(line, { durationMs: ADMIN_NOTICE_TOAST_MS, id, admin: true });
+    return !confirms;
   }
 
   /** Takes the server's grant for the recording and tells the owner what changed. Capture needs the owner's option on as well; with it off nothing is captured. */
@@ -488,7 +560,7 @@ export class Reporter {
     if (rec.closing) rec.finish();
   }
 
-  /** Reads the root's branch and changed files in the background when they are stale. Never throws, and never holds up a report. */
+  /** Reads the root's branch and changed files in the background when they are stale. Never throws. Keeps a place read it starts, for the first report to wait on (#1396). */
   private refreshGit(root: Root, now: number): void {
     if (!root.cwd || now - (this.gitAt.get(root.id) ?? -Infinity) < DEFAULTS.gitEveryMs) return;
     this.gitAt.set(root.id, now);
@@ -523,7 +595,7 @@ export class Reporter {
       (p) => {
         root.placeFor = cwd;
         // A folder git does not know answers with the folder and its name, which the report says already: that is no change to send.
-        if (p.projectRoot !== (root.place?.projectRoot ?? cwd) || p.repoName !== (root.place?.repoName ?? lastSegment(cwd))) root.dirty = true;
+        if (p.projectRoot !== (root.place?.projectRoot ?? cwd) || p.repoName !== (root.place?.repoName ?? lastSegment(cwd)) || p.originRepo !== (root.place?.originRepo ?? null)) root.dirty = true;
         root.place = p;
       },
       () => undefined,
@@ -531,6 +603,10 @@ export class Reporter {
     for (const read of [branch, files, place]) {
       this.gitPending.add(read);
       void read.finally(() => this.gitPending.delete(read));
+    }
+    if (root.placeFor !== cwd) {
+      this.placeReads.set(root.id, place);
+      void place.finally(() => { if (this.placeReads.get(root.id) === place) this.placeReads.delete(root.id); });
     }
   }
 
@@ -631,7 +707,13 @@ export class Reporter {
         this.forget(root, now);
         continue;
       }
-      if (t.due(now, root.dirty)) sends.push(this.send(root, t, now));
+      // A first report still held for its place read goes out on its own; this tick sends nothing past it (#1157).
+      if (!this.firstSends.has(root.id) && t.due(now, root.dirty)) {
+        // A session's first report waits for its place read, up to the cap, so it carries the origin the server decides the project from (#1396). The launch placeholder (#1112) is announced before any session exists, so it never waits.
+        const wait = this.firstSent.has(root.id) || isLaunchId(root.id) ? null : (this.placeReads.get(root.id) ?? null);
+        this.firstSent.add(root.id);
+        sends.push(this.sendAfter(root, wait, () => this.send(root, t, now)));
+      }
     }
     await Promise.all(sends);
     await Promise.all([...this.store.roots.values()].map((root) => this.sendRecording(root, now)));
@@ -707,6 +789,141 @@ export class Reporter {
     return peers.tool(name, root, root ? this.transportOf(root) : undefined, !!root && root.id !== sessionId, input);
   }
 
+  /**
+   * Whether the model is offered the brain's tools (#1401, SPEC 13.7): the machine's `brain` option is not `off`, and some real session has reported (the launch placeholder is no session a tool could
+   * run in). With the option off they are never offered, and a host cannot take them back once they are, so the server refuses a call after the console turns the brain off.
+   */
+  get offersBrain(): boolean {
+    return (this.opts.brain ?? 'off') !== 'off' && [...this.transports].some(([id, t]) => t.sent > 0 && !isLaunchId(id));
+  }
+
+  /** One of the brain's tools (`core/brainTools.ts` holds what each does), from the session it ran in: refused from a subagent's session and while the brain is not on for the session. The answer is text, never a thrown error. */
+  async brainTool(name: BrainToolName, sessionId: string, input: unknown): Promise<string> {
+    const rootId = this.store.rootOf.get(sessionId);
+    const root = rootId ? this.store.roots.get(rootId) : undefined;
+    const t = root ? this.transportOf(root) : undefined;
+    const on = !!root && !!t && !root.done && (this.opts.brain ?? 'off') !== 'off' && t.sent > 0;
+    // In `memory` mode a call that cannot reach Podium is answered from the offline copy, and a save waits in the outbox (#1432, SPEC 13.12).
+    const call = on ? this.callOf(root!) : null;
+    const offline = on && call ? (this.offline?.for(root!.id, call) ?? null) : null;
+    return runBrainTool(name, input, {
+      subagent: !!root && root.id !== sessionId,
+      io: on && call ? { sessionId: root!.id, call: offline?.call ?? call } : null,
+      off: (prefix) => `${prefix} The brain is off on this machine (PODIUM_BRAIN), or the session has not reported yet or has ended.`,
+    });
+  }
+
+  /**
+   * The one call to Podium of a root, with its own deadline (OpenCode's hooks and tools have none): the brain's tools and `memory` mode use it. A root whose connection is backing off is not asked. The load and the search
+   * of memory mode are not tried again for 30 seconds after Podium was not reached, so a stopped server costs one deadline and not one for each prompt, and the offline copy answers at once.
+   */
+  private callOf(root: Root): OfflineCall {
+    let call = this.calls.get(root.id);
+    if (!call) {
+      call = async (method, path, body, waitMs) => {
+        const t = this.transports.get(root.id);
+        const own = isOwnMemoryPath(path);
+        if ((t && t.online === false && this.deps.now() < t.nextAttemptAt) || (own && (this.downUntil.get(root.id) ?? 0) > this.deps.now())) return 'unreachable';
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const limit = new Promise<'unanswered'>((resolve) => {
+          timer = setTimeout(() => resolve('unanswered'), waitMs ?? this.deps.peerCallMs ?? BRAIN_CALL_WAIT_MS);
+        });
+        try {
+          const out = (await Promise.race([this.responder.call(method, path, body), limit])) ?? 'unreachable';
+          if (own) this.downUntil.set(root.id, out === 'unreachable' || out === 'unanswered' || connectFailed(out) ? this.deps.now() + UNREACHABLE_MS : 0);
+          return out;
+        } finally {
+          clearTimeout(timer);
+        }
+      };
+      this.calls.set(root.id, call);
+    }
+    return call;
+  }
+
+  /**
+   * Sends once `wait` has answered, or after the hold's cap. With a place read to wait for, this is the root's first report: it is kept in `firstSends`
+   * until it has gone, so no other tick or memory-mode report sends past it (#1157).
+   */
+  private sendAfter(root: Root, wait: Promise<void> | null, send: () => Promise<void>): Promise<void> {
+    if (!wait) return holdForPlace(null).then(send);
+    const first: Promise<void> = holdForPlace(wait)
+      .then(send)
+      .finally(() => {
+        if (this.firstSends.get(root.id) === first) this.firstSends.delete(root.id);
+      });
+    this.firstSends.set(root.id, first);
+    return first;
+  }
+
+  /** A first report of a root, now and waited for: the session must be known to Podium before a load can name it. One already on its way, or held for its place read, is waited for. */
+  private async reportNow(rootId: string): Promise<void> {
+    const root = this.store.roots.get(rootId);
+    if (!root || root.done) return;
+    const t = this.transportOf(root);
+    // Checked again after every wait, so a tick that started holding meanwhile is waited for too: nothing may overtake a held first report (#1157).
+    let held: Promise<void> | undefined;
+    do {
+      if (t.sent === 0) await t.idle();
+      held = this.firstSends.get(root.id);
+      if (held) await held;
+    } while (held);
+    if (t.sent > 0) return;
+    this.queue(root);
+    // Like the tick's first report, this one waits for the place read (up to its cap), so it carries the origin the server decides the project from (#1396).
+    const wait = this.firstSent.has(root.id) ? null : (this.placeReads.get(root.id) ?? null);
+    this.firstSent.add(root.id);
+    await this.sendAfter(root, wait, () => this.send(root, t, this.deps.now(), true));
+  }
+
+  /** What memory mode needs of this reporter (#1431): its roots, their calls and the clock, and what OpenCode gives. */
+  private memoryHost(h: NonNullable<ReporterDeps['memory']>): OpenCodeMemoryHost {
+    return {
+      ...h,
+      enabled: () => this.opts.brain === 'memory',
+      wanted: (id) => this.opts.brain === 'memory' && !isLaunchId(id) && !!this.store.roots.get(id) && !this.store.roots.get(id)!.done,
+      reported: (id) => (this.transports.get(id)?.sent ?? 0) > 0,
+      report: (id) => this.reportNow(id),
+      call: (id) => {
+        const root = this.store.roots.get(id);
+        if (!root) return null;
+        const call = this.callOf(root);
+        return this.offline?.for(id, call)?.call ?? call;
+      },
+      sleep: (ms) => new Promise<void>((resolve) => void setTimeout(resolve, ms).unref?.()),
+      unreachable: (id) => (this.downUntil.get(id) ?? 0) > this.deps.now(),
+      markUnreachable: (id) => void this.downUntil.set(id, this.deps.now() + UNREACHABLE_MS),
+      now: () => this.deps.now(),
+    };
+  }
+
+  /** The `context` hook of a request (#1431): puts the load, when there is one, in front of its messages. Never throws and never changes anything on a failure. */
+  async memoryContext(c: { sessionID: string; messages: unknown[] }): Promise<void> {
+    await this.memory?.context(c).catch(() => undefined);
+  }
+
+  /** The `prompt` hook of a person's prompt (#1431): its matches go in as a synthetic message. Never throws and never changes the prompt. */
+  async memoryPrompt(p: { sessionID: string; messageID: string; text: string }): Promise<void> {
+    await this.memory?.prompt(p).catch(() => undefined);
+  }
+
+  /** The status words of the brain as the last answer left them (#1431): `live brain`, `offline copy, <date>`, or null. */
+  memoryWords(): string | null {
+    return this.memory?.status() ?? null;
+  }
+
+  /** The text of the prompt footer: the connection's status, and the brain's words after it when the brain is the session's memory. */
+  slotText(): string | null {
+    const text = this.statusText();
+    return text ? statusLine(text, this.memoryWords()) : text;
+  }
+
+  /** What the footer's line is made of, for the report (#1693); null before there is a connection to name. */
+  private statusParts(): { base: string; words: string | null } | null {
+    const base = this.statusText();
+    return base ? { base, words: this.memoryWords() } : null;
+  }
+
   /** `/podium allow|decline|deliver <id>` typed in a session, and the waiting requests `/podium` lists. */
   async answerRequest(sessionId: string, answer: 'allow' | 'decline' | 'deliver', arg: string): Promise<string> {
     const rootId = this.store.rootOf.get(sessionId);
@@ -737,7 +954,14 @@ export class Reporter {
     for (const id of root.sessions.keys()) this.store.rootOf.delete(id);
     this.store.roots.delete(root.id);
     this.transports.delete(root.id);
+    this.offline?.forget(root.id);
+    this.memory?.forget(root.id);
+    this.calls.delete(root.id);
+    this.downUntil.delete(root.id);
     this.gitAt.delete(root.id);
+    this.firstSent.delete(root.id);
+    this.placeReads.delete(root.id);
+    this.firstSends.delete(root.id);
   }
 
   /** The plugin is cleaning up: end every open root and send one last report each, waiting no longer than `closeMs` in all. */
@@ -755,14 +979,17 @@ export class Reporter {
     });
     const flush = async (): Promise<void> => {
       await Promise.all([...this.gitPending, ...this.diffPending]);
-      const sends: Promise<void>[] = [];
-      for (const root of this.store.roots.values()) {
+      const last = async (root: Root): Promise<void> => {
         this.queue(root);
         const t = this.transportOf(root);
+        // A first report held for its place read, or a report on its way, goes first (#1157): the transport takes one at a time, so a last report sent
+        // beside it would be refused as busy and the session would never end, and one sent past a held first report would reach the server with no origin.
+        await this.firstSends.get(root.id);
+        await t.idle();
         // The last report of a closing plugin is never held back (#752).
-        if (root.dirty && now >= t.nextAttemptAt) sends.push(this.send(root, t, now, true));
-      }
-      await Promise.all(sends);
+        if (root.dirty && now >= t.nextAttemptAt) await this.send(root, t, now, true);
+      };
+      await Promise.all([...this.store.roots.values()].map(last));
       await Promise.all([...this.store.roots.values()].map((root) => this.sendRecording(root, now)));
     };
     try {

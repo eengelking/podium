@@ -35,3 +35,9 @@ grow with each harness, so the limit is written as what is answered and what is 
 rule for a third harness. Allow each harness's extra controls: reverses the promise above.
 
 **Cost.** A control that is useful in one harness (switch agent, interrupt) is not offered, even though it would be easy to build.
+
+<!-- nav:start -->
+---
+
+Previous: [53. PostgreSQL is the second storage adapter, on the pg driver, with one server per database (#822)](53-postgresql-is-the-second-storage-adapter-on-the-pg-driver-with-one-process-per.md) · Up: [Decisions](README.md) · Next: [55. Reporters are keyed by machine and reporter name, the report gains a v2, and mod/ becomes reporters/ (#854)](55-reporters-are-keyed-by-machine-and-reporter-name-and-report.md)
+<!-- nav:end -->

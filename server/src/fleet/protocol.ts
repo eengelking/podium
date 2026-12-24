@@ -4,10 +4,14 @@
 // the UI and the reporters share; this file re-exports them so the server's imports stay as they were.
 
 import { parseBuild } from './parseBuild.js';
+import { parseNightly } from '../../../plugin/core/versionLabel.js';
+import { isBrainCall } from '../../../plugin/core/brainName.js';
 import { stripFormat } from '../storage/peerText.js';
+import { BRAIN_OUTBOX_KINDS } from '../storage/brainStatus.js';
+import { repoNameOf } from '../../../plugin/core/repoName.js';
 import { resumeWindowDays } from '../../../plugin/core/resumeWindow.js';
 import { CLAUDE_REPORTER_NAME, KNOWN_REPORTER_NAMES, LEGACY_REPORTER_NAME, OPENCODE_REPORTER_NAME, canonicalReporterName } from './reporterNames.js';
-import { CAPABILITY_KEYS, ToolStat, TIME_BUCKETS, KnownEffort, ReportVersion, Capabilities, HarnessInfo, ActivityEntry, ActivityEvent, ActivityKind, AgentReport, AgentStatus, Ask, AskKind, BackgroundItem, BackgroundWait, ContextFill, CostSource, Delivery, DeliveryResult, EventKind, Failure, FailureClass, FILE_DIFF_STATUSES, FileDiffReply, FilesReport, FileStatus, GitInfo, LEVEL_KINDS, LoopReport, MachineInfo, ModelUsage, PEER_LIMITS, Plan, PlanStep, RECORDING_LIMITS, RecordingBatch, RecordingEntry, RecordingKind, RecordingStartRequest, RecordingView, Report, ReporterName, RESPOND_KINDS, RESPOND_LEVELS, RESPOND_LIMIT_NAMES, RESPOND_LIMITS, RespondInfo, SessionReport, TokenCounts } from '../../../plugin/core/protocol.js';
+import { CAPABILITY_KEYS, ToolStat, TIME_BUCKETS, KnownEffort, ReportVersion, Capabilities, HarnessInfo, ActivityEntry, ActivityEvent, ActivityKind, AgentReport, AgentStatus, Ask, AskKind, BackgroundItem, BackgroundWait, ContextFill, CostSource, Delivery, DeliveryResult, EventKind, Failure, FailureClass, FILE_DIFF_STATUSES, FileDiffReply, FilesReport, FileStatus, GitInfo, LEVEL_KINDS, LoopReport, MachineInfo, ModelUsage, PEER_LIMITS, Plan, PlanStep, RECORDING_LIMITS, RecordingBatch, RecordingEntry, RecordingKind, RecordingStartRequest, RecordingView, BRAIN_REPORT_OUTBOX_MAX, BRAIN_REPORT_TEXT_MAX, BrainStateReport, Report, ReporterName, RESPOND_KINDS, RESPOND_LEVELS, RESPOND_LIMIT_NAMES, RESPOND_LIMITS, RespondInfo, SessionReport, TokenCounts, brainModeOf } from '../../../plugin/core/protocol.js';
 export * from '../../../plugin/core/protocol.js';
 
 /** A plan step as the server stores and serves it. `doneSeq` is added by the server (#454), never sent by a reporter: 1 for the first step seen to finish, 2 for the next. Absent on a step not done, or done when the plan was first seen. */
@@ -108,6 +112,8 @@ export interface SessionView {
   reporterVersion: string | null;
   /** The commit hash of a dev build of the mod (#400); null for a release, a hooks-only session and a mod that does not send one. */
   reporterBuild: string | null;
+  /** The day (YYYYMMDD) of the nightly the mod is, which with its version and build labels it (#1394); null for any other build and from a mod that does not send one. */
+  reporterNightly: string | null;
   /** The reporter that sent it (`podium-reporter` for Claude Code), which the version warning names (#852). */
   reporterName: string;
   /** How that version sits against that reporter's own range on this server. Always `unknown` for hooks. */
@@ -145,7 +151,7 @@ export interface SessionView {
     loopsTotal: number;
     log: BlowoutLogEntry[];
   };
-  /** How many times Claude Code compacted the session on its own, any loop, counted from its stored compact events (#805). Shown as the Comp pill. */
+  /** How many times the session's harness compacted it on its own, any loop, counted from its stored compact events (#805). Shown as the Comp pill. */
   compactions: number;
   plan: PlanView | null;
   /** The main loop's steps, tools and skills; null from a reporter older than 0.4.0 and for a hooks-only session. */
@@ -164,6 +170,11 @@ export interface SessionView {
   ownerId: number | null;
   /** The group the owner is in, from Admin; null for Admin, no owner, or a person with no group. */
   ownerGroup: string | null;
+  /**
+   * Every group the owner is in that is not archived (#1491), each by id and with its name now, the one that `ownerGroup` names first. The wall lists the person under each of them, by id, so a rename moves nobody.
+   * Empty for Admin, no owner, or a person with no group. It is for the people and group view only: a total that needs one group per person uses `ownerGroup`, so no figure counts a person twice.
+   */
+  ownerGroups: { id: number; name: string }[];
   /** The machine the session runs on, as the reporter sent it; null when it sent none (no userName, or older than 0.9.0). */
   machine: MachineInfo | null;
   /**
@@ -202,7 +213,7 @@ export interface SessionView {
   series: { tokensPerSec: number[]; peakContext: number[]; running: number[]; blowoutSecondsAgo: number[] };
 }
 
-/** Where an ask stands: open, an answer taken but not yet confirmed, an approval Claude Code did not take, or closed. */
+/** Where an ask stands: open, an answer taken but not yet confirmed, an approval the harness did not take, or closed. */
 export type AskState = 'open' | 'pending' | 'not-taken' | 'closed';
 
 /** An ask as the state and the stream carry it: no question, plan or tool input (#206). */
@@ -250,6 +261,11 @@ export interface RespondMe {
   admin: boolean;
   /** The Admin's My usage setting is on (#726), so the top bar offers the page. Absent from an older server, which means off. */
   myUsage?: boolean;
+  /**
+   * How often the page checks the sign-in, in milliseconds. Sent only by a test server (PODIUM_TEST_SIGN_IN_CHECK_MS behind PODIUM_TEST_TIMINGS=1, #1623, DECISIONS 50);
+   * absent from a real one, and the page checks once a minute.
+   */
+  checkMs?: number;
 }
 
 /** One stored activity event as the UI shows it: the event plus who it is about. */
@@ -303,6 +319,11 @@ export interface LifecycleConfig {
   dropAfterMs: number;
   lingerMs: number;
   detachedHideAfterMs: number;
+  /**
+   * How often an Admin's open read pings, in milliseconds: half the server's live window. Sent only by a test server (PODIUM_TEST_READ_LIVE_MS behind
+   * PODIUM_TEST_TIMINGS=1, #1623, DECISIONS 50); absent from a real one, and the page pings every 15 seconds.
+   */
+  readPingMs?: number;
 }
 
 /** The wall's display settings, set in Admin > Settings (SPEC 8.1). Notices default on; background sessions and machine titles default off. */
@@ -332,8 +353,8 @@ export interface StateBody {
   kpis: Kpis;
   clearedToday: number;
   events: ActivityView[];
-  /** The server's own version and the reporter range it supports, for the mismatch notice. `build` is the commit hash of a dev build (#400), null for a release. */
-  server: { version: string; build: string | null; reporterSupport: ReporterSupport };
+  /** The server's own version and the reporter range it supports, for the mismatch notice. `build` is the commit hash of a dev build (#400), null for a release. `nightly` is the day (YYYYMMDD) of the nightly it is (#1394), null for any other build; a server that predates it sends none. */
+  server: { version: string; build: string | null; nightly?: string | null; reporterSupport: ReporterSupport };
   wall: WallSettingsView;
   /** The Admin's feature flags by id (Admin > Settings > Feature flags), each on unless the Admin turned it off. */
   features: Record<string, boolean>;
@@ -424,7 +445,7 @@ export const LIMITS = {
 /** Room past a respond limit for the reporter's "[cut off at N characters]" marker. */
 const CUT_MARKER_ROOM = 60;
 
-export type ValidateResult = { ok: true; report: Report } | { ok: false; error: string; path: string };
+export type ValidateResult = { ok: true; report: Report; brainState?: BrainStateReport } | { ok: false; error: string; path: string };
 
 class Invalid extends Error {
   constructor(
@@ -957,6 +978,8 @@ function session(v: unknown, path: string, version: ReportVersion, harnessId: st
     cwd: str(o.cwd, `${path}.cwd`, LIMITS.path),
     projectRoot: strOrNull(o.projectRoot, `${path}.projectRoot`, LIMITS.path),
     repoName: strOrNull(o.repoName, `${path}.repoName`, LIMITS.short),
+    // The repository's name from the `origin` remote, as its own field (#1396). Never refused: one that is not a repository name (not ASCII, too long) is no name at all, and the session has no project.
+    ...(o.originRepo === undefined ? {} : { originRepo: repoNameOf(o.originRepo) }),
     git: git(o.git, `${path}.git`),
     model: strOrNull(o.model, `${path}.model`, LIMITS.short),
     ...modelFields(o, path, version),
@@ -996,6 +1019,27 @@ function session(v: unknown, path: string, version: ReportVersion, harnessId: st
     ...(o.clearedFrom === undefined ? {} : { clearedFrom: strOrNull(o.clearedFrom, `${path}.clearedFrom`, LIMITS.id) }),
     ...(o.peers === undefined || o.peers === null ? {} : { peers: bool(o.peers, `${path}.peers`) }),
     ...(o.sessionRecording === undefined || o.sessionRecording === null ? {} : { sessionRecording: bool(o.sessionRecording, `${path}.sessionRecording`) }),
+    // A value this server does not know reads as off, as the reporters read it, so a newer reporter never costs a whole report; only a value that is not text is refused.
+    ...(o.brain === undefined || o.brain === null ? {} : { brain: brainModeOf(str(o.brain, `${path}.brain`, Number.MAX_SAFE_INTEGER)) }),
+  };
+}
+
+/** Report.session.brainState. It is read beside the report and never made part of it: it names memories, so nothing that holds or sends a session on may carry it. */
+function brainState(v: unknown, path: string): BrainStateReport | undefined {
+  if (v === undefined || v === null) return undefined;
+  const o = obj(v, path);
+  const line = strOrNull(o.line, `${path}.line`, BRAIN_REPORT_TEXT_MAX);
+  const copy = o.copy === undefined || o.copy === null ? null : obj(o.copy, `${path}.copy`);
+  return {
+    ...(line === null ? {} : { line }),
+    copy: copy === null ? null : { at: count(copy.at, `${path}.copy.at`), memories: count(copy.memories, `${path}.copy.memories`) },
+    waiting: count(o.waiting, `${path}.waiting`),
+    outbox: arr(o.outbox, `${path}.outbox`, BRAIN_REPORT_OUTBOX_MAX).map((e, i) => {
+      const p = `${path}.outbox[${i}]`;
+      const eo = obj(e, p);
+      const project = strOrNull(eo.project, `${p}.project`, BRAIN_REPORT_TEXT_MAX);
+      return { name: str(eo.name, `${p}.name`, BRAIN_REPORT_TEXT_MAX), kind: oneOf(eo.kind, `${p}.kind`, BRAIN_OUTBOX_KINDS), at: count(eo.at, `${p}.at`), ...(project === null ? {} : { project }) };
+    }),
   };
 }
 
@@ -1098,7 +1142,10 @@ export function validateFileDiffReply(body: unknown): { ok: true; reply: FileDif
 
 const ACTIVITY_KINDS: readonly ActivityKind[] = ['tool', 'text', 'reasoning'];
 
-/** A loop's activity feed (#118). Absent stays absent; each entry is cut to its limit, a longer list is rejected. */
+/**
+ * A loop's activity feed (#118). Absent stays absent; each entry is cut to its limit, a longer list is rejected. A call of a brain tool (`podium_brain_*`) is dropped, so that its input and result reach neither the live
+ * window nor the stored history, whatever a reporter sent (#1401, SPEC 13.7). A tool entry's text is the tool's name, a space and a summary.
+ */
 function activity(v: unknown, path: string): { activity?: ActivityEntry[] } {
   if (v === undefined || v === null) return {};
   return {
@@ -1133,7 +1180,7 @@ function activity(v: unknown, path: string): { activity?: ActivityEntry[] } {
         if (tool) entry.exitCode = n;
       }
       return entry;
-    }),
+    }).filter((e) => !(e.kind === 'tool' && isBrainCall(e.text.split(' ', 1)[0], e.text))),
   };
 }
 
@@ -1321,6 +1368,9 @@ export function validateReport(body: unknown): ValidateResult {
     if (adminNotices !== undefined) report.adminNotices = adminNotices;
     const build = parseBuild(r.build);
     if (build !== null) report.reporter.build = build;
+    // A day means something only beside the commit it was built from (#1394).
+    const nightly = build === null ? null : parseNightly(r.nightly);
+    if (nightly !== null) report.reporter.nightly = nightly;
     const userName = strOrNull(o.userName, '$.userName', LIMITS.name);
     if (userName !== null) report.userName = userName;
     const m = machine(o.machine, '$.machine');
@@ -1329,7 +1379,8 @@ export function validateReport(body: unknown): ValidateResult {
     if (signals !== undefined) report.signals = signals;
     withinActivityBudget(report);
     withinBackgroundBudget(report);
-    return { ok: true, report };
+    const brain = brainState(obj(o.session, '$.session').brainState, '$.session.brainState');
+    return { ok: true, report, ...(brain ? { brainState: brain } : {}) };
   } catch (err) {
     if (err instanceof Invalid) return { ok: false, error: err.message, path: err.path };
     return { ok: false, error: 'invalid report', path: '$' };
@@ -1371,6 +1422,15 @@ function recordingEntry(v: unknown, path: string): RecordingEntry {
   return entry;
 }
 
+/**
+ * A recording never holds a call of a brain tool or its result (#1401, SPEC 13.7): a `tool` or `result` entry named `podium_brain_*` is dropped, and so is a `result` that answers a dropped call of the same loop in this
+ * batch, whatever name it carries. The entries that stay keep their own numbers.
+ */
+function withoutBrainCalls(entries: RecordingEntry[]): RecordingEntry[] {
+  const calls = new Set(entries.filter((e) => e.kind === 'tool' && isBrainCall(e.name, e.text)).map((e) => `${e.loop}\u0000${e.seq}`));
+  return entries.filter((e) => !((e.kind === 'tool' || e.kind === 'result') && (isBrainCall(e.name, e.kind === 'tool' ? e.text : '') || (e.kind === 'result' && e.callSeq !== undefined && calls.has(`${e.loop}\u0000${e.callSeq}`)))));
+}
+
 /** Validates one batch of recorded entries (POST …/recording, #353). Text keeps its line breaks. Never throws. */
 export function validateRecordingBatch(body: unknown): { ok: true; batch: RecordingBatch } | { ok: false; error: string; path: string } {
   try {
@@ -1381,7 +1441,7 @@ export function validateRecordingBatch(body: unknown): { ok: true; batch: Record
       batch: {
         v: 1,
         sentAt: whole(o.sentAt, '$.sentAt'),
-        entries: arr(o.entries, '$.entries', RECORDING_LIMITS.entries).map((e, i) => recordingEntry(e, `$.entries[${i}]`)),
+        entries: withoutBrainCalls(arr(o.entries, '$.entries', RECORDING_LIMITS.entries).map((e, i) => recordingEntry(e, `$.entries[${i}]`))),
       },
     };
   } catch (err) {

@@ -10,7 +10,8 @@ import { RespondButton, RespondModal } from "./components/Respond";
 import { TopBar } from "./components/TopBar";
 import { ActivityFeed } from "./components/ActivityFeed";
 import { RespondError, type RespondApi } from "./respondApi";
-import { PING_MS, SessionReadsProvider } from "./sessionReads";
+import { SessionReadsProvider } from "./sessionReads";
+import { READ_PING_MS as PING_MS } from "./readPing";
 import type { Ask, AskDetail, AskSummary, RespondMe, SessionView } from "./types";
 
 const T0 = 1_800_000_000_000;
@@ -172,19 +173,19 @@ describe("signing in", () => {
   it("says a wrong pair without saying which, keeps the name and clears the token", async () => {
     const api = fakeApi({ signIn: vi.fn(async () => Promise.reject(new RespondError(401, { error: "wrong name or token" }))) }, { enabled: true, signedIn: false, name: null, id: null, admin: false });
     await modal(session(), api);
-    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Ed" } });
+    fireEvent.change(screen.getByLabelText("Username"), { target: { value: "Ed" } });
     fireEvent.change(screen.getByLabelText("Token"), { target: { value: "pdm_x" } });
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     await flush();
-    expect(screen.getByRole("alert")).toHaveTextContent("That name and token don't match. Check the userName and token options in podium-reporter.");
-    expect(screen.getByLabelText("Name")).toHaveValue("Ed");
+    expect(screen.getByRole("alert")).toHaveTextContent("The username and token do not match. Please check the username and token and try again.");
+    expect(screen.getByLabelText("Username")).toHaveValue("Ed");
     expect(screen.getByLabelText("Token")).toHaveValue("");
   });
 
   it("locks the form after too many wrong tries", async () => {
     const api = fakeApi({ signIn: vi.fn(async () => Promise.reject(new RespondError(429, { error: "too many wrong tries" }))) }, { enabled: true, signedIn: false, name: null, id: null, admin: false });
     await modal(session(), api);
-    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Ed" } });
+    fireEvent.change(screen.getByLabelText("Username"), { target: { value: "Ed" } });
     fireEvent.change(screen.getByLabelText("Token"), { target: { value: "x" } });
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     await flush();
@@ -204,7 +205,7 @@ describe("signing in", () => {
     expect(top.lastElementChild).toHaveTextContent("Sign in");
     expect(top.querySelector(".tb-sep")).not.toBeNull();
     fireEvent.click(within(top).getByRole("button", { name: "Sign in" }));
-    expect(screen.getByRole("dialog", { name: "Sign in" })).toHaveTextContent("To answer and message your own sessions");
+    expect(screen.getByRole("dialog", { name: "Sign in" })).toHaveTextContent("Use your username and token to sign into Podium. If you do not have a username or token, reach out to your Administrator.");
   });
 
   it("shows the Admin button only to an Administrator (#215)", async () => {
@@ -285,7 +286,7 @@ describe("a question", () => {
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
     expect(screen.getByText("Review your answers")).toBeInTheDocument();
     expect(screen.getByText("The page number, The scroll position")).toBeInTheDocument();
-    expect(screen.getByText("Submitting sends both at once, as Claude Code does.")).toBeInTheDocument();
+    expect(screen.getByText("Submitting sends both at once.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Submit answers" }));
     await flush();
     expect(api.answer).toHaveBeenCalledWith("sess-ed", "toolu_q", { kind: "question", answers: [{ options: [0] }, { options: [0, 1] }] });
@@ -399,8 +400,15 @@ describe("when Podium can't send the answer", () => {
   it("Approval not taken", async () => {
     const d = { ...mine, askId: "toolu_p", kind: "plan-approve" as const, mode: "auto" as const, answers: undefined, result: "not-taken" as const };
     await modal(session({ waitReason: "permission" }, PLAN, "not-taken"), fakeApi({}, ME, detailOf(PLAN, { state: "not-taken", delivery: d })));
-    expect(screen.getByText("Claude Code didn't take this approval. Approve it in the terminal.")).toBeInTheDocument();
+    expect(screen.getByText("Claude Code didn't take this plan approval. Approve it in the terminal.")).toBeInTheDocument();
     expect(screen.getByText("Also open in the terminal")).toBeInTheDocument();
+  });
+
+  it("Approval not taken names the session's own harness, never Claude Code for an OpenCode one (#1359)", async () => {
+    const d = { ...mine, askId: "toolu_p", kind: "plan-approve" as const, mode: "auto" as const, answers: undefined, result: "not-taken" as const };
+    await modal(session({ waitReason: "permission", harness: "opencode" }, PLAN, "not-taken"), fakeApi({}, ME, detailOf(PLAN, { state: "not-taken", delivery: d })));
+    expect(screen.getByText("OpenCode didn't take this plan approval. Approve it in the terminal.")).toBeInTheDocument();
+    expect(screen.queryByText(/Claude Code didn't take/)).toBeNull();
   });
 
   it("Answered in the terminal, a plan approved there, and a tool allowed there", async () => {

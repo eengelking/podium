@@ -53,7 +53,7 @@ function setup(over: Partial<Parameters<typeof createAdminRouter>[0]> = {}) {
       storage: { tx },
       people: slow(storage.people),
       reporters: slow(storage.reporters),
-      certificates: { settings: new LiveTlsSettings(storage.tlsSettings, storage.tx), renewer: () => null, people: { store: certStore, issuer: () => ({}) as never } },
+      certificates: { settings: new LiveTlsSettings(storage.tlsSettings, storage.tx), renewer: () => ({}) as never, people: { store: certStore, issuer: () => ({}) as never } },
       now: () => 1_000_000,
       log: () => undefined,
       ...over,
@@ -70,7 +70,7 @@ async function unlocked(app: express.Express) {
 
 /** Two Administrators, both active; the admin secret opens Admin and is not one of them. */
 async function twoAdministrators(storage: SqliteStorage) {
-  const admins = (await storage.people.allGroups()).find((g) => g.name === 'Administrators')!;
+  const admins = (await storage.people.allGroups()).find((g) => g.builtIn)!;
   const a = (await storage.people.createPerson('Ada', admins.id)).person;
   const b = (await storage.people.createPerson('Bo', admins.id)).person;
   const active = async () => Number(await storage.people.isAdministrator(a.id)) + Number(await storage.people.isAdministrator(b.id));
@@ -106,7 +106,7 @@ describe('Admin changes that read, decide and write', () => {
     const agent = await unlocked(app);
     const res = await Promise.all([agent.post(`/api/admin/people/${a.id}/revoke`).set(H), agent.post(`/api/admin/people/${b.id}/revoke`).set(H)]);
     expect(res.map((r) => r.status).sort()).toEqual([200, 400]);
-    expect(res.find((r) => r.status === 400)!.body.error).toMatch(/last person in Administrators/);
+    expect(res.find((r) => r.status === 400)!.body.error).toMatch(/last person in administrators/);
     expect(await active()).toBe(1);
   });
 
@@ -130,18 +130,35 @@ describe('Admin changes that read, decide and write', () => {
     expect(await active()).toBe(2);
   });
 
-  it('names the group a person was moved to even when that group is deleted right after (naive: fails)', async () => {
+  it('refuses the second of two removals that would leave Administrators with nobody', async () => {
     const { storage, app } = setup();
-    const p = (await storage.people.createPerson('Priya')).person;
-    const g = await storage.people.createGroup('Backend');
+    const { a, b, admins, active } = await twoAdministrators(storage);
     const agent = await unlocked(app);
-    const move = agent.put(`/api/admin/people/${p.id}/group`).set(H).send({ groupId: g.id }).then((r) => r);
-    await sleep(2);
-    const drop = agent.delete(`/api/admin/groups/${g.id}`).set(H).then((r) => r);
-    const [moved] = await Promise.all([move, drop]);
-    expect(moved.status).toBe(200);
-    const entry = (await storage.people.listLog({})).rows.find((r) => r.kind === 'group_assigned')!;
-    expect(entry.detail).toBe('Priya moved to Backend');
+    const res = await Promise.all([a, b].map((p) => agent.delete(`/api/admin/people/${p.id}/groups/${admins.id}`).set(H)));
+    expect(res.map((r) => r.status).sort()).toEqual([200, 400]);
+    expect(res.find((r) => r.status === 400)!.body.error).toMatch(/last person in administrators who can sign in. Add another person to it first./);
+    expect(await active()).toBe(1);
+  });
+
+  it('refuses a removal and a revoke at once that would together leave Administrators with nobody (naive: fails)', async () => {
+    const { storage, app } = setup();
+    const { a, b, admins, active } = await twoAdministrators(storage);
+    const agent = await unlocked(app);
+    const res = await Promise.all([agent.post(`/api/admin/people/${a.id}/revoke`).set(H), agent.delete(`/api/admin/people/${b.id}/groups/${admins.id}`).set(H)]);
+    expect(res.map((r) => r.status).sort()).toEqual([200, 400]);
+    expect(await active()).toBe(1);
+  });
+
+  it('writes one entry for a group deleted twice at once, and none for its people', async () => {
+    const { storage, app } = setup();
+    const g = await storage.people.createGroup('backend');
+    await storage.people.createPerson('Priya', g.id);
+    const agent = await unlocked(app);
+    const res = await Promise.all([1, 2].map(() => agent.delete(`/api/admin/groups/${g.id}`).set(H)));
+    expect(res.map((r) => r.status).sort()).toEqual([200, 404]);
+    const entries = (await storage.people.listLog({})).rows.filter((r) => r.kind === 'group_member_removed');
+    expect(entries).toEqual([]);
+    expect((await storage.people.listLog({})).rows.filter((r) => r.kind === 'group_deleted').map((r) => r.detail)).toEqual(['Deleted the group backend']);
   });
 
   it('counts what each of two added ignore rules took off the list, not the other rule too (naive: fails)', async () => {

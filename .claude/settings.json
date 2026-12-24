@@ -1,5 +1,18 @@
 {
   "enabledPlugins": {
     "eengelking@eengelking-marketplace": true
+  },
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/scripts/gh-mentions.mjs\" --hook",
+            "timeout": 20
+          }
+        ]
+      }
+    ]
   }
 }

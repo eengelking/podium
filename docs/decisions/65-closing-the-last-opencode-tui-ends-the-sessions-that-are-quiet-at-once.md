@@ -35,3 +35,9 @@ The reporter cannot tell a closed terminal from a model that is thinking quietly
 ## Cost
 
 A TUI killed so hard that it cannot run its cleanup says nothing, and the card falls back to the 90 second limit and the idle wait (not seen under `--standalone`, where the whole plugin dies with it). The word is per location, not per session: when the last TUI closes while a web client or another non-TUI client still has a quiet session open in the same folder, that session is reported `done` too, and it returns only when it reports activity again (messaging to it is refused until then). Podium cannot see such a client (`attached` is never false, see REPORTER.md), so this is accepted. A session left running with no TUI that was never attached is unchanged.
+
+<!-- nav:start -->
+---
+
+Previous: [64. The OpenCode replay test reads synthetic streams built in code, and recorded streams stay out of the repository (#1025)](64-the-opencode-replay-test-reads-synthetic-streams-built-in-code-and-recorded-streams-stay-out-of-the-repository.md) · Up: [Decisions](README.md) · Next: [66. A closed conversation is kept for the days its harness lets a person resume the session (#1113)](66-a-closed-conversation-is-kept-for-the-days-its-harness-lets-a-person-resume-the-session.md)
+<!-- nav:end -->

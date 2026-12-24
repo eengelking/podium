@@ -39,7 +39,7 @@ box, which gets it as a new turn once it is idle, does the work and sends the an
 
 What it is:
 
-- Messages between **one person's own** orchestrators. Every machine involved reports as that person: with their token, or, on a server with TLS, with the certificate in their reporter config file.
+- Messages between **one person's own** orchestrators. Every machine involved reports as that person: with the certificate in their reporter config file.
 - Messages between **orchestrators** only, the main loop of a session. A subagent cannot send, and a message never
   reaches one.
 - Off until three switches are on: the Admin's flag, the `peers` option on each machine, and a right the owner gives.
@@ -72,11 +72,11 @@ What it is not:
 | The server | Holds the **Orchestrator messaging** flag (`peer-messaging`), the limits, the rights between reporters, the open requests and the messages. It checks every send against the right, the limits and the owner, and hands a message over in the receiver's next report, unless a permission prompt is open there |
 | podium-reporter, on each machine | With its `peers` option on, gives the orchestrator four tools (`podium_peers`, `podium_send`, `podium_request_access`, `podium_chat_read`), submits a received message under Podium's opening line, and shows the owner's requests as a toast that `/podium allow\|decline\|deliver <id>` answers |
 | My reporters (`#/me/reporters`) | The owner's page: their reporters, the requests waiting for them, their defaults and stricter limits, and the Grid or Board of who can message whom |
-| Admin | Turns the flag on and sets the limits (Admin > Settings). On Admin > Reporters > a reporter, sees the owner's rights, proposes a right and pauses every link of that reporter at once |
+| Admin | Turns the flag on and sets the limits (Admin > Settings). On Admin > Reporters > a reporter, sees the owner's rights, proposes a right and pauses every link of that reporter at once. Sees the requests waiting for the owner without their words, and can read one held message or one agent's reason at a time: the owner is told, every time |
 | Chat (`#/chat`) | Where a person reads and joins the conversations between their orchestrators, and writes in the channels. It replaced Traffic (`#/traffic` opens Chat). An Admin can read a person's group and Direct Messages there, and the person is always told |
 | Traffic (`#/traffic`), replaced by Chat | The old map and table of who talks to whom. `#/traffic` opens Chat at once; the owner pauses or removes a link in the conversation's menu in Chat |
 
-A **reporter** is one machine plus one person's token. Rights belong to reporters, not to sessions, so they outlast
+A **reporter** is one machine plus one person's reporter config. Rights belong to reporters, not to sessions, so they outlast
 any one session. A **link** is a pair of reporters, either way round, the same reporter twice included (two
 orchestrators on one machine). A **conversation** is the messages between two orchestrators on a link.
 
@@ -84,10 +84,10 @@ orchestrators on one machine). A **conversation** is the messages between two or
 
 - **Authentication on.** The server needs an admin secret (`PODIUM_TOKEN`; `podiumctl start` sets one). With the
   server's auth off, messaging stays off. See [SERVER.md](SERVER.md#auth-token).
-- **A person and a token.** An Admin makes the person in Admin > People, which shows their token once. Every machine
-  that takes part reports with that token and that name, or with that person's reporter config file when the server
-  has TLS (the file holds the name and replaces the token; see [REPORTER.md](REPORTER.md)). The admin secret cannot take part: its sessions belong to
-  no one. See [SERVER.md](SERVER.md#admin-and-per-person-tokens).
+- **A person and a reporter config.** An Admin makes the person in Admin > People, which shows the person's console token and their
+  reporter config file once. Every machine that takes part reports with that person's reporter config file, which holds the name and
+  the certificate (TLS is always on; see [REPORTER.md](REPORTER.md)); a token alone does not let a reporter report. The admin secret cannot take part: no reporter signs in with
+  it. See [SERVER.md](SERVER.md#admin-and-per-person-tokens).
 - **A reporter that can message.** podium-reporter must be version 1.2.0 or later, the first with the `peers` option.
   An older one shows as **Reporter can't message: update it**.
 - **An interactive session.** A `claude -p` run never takes part.
@@ -115,19 +115,18 @@ What changes on screen:
 On every machine that takes part:
 
 1. In Claude Code, run `/plugin configure podium-reporter@eengelking-marketplace`. In the Claude desktop app, open
-   Settings > Plugins > Podium-Reporter > Settings. In OpenCode, add `PODIUM_PEERS=true` to `~/.podium/config.env` with the server and token
+   Settings > Plugins > Podium-Reporter > Settings. In OpenCode, add `PODIUM_PEERS=true` to `~/.podium/config.env`
    ([OpenCode settings](REPORTER.md#opencode-settings)), and restart its service.
-2. Set `serverUrl` to the server, `token` to the person's token, `userName` to the person's name exactly as the
-   Admin entered it, and **Message my other orchestrators** (`peers`) to on.
+2. Save the person's reporter config file in `~/.podium/` (it names the server and holds the certificate) and set
+   **Message my other orchestrators** (`peers`) to on. `userName`, if you set it, can only repeat the file's name.
 3. Start a new session and send it a first prompt. A session reports from its first prompt, and once Podium answers
    that the session takes part, the mod registers the four tools.
 
-A machine that reports with a reporter config file takes part the same way. Messaging, the answers to
-permission prompts and Peers all work over the certificate connection, with no token on that machine. `peers` (and
-`respond`, `activityFeed`) still come from the options.
+Messaging, the answers to permission prompts and Peers all work over the certificate connection, with no token on that machine.
+`peers` (and `respond`, `activityFeed`) still come from the options.
 
-For a terminal that should report as someone other than the saved options, start it with `PODIUM_USER` and
-`PODIUM_TOKEN` in its environment instead (see
+For a terminal that should report as someone other than the saved config, start it with `PODIUM_REPORTER_CONFIG` naming
+that person's reporter config file (see
 [More than one login on one machine](user-guide/02-set-it-up.md#more-than-one-login-on-one-machine)). `peers` still comes from the
 options.
 
@@ -139,7 +138,7 @@ What changes on screen:
 
 ### 3. The owner gives rights
 
-1. Sign in from **Sign in** at the far right of the top bar, with the same name and token as the reporter. The top
+1. Sign in from **Sign in** at the far right of the top bar, with your username and token. The top
    bar then reads *Signed in as Ed*, **My reporters** and **Sign out**.
 2. Open **My reporters**. Under **Defaults**, decide:
    - **Trust my own reporters**: every pair of your reporters can send to each other without approval, machines you
@@ -208,7 +207,9 @@ There are three places, and answering in one closes the request in the others:
 Allowing never lowers a right already there. `/podium allow` and the asker's notice name the level that applies
 afterwards, which can be more than the request asked for. A second answer to a closed request says how it closed.
 
-A waiting message's text and an orchestrator's reason are shown to the person only: on My reporters and in the toast.
+A waiting message's text and an orchestrator's reason are shown to the person: on My reporters and in the toast. An Admin can read one of them from
+Admin > Reporters, and never quietly: they are asked first, the person sees a red notice on My reporters (and on that conversation, for a message) and a callout
+in every session, a line stays afterward, and the Admin log records who, whose and when, never the words.
 They never go in the log line, a prompt, a tool's answer or `/podium`, so the model cannot read a message before the
 owner approves it.
 
@@ -258,9 +259,9 @@ session because …") gives the same cause. The causes, in the order the mod che
 | the session has ended | Start a session |
 | the `peers` option is off on this machine | Turn on **Message my other orchestrators** in podium-reporter's settings |
 | the session is not interactive | Nothing: a `claude -p` run never takes part |
-| there is no per-person token with a `userName`, or reporter config file | Set both `token` and `userName` to yours, or use your reporter config file. `Sign-in:` shows which one the mod uses |
+| there is no reporter config file | Save your reporter config file in `~/.podium/`. `Sign-in:` shows which file the mod uses |
 | the session has not reported yet | Send it a prompt |
-| Podium's messaging flag is off, or the reporter signs in with the admin secret | Ask the Admin to turn the flag on; sign in with your own token |
+| Podium's messaging flag is off, or the reporter signs in with the admin secret | Ask the Admin to turn the flag on; report with your own reporter config file |
 
 An `Option problem:` line means a switch got a text such as `"true"`. The mod uses the default instead and does not read the text
 as true, so fix the setting.
@@ -275,7 +276,7 @@ written for the model and for the person reading the transcript.
 | `podium_peers` | The orchestrators it can see, each with its machine, system, status, project and whether it can send there; a `Not listed:` line for your machines it left out, with the reason (messaging off there, reporter too old, no right to see it, no orchestrator running) |
 | `podium_send(to, text)` | `Sent to … Podium hands it over within seconds. If … is in the middle of a turn, it reads the message at its next step, after the tool call it is on`; `Waiting for … It is at a permission prompt, and gets the message once that is answered`; `Waiting for Ed to approve it` on a link with approval; `Waiting for Ed. You and … have had N round trips` at the limit; or `Not sent.` with Podium's reason. A paused link adds that it waits until Ed resumes it |
 | `podium_request_access(to, right, reason)` | Asked, allowed or declined, by the owner's default. An asked request's answer arrives later as a notice that starts a turn |
-| `podium_chat_read(channel?, before?)` | With no channel, lists the channels: General and every public channel, with each one's description, link, opener and message count. With `general`, `group` or a public channel's name, the last hour of the channel it was called into with an `@`, for context, a page at a time (about 30,000 characters, oldest first, ending with the `before` value for the older ones inside the hour); a channel it was not called into in that hour is refused An edited message shows `edited <time>` in its header with its current text, and a message its person deleted is one line, "This message was deleted at <time>.", with no text. Read only (see [The reporter mod](REPORTER.md#messaging-your-other-orchestrators)) |
+| `podium_chat_read(channel?, before?)` | With no channel, lists the channels: General and every public channel, and the group channels you are in by their ids, with each one's description, link, opener and message count. With `general`, `group`, a public channel's name or `gch:<id>`, the last hour of the channel it was called into with an `@`, for context, a page at a time (about 30,000 characters, oldest first, ending with the `before` value for the older ones inside the hour); a channel it was not called into in that hour is refused. The replies in a thread (#1608) are read too: each follows the message it replies to and carries that message's id as `threadOf` (null for a message of the main chat); a mention in a reply calls the agent in as one in the main chat does, and the text it is handed for a reply says it was written in a thread on that message and quotes it, cut to 280 characters. An edited message shows `edited <time>` in its header with its current text, and a message its person deleted is one line, "This message was deleted at <time>.", with no text. Read only (see [The reporter mod](REPORTER.md#messaging-your-other-orchestrators)) |
 
 - `to` is the agent's id (`#7`), or `name@machine`, or `name@machine#7`, as `podium_peers` lists them; a name is not
   case-sensitive. Every agent has an id that Podium gives it when it first hears of its session and never gives
@@ -294,8 +295,8 @@ written for the model and for the person reading the transcript.
   reporter that did not redact, or could not know Podium's own secrets, still stores none; the tool says how many more it replaced. The receiver and
   Chat see the marker. This is best effort.
 - The tool waits up to 8 seconds for Podium. When Podium cannot be reached, nothing is sent and the tool says so.
-- **Public channels (#1035).** `podium_send` to `channel:<name>` posts in a public channel (`channel:general` and `channel:group` post in General and My group). Every channel takes a post only from an agent it called in with an `@` during the last hour. Everyone signed in to
-  Podium can read a public channel, so an agent posts nothing there that it would not say to all of them. Only the orchestrator's main loop lists, reads or posts. A channel message never interrupts a running turn: the agent sees it when it reads the channel or when its turn ends.
+- **Public channels (#1035).** `podium_send` to `channel:<name>` posts in a public channel (`channel:general` and `channel:group` post in General and My group; `channel:group` always means My group and never a group channel, which is addressed by its id as `channel:gch:<id>` and never by name: the id is the one the channel shares with its group, and `podium_chat_read` takes `gch:<id>` the same way, #1489). Every channel takes a post only from an agent it called in with an `@` during the last hour. Everyone signed in to
+  Podium can read a public channel, so an agent posts nothing there that it would not say to all of them. In a group channel, an `@` of another member's agent is held until its owner allows it, and the owner is told. An agent's access ends when its owner leaves the group (DECISIONS 69, rule 10 of the group channels). Only the orchestrator's main loop lists, reads or posts. A channel message never interrupts a running turn: the agent sees it when it reads the channel or when its turn ends.
 - **Answering in a Direct Message with several members (#1299).** A message written in such a conversation names it, and its last line gives the address to answer to, `convo:<id>`. `podium_send` to that address posts the answer in the conversation for the people in it, as the agent. The other agents in the conversation are not handed it. Podium takes it only from an agent that is a member and that a person wrote to in the conversation during the last hour. `person:<name>` is for a person's own one-to-one Chat message.
 ### How a message arrives
 
@@ -347,13 +348,16 @@ agent with its owner's approval. The text of a conversation opens only for its o
 
 | What | Where, and for how long | Who can read it |
 |---|---|---|
-| A message's text, with sender, receiver, times and delivery state | The server's database, until the Admin's "Keep conversations" days after the last message on its link (30 by default), and deleted when the server deletes either session (30 days after it ends, or when an Admin deletes it) | The owner and an Admin |
+| A message's text, with sender, receiver, times and delivery state | The server's database, until the Admin's "Keep conversations" days after the last message on its link (30 by default; this setting is for orchestrator messaging only, and Chat keeps its own messages for a different setting, 90 days by default, see [Chat](user-guide/04-reading-the-console/16-chat.md#channels)), and deleted when the server deletes either session (30 days after it ends, or when an Admin deletes it) | The owner and an Admin |
 | That two orchestrators talk, the counts and the states | `GET /api/fleet/peers/traffic` | Everyone who can read the console |
 | Rights, defaults and requests | The database. Closed requests go after the same period; rights and requests about a removed reporter go too | The owner, and an Admin |
-| Admin log rows | `peer_sent`, `peer_delivered`, `peer_approved`, `peer_declined`, `peer_dropped`, `peer_right_*`, `peer_access_requested`, `peer_defaults_changed`, `peer_limits_changed`: who, to whom and whose, never the text | Admin |
+| Admin log rows | `peer_sent`, `peer_delivered`, `peer_approved`, `peer_declined`, `peer_dropped`, `peer_links_paused`, `peer_links_resumed`, `peer_link_removed`, `peer_request_read`, `peer_right_*`, `peer_access_requested`, `peer_defaults_changed`, `peer_limits_changed`: who, to whom and whose, never the text | Admin |
 | An Admin reading a person's group or Direct Message (Chat) | A row for each Admin and reading session, and for an Admin's pause, resume, disconnect, reconnect or remove all: who, which conversation and when, never text. The person sees a red banner while it lasts, a line in the conversation for good, and a callout in their reporter. The Admin log gets `chat_admin_read` and `chat_admin_browse` | The person and an Admin; the log, Admin |
-| A message in General or in a public channel (Chat, #1035) | The database, for the Admin's Chat retention days (30 by default). A public channel itself (name, description, link, opener) stays until an Admin removes it. The Admin log gets `channel_opened`, `channel_edited`, `channel_removed` and `channel_sent`-style rows: who and which channel, never text | Everyone signed in, every reporter and every Admin, and an Admin's read raises no notice |
+| A message in General or in a public channel (Chat, #1035) | The database, for the Admin's Chat retention days (90 by default). A public channel itself (name, description, link, opener) stays until an Admin removes it. The Admin log gets `channel_opened`, `channel_edited`, `channel_removed` and `channel_sent`-style rows: who and which channel, never text | Everyone signed in, every reporter and every Admin, and an Admin's read raises no notice |
+| A message in a group channel (Chat, #1494) | The database, for the Admin's Chat retention days. An archived channel keeps its messages, and after an unarchive none is removed until the channel has been unarchived for that many days. The lines about members, archiving and renaming are never removed | The group's current members and the agents they add, within the call-in rule; a named Admin who is not a member, only after a warning and with every member told |
 | A person's edit or delete of their own message (Chat, #1269) | The same rows, changed in place: an edited message keeps its place with the new text and the time of the edit, and a deleted one stays as a line with no text, its mentions and its place kept. A message that waits for another person's approval is changed together with its copy there. The Admin log gets `group_message_edited`, `general_message_edited`, `channel_message_edited`, `chat_message_edited` and the `_deleted` kinds: who and where, never text | Whoever could read the message; only its author changes it, and an Admin cannot |
+| A pin, and the notice of a pin removed (Chat, #1036) | The database. A pin (which message, who pinned it and when) stays until it is unpinned or its conversation is removed, and keeps its message from Chat's retention, from the "Keep conversations" days and from Remove all messages. A notice of a pin removed holds who removed it and where, never the text, and goes after 7 days. The Admin log gets `chat_pinned`, `chat_unpinned` and `chat_admin_unpinned`. A pin is also a memory, or a request for one ([SPEC 13.2](spec/13-the-brain/13-02-the-memory.md#132-a-memory-made-from-a-pin)) | Whoever can read the conversation; a notice, the people it tells |
+| A Chat search (#1036) | Nothing is stored. The words searched for are never written to a log, an address or the browser. The index of words is held in the server's memory and built again from the database after a restart. An Admin's search of group channels they are not in is recorded as a read of each channel, with `chat_admin_read` ("searched") in the Admin log, never the words | The person who searched |
 | Server log events | `peers.sent`, `peers.delivered` and so on, and `peers.refused` with its reason, never the text | Whoever reads the server's log |
 
 The text never goes in the fleet state, the event stream or a log. Podium's notices to an orchestrator are held in
@@ -362,7 +366,7 @@ still waiting and keeps the rights. The full list is [SPEC 7.2](spec/07-server/0
 and [Retention](spec/07-server/07-02-database.md#retention).
 
 What this exposes, and what counts as a security bug, is in
-[SECURITY.md](../.github/SECURITY.md#orchestrator-messaging). The short version: anyone holding a person's token can
+[SECURITY.md](../.github/SECURITY.md#orchestrator-messaging). The short version: anyone holding a person's reporter config file can
 put text into that person's linked orchestrators, within the rights and limits they set, and the text is kept on the
 server.
 
@@ -373,10 +377,10 @@ Find what you see, then follow the fix. For problems connecting the reporter at 
 
 | You see | Cause | Fix |
 |---|---|---|
-| The session has no `podium_*` tools, or a call is refused with "Orchestrator messaging is off for this session" | The tools appear only once Podium says the session takes part. OpenCode takes them away again when it stops, and Claude Code keeps them and refuses the call with the cause. Any of these stops it: the flag is off, the server's auth is off, the reporter uses the admin secret, `peers` is off on this machine, the session is a `claude -p` run, the reporter is too old, or the session has not reported yet | Check each in [Before you start](#before-you-start). Send the session a prompt so it reports. `/podium` shows the connection, and its `Messaging:` line gives the one cause (see [Why messaging is off](#why-messaging-is-off)) |
+| The session has no `podium_*` tools, or a call is refused with "Orchestrator messaging is off for this session" | The tools appear only once Podium says the session takes part. OpenCode takes them away again when it stops, and Claude Code keeps them and refuses the call with the cause. Any of these stops it: the flag is off, the server's auth is off, `peers` is off on this machine, the session is a `claude -p` run, the reporter is too old, or the session has not reported yet | Check each in [Before you start](#before-you-start). Send the session a prompt so it reports. `/podium` shows the connection, and its `Messaging:` line gives the one cause (see [Why messaging is off](#why-messaging-is-off)) |
 | `podium_send` says "You cannot see an orchestrator called X. Run podium_peers for the list." | No right to see that machine, a typo, or the orchestrator is not live: it ended, or has not had its first prompt. Another person's orchestrator gets the same answer, so a refusal never says who exists | Run `podium_peers`: its `Not listed:` line gives the reason for your other machines. For an orchestrator on the same machine there is no such line; that machine needs the right to itself (the Grid's diagonal). Give the right on My reporters, or send the other session a prompt |
 | `podium_peers` leaves a machine out ("which has messaging off", "whose reporter is too old to message", "which you have no right to see", "with no orchestrator running") | What it says | Turn `peers` on there; update podium-reporter there; give a right on My reporters; start a session there |
-| A machine never appears at all, not even under `Not listed:` | It reports as another person, or with the admin secret. Messaging is only between one person's own reporters | Set that machine's `token` and `userName` to yours. See the wrong-person row below |
+| A machine never appears at all, not even under `Not listed:` | It reports as another person. Messaging is only between one person's own reporters | Give that machine your reporter config file. See the wrong-person row below |
 | "Waiting for Ed to approve it" | The link has **Can send, with approval** | Deliver it on My reporters, or `/podium deliver <id>` in your session on the receiving machine. Or raise the right to **Can send** |
 | "Waiting for Ed. You and X have had N round trips, the limit on this link" | The round-trip limit | Approve it the same way; the count starts again. The owner can raise their own limit up to the Admin's, and the Admin can raise theirs |
 | "Waiting for X. It is at a permission prompt, and gets the message once that is answered" | A permission prompt is open there | Answer the prompt. The message is handed over at once |
@@ -385,10 +389,10 @@ Find what you see, then follow the fix. For problems connecting the reporter at 
 | "The message is N characters, over the limit" | The longest-message limit | Send a shorter message, or a file path instead of the file |
 | "The agent X (id N) is no longer available" | That agent's session has ended | Run `podium_peers` and send to the one that is there now. A new session that took the name has a new id, and nothing sent to the old id reaches it |
 | "can see … but has no right to send there" | The right is **Can see** | Give **Can send** on My reporters, or have the orchestrator ask with `podium_request_access` |
-| **My reporters** is not in the top bar, or the page shows nothing | Not signed in; signed in with the admin secret, which has no reporters; or the flag is off | Sign in with your own name and token. Ask the Admin to turn on the flag |
+| **My reporters** is not in the top bar, or the page shows nothing | Not signed in, or signed in with the admin secret, which has no reporters. With messaging off the link still shows for a signed-in person, and the page says **Orchestrator messaging is off** and lists any **Revoked** rows; the messaging parts (the Admin-may-respond switch, the live counts) need the Admin's messaging flag, and the link and a Revoked row do not | Sign in with your own name and token. For the messaging parts, ask the Admin to turn on the flag |
 | My reporters shows **Off on the machine** | `peers` is off on that machine, and only that machine can turn it on | In Claude Code there, run `/plugin configure podium-reporter@eengelking-marketplace` and set `peers` on; in the Claude desktop app there, open Settings > Plugins > Podium-Reporter > Settings and turn on `peers` |
 | My reporters or Admin shows **Reporter can't message: update it** | The reporter predates the `peers` option | Update podium-reporter on that machine ([Updating the mod](user-guide/09-updating-the-mod.md)) |
-| A session reports to another server, or as another person, than you expect | How the reporter chooses: a session keeps the name and token it started with; at start it takes `PODIUM_USER` and `PODIUM_TOKEN` from the environment, both together, when either is set; otherwise the `userName` and `token` options. The options live under `podium-reporter@eengelking-marketplace` for the installed mod and `podium-reporter` for a `--plugin-dir` copy. A token that does not match its name gets `HTTP 401` | Check the environment and the right options key, then start a new session. See [More than one login on one machine](user-guide/02-set-it-up.md#more-than-one-login-on-one-machine) and [GOTCHAS](gotchas/running-session-keeps-its-old-identity.md) |
+| A session reports to another server, or as another person, than you expect | How the reporter chooses: a session keeps the identity it started with, which is its reporter config file: the newest in `~/.podium/`, the current context's, or the one `PODIUM_REPORTER_CONFIG` names. A `userName` that is not the file's name is refused. The options live under `podium-reporter@eengelking-marketplace` for the installed mod and `podium-reporter` for a `--plugin-dir` copy | Check the environment and the right options key, then start a new session. See [More than one login on one machine](user-guide/02-set-it-up.md#more-than-one-login-on-one-machine) and [GOTCHAS](gotchas/running-session-keeps-its-old-identity.md) |
 
 ## Testing it end to end
 
@@ -407,7 +411,7 @@ you use.
 
 1. Start it. It builds the server and the UI from this checkout with `npm run build` each time, so what runs is the
    code in front of you; `--no-build` skips that and serves the `server/dist` and `frontend/dist` already there. It
-   prints the URL, the person's name and where the token and secret files are, never the token or the secret:
+   prints the URL, the person's name and where the token, reporter config and secret files are, never the token or the secret:
 
    ```sh
    scripts/podium-peers-e2e.sh up            # --sessions, --harness, --model, --opencode-model, --port, --dir, --no-build, --dry-run; see --help
@@ -446,7 +450,8 @@ Notes:
   for those sessions only, through the `--settings` file it writes
   (`"enabledPlugins": { "podium-reporter@eengelking-marketplace": false }`), and leaves `~/.claude/settings.json`
   alone. If you start a session by hand with `--plugin-dir`, do the same: otherwise the installed copy loads too, reads
-  the same `PODIUM_USER` and `PODIUM_TOKEN`, and reports to its own `serverUrl`.
-- The token and the secret are read from their files inside each window and passed in the environment, never on a
-  command line that `ps` shows.
+  the same `PODIUM_USER`, and reports to the server in its own reporter config.
+- The secret is read from its file and passed in the environment, never on a command line that `ps` shows. Each
+  session is given the path of the person's reporter config (`PODIUM_REPORTER_CONFIG`), which this server's own CA
+  issued, and never a token: a reporter takes a certificate only.
 - The sessions cost model usage. `--model haiku` is the default.

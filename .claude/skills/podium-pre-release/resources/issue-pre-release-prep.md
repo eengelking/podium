@@ -1,6 +1,6 @@
 <!-- Template: the pre-release prep issue of a milestone.
      Placeholders to replace: <X.Y> (the milestone, such as 1.6) and <X.Y.0> (the version, such as 1.6.0).
-     File: gh issue create --title "Pre-release prep for v<X.Y>: versions, final checks and the last merge into development" --body-file <file> --label housekeeping --label v<X.Y> --milestone v<X.Y> -->
+     File: gh issue create --title "Pre-release prep for v<X.Y>: changelog, dist, final checks and the last merge into development" --body-file <file> --label housekeeping --label v<X.Y> --milestone v<X.Y> -->
 **Type:** other
 **Reference:** `podium-pre-release` (the steps and the run record) and `podium-release` (the files, the gate and the release check), both project skills; `.claude/PROJECT.md` (Releases)
 
@@ -17,7 +17,7 @@ The issue before the last of milestone v<X.Y>. Every other v<X.Y> issue, the doc
 
 ## Definition of Done
 
-- The `release-prep/<X.Y.0>` PR is merged into `development`, and `development` has no known failing test, check or regression.
+- The `release-prep/<X.Y.0>` PR is merged into `development`, and `development` has no known failing test, check or regression, apart from a flaky test that passed alone while the rest of the whole pass passed (named with its open `flaky-test` issue).
 - Every versioned file carries <X.Y.0>, `CHANGELOG.md` has a dated `[<X.Y.0>]` section with a fresh empty `[Unreleased]` above it, `changelog.d/` holds only its `README.md`, and `dist/` equals a clean build.
 - The run record has no row without a result, and its audit passed.
 - A `documentation-sync` pass has run against every commit in this issue's branch (stale, invalid, or missing doc coverage) — see the `documentation-sync` skill.
@@ -30,7 +30,7 @@ The issue before the last of milestone v<X.Y>. Every other v<X.Y> issue, the doc
 ## Validation
 
 - `npm test`, `npm run build`, `npm run plugin:dist:check`, `npm run standards:parity`
-- `npm run test:all` for the whole pass (its `TEST ALL RESULT:` line, nothing NOT RUN), or, to repeat one suite, `npm run test:db` on every adapter and `npm run e2e:fast -- --db "sqlite postgres mariadb"` (every registered database) The command takes the machine's database lock (`scripts/db-lock.sh`) and waits its turn when another run holds it: give a time estimate before waiting and say when a run was delayed by it, never kill the holder, and never set `PODIUM_DB_LOCK=off` to get ahead (CI is the only place it is off).
+- `npm run test:all` for the whole pass (its `TEST ALL RESULT:` line, nothing NOT RUN), and, for step 10 of the prep, the e2e suite on every database as CI ran it: the latest nightly is green on `development`'s tip (`test:all` runs e2e on SQLite only, and a local three-database run is optional). To repeat the server suite alone, `npm run test:db` on every adapter. Each command takes the machine's database lock (`scripts/db-lock.sh`) and waits its turn when another run holds it: give a time estimate before waiting and say when a run was delayed by it, never kill the holder, and never set `PODIUM_DB_LOCK=off` to get ahead (CI is the only place it is off).
 - `node scripts/atlas-functions.mjs --check`, `node site/scripts/build.mjs`
 - The evidence checks in the run record
 

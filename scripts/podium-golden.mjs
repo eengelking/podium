@@ -9,7 +9,7 @@
 //                      /api/fleet/history (the days the sessions started on), /api/fleet/sessions/:id,
 //                      /api/fleet/sessions/:id/agents/:agentId/text (signed in, #1082), /api/fleet/peers/traffic?range=live|24h|30d,
 //                      /api/tls/status
-//   Fleet (token):     GET /api/fleet/sessions/:id/peers (X-Podium-Token: the admin secret, or --person's token)
+//   Fleet (reporter):  GET /api/fleet/sessions/:id/peers, over mutual TLS with a reporter config (#683): the server's reporter port takes no token
 //   Fleet stream:      the first SSE event of GET /api/fleet/stream, then the connection is closed
 //   Respond (signed in): GET /api/fleet/respond/me, /peers, /peers/conversations?range=..., /peers/conversations/:a/:b (each
 //                      pair listed), /sessions/:id/recording, /sessions/:id/recording/consent, /sessions/:id/activity-history
@@ -31,8 +31,9 @@
 // diff compares two captures (everything except meta.normalized and meta.tool) and exits 1 on any difference.
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
+import { ReporterSetupError, exitOnSetupError, reporterFor, reporterOptionsHelp } from './reporter-call.mjs';
 
-const HELP = `Usage: node scripts/podium-golden.mjs capture --url <server> --secret <admin secret> --db <podium.sqlite> [--activity-db <path>] [--person NAME=TOKEN] --out <file.json>
+const HELP = `Usage: node scripts/podium-golden.mjs capture --url <server> --secret <admin secret> --db <podium.sqlite> [--activity-db <path>] [--person NAME=TOKEN] [--config <reporter config file>] --out <file.json>
        node scripts/podium-golden.mjs diff <a.json> <b.json>
 
 Captures a normalized snapshot of a running throwaway Podium server (its read routes, the first SSE event and every table of
@@ -44,8 +45,12 @@ capture
   --secret       its admin secret (PODIUM_TOKEN; default: the PODIUM_TOKEN environment variable)
   --db           the main SQLite file the server runs on (PODIUM_DB); opened read-only
   --activity-db  the activity SQLite file (default: activity.sqlite next to --db, when it exists)
-  --person       NAME=TOKEN of a person: also signs them in to respond and sends their token on the mod routes, so owner-only
-                 reads are covered (without it those routes answer as the admin secret and mostly refuse)
+  --person       NAME=TOKEN of a person: also signs them in to respond, so owner-only reads are covered (without it the respond
+                 session is the Admin's)
+${reporterOptionsHelp({ open: false })}
+                 The capture reads the mod route GET /api/fleet/sessions/:id/peers with it, over mutual TLS on the reporter port the config
+                 names (#683). It must be for the server --url names, and --person should be the same person, so those reads are the
+                 owner's. With no usable config the capture stops before it sends anything, and says why.
   --out          where to write the snapshot (JSON)
   Volatile values (epoch-ms times, generated ids, tokens, key ids, durations, ports, versions, paths) become placeholders such
   as <epoch-ms>; the rules that fired are listed under meta.normalized in the output.
@@ -217,7 +222,9 @@ async function capture() {
     process.exit(2);
   }
   const origin = new URL(url).origin;
-  // --person NAME=TOKEN also signs a person in to respond, and sends their token on the mod routes, so owner-only reads are covered.
+  // The mod routes take a client certificate only (#683): the config is found, and checked, before anything is sent.
+  const reporter = await reporterFor(argv, { url: origin, timeoutMs: 20000 }).catch(exitOnSetupError);
+  // --person NAME=TOKEN also signs a person in to respond, so owner-only reads are covered.
   const personArg = opt('--person', '');
   const person = personArg.includes('=') ? { name: personArg.slice(0, personArg.indexOf('=')), token: personArg.slice(personArg.indexOf('=') + 1) } : null;
   let activityPath = opt('--activity-db', '');
@@ -255,7 +262,11 @@ async function capture() {
     return [...m.values()].join('; ');
   };
 
-  async function get(p, who, extra = {}) {
+  async function get(p, who, extra = {}, via = null) {
+    if (via) {
+      const r = await via.call('GET', p, undefined, { Accept: 'application/json' });
+      return { status: r.status, type: typeof r.body === 'string' ? 'text/plain' : 'application/json', body: r.body ?? '' };
+    }
     const headers = { Accept: 'application/json, text/csv, */*', ...extra };
     if (who && jars[who]) headers.cookie = jars[who];
     const res = await fetch(new URL(p, origin), { headers, signal: AbortSignal.timeout(20000) });
@@ -280,11 +291,13 @@ async function capture() {
 
   const routes = {}; // "GET /path" -> normalized response
   const rawSeen = {}; // raw bodies, for discovering ids
-  async function read(p, who, extra) {
+  async function read(p, who, extra, via = null) {
     let r;
     try {
-      r = await get(p, who, extra);
+      r = await get(p, who, extra, via);
     } catch (e) {
+      // A server that does not trust the reporter certificate is not going to: stop the capture and say so (a snapshot with that gap would mean nothing).
+      if (e instanceof ReporterSetupError) throw e;
       r = { status: 0, type: '', body: `request failed: ${e.name}` };
     }
     rawSeen[p] = r;
@@ -304,7 +317,6 @@ async function capture() {
   const F = '/api/fleet';
   const A = '/api/admin';
   const R = `${F}/respond`;
-  const tok = { 'X-Podium-Token': person ? person.token : secret };
 
   await read('/api/health');
   await read(`${F}/health`);
@@ -352,7 +364,7 @@ async function capture() {
     for (const a of (Array.isArray(view.body?.agents) ? view.body.agents : []).sort((x, y) => String(x.id).localeCompare(String(y.id)))) {
       await read(`${F}/sessions/${id}/agents/${encodeURIComponent(a.id)}/text`, 'respond');
     }
-    await read(`${F}/sessions/${id}/peers`, undefined, tok);
+    await read(`${F}/sessions/${id}/peers`, undefined, undefined, reporter);
     await read(`${R}/sessions/${id}/recording`, 'respond');
     await read(`${R}/sessions/${id}/recording/consent`, 'respond');
     await read(`${R}/sessions/${id}/activity-history`, 'respond');
@@ -562,6 +574,7 @@ function runDiff() {
 
 if (cmd === 'capture') {
   capture().catch((e) => {
+    if (e instanceof ReporterSetupError) exitOnSetupError(e);
     console.error(`podium-golden: ${e.message}`);
     process.exit(1);
   });

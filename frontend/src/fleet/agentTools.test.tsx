@@ -162,6 +162,9 @@ describe("the orchestrator panel's Comp pill (#805)", () => {
     expect(pill.getAttribute("title")).toBe("Claude Code compacted this session automatically 2 times");
     expect(pill.textContent).toContain("Comp");
     cleanup();
+    const opencode = render(<OrchestratorDetail s={makeSession({ compactions: 2, harness: "opencode" })} now={2_000_000} onBack={() => {}} />);
+    expect(opencode.container.querySelector("dd .comp")!.getAttribute("title")).toBe("OpenCode compacted this session automatically 2 times");
+    cleanup();
     const without = render(<OrchestratorDetail s={makeSession({ compactions: 0 })} now={2_000_000} onBack={() => {}} />);
     expect(without.container.querySelector(".comp")).toBeNull();
   });

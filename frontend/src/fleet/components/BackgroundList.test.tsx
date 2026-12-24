@@ -1,3 +1,4 @@
+// Background shells and monitors in Activity (#897), including loop agents' items and output (#1242).
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
 import { render, screen, fireEvent, cleanup, act, within } from "@testing-library/react";
 import { ActivityFeed } from "./ActivityFeed";

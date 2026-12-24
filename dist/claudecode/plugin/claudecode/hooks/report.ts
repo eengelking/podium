@@ -10,7 +10,7 @@ import { resumeWindowDays } from '../../core/resumeWindow.ts';
 import { family, windowOf } from './models.ts';
 import { reportStats } from '../../core/toolStats.ts';
 import { toPlan } from '../../core/plan.ts';
-import type { ActivityEvent, AgentReport, Ask, BackgroundItem, Failure, LoopReport, MachineInfo, ModelUsage, Report, RespondInfo } from '../../core/protocol.ts';
+import type { ActivityEvent, AgentReport, Ask, BackgroundItem, BrainMode, BrainStateReport, Failure, LoopReport, MachineInfo, ModelUsage, Report, RespondInfo } from '../../core/protocol.ts';
 import { bgItems } from './background.ts';
 import { mergeUsage, resolveOwners, type AgentState, type LoopStats, type SessionState } from './state.ts';
 
@@ -26,6 +26,8 @@ export interface ReportMeta {
   hostSurface: string | null;
   /** The commit of a dev build of the mod (#400); null or absent for a release. */
   build?: string | null;
+  /** The day (YYYYMMDD) of the nightly a dev build is (#1394); null or absent otherwise. */
+  nightly?: string | null;
   now: number;
   /** Set with `/podium name`, kept in $.store per session id. */
   storedName: string | null;
@@ -35,7 +37,7 @@ export interface ReportMeta {
   optionName: string | null;
   /** The days Claude Code lets a person resume a closed session (its `cleanupPeriodDays`, #1113); absent means the default. */
   resumeWindowDays?: number | null;
-  /** The `userName` option: the person this reporter is configured as. The server checks it against the token. */
+  /** The `userName` option: the person this reporter is configured as. The server checks it against the certificate's person. */
   userName?: string | null;
   /** This machine; sent only together with a userName. */
   machine?: MachineInfo | null;
@@ -63,6 +65,10 @@ export interface ReportMeta {
   clearedFrom?: string | null;
   /** The `peers` option, for an interactive session (#347, #414): whether this orchestrator may take part in messaging. */
   peers?: boolean;
+  /** The `brain` option, `off`, `sync` or `memory` (#1395): what this machine allows the brain to do. Sent in every report. */
+  brain?: BrainMode;
+  /** The offline copy, outbox and status line (#1693); absent with the brain off. */
+  brainState?: BrainStateReport;
 }
 
 /** Display name (SPEC 6.6): /podium name, Claude Code's session name, the option, a worktree's branch or folder, the repo folder, the id. */
@@ -157,7 +163,7 @@ export function buildReport(s0: SessionState, events: readonly ActivityEvent[], 
     sentAt: meta.now,
     // A v1 report has no capabilities block, so Claude Code declares this one itself: it shows the Admin callout as a toast and a transcript line (#1051).
     adminNotices: true,
-    reporter: { name: REPORTER_NAME, version: meta.version, engineVersion: meta.engineVersion, hostSurface: meta.hostSurface, ...(meta.build ? { build: meta.build } : {}) },
+    reporter: { name: REPORTER_NAME, version: meta.version, engineVersion: meta.engineVersion, hostSurface: meta.hostSurface, ...(meta.build ? { build: meta.build } : {}), ...(meta.build && meta.nightly ? { nightly: meta.nightly } : {}) },
     ...(meta.userName && meta.userName.trim() ? { userName: clip(meta.userName.trim(), 80), ...(meta.machine ? { machine: { ...meta.machine } } : {}) } : {}),
     ...(meta.signals && Object.keys(meta.signals).length ? { signals: { ...meta.signals } } : {}),
     session: {
@@ -173,6 +179,7 @@ export function buildReport(s0: SessionState, events: readonly ActivityEvent[], 
       cwd: s.cwd,
       projectRoot: s.projectRoot,
       repoName: s.repoName,
+      originRepo: s.originRepo,
       git: s.git,
       model: s.main.model,
       effort: s.main.effort,
@@ -193,6 +200,8 @@ export function buildReport(s0: SessionState, events: readonly ActivityEvent[], 
       fileDiff: meta.fileDiff === true,
       fileDiffPreload: meta.fileDiff === true && meta.fileDiffPreload !== false,
       sessionRecording: meta.sessionRecording === true,
+      brain: meta.brain ?? 'off',
+      ...(meta.brainState ? { brainState: meta.brainState } : {}),
       ...(activity && s.main.activity.length ? { activity: feed(s.main.activity, meta.activityOutput === true) } : {}),
       ...(mainBackground ? { backgroundItems: mainBackground } : {}),
       ...(meta.respond ? { respond: meta.respond } : {}),

@@ -5,6 +5,13 @@ import {
   type AdminReadKind,
   addressMatches,
   chatApi,
+  groupChannelAddresses,
+  groupChannelLineWords,
+  groupChannelSub,
+  goneRecordParts,
+  isActRecord,
+  type GroupChannelInfo,
+  type GroupChannelLine,
   adminPauseOf,
   adminWho,
   liveReaders,
@@ -137,10 +144,18 @@ describe("the order of People and agents (#1272)", () => {
       dm(agent("s1", "dash"), agent("s2", "infra"), { lastAt: 90, unread: 2, mentions: 1 }),
       dm(meP, agent("s3", "other"), { lastAt: 70 }),
     ];
-    expect(peopleSort(ds, (p) => p.sessionId === "s2", false)).toEqual({ needs: true, last: 90 });
-    expect(peopleSort(ds, (p) => p.sessionId === "s3", false)).toEqual({ needs: false, last: 70 });
-    expect(peopleSort(ds, (p) => p.sessionId === "s3", true)).toEqual({ needs: true, last: 70 });
-    expect(peopleSort(ds, (p) => p.sessionId === "nobody", false)).toEqual({ needs: false, last: 0 });
+    expect(peopleSort(ds, (p) => p.sessionId === "s2", null)).toEqual({ needs: true, last: 90 });
+    expect(peopleSort(ds, (p) => p.sessionId === "s3", null)).toEqual({ needs: false, last: 70 });
+    expect(peopleSort(ds, (p) => p.sessionId === "s3", "running")).toEqual({ needs: true, last: 70 });
+    expect(peopleSort(ds, (p) => p.sessionId === "nobody", null)).toEqual({ needs: false, last: 0 });
+  });
+  it("counts an agent that is running, delegating or waiting for you as needing the person, and one that is done, idle on background work or stale as not (#1338)", () => {
+    const ds = [dm(meP, agent("s3", "other"), { lastAt: 70 })];
+    const needs = (state: Parameters<typeof peopleSort>[2]) => peopleSort(ds, (p) => p.sessionId === "s3", state).needs;
+    for (const s of ["running", "deleg", "waiting"] as const) expect(needs(s), s).toBe(true);
+    for (const s of ["done", "bg", "stale"] as const) expect(needs(s), s).toBe(false);
+    const unread = [dm(meP, agent("s3", "other"), { lastAt: 70, unread: 1 })];
+    expect(peopleSort(unread, (p) => p.sessionId === "s3", "done").needs).toBe(true);
   });
   it("puts rows that need the person first, then the newest last message, then the name, and leaves its input alone", () => {
     const rows = [
@@ -435,11 +450,19 @@ describe("an Admin reading (#1034)", () => {
     expect(onDay(t)).toBe("Nov 6 at 14:20");
     expect(rec()).toBe("Root (an Admin) read this conversation on Nov 6 at 14:20.");
     expect(rec("read")).toBe("Root (an Admin) read this conversation on Nov 6 at 14:20.");
-    expect(rec("cleared")).toBe("Root (an Admin) removed all messages on Nov 6 at 14:20.");
+    // True of a record from before pins (every message went) and after (the pinned ones stay).
+    expect(rec("cleared")).toBe("Root (an Admin) removed messages on Nov 6 at 14:20.");
+    expect(rec("pin_removed")).toBe("Root (an Admin) removed a pin on Nov 6 at 14:20.");
     expect(rec("paused")).toBe("Root (an Admin) paused this link on Nov 6 at 14:20.");
     expect(rec("resumed")).toBe("Root (an Admin) resumed this link on Nov 6 at 14:20.");
     expect(rec("disconnected")).toBe("Root (an Admin) disconnected the agents in this group on Nov 6 at 14:20.");
     expect(rec("reconnected")).toBe("Root (an Admin) reconnected the agents in this group on Nov 6 at 14:20.");
+  });
+  it("words an Admin's removal of a person's pin in a conversation that is gone as an act, naming no other party (#1036)", () => {
+    const t = new Date(2026, 10, 6, 14, 20).getTime();
+    const r = { admin: "Root", startedAt: t, kind: "pin_removed" as const, with: "Tester" };
+    expect(isActRecord(r)).toBe(true);
+    expect(goneRecordParts(r)).toEqual({ admin: "Root (an Admin)", what: "removed your pin of a message", with: "Tester", when: "Nov 6 at 14:20" });
   });
   it("finds a pause an Admin made, in a channel, a plain Direct Message and a conversation across owners", () => {
     expect(adminPauseOf({ paused: true, pausedByAdmin: "Root" })).toEqual({ name: "Root" });
@@ -513,12 +536,50 @@ describe("the calls for public channels and the direct message picker (#1035)", 
     expect(last(f)).toMatchObject({ url: "/api/fleet/respond/chat/addresses?channel=issue-1035", method: "GET" });
   });
 
+  it("pins and unpins through each conversation's own route, an owner in the body of a change and the query of a read (#1036)", async () => {
+    const f = stub();
+    await chatApi.pin("/channels/group", "m 1", "Maya");
+    expect(last(f)).toMatchObject({ url: "/api/fleet/respond/chat/channels/group/messages/m%201/pin", method: "PUT", body: { owner: "Maya" } });
+    await chatApi.unpin("/group-channels/3", "m2");
+    expect(last(f)).toMatchObject({ url: "/api/fleet/respond/chat/group-channels/3/messages/m2/pin", method: "DELETE", body: {} });
+    await chatApi.pins("/conversations/cnv_1", 2, 25);
+    expect(last(f)).toMatchObject({ url: "/api/fleet/respond/chat/conversations/cnv_1/pins?page=2&size=25", method: "GET" });
+    await chatApi.pinStrip("/channels/group", 3, "Maya");
+    expect(last(f)).toMatchObject({ url: "/api/fleet/respond/chat/channels/group/pins/strip?limit=3&owner=Maya", method: "GET" });
+    await chatApi.pinNotices();
+    expect(last(f)).toMatchObject({ url: "/api/fleet/respond/chat/pin-notices", method: "GET" });
+    await chatApi.acknowledgePinNotice(7);
+    expect(last(f)).toMatchObject({ url: "/api/fleet/respond/chat/pin-notices/7/acknowledge", method: "POST" });
+  });
+
   it("reads a channel's messages by its encoded name, with the page size, cursor and owner", async () => {
     const f = stub();
     await chatApi.channelMessages("a b", { before: "m9", limit: 20, owner: "Maya" });
     expect(last(f)).toMatchObject({ url: "/api/fleet/respond/chat/channels/a%20b/messages?owner=Maya&before=m9&limit=20", method: "GET" });
     await chatApi.channelMessages("general");
     expect(last(f).url).toBe("/api/fleet/respond/chat/channels/general/messages?limit=50");
+  });
+
+  it("reads the group channels, a page of one by its group id, and writes to it by that id and never by a name (#1492)", async () => {
+    const f = stub();
+    await chatApi.groupChannels();
+    expect(last(f)).toMatchObject({ url: "/api/fleet/respond/chat/group-channels", method: "GET" });
+    await chatApi.groupChannelMessages(5, { before: "c1", limit: 20 });
+    expect(last(f)).toMatchObject({ url: "/api/fleet/respond/chat/group-channels/5/messages?before=c1&limit=20", method: "GET" });
+    await chatApi.sendGroupChannel(5, "hello");
+    expect(last(f)).toMatchObject({ url: "/api/fleet/respond/chat/group-channels/5/messages", method: "POST", body: { text: "hello" }, headers: { "X-Podium-Respond": "1" } });
+    await chatApi.editGroupChannelMessage(5, "gch_a b", "new");
+    expect(last(f)).toMatchObject({ url: "/api/fleet/respond/chat/group-channels/5/messages/gch_a%20b", method: "PATCH", body: { text: "new" } });
+    await chatApi.deleteGroupChannelMessage(5, "gch_a");
+    expect(last(f)).toMatchObject({ url: "/api/fleet/respond/chat/group-channels/5/messages/gch_a", method: "DELETE" });
+    await chatApi.addGroupChannelAgent(5, "s 1");
+    expect(last(f)).toMatchObject({ url: "/api/fleet/respond/chat/group-channels/5/agents", method: "POST", body: { sessionId: "s 1" } });
+    await chatApi.removeGroupChannelAgent(5, "s 1");
+    expect(last(f)).toMatchObject({ url: "/api/fleet/respond/chat/group-channels/5/agents/s%201", method: "DELETE" });
+    await chatApi.pauseGroupChannel(5, true);
+    expect(last(f)).toMatchObject({ url: "/api/fleet/respond/chat/group-channels/5/pause", method: "PUT", body: { paused: true } });
+    await chatApi.disconnectGroupChannel(5, false);
+    expect(last(f)).toMatchObject({ url: "/api/fleet/respond/chat/group-channels/5/disconnect", method: "PUT", body: { disconnected: false } });
   });
 
   it("asks for the people it may message, narrowed by what is typed", async () => {
@@ -562,11 +623,50 @@ describe("the calls that edit and delete a message of one's own (#1269)", () => 
   });
 
   it("throws a refusal with its status, its words and its reason, for the page to show", async () => {
-    stub(409, { ok: false, error: "Podium has already sent this message to Tester, so it can no longer be changed.", reason: "locked" });
+    stub(409, { ok: false, error: "Podium has already sent this message to Tester, so it can no longer be changed.", code: "locked" });
     const err = await chatApi.editChannelMessage("group", "m1", "x").catch((e: unknown) => e);
     expect(err).toBeInstanceOf(RespondError);
-    expect(err).toMatchObject({ status: 409, message: "Podium has already sent this message to Tester, so it can no longer be changed.", body: { reason: "locked" } });
+    expect(err).toMatchObject({ status: 409, message: "Podium has already sent this message to Tester, so it can no longer be changed.", body: { code: "locked" } });
     stub(422, { ok: false, error: "To change who is mentioned, delete this message and send a new one." });
     await expect(chatApi.editDmMessage("a", "b", "m1", "x")).rejects.toMatchObject({ status: 422, message: "To change who is mentioned, delete this message and send a new one." });
+  });
+});
+
+describe("group channels (#1492)", () => {
+  const people: GroupChannelInfo["people"] = [{ name: "Ed", you: true }, { name: "Maya", you: false }];
+  const agent = (over: Partial<GroupChannelInfo["agents"][number]> = {}) => ({ sessionId: "s1", name: "dev", owner: "Maya", mine: false, active: true, live: true, ...over });
+  const at = new Date(2026, 11, 4, 8, 30).getTime();
+  const l = (action: GroupChannelLine["action"], person: string | null, by = "Dana"): GroupChannelLine => ({ id: 1, t: at, action, person, by });
+
+  it("counts people and active agents in a line under the name, with the right plural", () => {
+    expect(groupChannelSub({ people, agents: [] })).toBe("2 people");
+    expect(groupChannelSub({ people: [people[0]!], agents: [agent(), agent({ sessionId: "s2", active: false })] })).toBe("1 person, 1 agent");
+    expect(groupChannelSub({ people, agents: [agent(), agent({ sessionId: "s2" })] })).toBe("2 people, 2 agents");
+  });
+
+  it("says each line in words, with who did it as an Admin and, for an archive, when", () => {
+    expect(groupChannelLineWords(l("added", "Sam"), "crew")).toBe("Dana (an Admin) added Sam to the group crew, so Sam is in this channel.");
+    expect(groupChannelLineWords(l("removed", "Sam"), "crew")).toBe("Dana (an Admin) removed Sam from the group crew. Sam lost access, and Sam's messages stay.");
+    expect(groupChannelLineWords(l("archived", null), "crew")).toBe(`Archived on ${onDay(at)} by Dana (an Admin).`);
+    expect(groupChannelLineWords(l("unarchived", null), "crew")).toBe(`Unarchived on ${onDay(at)} by Dana (an Admin).`);
+    expect(groupChannelLineWords(l("added", "Sam", "Admin"), "crew")).toBe("An Admin added Sam to the group crew, so Sam is in this channel.");
+    expect(groupChannelLineWords(l("archived", null, "Admin"), "crew")).toBe(`Archived on ${onDay(at)} by an Admin.`);
+    expect(groupChannelLineWords(l("removed", null), "crew")).toContain("A person since deleted");
+  });
+
+  it("says a revoked and a restored person, and a rename with both names (#1488)", () => {
+    expect(groupChannelLineWords(l("revoked", "Boris"), "crew")).toBe("Dana (an Admin) revoked Boris's token. Boris is not a member while it is revoked, and has no access.");
+    expect(groupChannelLineWords(l("restored", "Boris"), "crew")).toBe("Dana (an Admin) restored Boris. Boris is a member again and can read everything in this channel.");
+    expect(groupChannelLineWords({ ...l("renamed", null), from: "old", to: "crew" }, "crew")).toBe("Dana (an Admin) renamed the group from old to crew, and this channel with it.");
+    expect(groupChannelLineWords(l("renamed", null, "Admin"), "crew")).toBe("An Admin renamed the group to crew, and this channel with it.");
+    expect(groupChannelLineWords(l("restored", null), "crew")).toContain("A person since deleted");
+  });
+
+  it("offers an @ for the other people and the agents with access, and cannot pick one that is not running", () => {
+    const list = groupChannelAddresses({ people, agents: [agent(), agent({ sessionId: "s2", name: "off", live: false }), agent({ sessionId: "s3", name: "out", active: false })] });
+    expect(list.map((a) => a.typed)).toEqual(["Maya@console", "dev", "off"]);
+    expect(list.find((a) => a.typed === "off")).toMatchObject({ disabled: true, why: "Is not running, so it cannot take a message." });
+    expect(list.find((a) => a.typed === "dev")).toMatchObject({ role: "orchestrator", sessionId: "s1" });
+    expect(list[0]).toMatchObject({ role: "person", sessionId: null });
   });
 });

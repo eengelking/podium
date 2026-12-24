@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { familyName, ORCHESTRATOR_ROW as MAIN_LOOP, reporterBelow } from "../logic";
 import { RespondError } from "../respondApi";
 import { HarnessContext } from "../harnessContext";
+import { harnessOf } from "../harness";
 import { askLead, ASK_WORD, canAnswer, cantReason, clockOf, deliverySummary, canRespond, isMine, minSec, ownsSession, planBackOnly, respondGate, shownAsk } from "../respond";
 import { useReadingPing } from "../sessionReads";
 import type { AskDetail, SessionView } from "../types";
@@ -9,12 +10,14 @@ import { readEvery, useActivityFeed, writeEvery } from "../useActivityFeed";
 import { useRespond } from "../useRespond";
 import { BackgroundPane } from "./BackgroundList";
 import { ActivityTabs, type ActivityTab } from "./ActivityTabs";
+import { MemoryPane } from "./MemoryPane";
 import { ACTIVITY_REPORTER_MINOR, AdminOffNote, EverySelect, FeedList, FeedStatus, feedEmpty, feedNote, footer, OlderRow } from "./ActivityFeed";
 import { Compose, OffNote } from "./Compose";
 import { Modal } from "./Modal";
 import { SessionReadNotes } from "./SessionReadNotes";
 import { AskReadOnly, draftToAnswer, ICONS, Outcome, PermissionForm, PlanForm, Q, QuestionForm, type Draft, type PlanChoice } from "./RespondForms";
 import { SignInPanel } from "./SignIn";
+import { reporterVersionLabel } from "../versionLabel";
 
 // Responding to a waiting session from Podium (#206, mockup/podium-respond.html). Respond sits at the right end of the
 // amber band and opens the existing Activity modal, which gains the answer panel between the feed and the message box.
@@ -95,7 +98,7 @@ const foot = (text: string) => (
   </div>
 );
 
-export function RespondModal(props: { s: SessionView; now: number; adminFeedOn: boolean }) {
+export function RespondModal(props: { s: SessionView; now: number; adminFeedOn: boolean; brainOn?: boolean }) {
   const { s, now } = props;
   const ctx = useRespond()!;
   const me = ctx.me;
@@ -110,7 +113,9 @@ export function RespondModal(props: { s: SessionView; now: number; adminFeedOn: 
 
   // The feed, as the Activity modal shows it today.
   const [every, setEvery] = useState(readEvery);
-  const [activityTab, setActivityTab] = useState<ActivityTab>("output");
+  const [pickedTab, setActivityTab] = useState<ActivityTab>("output");
+  // The Memory tab is only there while the brain is on: when an Admin switches it off with the tab open, the window shows Output and not a panel that names a tab that is gone.
+  const activityTab: ActivityTab = pickedTab === "memory" && props.brainOn !== true ? "output" : pickedTab;
   const [nudge, setNudge] = useState(0);
   const feedOn = s.reporter === "mod" && !reporterBelow(s, ACTIVITY_REPORTER_MINOR) && s.activityFeed !== false;
   const active = s.status !== "done";
@@ -282,7 +287,7 @@ export function RespondModal(props: { s: SessionView; now: number; adminFeedOn: 
           <div className="ab">
             <Outcome cls="wait" icon={<span className="spin" role="img" aria-label="Sending" style={{ transform: `rotate(${(Math.floor(now / 1000) % 4) * 90}deg)` }} />} title={`Sending to ${s.name}.`}>
               Your answer, <Q>{summary}</Q>, goes out with the reporter's next check-in. It counts as answered once the session confirms it, usually within 2 seconds.
-              {notTaken && <span className="nt">Claude Code didn't take this approval. Approve it in the terminal.</span>}
+              {notTaken && <span className="nt">{harnessOf(s.harness).name} didn't take this plan approval. Approve it in the terminal.</span>}
             </Outcome>
           </div>
           {foot("If the terminal answers first, that answer stands and this one is dropped.")}
@@ -362,7 +367,7 @@ export function RespondModal(props: { s: SessionView; now: number; adminFeedOn: 
 
   // ---- the message box ----
   let compose: ReactNode = null;
-  if (edge) compose = <OffNote edge={edge} reason={cantReason(s)} reporterVersion={s.reporterVersion} />;
+  if (edge) compose = <OffNote edge={edge} reason={cantReason(s)} reporterVersion={reporterVersionLabel(s)} />;
   else if (signedIn && mine && acts)
     compose = (
       <Compose
@@ -404,9 +409,11 @@ export function RespondModal(props: { s: SessionView; now: number; adminFeedOn: 
       }}
       actions={active && !adminOff ? <EverySelect id="every-respond" every={every} onChange={(n) => (setEvery(n), writeEvery(n))} /> : undefined}
     >
-      <ActivityTabs tab={activityTab} onTab={setActivityTab} count={s.backgroundOutput == null ? null : feed.background.length} idPrefix="respond" />
+      <ActivityTabs tab={activityTab} onTab={setActivityTab} count={s.backgroundOutput == null ? null : feed.background.length} idPrefix="respond" memory={props.brainOn === true} />
       <div className="mb feedmb respondmb" role="tabpanel" id="respond-panel" aria-labelledby={`respond-tab-${activityTab}`}>
-        {activityTab === "background" ? (
+        {activityTab === "memory" ? (
+          <MemoryPane s={s} every={every} />
+        ) : activityTab === "background" ? (
           <BackgroundPane s={s} items={feed.background} now={Date.now()} when={when} adminOff={adminOff} refused={feed.refused ? "The live activity is open to its owner and an Admin." : null} />
         ) : adminOff ? (
           <AdminOffNote />

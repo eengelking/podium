@@ -1,4 +1,4 @@
-// SPEC 8.1 Shell > Refresh every, Shortcuts switch, Legend, panes, resizing and collapsing. Refresh every and Shortcuts sit in the Wall options drawer (#1129),
+// SPEC 8.1 Shell > Refresh every, Shortcuts switch, the notifications area's place, panes, resizing and collapsing. Refresh every and Shortcuts sit in the Wall options drawer (#1129),
 // which starts shut on every page load, so a test opens it before it reads one; the drawer itself is wall-options.cy.js.
 describe('display settings', () => {
   before(() => cy.resetServer());
@@ -121,20 +121,20 @@ describe('display settings', () => {
     cy.get('#podium-side-body').should('be.visible');
   });
 
-  it('keeps the legend under the middle column', () => {
+  it('keeps the notifications area under the middle column, where the legend was, and the legend is gone (#1547)', () => {
     cy.openConsole('#/');
-    cy.contains('Square color is the model').should('be.visible');
-    cy.contains('Square color is the model').closest('div').should('contain.text', 'Opus').and('contain.text', 'Sonnet').and('contain.text', 'Haiku').and('contain.text', 'Fable');
-    cy.contains('subagent (blank slate)').should('be.visible');
-    cy.contains('fork (keeps context)').should('be.visible');
-    cy.contains('queued').should('be.visible');
-    // It sits under the middle column: between the rail and the right pane, not inside either.
-    cy.contains('Square color is the model').should(($l) => {
-      const l = $l[0].getBoundingClientRect();
+    cy.cards().should('have.length', 12);
+    cy.tid('notice-dock').should('be.visible');
+    cy.contains('Square color is the model').should('not.exist');
+    cy.get('.legend').should('not.exist');
+    // Under the middle column: between the rail and the right pane, not inside either.
+    cy.tid('notice-dock').should(($d) => {
+      const d = $d[0].getBoundingClientRect();
       const rail = Cypress.$('#podium-rail-body')[0].getBoundingClientRect();
       const side = Cypress.$('#podium-side-body')[0].getBoundingClientRect();
-      expect(l.left, 'right of the rail').to.be.at.least(rail.right - 1);
-      expect(l.right, 'left of the right pane').to.be.at.most(side.left + 1);
+      expect(d.left, 'right of the rail').to.be.at.least(rail.right - 1);
+      expect(d.right, 'left of the right pane').to.be.at.most(side.left + 1);
+      expect(d.bottom, 'at the foot of the window').to.be.closeTo(900, 1);
     });
   });
 

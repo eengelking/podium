@@ -13,13 +13,15 @@ import { Cost, CostSourceNote, ModelChip } from "./components/Chips";
 import { FocusView } from "./components/FocusView";
 import { StreamTopBar } from "./components/StreamTopBar";
 import type { UseFleetOptions } from "./useFleet";
-import type { PeersApi, RespondApi } from "./respondApi";
+import type { GroupNoticesApi, PeersApi, RespondApi } from "./respondApi";
 import { PageBanner } from "./components/PageBanner";
 import { PAGE_INFO } from "./pageInfo";
 import { PAGE_SIZES, Pager } from "./admin/Pager";
 import { useTheme } from "./useTheme";
 import { useShortcuts } from "./useShortcuts";
-import { RespondProvider } from "./useRespond";
+import { RespondProvider, WithoutRespond } from "./useRespond";
+import { Console } from "./Console";
+import { NoticeDock, StatusLine } from "./components/NoticeDock";
 import { fmtWhen } from "./recording";
 import { APP_NAME, type HistoryRow, type SessionView } from "./types";
 
@@ -84,9 +86,19 @@ export interface HistoryViewProps {
   /** For tests: the sign-in the top bar reads, and My reporters' API. */
   respondApi?: RespondApi;
   peersApi?: PeersApi;
+  groupNoticesApi?: GroupNoticesApi;
 }
 
-export function HistoryView({ base = "/api/fleet", initialDay, fleetOptions, respondApi, peersApi }: HistoryViewProps) {
+export function HistoryView(props: HistoryViewProps) {
+  const base = props.base ?? "/api/fleet";
+  return (
+    <Console fleetOptions={{ base, ...props.fleetOptions }} respondApi={props.respondApi} groupNoticesApi={props.groupNoticesApi}>
+      <HistoryPage {...props} />
+    </Console>
+  );
+}
+
+function HistoryPage({ base = "/api/fleet", initialDay, fleetOptions, respondApi, peersApi }: HistoryViewProps) {
   const theme = useTheme();
   const [shortcuts, setShortcuts] = useShortcuts();
   const [where, setWhere] = useState<Where>(() => {
@@ -172,8 +184,10 @@ export function HistoryView({ base = "/api/fleet", initialDay, fleetOptions, res
   return (
     <div className="podium">
       <div className="app" style={{ gridTemplateRows: "auto auto 1fr" }}>
-        <StreamTopBar page={PAGE_INFO.history.name} base={base} fleetOptions={fleetOptions} respondApi={respondApi} peersApi={peersApi} onSignInChange={setSignedIn} />
+        <StreamTopBar page={PAGE_INFO.history.name} base={base} fleetOptions={fleetOptions} peersApi={peersApi} onSignInChange={setSignedIn} />
         <PageBanner name={PAGE_INFO.history.name} description={PAGE_INFO.history.description} wall={{ theme, shortcuts, onShortcuts: setShortcuts }} />
+        <StatusLine />
+        <WithoutRespond>
         <div className="history">
           <main className="main">
             {/* An open session carries its own h1; the day's list gets one a screen reader can find (#636). */}
@@ -286,6 +300,8 @@ export function HistoryView({ base = "/api/fleet", initialDay, fleetOptions, res
             </aside>
           )}
         </div>
+        </WithoutRespond>
+        <NoticeDock />
       </div>
     </div>
   );

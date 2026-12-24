@@ -8,6 +8,7 @@ import request from 'supertest';
 import { openSqliteStorage } from '../storage/sqlite/index.js';
 import { DEFAULT_CONFIG, Fleet } from './fleet.js';
 import { createFleetRouter } from './routes.js';
+import { standIn } from './testCertificates.js';
 import { createLogger } from '../logging/logger.js';
 import { createAdminRouter } from '../admin/adminRouter.js';
 import { Lockout } from './lockout.js';
@@ -46,7 +47,7 @@ async function setup() {
   const respondBridge = createRespondBridge();
   const logger = createLogger({ format: 'json', level: 'debug', write: () => {} });
   const app = express();
-  app.use('/api/fleet', createFleetRouter(fleet, { token: SECRET, people, reporters: storage.reporters, lockout, respondBridge, logger }));
+  app.use('/api/fleet', createFleetRouter(fleet, { ...standIn(app, storage), token: SECRET, people, reporters: storage.reporters, lockout, respondBridge, logger }));
   app.use('/api/admin', createAdminRouter({ secret: SECRET, storage, people, reporters: storage.reporters, peers: fleet.peers, chat: fleet.chat.settings, features: fleet.features, lockout, respondBridge, now, log: () => {} }));
   await fleet.init();
   closers.push(() => fleet.close());
@@ -96,8 +97,9 @@ const REPLY = {
   recording: { state: S, consent: { admin: B, chosen: B, owner: B }, loops: [], limit: NIL, startedBy: NIL, startedAt: NIL, stoppedBy: NIL, stoppedAt: NIL, keptUntil: NIL, bytes: N },
 };
 const replyShape = (body: Record<string, unknown>): unknown => {
-  const { serverBuild, ...rest } = body;
+  const { serverBuild, serverNightly, ...rest } = body;
   expect(serverBuild === null || typeof serverBuild === 'string', 'serverBuild is a string or null').toBe(true);
+  expect(serverNightly === null || typeof serverNightly === 'string', 'serverNightly is a string or null').toBe(true);
   return shape(rest);
 };
 const reply = (over: Record<string, unknown>) => ({ ...REPLY, ...over });
@@ -216,7 +218,7 @@ describe('the browser\'s conversation routes (#1296)', () => {
   const ME = { kind: S, name: S, you: B, addedBy: NIL, address: S, sessionId: NIL };
   const OTHER = { kind: S, name: S, you: B, addedBy: S, address: S, sessionId: NIL };
   const info = (members: unknown[]) => ({ id: S, thread: S, members, hasAgent: B, unread: N, mentions: N, messages: N, lastAt: N, adminReading: [] });
-  const message = (over: Record<string, unknown> = {}) => ({ id: S, author: { kind: S, name: S, you: B }, text: S, createdAt: N, editedAt: NIL, deletedAt: NIL, replyTo: NIL, canChange: B, changeWhy: NIL, deliveries: [], ...over });
+  const message = (over: Record<string, unknown> = {}) => ({ id: S, author: { kind: S, name: S, you: B }, text: S, createdAt: N, editedAt: NIL, deletedAt: NIL, replyTo: NIL, threadOf: NIL, replyCount: N, lastReplyAt: NIL, canChange: B, changeWhy: NIL, deliveries: [], pinned: NIL, ...over });
   const toAgent = { kind: S, name: S, named: B, state: S };
 
   it('answers the list of people, an open, a page, a send, an add, a ping and a leave in these shapes', async () => {
@@ -233,7 +235,7 @@ describe('the browser\'s conversation routes (#1296)', () => {
     await w.people.createPerson('Sam');
     const added = await w.edB.post(`${CH}/conversations/${id}/members`).set(H).send({ members: [{ kind: 'person', name: 'Sam' }] });
     expect([added.status, shape(added.body)]).toEqual([200, { ok: B, conversation: info([AGENT, ME, OTHER, OTHER]) }]);
-    const admins = (await w.people.allGroups()).find((g) => g.name === 'Administrators')!;
+    const admins = (await w.people.allGroups()).find((g) => g.builtIn)!;
     const root = await signedIn(w, 'Root', (await w.people.createPerson('Root', admins.id)).token);
     const ping = await root.post(`${CH}/conversations/${id}/reading`).set(H);
     expect([ping.status, shape(ping.body)]).toEqual([200, { ok: B }]);
@@ -251,7 +253,7 @@ describe('the browser\'s conversation routes (#1296)', () => {
     const gone = await w.edB.delete(`${CH}/conversations/${id}/messages/${mid}`).set(H);
     expect([gone.status, shape(gone.body)]).toEqual([200, { ok: B, message: message({ editedAt: N, deletedAt: N }) }]);
     const again = await w.edB.delete(`${CH}/conversations/${id}/messages/${mid}`).set(H);
-    expect([again.status, shape(again.body)]).toEqual([409, { ok: B, error: S, reason: S }]);
+    expect([again.status, shape(again.body)]).toEqual([409, { ok: B, error: S, code: S }]);
   });
 });
 

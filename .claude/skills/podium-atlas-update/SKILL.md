@@ -20,7 +20,7 @@ Update it when the change alters something the atlas states:
 - a flow gains, loses or reorders a step; a deployment mode, consent option or Admin flag is added or its default changes;
 - a default timing, limit, size or count the page quotes changes (stale and drop times, backoff, budgets, caps, retention, the number of migrations or Admin pages);
 - a file or function the atlas names is moved or renamed (`node scripts/atlas-functions.mjs --check` finds these);
-- a release is prepared: the version and the line counts.
+- a release cycle starts (the version) or a release is prepared (the line counts).
 
 Do not update it for a bug fix inside one function, a copy change, a test, or a refactor that keeps every name and number the atlas states. If unsure, search the page for the symbol, the number or the file name: no hit means nothing to update.
 
@@ -34,7 +34,7 @@ Work on a branch in a worktree, as for any change (see `.claude/CLAUDE.md`, "Alw
 4. **Regenerate.** `node scripts/atlas-functions.mjs` rewrites the Key functions tables in ATLAS.md. Never edit between the `atlas-functions` markers by hand; the next run would erase it.
 5. **Update the hand-written ATLAS.md tables** that the change touches: the parts, the reporter's hooks and timers, the flows, the four ways to run it, where data lives. Keep the three columns, group by Location, and keep most-important-first order inside each group. A new reporter hook needs a row, and a test fails without one.
 6. **Check every number against the code, not against another doc.** Open the constant or function and read the value. Docs and the page can both be stale; the code cannot.
-7. **Version and line counts** change only in the `release-prep/<version>` PR (feature PRs never bump versions). In a feature PR, add a changelog fragment (`changelog.d/<issue-or-slug>.<type>.md`) for the atlas if a person would notice. At release-prep, see "Version and line counts" below.
+7. **The version** changes in the change that starts a release cycle (and in release-prep only for a patch or major), and **the line counts** in the `release-prep/<version>` PR; feature PRs change neither. In a feature PR, add a changelog fragment (`changelog.d/<issue-or-slug>.<type>.md`) for the atlas if a person would notice. At release-prep, see "Version and line counts" below.
 8. **Verify.**
    - `node scripts/atlas-functions.mjs --check`
    - `cd server && npx vitest run ../scripts/atlas-functions.test.ts`
@@ -42,7 +42,7 @@ Work on a branch in a worktree, as for any change (see `.claude/CLAUDE.md`, "Alw
    - Load the page and use what you changed: serve `docs/atlas` on localhost (`python3 -m http.server <port> --bind 127.0.0.1`), click the nodes, flows and tabs you touched, and look for console errors. For layout, `node scripts/page-shot.mjs --help`, then a shot at 400 and at 1440 px. Stop the server afterwards.
 9. **Report** what changed on the page and in ATLAS.md, which numbers you re-read in the code, and anything you could not verify. Say plainly what you did not run.
 
-## Version and line counts (release-prep only)
+## Version and line counts
 
 The rail says "Reads from the repo at vX.Y.Z" and the footer says "at version X.Y.Z"; both must equal `package.json`, and the test fails otherwise. The line counts are in the `D` array (console, server, reporter mod, scripts: source and test lines), the chart's `aria-label`, the "View as a table" table, the "≈56k + ≈51k" total in the At a glance list, and the "Counted from the repository on <date>" note. The method is: `.ts`, `.tsx` and `.mjs` files, excluding dependencies and snapshot files, the reporter mod counted from its hooks folder, source and test lines counted apart. Re-count the previous release's numbers first with your method; if you do not reproduce them, your method differs and the new numbers would not compare.
 

@@ -4,6 +4,7 @@ import type { PlanStep, SessionView } from "../types";
 import { PlanBar } from "./Chips";
 import { FilesList } from "./FilesList";
 import { PageNav } from "./PageNav";
+import { reporterVersionLabel } from "../versionLabel";
 
 /** The first reporter version that sends the changed files (SPEC 6.2). */
 const FILES_MIN_REPORTER = "0.6.0";
@@ -58,10 +59,10 @@ function ownerLine(s: PlanStep): string {
   return s.state === "active" ? (s.activeText ?? "in progress") : "";
 }
 
-function filesHint(s: Pick<SessionView, "files" | "reporter" | "reporterVersion">): string | null {
+function filesHint(s: Pick<SessionView, "files" | "reporter" | "reporterVersion"> & Partial<Pick<SessionView, "reporterBuild" | "reporterNightly">>): string | null {
   if (s.files) return null;
   if (s.reporter === "hooks") return "This is a hook-only session, which does not send files. Load the podium-reporter mod to see them.";
-  return `This session's reporter is ${s.reporterVersion ?? "an older version"} and does not send files. Update podium-reporter to ${FILES_MIN_REPORTER} to see them.`;
+  return `This session's reporter is ${reporterVersionLabel(s) ?? "an older version"} and does not send files. Update podium-reporter to ${FILES_MIN_REPORTER} to see them.`;
 }
 
 export function PlanPanel({ s, onTab, panelId }: { s: SessionView; onTab?: (tab: PlanTab) => void; panelId?: string }) {

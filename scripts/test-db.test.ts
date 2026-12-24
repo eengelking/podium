@@ -23,8 +23,9 @@ dir="$FAKE_DIR"; echo "$*" >> "$dir/calls"
 kind() { echo "$1" | sed 's/^podium-test-\\(.*\\)-[0-9]*$/\\1/'; }
 case "$1" in
   info) exit "\${FAKE_INFO:-0}" ;;
-  run) shift; name=""; while [ $# -gt 0 ]; do case "$1" in --name) name="$2"; shift 2 ;; *) shift ;; esac; done
-       touch "$dir/c-$name" "$dir/v-$name"
+  run) shift; name=""; tmp=0; while [ $# -gt 0 ]; do case "$1" in --name) name="$2"; shift 2 ;; --tmpfs) tmp=1; shift 2 ;; *) shift ;; esac; done
+       # A tmpfs over the data folder overrides the image's VOLUME, so the engine makes no anonymous volume (#1621).
+       touch "$dir/c-$name"; [ "$tmp" = 1 ] || touch "$dir/v-$name"
        # $FAKE_RUN_FAILS names a kind whose start fails after the container was made, as an engine that dies half way does.
        [ "$(kind "$name")" = "\${FAKE_RUN_FAILS:-}" ] && exit 1
        echo "id-$name" ;;
@@ -32,6 +33,7 @@ case "$1" in
   exec) [ "$(kind "$2")" = "\${FAKE_NOT_READY:-}" ] && exit 1; exit 0 ;;
   inspect) [ -f "$dir/c-\${!#}" ] || exit 1; [ "$(kind "\${!#}")" = "\${FAKE_NOT_READY:-}" ] && { echo false; exit 0; }; echo true ;;
   logs) echo "fake log line" ;;
+  volume) [ "$2" = inspect ] && exit 1; exit 0 ;;
   rm) name="\${!#}"; rm -f "$dir/c-$name"; case " $* " in *" -v "*) rm -f "$dir/v-$name" ;; esac ;;
 esac
 exit 0
@@ -64,7 +66,7 @@ function run(args: string[], env: Record<string, string> = {}) {
   mkdirSync(join(root, "server"));
   mkdirSync(join(root, "bin"));
   mkdirSync(join(root, "state"));
-  for (const f of ["test-db.mjs", "db-servers.sh", "db-lock.sh", "db-adapters.mjs"]) copyFileSync(join(REPO, "scripts", f), join(root, "scripts", f));
+  for (const f of ["test-db.mjs", "db-servers.sh", "db-lock.sh", "db-adapters.mjs", "container-labels.mjs", "git-bin.mjs"]) copyFileSync(join(REPO, "scripts", f), join(root, "scripts", f));
   writeFileSync(join(root, "bin", "engine"), FAKE_ENGINE);
   writeFileSync(join(root, "bin", "npx"), FAKE_NPX);
   chmodSync(join(root, "bin", "engine"), 0o755);
@@ -205,6 +207,12 @@ describe("npm run test:db", () => {
     const removals = r.calls.filter((c) => c.startsWith("rm "));
     expect(removals).toHaveLength(2);
     for (const c of removals) expect(c).toMatch(/^rm -f -v podium-test-(postgres|mariadb)-\d+$/);
+    // Each container keeps its data folder in memory, a tmpfs of a set size over the image's VOLUME (#1621): no volume is made or removed, none is anonymous,
+    // and the container still carries the labels of #1619.
+    expect(r.calls.filter((c) => c.startsWith("volume "))).toEqual([]);
+    expect(r.runs).toHaveLength(2);
+    for (const c of r.runs) expect(c).toMatch(/--label dev\.podium\.issue=none .* --tmpfs \/var\/lib\/(postgresql\/data|mysql):rw,size=1g /);
+    for (const c of r.runs) expect(c).not.toMatch(/ -v /);
     expect(r.result).toBe("DB TEST RESULT: sqlite=FAIL(0) postgres=FAIL(0) mariadb=FAIL(0)");
   });
 

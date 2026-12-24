@@ -2,8 +2,8 @@ import { useEffect } from "react";
 import { query, type AdminApi, type LogRow, type Paged } from "./adminApi";
 import { Pager } from "./Pager";
 import { Panel, Section } from "./Page";
-import { when } from "./PeopleTab";
 import { useList } from "./useList";
+import { when } from "./when";
 
 /** The period as the setting gave it: whole days, else whole hours, else minutes (#303). */
 function kept(ms: number): string {
@@ -63,7 +63,7 @@ export function LogTab(props: {
             </div>
           )
         )}
-        {list.data && list.data.total > 0 && (
+        {list.data && (
           <Pager id="admin-log" page={list.data.page} pageSize={list.data.pageSize} total={list.data.total} onPage={(n) => props.onPaging({ page: n })} onSize={(n) => props.onPaging({ pageSize: n, page: 1 })} />
         )}
       </Panel>

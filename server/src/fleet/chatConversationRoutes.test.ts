@@ -6,6 +6,7 @@ import request from 'supertest';
 import { openSqliteStorage } from '../storage/sqlite/index.js';
 import { DEFAULT_CONFIG, Fleet } from './fleet.js';
 import { createFleetRouter } from './routes.js';
+import { standIn } from './testCertificates.js';
 import { createLogger } from '../logging/logger.js';
 import { createAdminRouter } from '../admin/adminRouter.js';
 import { Lockout } from './lockout.js';
@@ -32,7 +33,7 @@ async function setup() {
   const respondBridge = createRespondBridge();
   const logger = createLogger({ format: 'json', level: 'debug', write: () => {} });
   const app = express();
-  app.use('/api/fleet', createFleetRouter(fleet, { token: SECRET, people, reporters: storage.reporters, lockout, respondBridge, logger }));
+  app.use('/api/fleet', createFleetRouter(fleet, { ...standIn(app, storage), token: SECRET, people, reporters: storage.reporters, lockout, respondBridge, logger }));
   app.use('/api/admin', createAdminRouter({ secret: SECRET, storage, people, reporters: storage.reporters, peers: fleet.peers, chat: fleet.chat.settings, features: fleet.features, lockout, respondBridge, now, log: () => {} }));
   await fleet.init();
   closers.push(() => fleet.close());
@@ -135,7 +136,7 @@ describe('a conversation of people', () => {
     const w = await world();
     const sam = await w.people.createPerson('Sam');
     const samB = await signedIn(w, 'Sam', sam.token);
-    const admins = (await w.people.allGroups()).find((g) => g.name === 'Administrators')!;
+    const admins = (await w.people.allGroups()).find((g) => g.builtIn)!;
     const root = await w.people.createPerson('Root', admins.id);
     const rootB = await signedIn(w, 'Root', root.token);
     const id = (await OPEN(w.edB, [person('Alex')], 'private')).body.conversation.id as string;
@@ -195,7 +196,7 @@ describe('a conversation of people', () => {
 describe('a conversation with an agent in it', () => {
   it('hands a person\'s message to their own agent, tells the people in it of an Admin who reads, and refuses another person\'s agent', async () => {
     const w = await world();
-    const admins = (await w.people.allGroups()).find((g) => g.name === 'Administrators')!;
+    const admins = (await w.people.allGroups()).find((g) => g.builtIn)!;
     const root = await w.people.createPerson('Root', admins.id);
     const rootB = await signedIn(w, 'Root', root.token);
     const res = await OPEN(w.edB, [person('Alex'), { kind: 'agent', sessionId: 'sess-tester' }], 'run the suite');
@@ -219,12 +220,37 @@ describe('a conversation with an agent in it', () => {
   });
 });
 
+describe('an Admin reads a conversation with the agent of a session that was shown project memories (#1406)', () => {
+  it('tells that project\'s maintainers, once the read is recorded and not on a read that is refused, and keeps the read live while the page pings', async () => {
+    const w = await world();
+    const admins = (await w.people.allGroups()).find((g) => g.builtIn)!;
+    const root = await w.people.createPerson('Root', admins.id);
+    const rootB = await signedIn(w, 'Root', root.token);
+    const project = await w.storage.projects.create('shop', w.now());
+    const crew = await w.people.createGroup('crew', w.now());
+    const max = await w.people.createPerson('Max', [crew.id]);
+    await w.storage.projects.assignGroup(project.id, crew.id, w.now());
+    await w.storage.projects.appoint(project.id, max.person.id, w.now());
+    await w.storage.brain.recordShown([{ sessionId: 'sess-tester', t: w.now(), items: [{ id: 'm1', projectId: project.id }] }]);
+    const maxB = await signedIn(w, 'Max', max.token);
+    const reads = async () => ((await maxB.get('/api/fleet/respond/access-notices').set(H)).body.projectReads.live as { text: string }[]).map((r) => r.text);
+    const id = (await OPEN(w.edB, [person('Alex'), { kind: 'agent', sessionId: 'sess-tester' }], 'run the suite')).body.conversation.id as string;
+    // The owner's own page tells no one.
+    expect((await page(w.edB, id)).status).toBe(200);
+    expect(await reads()).toEqual([]);
+    expect((await page(rootB, id)).status).toBe(200);
+    expect(await reads()).toEqual(['Root (an Admin, not a member) is reading the messages of an agent in Ed’s session Tester, which was shown 1 memory of shop.']);
+    expect((await rootB.post(`${CH}/conversations/${id}/reading`).set(H)).status).toBe(200);
+    expect(await reads()).toHaveLength(1);
+  });
+});
+
 // An Admin never reads in silence (PROJECT.md): each person in a conversation is told in the console (the record line and the live reading), in every live reporter session
 // (the callout), and the Admin log gets a row without the text. The same path serves the ping an open page sends (#1310).
 describe('an Admin reads a conversation with an agent in it', () => {
   it('tells every person in it in the console and in their reporter sessions, and writes the Admin log row, and tells no one else', async () => {
     const w = await world();
-    const admins = (await w.people.allGroups()).find((g) => g.name === 'Administrators')!;
+    const admins = (await w.people.allGroups()).find((g) => g.builtIn)!;
     const root = await w.people.createPerson('Root', admins.id);
     const rootB = await signedIn(w, 'Root', root.token);
     const res = await OPEN(w.edB, [person('Alex'), { kind: 'agent', sessionId: 'sess-dev' }], 'a private plan');
@@ -423,7 +449,7 @@ describe('what a conversation refuses, and what it writes to the Admin log (#129
 
   it('answers an Admin\'s ping of a conversation with an agent in it with ok, keeps the reading live for its people, and refuses a ping from a person who is no Admin', async () => {
     const w = await world();
-    const admins = (await w.people.allGroups()).find((g) => g.name === 'Administrators')!;
+    const admins = (await w.people.allGroups()).find((g) => g.builtIn)!;
     const root = await w.people.createPerson('Root', admins.id);
     const rootB = await signedIn(w, 'Root', root.token);
     const id = (await OPEN(w.edB, [person('Alex'), { kind: 'agent', sessionId: 'sess-tester' }], 'run the suite')).body.conversation.id as string;
@@ -622,7 +648,7 @@ describe('the refusals of a change in a conversation', () => {
     const send = async (text: string) => (await w.edB.post(`${CH}/conversations/${id}/messages`).set(H).send({ text })).body.message.id as string;
     const patch = (b: B, mid: string, text = '@Alex@console x') => b.patch(`${CH}/conversations/${id}/messages/${mid}`).set(H).send({ text });
     const remove = (b: B, mid: string) => b.delete(`${CH}/conversations/${id}/messages/${mid}`).set(H);
-    const words = (r: { status: number; body: { error: string; reason?: string } }) => [r.status, r.body.error, r.body.reason];
+    const words = (r: { status: number; body: { error: string; code?: string } }) => [r.status, r.body.error, r.body.code];
     const quiet = await send('@Alex@console to a person only');
     expect(words(await patch(w.edB, 'cmg_00000000_000000000000000000000000'))).toEqual([404, 'There is no such message.', undefined]);
     expect(words(await remove(w.edB, 'cmg_00000000_000000000000000000000000'))).toEqual([404, 'There is no such message.', undefined]);
@@ -632,8 +658,8 @@ describe('the refusals of a change in a conversation', () => {
     expect(words(await patch(w.alexB, handed))).toEqual([403, 'You can change only your own messages.', undefined]);
     expect(words(await remove(w.alexB, quiet))).toEqual([403, 'You can change only your own messages.', undefined]);
     expect((await remove(w.edB, quiet)).status).toBe(200);
-    expect(words(await patch(w.edB, quiet))).toEqual([409, 'That message was already deleted.', 'deleted']);
-    expect(words(await remove(w.edB, quiet))).toEqual([409, 'That message was already deleted.', 'deleted']);
+    expect(words(await patch(w.edB, quiet))).toEqual([409, 'That message was already deleted.', 'message-deleted']);
+    expect(words(await remove(w.edB, quiet))).toEqual([409, 'That message was already deleted.', 'message-deleted']);
     expect(words(await patch(w.edB, handed, 'hello dev again'))).toEqual([409, HANDED, 'locked']);
     expect(words(await remove(w.edB, handed))).toEqual([409, HANDED, 'locked']);
     const view = (await page(w.edB, id)).body.messages as { id: string; canChange: boolean; changeWhy: string | null }[];

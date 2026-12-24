@@ -16,8 +16,14 @@ The server stores nothing new about people. It adds three things:
 
 - `sessions.machine_json` (migration 7), from `Report.machine`, which a named reporter (mod 0.9.0) sends next to
   `userName`.
-- `SessionView.ownerGroup`, joined from the people and groups tables by the owner's exact name when the view is
-  built.
+- `SessionView.ownerGroup`, the owner's one group (`mainGroupName`: the one they have been in longest), and
+  `SessionView.ownerGroups` (#1491), every group of theirs that is not archived as `{ id, name }`, the one group first,
+  read by `allGroupsOfOwners` by the owner's id when the view is built. Grouped by group, `buildUnits` puts a session in
+  the band of each of its groups (band key `g:<group id>`), so a rename moves nobody. Spend still comes from the
+  server's split, where a person's spend is counted once, in the group
+  they have been in longest, so a band that lists a person counted elsewhere says so
+  (`Unit.elsewhere`) and the totals add up. `Fleet.groupsChanged()` sends a snapshot after a membership change or a group's
+  delete (and is what a rename or unarchive route calls), so an open console shows it with no refresh.
 - `SessionView.ownerId` (#1284), the owner's `people.id`, and `me.id` from `GET /respond/me`. Whose a session is
   is decided by comparing the two, never by name; a session whose person was deleted carries null and is no one's.
 - `Kpis.costTodayByOwner`, the `costToday` sum split by owner with each owner's group.
@@ -40,7 +46,7 @@ The server stores nothing new about people. It adds three things:
 **Spend**
 
 Spend by person or group is not on the wall. It is Admin > Reporting > Spend (#484), `admin/SpendPage.tsx`, whose
-first section is `admin/SpendTab.tsx`. That section opens its own `useFleet` while it is showing, builds its rows with
+first section is `admin/SpendTab.tsx`. That section reads the console's one stream (`useSharedFleet`, #1547), builds its rows with
 `spendRows` from `people.ts` and pages them in the browser with Admin's `Pager`. Its choices are in `podium.adminSpend`.
 A person's row opens `SpendBreakdown.tsx` (#482), which reads `reports/spend/today/:owner`; the sections below it are
 `SpendProjection.tsx` (#483) and the shared period report.

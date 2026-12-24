@@ -637,3 +637,28 @@ describe('ingestReport waiting on the person (#722)', () => {
     expect(JSON.stringify(await f.getSessionWait(id))).not.toMatch(/secret|curl|Bash/);
   });
 });
+
+describe('the project of a session (#1396)', () => {
+  const withOrigin = (origin: string | null | undefined): Report => {
+    const r = fixtureReport();
+    r.session.originRepo = origin;
+    return r;
+  };
+
+  it('takes the project from the first report, keeps it, and gives none to a report without an origin', async () => {
+    const id = fixtureReport().session.id;
+    await ingestReport(storage, withOrigin('Podium'), T0);
+    const first = await storage.projects.projectOfSession(id);
+    expect(first?.name).toBe('Podium');
+    await ingestReport(storage, withOrigin('other'), T0 + 1);
+    expect(await storage.projects.projectOfSession(id)).toEqual(first);
+    expect((await storage.projects.list({})).total).toBe(1);
+  });
+
+  it('gives a session of an old reporter, or with no origin, no project', async () => {
+    const id = fixtureReport().session.id;
+    await ingestReport(storage, withOrigin(undefined), T0);
+    expect(await storage.projects.projectOfSession(id)).toEqual({ projectId: null, name: null });
+    expect((await storage.projects.list({})).total).toBe(0);
+  });
+});

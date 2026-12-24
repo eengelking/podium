@@ -102,6 +102,30 @@ describe('resolving the @ of a Direct Message', () => {
     });
   });
 
+  it('does not name a spaced member when the machine typed only starts with the machine of the member (#1157)', () => {
+    const one: TargetMember = { kind: 'agent', ref: 'sess-one', name: 'One word n1', machine: 'Lab-MacBook-Pro-14', agentId: 9 };
+    const first: TargetMember = { kind: 'agent', ref: 'sess-first', name: 'One', machine: 'Lab-MacBook-Pro-14', agentId: 10 };
+    const members = [ED, one, first, TESTER];
+    // An address that names no one is refused (SPEC 7.1), never handed to every member, and never read as a plain @One of its first word.
+    for (const text of ['@One word n1@Lab-MacBook-Pro-14-2 hi', '@One word n1@Lab-MacBook-Pro-14.local hi', '@One word n1@other-box hi']) {
+      expect(ask(text, members), text).toEqual({ ok: false, error: `${text.slice(1, -3)} is not in this conversation, so nothing was sent. Add it from Members, or remove the @.` });
+    }
+    expect(ask('@One word n1@Lab-MacBook-Pro-14. hi', members)).toEqual({ ok: true, targets: [{ kind: 'agent', ref: 'sess-one', name: 'One word n1', named: true }] });
+  });
+
+  it('reads a mention typed right after a bare # that follows a spaced address, so the message is not for everyone (#1157)', () => {
+    const maya: TargetMember = { kind: 'person', ref: '2', name: 'Maya Kim', machine: null, agentId: null };
+    const fromMaya = (text: string) => resolveTargets(text, [ED, maya, TESTER, NOTES], { kind: 'person', ref: '2' });
+    expect(fromMaya('@Maya Kim@console#@Tester@ed-mbp hi')).toEqual({ ok: true, targets: [{ kind: 'agent', ref: 'sess-tester', name: 'Tester', named: true }] });
+    expect(fromMaya('@Maya Kim@console#@group hi')).toMatchObject({ ok: false });
+  });
+
+  it('keeps every @ it read before as a mention: it reaches the member it did, or is refused, and is never for everyone (#1157)', () => {
+    const tester = { ok: true, targets: [{ kind: 'agent', ref: 'sess-tester', name: 'Tester', named: true }] };
+    for (const text of ['@Tester@ed-mbp# hi', '@Tester# hi', '@Tester#7 hi', '@Tester@ed-mbp#7#4 hi', '@Tester@ed-mbp-@c hi']) expect(ask(text), text).toEqual(tester);
+    for (const text of ['@Tester@ed-mbp#ab.cd hi', '@Tester@ed-mbp-2 hi', '@Tester@ed-mbp.Then go', '@group# hi']) expect(ask(text), text).toMatchObject({ ok: false });
+  });
+
   it('does not read half of a spaced name as a member, or inside a longer word or an email', () => {
     const maya: TargetMember = { kind: 'person', ref: '2', name: 'Maya Kim', machine: null, agentId: null };
     expect(ask('mail x@Maya Kim@console please', [ED, maya])).toEqual({ ok: true, targets: null });

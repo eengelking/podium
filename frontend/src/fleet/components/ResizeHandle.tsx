@@ -1,8 +1,11 @@
 import { useRef, type KeyboardEvent, type PointerEvent } from "react";
 import { keyWidth, LIMITS, type Panel, type Resizable } from "../useResizable";
 
-/** A vertical separator between two columns: drag, arrow keys (Shift for 48 px), double-click or Home to reset. */
-export function ResizeHandle(props: { panel: Panel; r: Resizable; container: () => HTMLElement | null; label: string }) {
+/**
+ * A vertical separator between two columns: drag, arrow keys (Shift for 48 px), double-click or Home to reset. `grip` draws a visible handle on it (Chat's right panel, #1036), for a
+ * divider that has to be found without hovering; it then sits in its own column of the grid rather than over the edge.
+ */
+export function ResizeHandle(props: { panel: Panel; r: Resizable; container: () => HTMLElement | null; label: string; grip?: boolean }) {
   const { panel, r } = props;
   const dragging = useRef(false);
   const current = r.width(panel);
@@ -44,7 +47,7 @@ export function ResizeHandle(props: { panel: Panel; r: Resizable; container: () 
   };
   return (
     <div
-      className={`rz rz-${panel}`}
+      className={props.grip ? "pn-rz" : `rz rz-${panel}`}
       role="separator"
       aria-orientation="vertical"
       aria-label={props.label}
@@ -52,13 +55,15 @@ export function ResizeHandle(props: { panel: Panel; r: Resizable; container: () 
       aria-valuemin={LIMITS[panel][0]}
       aria-valuemax={LIMITS[panel][1]}
       tabIndex={0}
-      title="Drag to resize. Double-click to reset."
+      title={props.grip ? "Drag to resize. Arrow keys resize, Shift for bigger steps, double-click or Home resets." : "Drag to resize. Double-click to reset."}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={end}
       onPointerCancel={end}
       onDoubleClick={() => r.reset(panel)}
       onKeyDown={onKeyDown}
-    />
+    >
+      {props.grip && <span className="pn-grip" aria-hidden="true" />}
+    </div>
   );
 }

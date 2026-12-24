@@ -62,6 +62,9 @@ export const CHAT_EVERYONE = 'chat-everyone';
 /** My usage (#726): each signed-in person sees their own spend, sessions, failures and tool calls. Off until the Admin turns it on. */
 export const MY_USAGE = 'my-usage';
 
+/** The brain (#1395, SPEC 13.1): memories that follow the work. Off until the Admin turns it on, and a session also needs its reporter's `brain` option and its person's mode for that reporter. Off, every brain call is refused and the data is kept. */
+export const BRAIN = 'brain';
+
 export const FEATURES: readonly FeatureDef[] = [
   {
     id: ACTIVITY_FEED,
@@ -126,9 +129,16 @@ export const FEATURES: readonly FeatureDef[] = [
     defaultOn: false,
   },
   {
+    id: BRAIN,
+    name: 'Brain',
+    description:
+      "Agents can keep and find memories. Nothing happens until a person turns a mode on in My reporters, and the machine's own brain option (off, sync or memory) must allow it too. A session does the lowest of the three. A session with no person behind it never has the brain. Turning this off stops every brain call at once and keeps every memory. Needs sign-in on the server. Off by default.",
+    defaultOn: false,
+  },
+  {
     id: UPDATE_CHECK,
     name: 'Release check',
-    description: 'Asks GitHub once a day for the latest Podium release and says at the bottom of the wall when a newer one is out. Off, this server makes no request to GitHub.',
+    description: 'Asks GitHub once a day for the latest Podium release and shows a notice when a newer one is out. Off, this server makes no request to GitHub.',
     defaultOn: true,
   },
 ];

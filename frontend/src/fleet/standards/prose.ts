@@ -19,11 +19,11 @@ export function patternsPage(): string {
     panel(
       "wall-notices",
       "Wall notices",
-      `<p>An informational note about the wall follows five rules. The sample is <a href="components.html#notices">Notices and toast</a>.</p>${list([
-        "It sits at the bottom of the wall, below the cards, in one stack, one per row. Never above the cards or between them.",
-        `It has an X, named ${c("Close notice: <name>")}. Closing it turns that notice off for everyone and shows a short confirmation, bottom right, that names it and links to Admin &gt; Settings. The confirmation clears itself after about 9 seconds and has its own X.`,
+      `<p>An informational note about the wall follows five rules. The sample is <a href="components.html#notices">Notices</a>.</p>${list([
+        "It shows in the lower-right corner of every page, one notice at a time, and in the list of all notices. Never among the cards or in the page's content.",
+        `It has an X, named ${c("Close notice: <name>")}. Closing it turns that notice off for everyone and shows a short confirmation, in the same corner, that names it and links to Admin &gt; Settings. The confirmation clears itself after about 9 seconds and has its own X.`,
         "It has an on/off switch under Admin &gt; Settings, with a one-line description. A new notice is not done until its switch exists. All notices default to on.",
-        "An action inside the notice, such as Show them, stays as a link in the notice.",
+        "An action inside the notice, such as Show them, is a button or a link in the notice.",
         "Errors and connection problems are not notices. They keep their place and cannot be closed.",
       ])}`,
     ),
@@ -54,7 +54,7 @@ export function patternsPage(): string {
         `A question that needs a yes before something happens, such as sending ${c("/clear")} or removing a reporter, is a confirmation box with a warning-colored border that names what will happen, and a button for each answer.`,
         "A warning line inside a form says what a choice will do, in the warning color, before it is made.",
         "A note that something was cut or cannot be done is plain text in the panel, in the ink color.",
-        "A dismissible, dashed-border note at the bottom of the wall is a notice. It is only for information.",
+        "A note in the lower-right corner with its severity as a shape, a word and a color (Info, Warning or Critical) is a notice. It tells; it does not ask for a yes before something happens.",
         "An error is text in the critical color with role alert. It says what went wrong and what to do.",
       ])}`,
     ),

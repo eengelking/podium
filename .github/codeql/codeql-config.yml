@@ -2,9 +2,12 @@ name: Podium CodeQL config
 
 # Sample data and tests are not shipped code, so alerts in them are noise. dist/ is the built reporter (DECISIONS 60): the same code as
 # plugin/, which is scanned, so a copy of each alert would come back at a new path with every release (#1022).
+# mockup/ holds static design pages that draw invented data in the maintainer's own browser and ship in nothing; SonarCloud already excludes it
+# (sonar.exclusions), and a board that embeds an old page's whole script raised js/xss-through-dom alerts that no product code has (maintainer's decision, #1691).
 paths-ignore:
   - '**/node_modules'
   - dist
+  - mockup
   - docs/fixtures
   - '**/*.test.ts'
   - '**/*.test.tsx'

@@ -64,7 +64,7 @@ const TABLES = 'sessions, agents, agent_texts, events, blowouts, samples, people
 /** An empty database with the clock at NOW, the default prices and the default retention. */
 export async function world(db: PgDb): Promise<World> {
   await db.exec(`TRUNCATE ${TABLES} RESTART IDENTITY CASCADE`);
-  await db.exec("DELETE FROM groups WHERE name_lower <> 'administrators'");
+  await db.exec("DELETE FROM groups WHERE built_in = 0");
   const fdb = pgFleet(db);
   const people = pgPeople(db);
   const storage = { fleet: fdb, people, tx: <T>(fn: () => Promise<T>) => db.tx(fn) } as unknown as Storage;
@@ -78,7 +78,7 @@ export async function world(db: PgDb): Promise<World> {
  * known and has not, and a session of the Admin has no group. Returns the session ids by name.
  */
 export async function populate(w: World): Promise<void> {
-  const backend = await w.people.createGroup('Backend', NOW);
+  const backend = await w.people.createGroup('backend', NOW);
   const priya = (await w.people.createPerson('Priya', backend.id, NOW - 60 * DAY_MS)).person;
   const dana = (await w.people.createPerson('Dana', null, NOW - 60 * DAY_MS)).person;
   await w.people.createPerson('Quiet', null, NOW - 60 * DAY_MS);

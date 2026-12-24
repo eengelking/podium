@@ -12,12 +12,13 @@ order: 7
 
 - Bind `127.0.0.1` by default. The container image listens on `0.0.0.0` inside the container, and `podiumctl`
   publishes it on the host's `127.0.0.1` ([4.4](../04-architecture.md#44-packaging-running-and-distribution)).
-- If `PODIUM_TOKEN` is set, `POST /report`, `DELETE` and `POST /hook` require `X-Podium-Token`. Reads and the
-  `drop` route stay open on localhost, except the reads that need a sign-in as the session's owner or an Admin: a file's diff, an agent's full text and live activity, stored activity, recordings and Chat.
+- If `PODIUM_TOKEN` is set, `POST /report` and `POST /hook` (and the other reporter routes) require a client certificate on the reporter port,
+  and no token or admin secret is a reporter credential (#683); `DELETE` requires `X-Podium-Token`. Reads and the
+  `drop` route stay open on localhost, except the reads that need a sign-in as the session's owner or an Admin: a file's diff, an agent's full text and live activity, stored activity, recordings, Chat and memories ([13.3](../13-the-brain/13-03-who-can-read-and-write.md)).
 - Over plain HTTP, tokens and the admin secret travel in a header, so a server reachable over a network needs
-  a trusted network or a TLS proxy. With built-in TLS on, the server opens a second port for reporters, which needs a
-  client certificate, and a reporter with a certificate sends no token (*Built-in TLS*, below). The console stays on
-  plain HTTP, and plain HTTP also serves reporters while the Admin allows it. Podium does not serve HTTPS to browsers;
+  a trusted network or a TLS proxy. Built-in TLS is always on (DECISIONS 87): the server opens a second port for reporters, which needs a
+  client certificate, and a reporter with a certificate sends no token (*Built-in TLS*, below). That is the only connection for a reporter. The console stays on
+  plain HTTP; a reporter route on plain HTTP is refused, loopback included, and the token-over-HTTP path ended in 1.8 ([Deprecations](../../DEPRECATIONS.md#reporter-tokens-over-plain-http)). Podium does not serve HTTPS to browsers;
   a person who wants it puts a proxy in front (#305).
 
 ## Built-in TLS (#577)
@@ -27,17 +28,21 @@ person a client certificate in one generated config file ([5.9](../05-mod-api/05
 `kubeadm` and `kubectl` do. A person's machine trusts nothing new and installs nothing. The certificates are for
 `podium-reporter` only: the TLS port serves no console and no browser (#665).
 
-**Enabling.** TLS is opt-in and off by default. `PODIUM_TLS=on`, or `podiumctl start --tls`, makes the first start
-create a CA and a serving certificate when none exist. A fresh install without it stays on plain HTTP, with
-loopback as the default bind. A CA that exists is never overwritten. A missing or unreadable key stops TLS with a
-log line and leaves HTTP working.
+**Enabling.** TLS is always on (DECISIONS 87, #683; it was on by default in DECISIONS 86 and opt-in in DECISIONS 42), and there is no
+setting that turns it off. The first start creates a CA and a serving certificate when none exist. A CA that exists is never overwritten.
+A missing or unreadable key, OpenSSL not installed, a CA folder that cannot be written or a port that cannot be opened stops the server:
+it logs an error with a stable `code` and the cause (`tls.openssl_missing`, with how to install OpenSSL, or `tls.failed` with `TLS_CERTIFICATE`,
+`TLS_PORT` or `TLS_LISTEN`), exits with status 1 and does not open the console on HTTP, so a Podium is never up without TLS. A `PODIUM_TLS` set
+in the environment is not read. No person is made for the Admin: the Admin creates
+each person and their reporter config, and the default Admin (the admin secret) does not use `podium-reporter`. A person has one live certificate, so
+a second machine uses the same file and a reissue revokes the earlier certificate on all of them.
 
-**Ports.** HTTP keeps `4317` and serves the console, Admin and any reporter that uses a token. The reporter port is
+**Ports.** HTTP keeps `4317` and serves the console and Admin, and refuses reporter routes. The reporter port is
 `4318`, changed with `PODIUM_TLS_PORT`, and is HTTPS with mutual TLS. `podiumctl` publishes both and the
 Containerfile exposes both. The port a reporter config names is the one people reach, `PODIUM_TLS_PUBLIC_PORT` when it
 is set and the listening port otherwise; `podiumctl` sets it in container mode to the host's `PODIUM_TLS_PORT`, since
 the server listens on 4318 inside (#649). A value that is not a port is ignored. The reporter port serves only the
-routes a reporter calls (`POST /api/fleet/report` and `/hook`, the peers, asks, diffs, deliveries, Chat channel and recording routes
+routes a reporter calls (`POST /api/fleet/report` and `/hook`, the peers, asks, diffs, deliveries, Chat channel and conversation, recording and brain routes
 under a session, and `POST /api/reporter/renew`); any other path on it is a `404` and the console is not reachable there. The Host check
 applies to both ports (DECISIONS 33).
 
@@ -72,18 +77,20 @@ the Admin log.
 | `tls.serving.renewBeforeDays` | 30 | 7 to 90 |
 | `tls.reporter.lifetimeDays` | 90 | 30 to 365 |
 | `tls.header.countdown` | true | on or off |
-| `tls.allowReportersOverHttp` | see below | on or off |
 
 `tls.header.countdown` hides only the healthy countdown in the header pill. The pill is blue at 30 days or fewer,
 orange at 10, red at 5, and reads "Certificate expired" after that. It tracks the CA and the serving certificate,
 whichever expires first, and never a person's certificate. A failed renewal and an expired certificate always show.
 
-**Reporters over HTTP.** `tls.allowReportersOverHttp` defaults to **off** on a fresh install that enables TLS and
-to **on** for an existing install, so nothing stops when TLS is turned on. While it is on, the Admin page shows a
-warning that name, token and everything the reporter sends are not encrypted. Turning it off asks first, names how
-many reporters it will refuse, and says the console on loopback keeps working. With it off, the HTTP port (4317)
-refuses reporter routes except on loopback, so reporters must use the reporter port (4318) with a reporter config. The console on loopback stays on HTTP so an Admin can always sign in,
+**Reporters over HTTP (removed in 1.8, #683).** The setting `tls.allowReportersOverHttp` and the exception for loopback are gone
+([Deprecations](../../DEPRECATIONS.md#reporter-tokens-over-plain-http)); `PUT /certificates` with that key answers `unknown setting`. The HTTP port (4317)
+refuses every reporter route with no exception, so reporters must use the reporter port (4318) with a reporter config, and a route
+that is answered on the reporter port needs a client certificate that is a live person's, with no token and no admin secret as a substitute.
+A server with sign-in off has no identity to prove and takes reports as before, but a real reporter sends nothing without
+a reporter config, which such a server cannot make, so only the simulator reports to it. The console stays on HTTP so an Admin can always sign in,
 and the Administrators group always keeps a member, so a server whose certificate expired can be recovered.
+
+When the HTTP gate refuses a request that carries a live person's own token, the server notes the refusal for that person and source address (at most one write per 30 seconds for each, and never the token itself). The note is kept 30 days after the last refusal and is cleared when that reporter reports with a certificate. It is shown to that person only, in My reporters (`GET /api/fleet/respond/peers/refused`, owner-only), and no Admin route reads it (DECISIONS 86, #684). How it works is in [Built-in TLS](../../architecture/02-components/14-built-in-tls.md).
 
 **Mapping a certificate to a person.** The reporter port runs `https.createServer` with `requestCert: true`,
 `rejectUnauthorized: true` and `ca` set to the Podium CA(s), so Node drops a client without a valid certificate in the
@@ -96,8 +103,8 @@ on every request. Extended key usage is enforced both ways.
 certificate stops the reporter and leaves the token and the console sign-in. Revoking the token also revokes the
 certificate, so a person who is cut off cannot go on with the other credential; Revoke all is the same action
 by name, and a reissue (or a token rotation followed by one) gives the person a way back. Revoke token and Revoke
-all are refused (`400`) for the last active member of Administrators, as Delete is, and the message says to add
-or move another person first; the admin secret still signs in to Admin either way. Revoking only the certificate
+all are refused (`400`) for the last active member of Administrators, as Delete and removing them from the group
+are, and the message says to add another person to it first; the admin secret still signs in to Admin either way. Revoking only the certificate
 is not guarded, since the console sign-in does not use it. The server checks the fingerprint's revocation and
 issuer on **every request**, or destroys the open sockets when a certificate is revoked or a CA retired, because a
 keep-alive connection stays authorized after the client `ca` list is narrowed.
@@ -150,7 +157,7 @@ its own certificate's end needs a reissue.
   certificate and keep the file mode 0600); a stolen console token (revoke it); **a stolen `/data/tls`**, which
   holds the CA key and so everything it signs (an emergency rotation, a hard cutover and a reissue, and the folder
   must be backed up and permissioned like a secret); any process running as the same user (it can read the config
-  and use the helper's socket); and plain HTTP while reporters are allowed over HTTP.
+  and use the helper's socket).
 
 **Browsers.** Browsers do not use this TLS (#665). The console and Admin are plain HTTP on the console port, with the
 name-and-token sign-in, and a person who wants HTTPS for them puts a proxy in front. No browser needs the CA, so the
@@ -162,20 +169,14 @@ A public certificate authority and ACME are out of scope: a server with a real n
 
 ## Who a report is from (issue #36)
 
-- `PODIUM_TOKEN` is the *admin secret*. A credential is either a person's token or the admin secret.
+- `PODIUM_TOKEN` is the *admin secret*. It opens Admin and may `DELETE` a session; it is not a reporter credential (#683).
 - A person's token is `pdm_<12 hex key id>_<48 hex secret>` (192 bits of randomness). The server makes it in
   Admin, shows it once and stores only a SHA-256 of it. Random tokens of that length need no slow or keyed
-  hash.
-- The server finds a person by the key id, compares hashes in constant time, and accepts a report when the
-  token is live (not revoked, not rotated away) and `Report.userName` equals that person's name, compared
-  case-insensitively.
-- The token, not the name, decides identity. The name is visible in the console, so the match is a consistency
-  check and the token's randomness protects the account.
-- A hook has no body name, so a person's token alone identifies it.
-- The admin secret is accepted as before and puts the session under the owner `Admin`, unless the owner turned
-  that off in Admin.
-- With no `PODIUM_TOKEN` and no person token, a report is accepted with no owner ("Unassigned"). A person token
-  that is presented is still checked.
+  hash. It signs the person in to the console and is not a reporter credential either.
+- A report's sender is the person of the client certificate on the reporter port (*Built-in TLS*, above), and it is
+  accepted only when `Report.userName` equals that person's name, compared case-insensitively.
+- A hook has no body name, so the certificate alone identifies it.
+- With no `PODIUM_TOKEN`, a report with no certificate is accepted with no owner ("Unassigned").
 - A session id that already belongs to another owner is refused with `409`.
 - Any valid credential may `DELETE` a session, but a person's token only on a session that person owns (`403` for another person's).
 
@@ -281,8 +282,13 @@ A file's diff is source code. Reads are open by design, so this is one of the fe
   in the built-in **Administrators** group with that person's name (case-insensitive), or the admin secret with
   the name `Admin`. A missing name or token is a `400`.
 - It starts an in-memory session whose id is in an `HttpOnly; SameSite=Strict` cookie scoped to `/api/admin`.
-  The session ends after 10 idle minutes, on lock, and on restart, so rotating the admin secret (which needs a
-  restart) ends every session.
+  The session ends after 10 idle minutes, on lock, when another person signs in to the console in that browser (below), and on restart, so rotating
+  the admin secret (which needs a restart) ends every session.
+- Idle means that no one did anything. What a page asks again by itself (the Reporters list and a reporter's page
+  every 10 seconds; About, Data, Stored activity and the recordings table every 30 seconds) carries the header
+  `X-Podium-Background`, and such a request is answered like any other but is not activity (#1389). The header can
+  only let a session end sooner: it opens nothing and extends nothing, whatever it holds. `GET notice` and the ping
+  of open words are not activity either. A click, a change of page, a read or a save is.
 - Five wrong names or tokens from one source address lock that source for 15 minutes. A name or token that is
   unknown, mismatched, revoked, rotated away or from a person outside Administrators is refused with the same
   `401 wrong name or token`, never saying which part was wrong, and counts toward the same lockout.
@@ -307,13 +313,40 @@ A file's diff is source code. Reads are open by design, so this is one of the fe
 - Hiding the button is not the check: every Admin route except `GET session` and the two unlocks needs an
   open session.
 
+**Another person signing in ends it (#1547)**
+- A successful `POST /respond/sign-in` ends the Admin session the same browser holds, unless it is the same person's, so the newcomer never has the
+  powers of the one before. "The same person" is the same `people.id`, never the name. The server does it at the sign-in, so calling the route
+  directly changes nothing.
+- A session opened with the admin secret has no person. A sign-in with the admin secret keeps it; any person's sign-in ends it, an Administrator's
+  too, because they cannot be shown to be whoever typed the secret. The admin secret signing in ends a person's session.
+- A sign-out alone ends nothing, so an Administrator who replaces their own token, and with it their own sign-in, keeps the page that shows the new
+  one. A sign-out and then another person's sign-in ends it. A sign-in that fails changes nothing.
+- The sign-in request does not carry the Admin cookie, which is scoped to `/api/admin`. Each unlock therefore sets a second cookie,
+  `podium_admin_ref` (`HttpOnly; SameSite=Strict; Path=/`), holding a separate random value that names the session and opens nothing. Its path is `/`
+  because a route matches in any letter case and a cookie path does not. Lock Admin clears it.
+- `GET session` for a browser whose session was ended this way answers `unlocked: false` with `ended: "another-sign-in"`.
+- It writes no Admin log entry, as no end of an Admin session does; the sign-in is logged as `respond_sign_in`.
+
 **Administrators (#172)**
-- Migration 14 creates the group `Administrators` on every server (a group already of that name is adopted).
+- Migration 14 creates the group on every server (a group already of that name is adopted). It is named `administrators` since #1504, and is found by its `built_in` flag and never by its name.
+- A group's name follows the public channels' naming format (#1504): folded to lowercase, then `^[a-z0-9][a-z0-9-]{0,39}$`, with `general` and `group` refused, and the refusal (`400`) carries the reason a form shows. Group names and public channel names share one list: a name one has is refused to the other (`409`). Changing the built-in group's name is refused in the store.
 - It is built in: `DELETE groups/:id` on it is a `400` that says why, and group listings carry `builtIn`.
-- The admin secret is the Admin user and is always a member, shown as a fixed member and never stored as a
-  person row, so the group may hold no people and nobody can be locked out of it.
+- The admin secret opens Admin without being a member: it is a credential and not a person, and no person row
+  stands for it, so the group may hold no people and nobody can be locked out of Admin.
+- A person is in any number of groups (#1390), and is an Administrator when one of them is Administrators and
+  their token is not revoked. The last such person cannot be taken out of the group, revoked or deleted
+  (`400`, "... Add another person to it first."), and the check and the change are one step.
 - A session an administrator opened records who opened it and ends on the next request after they leave the
   group or their token is revoked.
+- A membership added or removed is recorded with who did it ([7.2](07-02-database.md#several-groups-per-person-1390))
+  and in the admin log, one entry per person and group (`group_member_added`, `group_member_removed`): `<person> added to
+  <group>`, `<person> removed from <group>`, and `(when created)` after it. Deleting a
+  person writes only `person_deleted` to the admin log; the memberships that end are in the record. Deleting a group writes one entry, `group_deleted`, for the archive and none for each of its people, because nobody is removed (#1433). Deleting a group archives it and its channel under one id (DECISIONS 88, #1486): its memberships and its project assignments stay (its people do not reach its projects while it is archived), and an Admin can unarchive it.
+- A revoked person's groups cannot be changed (`400`) until they have a new token.
+- A group's name and a machine's name are not a person's content, so these routes tell nobody and
+  are not in the Admin read registry. A membership is told: every current member of the group's channel sees the
+  change as a line in it and as a notice, and in `podium-reporter` when an Admin made it ([DECISIONS 88](../../decisions/88-an-admin-group-has-a-private-channel-that-an-admin-reads-only-by-name-and-with-every-member-told.md), #1391; the rules are
+  under "Group channels" below). This replaces the earlier rule that a membership tells nobody. A person who left is not told of an Admin's read, but a person removed from a group is told of the removal itself, in the lower-right notice and in `podium-reporter` (decided 2026-12-04, #1488).
 - The admin log records an `actor` for each entry: the person's name, or `Admin secret`. Entries from before it
   was recorded have none.
 - A person's token still reports as that person, and the owner `Admin` is unchanged.
@@ -326,8 +359,7 @@ A file's diff is source code. Reads are open by design, so this is one of the fe
   stored by the page in `localStorage` or `sessionStorage`.
 
 **The admin log**
-- It records unlocks, failed unlocks, lockouts, people, rotations, revocations, group changes, the reporting
-  switch, the feature flags (a flag turned on or off, kind `feature_changed`), the wall settings (a notice
+- It records unlocks, failed unlocks, lockouts, people, rotations, revocations, group changes, the feature flags (a flag turned on or off, kind `feature_changed`), the wall settings (a notice
   turned on or off, background sessions shown or hidden), the model prices (a price set, a price reset), a
   reporter taken off the list (`reporter_removed`) and the Activity history (#432: a policy saved,
   `activity_history_changed`; entries deleted by the Admin, `activity_deleted`; a purge run that removed
@@ -343,27 +375,42 @@ Paths are under `/api/admin`. Every route needs an open session except `GET /ses
 `DELETE`) needs the header above. The shapes are in [7.1](07-01-endpoints.md#admin-api). A route that writes the admin log
 names its kind; `none` means it writes none. A route whose part is off (TLS, reporters, messaging, Activity history,
 recording) answers `404`.
+The brain's Admin routes (`/brain/...`) are listed in [13.11](../13-the-brain/13-11-interfaces.md) and are not in this table.
 
 | Method and path | Purpose | Admin log kind |
 |---|---|---|
-| `GET /session` | Whether Admin is on and this browser is unlocked, with the server's version and build. Open to anyone. | none |
+| `GET /session` | Whether Admin is on and this browser is unlocked, whose session it is (`personId`), with the server's version and build. Open to anyone. | none |
 | `GET /notice` | The count the top bar shows an unlocked Admin of features that stopped after a harness update. `{ unlocked: false }` to anyone else. Does not count as activity, so it never holds off the idle lock. | none |
 | `POST /unlock` | Sign in with a name and a token. | `unlock`; `unlock_failed` on a wrong pair |
 | `POST /unlock/from-respond` | Sign in with no second prompt from a browser signed in to respond as an Administrator. | `unlock` |
 | `POST /lock` | End the session and hold this browser's sign-in to respond shut. | none |
-| `GET /people` | List people, paged and searchable. | none |
-| `POST /people` | Add a person. Answers the token once, and the config file once when TLS is on. | `person_created`; `certificate_issued` with TLS |
-| `POST /people/:id/rotate` | Give the person a new token and end the old one. Answers the new token once. | `token_rotated` |
-| `POST /people/:id/revoke` | Revoke the person's token, and their certificate with it. Refused for the last Administrator. | `token_revoked` |
-| `POST /people/:id/certificate/reissue` | Issue a new config file, once. Restores a revoked person. | `certificate_issued`; `person_restored` when it restored one |
+| `GET /people` | List people, paged, searched by name, group or machine, and sorted. | none |
+| `POST /people` | Add a person, in any number of groups. Answers the token once, and the config file once. | `person_created`; `group_member_added` for each group; `certificate_issued` |
+| `POST /people/:id/rotate` | Give the person a new token and end the old one. Answers the new token once. | `token_rotated`; `group_member_added` for each group when it restored a revoked person |
+| `POST /people/:id/revoke` | Revoke the person's token, and their certificate with it. Refused for the last Administrator. | `token_revoked`; `group_member_removed` for each group the person is in |
+| `POST /people/:id/certificate/reissue` | Issue a new config file, once. Restores a revoked person. | `certificate_issued`; `person_restored` and `group_member_added` for each group when it restored one |
 | `POST /people/:id/certificate/revoke` | Revoke only the person's certificate. | `certificate_revoked` |
-| `POST /people/:id/revoke-all` | Revoke the certificate and the token. Refused for the last Administrator. | `revoked_all` |
+| `POST /people/:id/revoke-all` | Revoke the certificate and the token. Refused for the last Administrator. | `revoked_all`; `group_member_removed` for each group the person is in |
 | `GET /people/:id/certificate.pem` | The person's certificate and the CA, public halves only. | none |
 | `POST /people/delete` | Delete 1 to 500 people, all or none (`{ ids }`). Refused for the person who is signed in to Admin. | `person_deleted`, one per person |
-| `PUT /people/:id/group` | Move a person to a group, or to none (`{ groupId }`). | `group_assigned` |
-| `GET /groups` | List groups, paged. | none |
+| `GET /people/pick` | People to add to one group, found by name. | none |
+| `GET /people/:id/groups` | A person's groups, paged, searched and sorted. | none |
+| `PUT /people/:id/groups/:groupId` | Add a person to a group. | `group_member_added` |
+| `DELETE /people/:id/groups/:groupId` | Remove a person from a group. Refused for the last Administrator. | `group_member_removed` |
+| `GET /people/:id/machines` | The machines a person has reported from, with when each was last seen. | none |
+| `GET /groups` | List groups, paged and sorted, with their member counts. | none |
+| `GET /groups/pick` | Groups to pick, found by name. | none |
+| `GET /groups/:id` | One group's counts, for the delete question. | none |
+| `GET /groups/:id/members` | A group's members, paged, searched and sorted. | none |
 | `POST /groups` | Create a group. | `group_created` |
-| `DELETE /groups/:id` | Delete a group. A built-in group is refused. | `group_deleted` |
+| `PUT /groups/:id` | Rename a group and its channel (`{ name }`), which share one id; the name is checked as a new group's is. Refused with a reason for a name another group or a public channel has, the built-in group and its name, an archived group and an unknown one. Each current member is told. | `group_renamed` |
+| `DELETE /groups/:id` | Delete (archive) a group, with or without a channel. A built-in group is refused. | `group_deleted`, one entry for the archive (#1433); none for each member, because nobody is removed |
+| `GET /archived-channels` | The archived group channels (#1511), searched by either name, sorted and paged: the group id, the name it was archived under, the group's name, when and by whom, the people then and the messages, and never any text. | none (a read of counts and names) |
+| `POST /archived-channels/:id/unarchive` | Unarchive the channel of a deleted group under its own id, after the Admin confirmed. Refused (`name-taken` 409) while another group or a public channel has its original name, and `not-found` 404 for a channel that is not archived. Every Admin and every current member is told (console and `podium-reporter`). | `channel_unarchived` |
+| `POST /archived-channels/:id/delete-request` | Ask to delete an archived group channel for good (#1496). Only a named Admin may ask (the admin secret is refused with `named-admin` 403), and asking is the asker's approval. The only Admin deletes at once. Refused with `not-found`, `not-archived` or `deleted` 404, `already-open` 409. | `channel_delete_requested`; `channel_deleted` when it runs |
+| `POST /archived-channels/:id/delete-request/approve` | A named Admin approves; the last approval deletes the channel with its messages. Refused with `not-open` or `already-answered` 409. | `channel_delete_approved`; `channel_deleted` |
+| `POST /archived-channels/:id/delete-request/refuse` | One refusal ends the request. | `channel_delete_refused` |
+| `POST /archived-channels/:id/delete-request/cancel` | The asker alone cancels, which tells nobody. Refused with `not-requester` 403. | `channel_delete_cancelled` |
 | `GET /about` | What the server and its reporters are running. Read-only, with no token, address or machine name. | none |
 | `GET /reporters` | List reporters, paged, filtered and sorted. | none |
 | `POST /reporters/remove` | Take reporters off the list by `keys`, by `state` or by a `match` filter. | `reporter_removed` |
@@ -372,7 +419,9 @@ recording) answers `404`.
 | `DELETE /reporters/ignores/:id` | Remove an ignore rule. | `reporter_ignore_removed` |
 | `GET /reporters/:key` | One reporter's detail. | none |
 | `DELETE /reporters/:key` | Take one reporter off the list. | `reporter_removed` |
-| `GET /reporters/:key/peers` | The reporter's messaging links, trust and pending proposals. | none |
+| `GET /reporters/:key/peers` | The reporter's messaging links, trust, and a page of the open requests without their words (no held message's text, no agent's reason). | none |
+| `POST /reporters/:key/peers/requests/:requestId/read` | Read the words of one open request. Recorded before it is answered, and the owner is told. Refused while messaging is off, for a closed request, and for a person's message to an agent. | `peer_request_read` |
+| `POST /reporters/:key/peers/requests/:requestId/reading` | Keep the words open on screen live (every 15 seconds). Not Admin activity. | none |
 | `POST /reporters/:key/peers/propose` | Propose a messaging level between two reporters (`{ from?, to, level }`). The owner must accept it. Answers `202`. | none here; the messaging trail records it |
 | `PUT /reporters/:key/peers/pause` | Pause or resume all of the reporter's messaging links (`{ paused }`). The person is told. | `peer_links_paused` or `peer_links_resumed` |
 | `DELETE /reporters/:key/peers/:other` | Remove the messaging link between two reporters. The person is told. | `peer_link_removed` |
@@ -385,7 +434,7 @@ recording) answers `404`.
 | `POST /stored-activity/delete` | Delete stored sessions by `ids`, a `match` filter or `all`. The owners are told. | `activity_deleted`; `recording_deleted` for recordings |
 | `GET /certificates` | The CA, the serving certificate and the settings (TLS on). | none |
 | `GET /certificates/ca.pem` | The CA certificate. | none |
-| `PUT /certificates` | Change the `tls.*` settings. | `tls_settings_changed`; `tls_http_changed` for the HTTP switch |
+| `PUT /certificates` | Change the `tls.*` settings. | `tls_settings_changed` |
 | `POST /certificates/renew` | Renew the serving certificate now. | `tls_serving_renewed`; `tls_serving_renew_failed` |
 | `POST /certificates/rotate-ca` | Rotate the CA (`{ endOverlap }`). | `tls_ca_rotated` |
 | `POST /certificates/retire-ca` | Retire the old CA. | `tls_ca_retired` |
@@ -399,7 +448,6 @@ recording) answers `404`.
 
 | Key | Admin log kind |
 |---|---|
-| `allowAdminSecretReporting` | `admin_reporting_changed` |
 | `forgetReporters` | `reporters_forget_changed` |
 | `peerMessaging` | `peer_limits_changed` |
 | `chat` | `chat_settings_changed` |
@@ -413,9 +461,10 @@ recording) answers `404`.
 | `resetModelPrice` | `model_price_reset`; none when nothing was overridden |
 
 **Names**
-- A name is 1 to 48 characters and a group name 1 to 24, with no control characters, both unique
-  case-insensitively.
-- The name `Admin` is reserved: it is the owner of a report made with the admin secret.
+- A name is 1 to 48 characters, with no control characters, unique case-insensitively. A group name
+  follows the channel naming format instead: 1 to 40 lowercase letters, digits and hyphens, starting with a
+  letter or digit, with `general` and `group` reserved.
+- The name `Admin` is reserved for the admin secret (it signs in to Admin, and sessions reported with it before 1.8 are owned by it).
 - A person sees no one's token, including their own. Only an Admin rotates it, and there can be several.
 
 ## Which reporters the server knows (#142)
@@ -460,8 +509,8 @@ cannot reach it, and the page says so.
 **Refusals and the admin secret**
 - The server also keeps the last 200 refused reports in memory only (source address, time, one of its fixed
   reasons) and shows those from a reporter's address in its detail. They are lost on restart.
-- A reporter that reports with the admin secret (its `credential` is `admin secret`) instead of a person's
-  token is always flagged (`adminSecret`), whatever the setup. `GET reporters` returns the count of them
+- A reporter whose `credential` is `admin secret` is always flagged (`adminSecret`), whatever the setup. Only a record
+  made before 1.8 can carry it, because the admin secret is no longer a reporter credential (#683). `GET reporters` returns the count of them
   (`adminSecret`, unfiltered), takes `admin=1` to list only them and `sort=token` to put them first, and each
   row carries its `credential`. With authentication off there is no credential, so nothing is flagged.
 - A reporter's compatibility is `checkReporter` ([6.8](../06-reporter-protocol/06-08-version-compatibility.md)) on its version, and
@@ -523,10 +572,13 @@ This is the only way anything reaches a session from Podium, so every rule here 
 **The browser's credential**
 - Reads stay open, except those named above that need a sign-in, and every respond route except `GET /respond/me` needs a respond session.
 - `GET /respond/usage/:report` (#726) reads the person from the respond session on the server, never from the request. It offers only reports whose every figure is the person's own, and it is off with the `my-usage` flag.
-- `POST /respond/sign-in` takes a name and a token, the same pair as the reporter's `userName` and `token`
-  options. It checks them the way a report's credential is checked against its `userName` (`identify` in
+- `POST /respond/sign-in` takes a name and a token. It checks them the way a report's credential is checked against its `userName` (`identify` in
   `routes.ts`): a person's token is accepted only with that person's name, compared case-insensitively, and
-  the admin secret only with the name `Admin`.
+  the admin secret only with the name `Admin`. The sign-in dialog says nothing of the reporter or its options.
+- It is available whenever authentication is on, with no feature needed (DECISIONS 86, #684): `GET /respond/me` says `enabled` when a token is
+  configured, and with no token configured `POST /respond/sign-in` answers `403 { error: "authentication is off" }`. Signing in opens nothing a
+  feature's switch protects; each respond route, the file diff, the stored Activity, My usage, Chat and a recording keep their own check. A person's console
+  sign-in is not part of the move of reporters to a certificate (DECISIONS 85, #683): only the reporter loses the token.
 - A person in Administrators signs in with their own name and token and can respond to every session.
 - It starts a session whose random 32-byte id is in a cookie, `podium_respond`,
   `HttpOnly; SameSite=Strict; Path=/api` (and `Secure` over HTTPS). The path is wide so that
@@ -544,12 +596,11 @@ This is the only way anything reaches a session from Podium, so every rule here 
 - No CORS is enabled. Every response carries `Cache-Control: no-store`. JSON bodies over 64 KB are refused.
 
 **The mod's routes**
-- Asks, held requests, closes and results ([7.1](07-01-endpoints.md)) need `X-Podium-Token`, checked as for
-  `POST /report`.
-- The credential must be the session's owner: a person's token for that person's session, the admin secret for
-  a session owned by `Admin`.
-- A wrong credential is `401`, another owner's session `403`. They need no `Origin` check, since a page on
-  another site has no token to send.
+- Asks, held requests, closes and results ([7.1](07-01-endpoints.md)) are answered on the reporter port to a client
+  certificate, checked as for `POST /report`; no token is a reporter credential (#683).
+- The certificate must be the session's owner's: the person in it owns the session.
+- No certificate is refused at the TLS handshake, another owner's session is `403`. They need no `Origin` check, since a page on
+  another site has no client certificate to send.
 
 **The mod never trusts the server**
 - It acts only within its own `accepts` ([5.3](../05-mod-api/05-03-events-the-reporter-hooks.md#responding-from-podium)), only on an ask it has open and a hook
@@ -572,7 +623,7 @@ This is the only way anything reaches a session from Podium, so every rule here 
     mod retrying, writes no second row.
   - `respond_dropped` when the server let go of it with no result: its sender discarded it, its ask closed
     first, the session ended first (for a message, command or handed-over answer still waiting for a result),
-    the session ended while a message was still queued (Podium cannot tell whether Claude Code read it), the
+    the session ended while a message was still queued (Podium cannot tell whether the harness read it), the
     session was deleted first, or responding was turned off first.
 - Deleting a session or turning responding off writes one row for each such delivery, not one for the lot, so
   a row always pairs with its `respond_sent` by id (DECISIONS 34).
@@ -617,7 +668,7 @@ so every rule here holds whatever else is set. The routes are in [7.1](07-01-end
 [7.2](07-02-database.md#what-orchestrator-messaging-keeps-and-where-347).
 
 **Words used here**
-- A reporter is one machine plus one person's token. Rights belong to reporters.
+- A reporter is one machine plus one person. Rights belong to reporters.
 - A link is a pair of reporters, either way round, the same reporter twice included (two orchestrators on one
   machine). Pause link, Remove link, the messages per minute and how long messages are kept go by link.
 - A conversation is the messages between two orchestrators on a link. Round trips are counted per conversation. The reporter's side is described in
@@ -628,13 +679,13 @@ so every rule here holds whatever else is set. The routes are in [7.1](07-01-end
 - It needs authentication on, the Admin's **Orchestrator messaging** flag (`peer-messaging` in Admin > Settings >
   Feature flags, off by default, a change written to the Admin log as `feature_changed`), the `peers` option on both
   machines, and a right between the two reporters.
-- The report reply says `peers: true` only with authentication on, the flag on, the report made with a person's token,
+- The report reply says `peers: true` only with authentication on, the flag on, the report made with a person's certificate,
   and its `session.peers` true. Otherwise `peerDeliveries` and `peerRequests` are empty and every messaging route
   refuses (`403`).
 - With the flag off, the report reply says `peers: false`, no tool is offered, My reporters hides its messaging
-  sections and Traffic leaves the top bar. Every message still waiting is dropped and Podium's notices are cleared.
+  sections and Chat leaves the top bar. Every message still waiting is dropped and Podium's notices are cleared.
   The rights stay.
-- A browser can sign in for My reporters while the flag is on, even with responding off.
+- A browser can sign in for My reporters with responding off, because the sign-in is open whenever authentication is on (DECISIONS 86).
 - An older reporter sends no `peers`. Its sessions are never listed, never resolved as a `to`, and never sent a
   message.
 
@@ -670,7 +721,7 @@ so every rule here holds whatever else is set. The routes are in [7.1](07-01-end
   closes it in the other; a second answer is a `410` that says how it closed.
 
 **Who a message is from**
-- The sender is the session and token of the request that carries it, never a name in the message. The server
+- The sender is the session and certificate of the request that carries it, never a name in the message. The server
   resolves `to` (`name@machine`, case-insensitive) only among the same owner's live orchestrators whose `peers` is on
   and that the sender's reporter can see. A name it cannot find there, another person's, and one it has no right to see
   all get the same `404`, so a refusal says nothing about who else exists. Two that match are a `409`, which names the ids that tell them apart. An inbound message carries the id the server gave the sender
@@ -733,7 +784,7 @@ out of range is refused in place, and the error says nothing was saved and which
   its reason.
 
 **Security note**
-- `.github/SECURITY.md` says what messaging exposes: anyone holding a person's token can send text into that person's
+- `.github/SECURITY.md` says what messaging exposes: anyone holding a person's reporter config file (their private key) can send text into that person's
   linked orchestrators, and the text is kept on the server.
 
 ## Chat (#1034)
@@ -746,9 +797,10 @@ that it is off by default and needs the Admin's flag, authentication, and the `p
 
 | What | Who can read it | Who can write it |
 |---|---|---|
-| **General** (`public_messages`) | Everyone signed in. It is public to the people on the server | Any signed-in person; an agent through its reporter's token, bound by the channel's flags |
-| **A public channel** (`public_messages`, keyed by channel; #1035, DECISIONS 69) | Every signed-in person, every reporter and every Admin. It is public to the server, and an Admin's read raises no notice and writes no record, as for General | Any signed-in person; any orchestrator through its reporter's token, only where an `@` called it in during the last hour, as for General (a subagent is refused by the reporter, which posts through its orchestrator); bound by the channel's flags |
-| **My group** (`group_messages`) | The person, their own agents, and an Admin | The person; their agents through their token |
+| **General** (`public_messages`) | Everyone signed in. It is public to the people on the server | Any signed-in person; an agent through its reporter's certificate, bound by the channel's flags |
+| **A public channel** (`public_messages`, keyed by channel; #1035, DECISIONS 69) | Every signed-in person, every reporter and every Admin. It is public to the server, and an Admin's read raises no notice and writes no record, as for General | Any signed-in person; any orchestrator through its reporter's certificate, only where an `@` called it in during the last hour, as for General (a subagent is refused by the reporter, which posts through its orchestrator); bound by the channel's flags |
+| **My group** (`group_messages`) | The person, their own agents, and an Admin | The person; their agents through their certificate |
+| **A group channel** (#1391; [DECISIONS 88](../../decisions/88-an-admin-group-has-a-private-channel-that-an-admin-reads-only-by-name-and-with-every-member-told.md)), one for each Admin group of two or more, and always for Administrators | Its current members (the people in the group and the agents their owners joined, an agent only under 69's call-in and one-hour rule), and nobody else. An Admin who is not a member reads it only as a named Admin, never with the admin secret, after a warning that can be cancelled, and every current member is told (see "Group channels" below) | Its members; an agent only when its owner has joined it and an `@` called it in during the last hour |
 | **A conversation of people** (`conversations`, #1278; DECISIONS 74) | Its members, and nobody else. An Admin has no read while no agent is a member; with an agent in it an Admin reads it as a Direct Message, with the notice below | Its members |
 | **A Direct Message** (`peer_messages`) | The conversation's owner, and an Admin. In a conversation across owners (a person and another person's agent), both owners and an Admin | The owner of the agents; for a message to another person's agent, the person who wrote it |
 
@@ -781,11 +833,26 @@ that it is off by default and needs the Admin's flag, authentication, and the `p
   Remove all messages never deletes the Admin's records. Delete conversation, the retention days and the purge delete only the records nobody is still owed a look at.
   An Admin's `@` of another person's agent needs that agent's owner to approve it, as anyone's does.
 - **An Admin cannot read a conversation of people (#1278).** While no agent is a member, no route, page, tool or log shows an Admin its text, its name, its members or its counts: a read answers `404`, and an Admin's browse of a person's Chat (`?owner=`) leaves it out. A person-to-person conversation cannot run away, so there is nothing for an Admin to stop. A conversation that has an agent in it is read, paused and stopped as a Direct Message is, and every person in it is told in the console and in `podium-reporter`, with a record in the Admin log that never holds the text.
+- **Group channels (#1391, [DECISIONS 88](../../decisions/88-an-admin-group-has-a-private-channel-that-an-admin-reads-only-by-name-and-with-every-member-told.md)).** Each Admin group of two or more members has a private channel, made automatically and named after the group, and it is its own audience (not My group, not a public channel, not a conversation of people). It is addressed by its own id and its access is worked out from current membership each time it is read, so no route, page, tool or log returns its text to anyone who is not a current member except as below. The built-in Administrators group is the exception to the rule that a group of fewer than two has no channel: its channel always exists, cannot be archived or renamed, and its members are the people in the Administrators group (named persons), who read it with no warning. The admin secret, and any setup Admin with no person, has no read of it.
+  - **An Admin's read.** An Admin who is not a member reads a group channel only as a named Admin (the admin secret may not, for any group channel), and only after a warning that offers a way to cancel. Every current member is told in the console (a red notice naming the Admin, shown while the read is live, and a record line that never holds the text) and in `podium-reporter` (a callout to the person, never sent to the model). The Admin log records who, whose and when, and never the text. A person who has left the group, or is revoked, is not a current member and is not told. If the channel has no members, the other Admins are told in their place. An Admin who is the only Admin who can sign in, reading a channel with members or without, sees a banner ("You are the only Admin, so no other Admin was told.") and the Admin log says that no other Admin could be told; the members, if there are any, are told as always. A record owed to the other Admins of an empty channel still reaches their reporter sessions after a restart, because the record names them. An Admin who is a member reads as a member.
+  - **What an Admin may do.** Read (above), pause and disconnect a channel that has agents in it, each told to its members in words with the Admin's name. An Admin never clears a group channel, never writes or edits in it, and cannot rename or archive the Administrators channel. An Admin may clear a person's My group (61).
+  - **Membership.** Adding a person to the group adds them to the channel and removing them removes them. A person who leaves loses all access and their messages stay; a person added back sees everything. A revoked person is not a current member, and revoking and restoring each write a membership line. Every change is a permanent line in the channel shown from `group_changes` (written in the same transaction, never swept), a notice in the lower-right corner that stays until dismissed, and a callout in `podium-reporter` when an Admin made it. Acknowledgements are stored, and the change is also logged outside the chat. An Admin who adds themselves is told to the members by this, which is the only notice of it.
+  - **Agents.** A member may `@` their own agents. To `@` another member's agent its owner must have allowed it; otherwise the message is held and the owner told. An agent joins only when its own person adds it, reads only under the call-in and one-hour rule of 69, and loses access at once when its owner leaves; access is checked again at delivery. It regains access automatically when its owner is added back, unless the owner had removed it on purpose while still a member.
+  - **Keeping and removing.** A channel is kept once it exists, even with one member or none, and follows the Admin's chat retention; an archived one is never removed by retention, and after an unarchive a message is removed only when it is older than the days kept and the channel has been unarchived at least that long (#1494). The membership, archive, unarchive and rename lines are never removed. Renaming a group renames its channel and releases the old name at once; deleting a group archives the channel as `<name>-<archiveEpoch>` (milliseconds), freeing the name, and a new group of that name gets a new, empty channel. An Admin can unarchive the archived channel in Admin > Archived channels (DECISIONS 88, amended 2026-12-04): it is refused while its original name is used by another group or channel, it keeps its messages and membership lines, all Admins and all the people who were in it are told (console notice and `podium-reporter`, never the model) and the Admin log records it with who, which channel and when, never any text. Reading it afterwards follows the same warning rule. Retention never removes an archived channel, but an approved permanent delete does (#1496): every Admin named when it was asked must approve, one refusal ends it, and it lapses after 7 days (`channel_delete_expired`, by `Podium`). The delete removes the channel's messages and everything kept under its id, and every Admin but the one acting is told (console and `podium-reporter`); the Admin log records `channel_delete_requested`, `channel_delete_approved`, `channel_delete_refused`, `channel_delete_cancelled` and `channel_deleted` with who and when, never any text (7.1). The built-in group is `administrators` and cannot be renamed, and nothing can be renamed to its name. A group's name follows the channel naming format (lowercase letters, digits and hyphens, 1 to 40, starting with a letter or digit; `general` and `group` are reserved), and groups and public channels share one list of names.
+  - **Messaging off (#1458).** An Admin's read of a group channel is refused with the rest of Chat (`403`, 7.1) while orchestrator messaging is off, and the refusal is written to the Admin log with who, whose and when, never the text. No member is told, because nothing was read.
 - **A person changes only their own messages (#1269).** A person may edit or delete a message they wrote in a channel or in a Direct Message. Who wrote it is the person's id (`author_id`), never the name. An Admin has no way to edit or delete anyone else's message: the routes refuse with `403` ("An Admin can read a conversation but cannot change its messages." in a Direct Message), and the admin secret, which has no person and no messages of its own, is refused with `403` too. A message is locked once Podium has sent it to an agent, and a deleted message keeps only a tombstone with no text ([7.2](07-02-database.md)). An edit may not add or remove an `@` of an agent or a person (`422`), sends nothing again, and is held to the same `maxChars`, `perMinute` and secret redaction as a new message. An edit or delete that reaches a Direct Message copy of a message waiting for another person's approval changes that copy too and closes its request.
+- **Pins (#1036, [DECISIONS 91](../../decisions/91-chat-pins-are-kept-from-retention-and-chat-search-is-a-second-in-process-index-searched-one-audience-at-a-time.md)).** A pin is a read and a write of the conversation it is in, so its routes check the reader against that audience's own store, as its messages do, and a pin route of one audience never answers about another's message. A person pins only where they read as one of the conversation's people (a current member of a group channel or a conversation, the person in their own My group and Direct Messages, anyone signed in in General and a public channel). An Admin who is not one of them never pins, and sees and removes a pin only inside a live read of the conversation, the one that already tells its people; the unpin notes that read again. The admin secret neither pins nor unpins (`403`). A person unpins only their own pin; an Admin may unpin anyone's.
+  - **An Admin's removal of a person's pin is told to that person, in both places.** In the console, a Warning in the lower-right corner that names the Admin ("<Admin> (an Admin) removed your pin of a message in <place>."), with Acknowledge; in `podium-reporter`, a callout to the person and never to the model, kept on the person's `act:<id>` record as a stop of kind `pin_removed` and owed until they have seen it (see "Callouts" below). The record is written before the pin is removed. The other readers of a shared conversation get the Info notice, with the Admin named. An Admin's own pin tells no one.
+  - **Other removals.** A pin removed in General, a public channel, a group channel or a conversation of people is told to everyone else who can read it, once each, as an Info notice. The notice is stored once for the removal and acknowledged by each person separately (DECISIONS 91), and it is listed only for a person who can read the conversation at that moment. A person's own unpin in their own My group or Direct Message tells no one. No notice holds a message's text.
+  - **A pin keeps a message.** Its author cannot delete it until it is unpinned, and retention and Remove all messages leave it ([7.2](07-02-database.md#chat-pins-1036)).
+- **Search (#1036, DECISIONS 91).** A search is a read. It returns only messages the person can read at the moment of the search, checked against each audience's own store after the index has matched, so a message that the index still holds after the person lost access (a group channel they left, an archived one, a conversation they left, a revoked token) is never returned. There is one route for each audience, so no answer holds the text of two. The index is split into one part for each conversation (one for each owner of a Direct Message), and no figure of a search is worked out from a part the person may not read. The words are in the body of a `POST` and are never written to a URL, a log, the Admin log, the browser's storage or a notice.
+  - **The admin secret cannot search Chat** (`403`, `needs-person`): it has no person and no conversations of its own, and it names no one, so no member could be told who searched. A person whose token is revoked is refused (`not-allowed`).
+  - **An Admin reading as a person** searches their own conversations and never that person's.
+  - **An Admin's search of group channels (#1490).** A named Admin may search group channels they are not a member of, and only the ones they picked by id, never every group channel and never an archived one. It needs the confirmation of the warning; before anything is searched each picked live channel's read is recorded, and every current member is told as for a read: the red notice naming the Admin, the record line of a read (the search is recorded as one), the lower-right notice and the `podium-reporter` callout ("<Admin> (an Admin) is searching the group channel <name>, which you are in."). The open results keep the read live every 15 seconds. The Admin log records `chat_admin_read` with "searched", the Admin, the channel and the members told, and never what was searched for. A search that cannot be recorded searches nothing, a search with no words and no filter records nothing, and a refusal records nothing.
 - **Audit events record the action and never the text.** For a channel: `group_sent`, `group_delivered`, `group_dropped`,
   `group_paused`, `group_resumed`, `group_disconnected`, `group_reconnected`, `group_cleared`, and the same with `general_` and, for a public channel beside General (#1035), with `channel_` (`channel_sent`, `channel_paused`, `channel_cleared` and the rest, the row naming the channel). A public channel's own life is `channel_opened`, `channel_edited` (its description) and `channel_removed`, each with the actor and the channel's name. For
   a Direct Message: `chat_sent` (a person's message), `chat_across_requested` and `chat_across_sent` (a person writing to another
-  person's agent), `chat_deleted`, and `chat_purged` for the hourly retention. A person's edit or delete of their own message (#1269) is `group_message_edited` and `group_message_deleted`, the same with `general_` and `channel_`, and `chat_message_edited` and `chat_message_deleted` for a Direct Message; each row has the actor, the place and the short message id, and never the text. An Admin's reading is `chat_admin_read` (the Admin, the scope and the names of the people told) and an Admin's browsing of a person's list is `chat_admin_browse`. A row has the actor, the channel or conversation
+  person's agent), `chat_deleted`, and `chat_purged` for the hourly retention. A person's edit or delete of their own message (#1269) is `group_message_edited` and `group_message_deleted`, the same with `general_` and `channel_`, and `chat_message_edited` and `chat_message_deleted` for a Direct Message; each row has the actor, the place and the short message id, and never the text. An Admin's reading is `chat_admin_read` (the Admin, the scope and the names of the people told; "searched" and `search: true` for an Admin's search of group channels, #1036) and an Admin's browsing of a person's list is `chat_admin_browse`. A pin is `chat_pinned` and an unpin `chat_unpinned`; an Admin's removal of another person's pin is `chat_admin_unpinned`, naming whose pin it was and how many of their sessions were told (#1036). A remove all says how many messages were removed and that the pinned ones were kept. A row has the actor, the channel or conversation
   and the short ids, and the server log has the same as `chat.*`. Opening, pausing, resuming or removing a person's link to another person's agent is `peer_person_link_opened`, `peer_person_link_paused`, `peer_person_link_resumed` or `peer_person_link_removed`. A change of the Chat limits is `chat_settings_changed`.
 - Message text is drawn as text nodes, never as HTML. A message's text, redacted before it is stored, is never in the state, the
   stream, the Admin log or the server log. The stream's `chat` event carries only a change counter and a coarse scope ([7.6](07-06-sse-stream.md)).
@@ -822,13 +889,44 @@ person in 30 minutes. While the Admin reads, the page is read only and does not 
 text: "<Admin> (an Admin) is reading your Podium group.", or "... paused the link between A and B.". The reply to a reporter's
 report carries them as `adminNotices` ([6.1](../06-reporter-protocol/06-01-endpoint.md#responses)). A reading's callout is built from its record
 every time a session reports, for every Admin who read a thread of that person in the last 5 minutes, whichever of the person's sessions reports and
-whenever it began, so a restart of the server or a session that started late loses none; the reporter shows each id once. An Admin's stop on a person's messaging links (pause, resume, remove) or on a public channel they opened (an edit, a removal) is kept
-on the person's `act:<id>` thread with its words (#1328), and every session of theirs that reports shows it, with one id, until the person has seen it in the console, at most 8 for a session; the other stops are held by the server for 5 minutes. They are for the person only and are never sent to the model.
+whenever it began, so a restart of the server or a session that started late loses none; the reporter shows each id once. An Admin's stop on a person's messaging links (pause, resume, remove), on a public channel they opened (an edit, a removal) or on their pin of a message (a removal, "<Admin> (an Admin) removed your pin of a message in <place>.", #1036) is kept
+on the person's `act:<id>` thread with its words (#1328), and every session of theirs that reports shows it, with one id, until the person has seen it in the console, at most 64 for a session; the other stops are held by the server for 5 minutes. They are for the person only and are never sent to the model.
+
+**An Admin's read of a request's words (#1389).** A held message waiting for its owner's approval, and the reason an agent gives when it asks for access, are
+content. Admin > Reporters lists the requests without them. Reading one is a separate, confirmed act ([7.1](07-01-endpoints.md#admin-api)), refused when it
+cannot be recorded, and the owner is told in both places. Whose the request is, and whether the Administrator is its owner, are `people.id` and never a name;
+an owner reading their own tells no one, and the admin secret, which is no person, is always told and is named "Admin secret".
+
+- **Records.** Every confirmed read is a record of its own in `chat_admin_reads`, thread `request:<owner id>:<request id>`, kind `read`: no read merges with an
+  earlier one, and a ping only extends the latest. `detail` holds JSON naming what was read (a held message's two session names and ids, or the asking agent,
+  the level and the target machine), never the words. A read is live for 30 seconds after it was confirmed or last pinged.
+- **Console.** The owner's console gets the live readers and the record lines from `GET /api/fleet/respond/request-reads`, whether or not messaging is still on,
+  and is woken by the stream's `reads` counter. A record is seen one at a time, when its line has been drawn. The same records are on the owner's Chat and
+  Traffic views of the conversation a held message belongs to. So that the owner can get there, a browser can sign in with every feature off, because the sign-in is open
+  whenever authentication is on (DECISIONS 86, #684; before that it was offered only while a record was kept); retention removes the records. The sign-in is an ordinary one (it
+  can open Admin for an Administrator), and every other route keeps its own flag.
+- **Reporter.** Every session of the owner that reports gets a callout through `adminNotices`, with messaging on or off in that session: "<Admin> (an Admin) is
+  reading a held message in your Podium conversation between X and Y.", or "... is reading why X asks to see M." while the read is live, and "<Admin> (an Admin)
+  read ... on Nov 30 at 14:02 UTC." after it, under one id, so a session shows a read once. A read stays owed until the owner's console has drawn it, for at
+  most 90 days, and a session that starts later gets it with its date. In a held message's words only, a session name
+  over 60 characters is cut to 59 and `…`, so the longest line fits the 300 characters a reporter keeps.
+- **How many lines.** Every read has a line of its own, listed oldest first after the other notices, and a live one is `critical`. A read is never folded into a
+  count. The rules for a long reply are below.
+- **Admin log.** `peer_request_read`: "Root read a held message of Ed (Ed told, 2 sessions)", or "Root read the reason of <agent>'s access request to Ed (Ed
+  told, 0 sessions: it waits up to 90 days)". The words are in the answer to the read and nowhere else: no record, notice, log row or server log line holds them.
+
+**What may fold (#1686).** Only a line the console grades as information (`severity: "info"`) folds into a count: "<n> more notices are in the console.", worded for its kind where the count is of one kind ("more project notices", "more first uses of new credentials are listed on My reporters"). A
+warning, a critical line and a line with no severity (an Admin's read or stop) is never folded or dropped. The severities are the console's: the access notices
+and alerts ([7.1](07-01-endpoints.md#admin-api)), the group notices, the project notices, and the replaced credentials (the replacement a warning, the first use
+information). The server folds each of these kinds past three lines, showing the warnings and critical lines and, in the room they leave, the newest
+information lines; one information line left over is shown, not counted. A reply holds at most 64 notices. A reporter from before #1686 keeps the first 8,
+so a longer reply puts the 7 that matter most first (critical, then warning and ungraded, then information, each newest first) and a count of the rest in the
+8th place, marked `legacy`, which a newer reporter skips. Past 64, information lines go first and the last line counts what is left out.
 
 **An Admin's stop or delete of a person's things (#1078).** An Admin who stops a recording, deletes a recording or stored activity, deletes a session
 with the admin secret, revokes a person's token or certificate, deletes a person, or removes one of a person's reporters tells that person, as a read does.
 Each act writes a record on the person's `act:<id>` thread (the person's `people.id`, #1284) (`recording_stopped`, `recording_deleted`, `activity_deleted`, `session_deleted`,
-`access_revoked`, `reporter_removed`, and (#1251) `respond_refused`; never any text), which the person's Chat overview shows as a quiet line, once, with the Admin's name. Each also sends a
+`access_revoked`, `reporter_removed`, (#1487) `group_renamed`, and (#1251) `respond_refused`; never any text), which the person's Chat overview shows as a quiet line, once, with the Admin's name. Each also sends a
 callout to every live reporter session of that person ("<Admin> (an Admin) stopped the recording of your session <name>."), through `adminNotices` as above. A
 server with no sign-in has no Admin to name and tells no one; a session or reporter with no owner, or on the admin secret, has no person to tell; an Admin
 acting on their own things tells no one. Revoking or deleting a person is told after it succeeds, because a refusal (the last Administrator) must not leave a
@@ -836,7 +934,7 @@ false notice: the person's token is then dead, so the callout cannot reach a ses
 show a record on, so for those two the Admin log is the lasting record.
 
 **Stopping a session.** A channel's menu is the stop button for a runaway session. **Pause** holds messages and keeps access,
-**Disconnect** takes the agents' access away, and **Remove all messages** deletes the history. In My group the person and an Admin can
+**Disconnect** takes the agents' access away, and **Remove all messages** deletes the history but the pinned messages (#1036). In My group the person and an Admin can
 do all three. In General, and in a public channel (#1035), any person can pause or disconnect their own agents, and only an Admin can pause it for everyone or
 remove its messages. A public channel also has **Edit description…** (its opener or an Admin) and **Remove channel…** (an Admin, after a confirmation that names what goes). A Direct Message has **Pause link** and **Remove link** (under the ownership rules above) and **Delete
 conversation**.
@@ -868,7 +966,7 @@ set by its reporter's permissions.
 
 **Agents addressing each other** stop at the round-trip limit until their owner approves the next. An agent reads a channel
 with `podium_chat_read`, only the last hour of General, a public channel or its person's My group and only where a delivered `@` of that agent is stored in the
-channel inside the hour (otherwise a refusal that names nothing); a read is cut at about 30,000 characters and a cursor gives the rest. An agent posts to a channel with `podium_send` to `channel:group`, `channel:general` or `channel:<name>`, under the same rule: only a channel that called it in the last
+channel inside the hour (otherwise a refusal that names nothing), a mention in a reply in a thread (#1608) included; a read is cut at about 30,000 characters and a cursor gives the rest, and it holds the replies of each message it holds, right after it, each marked with the id of its root. An agent cannot post into a thread. An agent posts to a channel with `podium_send` to `channel:group`, `channel:general` or `channel:<name>`, under the same rule: only a channel that called it in the last
 hour, otherwise the same refusal (#1065).
 
 **Agents and public channels (#1035, DECISIONS 69).** A public channel beside General follows that rule exactly as General does: an agent reads or posts in it only where an `@` called it in during the last hour, sees at most the last hour, paged by a cursor within the hour, at most about 30,000 characters a call, and never its whole history. Only the list of the channels (`podium_chat_read` with no channel: names, descriptions, links, openers, message counts, the paused and disconnected flags, no message text) needs no call-in. A post is redacted on the machine before it leaves. The channel's flags bind the agent (a paused channel takes no post, a disconnected one neither reads nor posts).
@@ -916,14 +1014,13 @@ read the open routes.
 
 ## Guessing the admin secret through `X-Podium-Token` (#255)
 
-- The routes that check it (`POST /report`, `POST /hook`, `DELETE /sessions/:id` and the mod's respond routes)
-  throttle wrong secrets per source address, with a counter of their own, apart from the Admin and sign-in
-  lockout (which is unchanged).
+- The route that checks it (`DELETE /sessions/:id`) throttles wrong secrets per source address, with a counter of
+  its own, apart from the Admin and sign-in lockout (which is unchanged). Reporter routes take a certificate and read
+  no secret.
 - Five *different* wrong values from one address throttle it for 15 minutes. The same wrong value sent again
-  counts once, so a reporter with a stale credential, which always sends the same one, throttles nobody.
-- A person's token (`pdm_…`, 192 bits) is never counted or throttled, whether right, revoked or unknown, so
-  reporters with a person's token are not counted or throttled by this counter, whatever else the address sends.
-  The per-address limit on failed requests (below) is separate and does apply to them.
+  counts once, so a script with a stale credential, which always sends the same one, throttles nobody.
+- A person's token (`pdm_…`, 192 bits) is never counted or throttled, whether right, revoked or unknown. The
+  per-address limit on failed requests (below) is separate.
 - While an address is throttled, any other value is answered `429 { ok: false, error: "too many wrong tries", retryAfterSec }`
   with a `Retry-After` header, even the right admin secret, since answering it would confirm a guess.
 - The refusal is logged as `auth.failed` (`reason: "too many wrong secrets"`, `status: 429`) and shown in the
@@ -946,9 +1043,16 @@ read the open routes.
 
 ## Test-only timings (#791)
 
-- The end-to-end suite shortens three times with environment variables: `PODIUM_TEST_ADMIN_IDLE_MS` (the Admin idle lock, 10 minutes),
-  `PODIUM_TEST_SIGN_IN_IDLE_MS` (the sign-in to respond ending when idle, 12 hours) and `PODIUM_TEST_LOCK_MS` (the lockout, 15 minutes).
+- The end-to-end suite shortens six times with environment variables: `PODIUM_TEST_ADMIN_IDLE_MS` (the Admin idle lock, 10 minutes),
+  `PODIUM_TEST_SIGN_IN_IDLE_MS` (the sign-in to respond ending when idle, 12 hours), `PODIUM_TEST_LOCK_MS` (the lockout, 15 minutes),
+  `PODIUM_TEST_READ_LIVE_MS` (how long an Admin's read stays live after its last ping, 30 seconds), `PODIUM_TEST_SIGN_IN_CHECK_MS`
+  (how often the page checks its sign-in, once a minute) and `PODIUM_TEST_REPORTING_MS` (how long a reporter heard from stays
+  `reporting` before it is `idle`, 2 minutes) (#1623).
   Each is a whole number of milliseconds from 1 to 999999999, read once at start. The number of wrong tries stays 5.
+- The page learns the last two from the server, only when they are set: the snapshot's `config.readPingMs` (half the read window, in
+  place of the page's 15-second ping) and `checkMs` on `/api/fleet/respond/me`. A real server sends neither.
+- The reporting threshold is the storage's: the server opens its storage with it, and every adapter compares a reporter's last report
+  with it as a bound value, so the state is the same on every database. With none set, it is 2 minutes.
 - They count only with `PODIUM_TEST_TIMINGS=1`. A timing set without the flag, a value that is not a whole number in that range, or a
   flag that is not `0` or `1` stops the server at start.
 - When any is active the server logs a `warn` event `server.test_timings` (fields: the timings in effect) saying never to set it on a real
@@ -970,8 +1074,6 @@ Other places the warning shows:
 
 - Admin > Settings adds a caution to the Respond from Podium row when the console itself is loaded over
   `http:` from a non-loopback host.
-- The reporter mod starts its status line with `⚠ ` and toasts once per session when its `serverUrl` is
-  `http:` to a host that is not loopback. It keeps reporting.
 
 ## Request limits and validation
 

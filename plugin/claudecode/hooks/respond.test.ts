@@ -1,5 +1,6 @@
 import { describe, test, expect, mock, type Engine } from 'claude-code/testing'
 import type { On } from 'claude-code'
+import { installTls, tlsRead, tlsRun } from './tlsWorld.ts'
 import type { Ask, Delivery, Report } from '../../core/protocol.ts'
 import { askQuestions, answersMap, decisionRecord, planApproval, respondInfo, respondLevel, toolDecision, toolDenied, toolInput, planRejection, cut, terminalAnswers, thousands } from './respond.ts'
 
@@ -41,6 +42,13 @@ interface World {
   checkDecision: { value: 'allow' | 'ask' | 'deny' }
   /** What the fake server answers to a delivery's result (#329); 200 unless a test changes it. */
   resultStatus: { value: number }
+  /**
+   * The server stops (#1157): each held request is cut, and until `restart` the TLS helper answers every call itself with the 502 it
+   * sends when its connection upstream fails.
+   */
+  stopServer: () => void
+  /** The server is back and has forgotten every ask: an answer request for an ask not announced since is a 404 (SPEC 7.1). */
+  restart: () => void
 }
 
 function world(on: On): World {
@@ -50,9 +58,12 @@ function world(on: On): World {
   const submitted: string[] = []
   const commands: string[] = []
   const server = { respond: true, deliveries: [] as Delivery[] }
-  const holds: ((d: Delivery | null) => void)[] = []
+  const holds: ((d: Delivery | null | 'cut') => void)[] = []
   let waiting: Delivery | null = null
   let dropped = false
+  let down = false
+  /** The asks announced since the last restart; null until a restart, when every ask is known. */
+  let known: Set<string> | null = null
   const dialog: World['dialog'] = { resolve: null }
   const toolRun: World['toolRun'] = { resolve: null }
   const sessionId = { value: SID }
@@ -62,6 +73,8 @@ function world(on: On): World {
   const clock = mock.clock(on, { now: NOW })
   mock.store(on, {})
   const ok = (body: unknown, status = 200) => ({ value: { status, ok: status < 300, headers: {}, text: body === undefined ? '' : JSON.stringify(body) } })
+  // What helper.mjs answers when its request upstream failed: a 502 with the code in a header and in the body.
+  const unreached = (code: string) => ({ value: { status: 502, ok: false, headers: { 'content-type': 'application/json', 'x-podium-helper-error': code }, text: JSON.stringify({ error: code, message: `connect ${code}` }) } })
   on('session.id', () => ({ value: sessionId.value }))
   on('session.model', () => ({ value: 'claude-opus-5-5' }))
   on('session.root', () => ({ value: CWD }))
@@ -78,12 +91,20 @@ function world(on: On): World {
     if (e.to !== 'debug') logs.push(e.text)
     return { value: undefined }
   })
-  on('process.run', () => ({ value: { exitCode: 1, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
+  installTls(on, 'Ed')
+  on('fs.read', (_$, e) => {
+    const t = tlsRead(e.path, 'Ed')
+    if (t !== undefined) return { value: t }
+    throw new Error('ENOENT')
+  })
+  on('process.run', (_$, e) => tlsRun(e.argv) ?? { value: { exitCode: 1, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
   on('http.fetch', (_$, e) => {
     const url = new URL(e.url)
     const method = e.init?.method ?? 'GET'
     const body = typeof e.init?.body === 'string' ? JSON.parse(e.init.body) : undefined
     calls.push({ method, path: url.pathname + url.search, body })
+    if (down) return unreached('ECONNREFUSED')
+    if (method === 'PUT' && url.pathname.includes('/asks/')) known?.add(decodeURIComponent(url.pathname.split('/asks/')[1]!))
     if (url.pathname === '/api/fleet/report') {
       posts.push(body as Report)
       const deliveries = server.deliveries.splice(0)
@@ -92,12 +113,13 @@ function world(on: On): World {
     if (method === 'GET' && url.pathname.endsWith('/answer')) {
       const gone = () => ok({ ok: false, error: 'closed', outcome: 'ended' }, 410)
       if (dropped) return gone()
+      if (known && !known.has(decodeURIComponent(url.pathname.split('/asks/')[1]!.split('/')[0]!))) return ok({ ok: false, error: 'unknown ask' }, 404)
       if (waiting) {
         const d = waiting
         waiting = null
         return ok({ delivery: d })
       }
-      return new Promise((resolve) => holds.push((d) => resolve(d ? ok({ delivery: d }) : gone())))
+      return new Promise((resolve) => holds.push((d) => resolve(d === 'cut' ? unreached('ECONNRESET') : d ? ok({ delivery: d }) : gone())))
     }
     if (url.pathname.includes('/deliveries/') && resultStatus.value !== 200) return ok({ ok: false, error: 'unknown delivery' }, resultStatus.value)
     return ok({ ok: true })
@@ -148,6 +170,14 @@ function world(on: On): World {
     dropAsks: () => {
       dropped = true
       for (const h of holds.splice(0)) h(null)
+    },
+    stopServer: () => {
+      down = true
+      for (const h of holds.splice(0)) h('cut')
+    },
+    restart: () => {
+      down = false
+      known = new Set()
     },
   }
 }
@@ -544,6 +574,25 @@ describe('respond: a tool permission', () => {
     expect(closes(w)).toEqual([])
   })
 
+  test('a server restart while the prompt is up: the ask stays in the reports, is announced again, and is still answerable (#1157)', { options: ON }, async ($, on) => {
+    const w = world(on)
+    await started($, w)
+    const { call, pr, ask } = await prompt($, w)
+    expect(w.holding()).toBe(1)
+    w.stopServer()
+    await settle(w)
+    for (let i = 0; i < 5; i++) await w.clock.advance(1000)
+    w.restart()
+    for (let i = 0; i < 12; i++) await w.clock.advance(1000)
+    expect(puts(w).filter((a) => a.id === ask.id)).toHaveLength(2)
+    expect(w.posts.at(-1)!.session.asks).toEqual([expect.objectContaining({ id: ask.id, kind: 'permission' })])
+    expect(w.holding()).toBe(1)
+    w.deliver(by('allow-once', ask.id))
+    expect(await pr).toEqual({ decision: { behavior: 'allow' } })
+    w.toolRun.resolve!({ result: { stdout: 'ok' }, text: 'ok' })
+    await call
+  })
+
   test('an Edit whose PermissionRequest lists its arguments in another order is still announced and answerable (#1044)', { options: ON }, async ($, on) => {
     const w = world(on)
     await started($, w)
@@ -685,8 +734,8 @@ describe('respond: messages and commands', () => {
     await w.clock.advance(5000)
     await settle(w)
     expect(w.submitted).toEqual([
-      'From Podium Chat, My group, Ed wrote:\nlook\n\nTo see what was said around it, use podium_chat_read with channel "group". To answer in the channel, so that everyone who can read it sees the answer, use podium_send to "channel:group".',
-      'From Podium Chat, General, Ed wrote:\nlook\n\nTo see what was said around it, use podium_chat_read with channel "general". To answer in the channel, so that everyone who can read it sees the answer, use podium_send to "channel:general".',
+      'From Podium Chat, My group, Ed wrote:\nlook\n\nTo see what was said around it, use podium_chat_read with channel "group". A reply in a thread shows there under its first message, marked as a reply; you cannot post into a thread, so answer in the channel itself. To answer in the channel, so that everyone who can read it sees the answer, use podium_send to "channel:group".',
+      'From Podium Chat, General, Ed wrote:\nlook\n\nTo see what was said around it, use podium_chat_read with channel "general". A reply in a thread shows there under its first message, marked as a reply; you cannot post into a thread, so answer in the channel itself. To answer in the channel, so that everyone who can read it sees the answer, use podium_send to "channel:general".',
     ])
   })
 

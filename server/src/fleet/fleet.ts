@@ -1,11 +1,11 @@
 // The fleet service: owns the live set, turns ingests and timer sweeps into SSE messages, and
 // answers the read endpoints. Storage is the async `Storage` (#313); rules are in ingest.ts and derive.ts. The clock is
 // injected so the lifecycle tests can move time without waiting.
-import { ROLLUP_KEEP_MS, SAME_USAGE, ACTIVITY_FEED, ACTIVITY_OUTPUT, BACKGROUND_OUTPUT, FILE_DIFF, PEER_MESSAGING, RESPOND, SESSION_RECORDING, UPDATE_CHECK, type AgentRow, type BlowoutRow, type CostOf, type RetentionPolicy, type SampleRow, type SessionRow, type SessionMeta } from '../storage/rows.js';
+import { ROLLUP_KEEP_MS, SAME_USAGE, BRAIN, ACTIVITY_FEED, ACTIVITY_OUTPUT, BACKGROUND_OUTPUT, FILE_DIFF, PEER_MESSAGING, RESPOND, SESSION_RECORDING, UPDATE_CHECK, type AgentRow, type BlowoutRow, type CostOf, type RetentionPolicy, type SampleRow, type SessionRow, type SessionMeta } from '../storage/rows.js';
 import { costFn, writeRollups } from './rollups.js';
 import type { ActivityHistoryApi, FleetStore, PeerStoreApi, SessionRecordingsApi, Storage } from '../storage/types.js';
 import { activityView, computeKpis, family, isUnused, repriced, sessionStatus, sessionView, shortenHome, staleAfterFor, startOfDay, type DeriveConfig } from './derive.js';
-import { serverBuild } from './build.js';
+import { serverBuild, serverNightly } from './build.js';
 import { DEFAULT_REPORTER, serverVersion, supportFor } from './compat.js';
 import { canonicalReporterName } from './reporterNames.js';
 import { ingestReport, type IngestResult } from './ingest.js';
@@ -18,11 +18,30 @@ import { LiveActivityHistorySettings, LiveFeatureFlags, LiveModelPrices, LiveRec
 import { ActivityStore } from './activity.js';
 import { isNewer, UpdateCheck } from './updateCheck.js';
 import { DiffBroker } from './fileDiffs.js';
+import { BrainSwitches } from '../brain/switches.js';
+import { BrainSessionState } from '../brain/sessionState.js';
+import { BrainWeights } from '../brain/brainWeights.js';
+import { BrainSync } from './brainSync.js';
+import { BrainSearch, type SearchPage, type SearchRequest } from '../brain/brainSearch.js';
+import { queryWords, showsWord } from '../brain/adminSearch.js';
+import type { BrainReader, NewShown } from '../storage/brainRows.js';
+import { MemoryLog, auditedBrain, type AuditedBrain, type Toucher } from '../brain/memoryLog.js';
+import { CredentialReplacements } from './credentialReplacements.js';
+import { GroupNotices } from './groupNotices.js';
+import { AccessNotices } from './accessNotices.js';
+import { ProjectReads } from './projectReads.js';
+import { ProjectNotices, noticeWords } from './projectNotices.js';
+import type { MaintainAsk } from '../storage/projectRows.js';
+import { MemoryReads } from './memoryReads.js';
+import type { BrainAdminDeps } from '../admin/adminMemories.js';
+import { expireDue } from './channelDelete.js';
 import { RespondStore } from './respond.js';
 import { ChatService } from './chat.js';
+import { ChatSearch, watchChatStore, watchPeerStore } from '../brain/chatSearch.js';
 import { ADMIN_PERSON_KEY, type Actor, type Refusal } from './peerTypes.js';
 import { AdminActs, type AdminRef } from './adminActs.js';
-import { isPersonId, type ChatHost, type ChatSignal } from './chatTypes.js';
+import { isPersonId, type ChatHost, type ChatSignal, type ChatViewer } from './chatTypes.js';
+import type { RequestSubject } from './requestReads.js';
 import { MAIN_LOOP } from './protocol.js';
 import { checkReporter } from './compat.js';
 import { silentLogger, type Logger } from '../logging/logger.js';
@@ -43,6 +62,11 @@ export interface FleetConfig {
   dbPath: string;
   /** The storage kind, for the health check. */
   dbKind?: string;
+  /**
+   * How long an Admin's read stays live after its last ping, for a test server only (PODIUM_TEST_READ_LIVE_MS behind PODIUM_TEST_TIMINGS=1, #1623): unset on a real
+   * server, which keeps `LIVE_MS`. When set, the snapshot sends the page half of it as its ping interval.
+   */
+  readLiveMs?: number;
 }
 
 export const DEFAULT_CONFIG: Omit<FleetConfig, 'home' | 'dbPath'> = {
@@ -123,6 +147,7 @@ interface Prefetched {
   compactions: number;
   samples: SampleRow[];
   ownerGroup: string | null;
+  ownerGroups: { id: number; name: string }[];
   recording: RecordingView | null;
 }
 
@@ -154,12 +179,40 @@ export class Fleet {
   readonly diffs = new DiffBroker();
   /** The Admin's feature flags. Turning the activity feed off drops what it held; any change reaches open browsers. */
   readonly features: LiveFeatureFlags;
+  /** The brain's switches (#1395): whether a session has the brain, from the Admin's flag, its machine's option and its person's mode. */
+  readonly brain: BrainSwitches;
+  /** The brain's search (#1399): an in-process index fed from the store. Built and kept up to date once `start()` is called (the server does it at boot). */
+  readonly brainSearch: BrainSearch;
+  /** What a session opened and rejected in the brain (#1400), in memory and gone when the session ends. */
+  readonly brainSessions = new BrainSessionState();
+  /** Who may vote on and flag a memory, and what that does (#1400). A route reaches a memory's weight only through it. */
+  readonly brainWeights: BrainWeights;
+  /** The server's side of a sync of the brain with a harness's memory files (#1408). It holds the store's `internal` methods, which no route is given. */
+  readonly brainSync: BrainSync;
+  /** The memory log's write path (#1427): entries are noted in memory and written in batches. A route reaches a memory only through `brainFor`, which notes them. */
+  readonly memoryLog: MemoryLog;
+  /** Replaced credentials (#1434): the record, the people told and the first use of each new credential. */
+  readonly credentials: CredentialReplacements;
+  /** The notices of a group channel's membership lines (#1488): what a person is owed and the callouts of their reporter sessions. */
+  readonly groupNotices: GroupNotices;
+  /** The notices of a change to who can read a project, and the join, read and leave alert (#1433). */
+  readonly accessNotices: AccessNotices;
+  /** The notices of project requests, flags and asks to maintain (#1404): what a requester is told of an outcome, and what a project's maintainers and the Admins are told. */
+  readonly projectNotices: ProjectNotices;
+  /** An Admin's reads of a project's memories and of sessions shown them, told to its maintainers (#1433). */
+  readonly projectReads: ProjectReads;
+  /** An Admin's reads of a person's memories, and the deletes and purges of memories, told to the people they belong to (#1403). */
+  readonly memoryReads: MemoryReads;
+  /** What the Admin's routes over the memories reach (#1403). */
+  readonly brainAdmin: BrainAdminDeps;
   /** Responding from Podium (#206): asks, answers and messages, in memory only. */
   readonly respond: RespondStore;
   /** Orchestrator messaging (#347, #412): rights, requests and messages, in the database. */
   readonly peers: PeerStoreApi;
   /** Chat (#1034): the channels, the direct messages a person adds to, and their counts. */
   readonly chat: ChatService;
+  /** Chat's search (#1036): an in-process index fed from `Storage`, one search for each audience. Its check of what it holds runs once `start()` is called (the server does it at boot). */
+  readonly chatSearch: ChatSearch;
   /** Tells a person when an Admin stops or deletes their recording, stored activity, session, access or reporter (#1078). */
   readonly adminActs: AdminActs;
   /** The daily check for a newer Podium release (#499); the wall's update notice reads its answer. */
@@ -225,6 +278,27 @@ export class Fleet {
       // The release check going on looks straight away instead of waiting for the next daily run.
       if (id === UPDATE_CHECK && on) void this.updates.check();
       void this.broadcastSnapshot();
+    });
+    this.brain = new BrainSwitches(storage.brainAccess, () => this.features.featureOn(BRAIN), () => this.brainAccessChanged());
+    this.brainSearch = new BrainSearch(storage.brain, this.logger, now);
+    this.brainSearch.onState = () => this.brainAccessChanged();
+    this.memoryLog = new MemoryLog(storage.brain, this.logger, now);
+    // A memory changed (a write, a vote, a flag): open consoles are told that something did, never what (#1402).
+    this.offBrainEvents = [storage.brain.onChange((ids) => this.brainChanged(ids).catch(() => undefined)), storage.brain.onWeight((c) => this.brainChanged(c.ids).catch(() => undefined))];
+    this.brainSync = new BrainSync(storage.brain, storage.brainAccess, now);
+    this.brainWeights = new BrainWeights(storage.brain, (who) => this.brainFor(who), this.brainSessions, now, (projectId, personId) => storage.projects.maintainerOf(projectId, personId), this.logger);
+    this.credentials = new CredentialReplacements(storage, now, () => this.credentialsChanged());
+    this.groupNotices = new GroupNotices(storage, now, () => {
+      this.groupNoticesChanged();
+      this.accessNotices.drop();
+    });
+    this.accessNotices = new AccessNotices(storage, this.groupNotices, now, () => this.accessNoticesChanged());
+    this.projectNotices = new ProjectNotices({
+      now,
+      brain: () => this.brainFor({ personId: null }),
+      projectName: async (projectId) => (await storage.projects.get(projectId))?.name,
+      changed: () => this.accessNoticesChanged(),
+      warn: (what, err) => this.logger.warn('brain.project_notice_failed', `podium: ${what}: ${(err as Error).message}`, { reason: (err as Error).message }),
     });
     const authOn = history.authOn ?? true;
     this.activityHistorySettings = new LiveActivityHistorySettings(storage.activityHistorySettings(authOn));
@@ -292,7 +366,11 @@ export class Fleet {
         },
       },
     );
-    this.peers = storage.peers({ now, flagOn: () => this.features.featureOn(PEER_MESSAGING), startedAt: this.startedAt });
+    // Chat's search (#1036) reads Chat's stores and the Direct Messages through `Storage`, and hears of every write that changes what it finds through the stores the server uses, which tell it.
+    const peerStore = storage.peers({ now, flagOn: () => this.features.featureOn(PEER_MESSAGING), startedAt: this.startedAt });
+    const chatStore = storage.chat({ now });
+    this.chatSearch = new ChatSearch({ chat: chatStore, direct: peerStore.messages, people: storage.people }, this.logger);
+    this.peers = watchPeerStore(peerStore, this.chatSearch);
     const host: ChatHost = {
       now,
       peers: this.peers,
@@ -306,12 +384,54 @@ export class Fleet {
       },
       liveIds: () => [...this.live.keys()],
       secrets: () => (history.secret ? [history.secret] : []),
+      readLiveMs: cfg.readLiveMs,
       // The stream goes to every open console, so it carries a change counter and a coarse scope only: no name, count or id (#1034).
       signal: (s: ChatSignal) => void this.emit(() => ['chat', { rev: s.rev, scope: s.scope }]),
       warn: (what, err) => this.logger.warn('chat.failed', `podium: ${what}: ${(err as Error).message}`, { reason: (err as Error).message }),
     };
-    this.chat = new ChatService(host, storage.chat({ now }));
+    this.chat = new ChatService(host, watchChatStore(chatStore, this.chatSearch));
     const reads = this.chat.adminReads;
+    this.projectReads = new ProjectReads({
+      storage,
+      shown: async (sessionId) => {
+        // What was shown a moment ago may not be written yet: write it first, and refuse the read when it cannot be, so that no read goes by on a record that is missing an entry (#1406).
+        await this.memoryLog.flush();
+        // Entries of it that were dropped unwritten leave a record that may be missing a memory, so the read is refused until the session is deleted.
+        if (this.memoryLog.pendingShown(sessionId) > 0 || this.memoryLog.shownIncomplete(sessionId)) throw new Error('what this session was shown could not be written, so it cannot be checked');
+        return storage.brain.projectsShown(sessionId);
+      },
+      reads,
+      now,
+      changed: () => this.accessNoticesChanged(),
+      sessionOf: async (id) => {
+        const row = await this.db.getSession(id);
+        return row ? { name: row.name, owner: row.owner } : undefined;
+      },
+      log: (kind, detail, actor) => storage.people.log(kind, detail, 'podium', now(), actor),
+    });
+    this.memoryReads = new MemoryReads({
+      storage,
+      reads,
+      projectReads: this.projectReads,
+      now,
+      changed: () => this.accessNoticesChanged(),
+      log: (kind, detail, actor) => storage.people.log(kind, detail, 'podium', now(), actor),
+    });
+    this.brainAdmin = {
+      memoryReads: this.memoryReads,
+      projectReads: this.projectReads,
+      brainFor: (who) => this.brainFor(who),
+      adminMemoryList: (who, reader, q, page, weightOf) => this.brainFor(who).listReadable(reader, q, page, weightOf),
+      adminMemorySearch: (who, projectId, reader, req, typed) => this.searchProjectForAdmin(who, projectId, reader, req, typed),
+      adminMemoryOpen: async (who, id) => {
+        const b = this.brainFor(who);
+        const view = await b.memoryView(id);
+        return { view, versions: view ? await b.memoryVersions(id) : [] };
+      },
+      weightAt: (id) => this.brainSearch.index.weightAt(id, now()),
+      flush: () => this.memoryLog.flush(),
+      brainOn: () => this.brain.adminOn(),
+    };
     this.adminActs = new AdminActs({
       mark: (thread, admin, kind, people) => reads.record(thread, admin.name, admin.id, kind, people),
       tell: (sessionId, text) => reads.tell(sessionId, text),
@@ -405,8 +525,59 @@ export class Fleet {
     return this.enqueue(async () => this.hub.add(sink, [await this.settled(() => this.snapshotMessage())])).then((id) => id ?? null);
   }
 
-  /** Resolves when every message asked for so far has been sent. */
+  /** The reporter's offline copy served a session these project memories (#1406, #1432): noted in the record of what the session was shown, written a moment later. */
+  noteShown(entry: NewShown): void {
+    this.memoryLog.noteShown(entry);
+  }
+
+  /**
+   * The brain's store for a route (#1427): each call that returns a memory's text or changes a memory writes its entry in the memory log for `who`. A route never reaches the raw store, and
+   * `brainGuard.test.ts` fails one that does, so a new route cannot touch a memory and leave none.
+   */
+  brainFor(who: Toucher): AuditedBrain {
+    return auditedBrain(this.storage.brain, this.memoryLog, who);
+  }
+
+  /**
+   * A memory search for a route (#1427): the index's page, and one `search` entry in the memory log with the ids it returned and never the query. A route searches through this and never through `brainSearch`,
+   * and `brainGuard.test.ts` fails one that does. A search that is refused (the index is building, a bad cursor) touched nothing and leaves none.
+   */
+  async searchBrain(who: Toucher, session: { id: string | null; ownerId: number }, reader: BrainReader, req: SearchRequest, o: { keep?: boolean } = {}): Promise<SearchPage> {
+    const began = performance.now();
+    const page = await this.brainSearch.search(reader, req);
+    const ms = performance.now() - began;
+    const now = this.now();
+    const ids = page.items.map((i) => i.id);
+    const brain = this.brainFor(who);
+    brain.searched({ sessionId: session.id, ownerId: session.ownerId, projectId: reader.projectId, returned: ids, shown: page.items.flatMap((i) => (i.kind === 'project' && i.projectId !== null ? [{ id: i.id, projectId: i.projectId }] : [])), now });
+    // What an agent asked for is kept for its person (#1428, SPEC 13.13): the Memory tab of the session's Activity window reads it, and no one else does. A later page of one (a cursor) is the same search, and one that is the server's own (the check for a look-alike on a save) or the
+    // console's (no session) is not an agent's. A failure to keep it is logged with no text and does not fail a search that was answered.
+    if (o.keep === true && session.id !== null && req.cursor === undefined) {
+      try {
+        await brain.recordQuery({ ownerId: session.ownerId, t: now, sessionId: session.id, projectId: reader.projectId, text: req.query, resultIds: ids, ms });
+      } catch (err) {
+        this.logger.warn('brain.query_not_kept', 'podium: a memory search was answered but its query was not kept', { session_id: session.id, person_id: session.ownerId, reason: (err as Error).name });
+      }
+    }
+    return page;
+  }
+
+  /**
+   * An Admin's search of a project's memories (#1587, DECISIONS 82), through the same index and ranking as `searchBrain`. A memory is shown only for a word its name, description or tags hold (`showsWord`), and the one
+   * `search` entry in the project's memory log counts what the Admin was shown. The entry has no owner, so no person's own log holds it, and `typed` is what the Admin typed, the one words the log keeps. A search that is
+   * refused (the index is building) touched nothing and leaves none.
+   */
+  async searchProjectForAdmin(who: Toucher, projectId: number, reader: BrainReader, req: SearchRequest, typed: string): Promise<SearchPage> {
+    const page = await this.brainSearch.search(reader, req);
+    const words = queryWords(req.query);
+    const items = words.length === 0 ? page.items : page.items.filter((m) => showsWord(m, words));
+    this.brainFor(who).searched({ sessionId: null, ownerId: null, projectId, returned: items.map((i) => i.id), shown: [], now: this.now(), query: typed });
+    return { ...page, items };
+  }
+
+  /** Resolves when every message asked for so far has been sent, and the memory log's entries written. */
   async flush(): Promise<void> {
+    await this.memoryLog.flush();
     await this.historyTail;
     let seen: Promise<void>;
     do {
@@ -648,6 +819,7 @@ export class Fleet {
     const compactions = pre?.compactions ?? (await this.db.countAutoCompactions(row.id));
     const samples = pre?.samples ?? (await this.db.samplesSince(row.id, Math.floor(now / 1000) - 61));
     const ownerGroup = pre ? pre.ownerGroup : await this.db.groupOfOwner(row.owner_id);
+    const ownerGroups = pre ? pre.ownerGroups : row.owner_id === null ? [] : ((await this.db.allGroupsOfOwners([row.owner_id])).get(row.owner_id) ?? []);
     const entry = this.live.get(row.id);
     return sessionView(
       {
@@ -660,6 +832,7 @@ export class Fleet {
         dropAt: entry ? this.dropAtFor(row, entry.heard, now) : null,
         hideAt: row.attached === 0 && row.detached_at !== null ? row.detached_at + this.cfg.detachedHideAfterMs : null,
         ownerGroup,
+        ownerGroups,
         pricing: this.prices.pricing(),
         activityFeed: this.activity.feedOn(row.id),
         activityOutput: this.activity.outputOptionOn(row.id),
@@ -701,6 +874,8 @@ export class Fleet {
       const compactions = await this.db.countAutoCompactionsOf(ids);
       const samples = await this.db.samplesSinceOf(ids, Math.floor(now / 1000) - 61);
       const groups = await this.db.groupsOfOwners(shown.map((r) => r.owner_id));
+      const owners = shown.map((r) => r.owner_id).filter((o): o is number => o !== null);
+      const allGroups = await this.db.allGroupsOfOwners(owners);
       const recordings = await this.recordings.viewMany(ids.map((sessionId) => ({ sessionId, loops: loopsOfAgents(agentsOf.get(sessionId) ?? []) })));
       const out: SessionView[] = [];
       for (const row of shown) {
@@ -712,6 +887,7 @@ export class Fleet {
             compactions: compactions.get(row.id) ?? 0,
             samples: samples.get(row.id) ?? [],
             ownerGroup: groups.get(row.owner_id) ?? null,
+            ownerGroups: (row.owner_id === null ? undefined : allGroups.get(row.owner_id)) ?? [],
             recording: recordings.get(row.id) ?? null,
           }),
         );
@@ -851,12 +1027,16 @@ export class Fleet {
     const events = await this.events({ limit: STATE_EVENTS });
     return {
       serverTime,
-      config: { staleAfterMs: this.cfg.staleAfterMs, dropAfterMs: this.cfg.dropAfterMs, lingerMs: this.cfg.lingerMs, detachedHideAfterMs: this.cfg.detachedHideAfterMs },
+      config: {
+        staleAfterMs: this.cfg.staleAfterMs, dropAfterMs: this.cfg.dropAfterMs, lingerMs: this.cfg.lingerMs, detachedHideAfterMs: this.cfg.detachedHideAfterMs,
+        // Only a test server shortens the read window, and only then is the page told to ping faster: half the window, as 15 seconds is of 30 (#1623).
+        ...(this.cfg.readLiveMs === undefined ? {} : { readPingMs: Math.max(1, Math.floor(this.cfg.readLiveMs / 2)) }),
+      },
       sessions,
       kpis,
       clearedToday,
       events,
-      server: { version: serverVersion(), build: serverBuild(), reporterSupport: supportFor(DEFAULT_REPORTER)! },
+      server: { version: serverVersion(), build: serverBuild(), nightly: serverNightly(), reporterSupport: supportFor(DEFAULT_REPORTER)! },
       wall: this.wallView(),
       // `activity-history` is derived, not an Admin flag: the console reads it to offer the sign-in that stored history needs.
       features: { ...this.features.view(), 'activity-history': this.activityHistory.enabled() },
@@ -876,6 +1056,91 @@ export class Fleet {
    */
   sessionReadsChanged(): void {
     void this.emit(() => ['reads', { rev: ++this.sessionReadsRev }]);
+  }
+
+  /** An Admin's reads of the words of a request (#1389): recorded and told through Chat's read records, and the owner's console woken by the reads counter. */
+  readonly requestReads = {
+    note: async (viewer: ChatViewer, ownerId: number, requestId: string, subject: RequestSubject): Promise<number> => {
+      const told = await this.chat.adminReads.noteRequest(viewer, ownerId, requestId, subject);
+      this.sessionReadsChanged();
+      return told;
+    },
+    ping: (viewer: ChatViewer, ownerId: number, requestId: string): Promise<boolean> => this.chat.adminReads.pingRequest(viewer, ownerId, requestId),
+  };
+
+  /**
+   * A group changed (#1491): a person was added to or taken out of one, or a group was deleted (the rename and unarchive routes of #1487 and #1511 call it as well). Every open console gets a fresh snapshot, so each person is under the groups they are in now with no
+   * refresh. The sessions carry each group by id, so a rename never moves anyone. The snapshot holds only what the wall already shows.
+   */
+  groupsChanged(): Promise<void> {
+    return this.broadcastSnapshot();
+  }
+
+  private brainAccessRev = 0;
+
+  /**
+   * A person's brain switches changed (#1395): a reporter stated an option it had not, a mode was saved or a maintainer's permission changed. Open consoles are told with a counter and nothing
+   * else, so My reporters reads again, and nobody else's learns anything: the stream never carries a person, a machine, an option or a mode.
+   */
+  brainAccessChanged(): void {
+    void this.emit(() => ['brain-access', { rev: ++this.brainAccessRev }]);
+  }
+
+  private brainRev = 0;
+  private offBrainEvents: (() => void)[] = [];
+
+  /**
+   * A memory changed, was voted on, flagged, checked or pinned (#1402, SPEC 13.8 and 13.11). Open consoles are told `{ rev, scope }` and nothing else: no id, name, person or count, so a console
+   * that has My memories open asks the gated routes again. The scope says whether a project's memory was among them. A header that cannot be read is not a reason to say nothing: the event goes out as `personal`.
+   */
+  async brainChanged(ids: readonly string[]): Promise<void> {
+    let scope: 'personal' | 'project' = ids.length === 0 ? 'project' : 'personal';
+    for (const id of ids.slice(0, 20)) {
+      if ((await this.brainFor({ personId: null }).memoryHeader(id).catch(() => undefined))?.kind === 'project') scope = 'project';
+    }
+    await this.emit(() => ['brain', { rev: ++this.brainRev, scope }]);
+  }
+
+  private credentialsRev = 0;
+
+  /**
+   * A credential was replaced or its first use was marked (#1434). Open consoles are told with a counter and nothing else, so My reporters reads its notices and history again, and nobody
+   * else's learns anything: the stream never carries a person, an Admin or a credential.
+   */
+  credentialsChanged(): void {
+    void this.emit(() => ['credentials', { rev: ++this.credentialsRev }]);
+  }
+
+  private groupNoticesRev = 0;
+
+  /**
+   * A notice of a group channel's membership lines was written or acknowledged (#1488). Open consoles are told with a counter and nothing else, so each reads its own person's notices again, and nobody
+   * else's learns anything: the stream never carries a person, a group, an Admin or a change.
+   */
+  groupNoticesChanged(): void {
+    void this.emit(() => ['group-notices', { rev: ++this.groupNoticesRev }]);
+  }
+
+  /**
+   * An Admin appointed a maintainer, which ended some asks to maintain the project (#1404): the notices of each are taken back from the Admins and the maintainers, and a person whose ask ended because another person was
+   * appointed is told. The one appointed is told by the notice of the appointment.
+   */
+  async projectAsksEnded(projectId: number, asks: MaintainAsk[], appointed: string): Promise<void> {
+    const project = (await this.storage.projects.get(projectId))?.name ?? '';
+    for (const ask of asks) {
+      await this.projectNotices.withdraw(`ask:${ask.id}`);
+      if (ask.howEnded === 'other-appointed') await this.projectNotices.tell([ask.personId], noticeWords.askEnded(project, appointed, { label: 'Open the project', page: 'project', projectId }));
+    }
+  }
+
+  private accessNoticesRev = 0;
+
+  /**
+   * A notice of a change to who can read a project was written, or an alert was raised (#1433). Open consoles are told with a counter and nothing else, so each reads its own person's notices again, and nobody
+   * else's learns anything: the stream never carries a person, a project, an Admin or a change.
+   */
+  accessNoticesChanged(): void {
+    void this.emit(() => ['access-notices', { rev: ++this.accessNoticesRev }]);
   }
 
   private replayRev = 0;
@@ -899,7 +1164,7 @@ export class Fleet {
     return formatSse('snapshot', await this.state());
   }
 
-  async health(): Promise<{ ok: true; dbPath: string; dbKind: string; liveSessions: number; uptimeSec: number; reporterVersionsSeen: string[]; serverVersion: string; serverBuild: string | null; reporterSupport: ReporterSupport; sseClients: number; maxClockSkewMs: number }> {
+  async health(): Promise<{ ok: true; dbPath: string; dbKind: string; liveSessions: number; uptimeSec: number; reporterVersionsSeen: string[]; serverVersion: string; serverBuild: string | null; serverNightly: string | null; reporterSupport: ReporterSupport; sseClients: number; maxClockSkewMs: number }> {
     let skew = 0;
     for (const id of this.live.keys()) skew = Math.max(skew, Math.abs(this.clockSkew.get(id) ?? 0));
     return {
@@ -911,6 +1176,7 @@ export class Fleet {
       reporterVersionsSeen: await this.db.distinctReporterVersions(),
       serverVersion: serverVersion(),
       serverBuild: serverBuild(),
+      serverNightly: serverNightly(),
       reporterSupport: supportFor(DEFAULT_REPORTER)!,
       sseClients: this.hub.size,
       maxClockSkewMs: skew,
@@ -931,6 +1197,31 @@ export class Fleet {
       await this.peers.note(sessionId, reporterKey, owner, ownerId, report);
       await this.chatSafely('a session reported', () => this.chat.sessionSeen(sessionId, owner));
     });
+  }
+
+  /** A session that ended or was deleted has no review run any more: the run is bound to that one session (SPEC 13.6, #1407). A failure is logged and never stops the session from leaving. */
+  private async reviewRunEnded(sessionId: string): Promise<void> {
+    try {
+      if (await this.storage.brainReview.endRunOfSession(sessionId, 'session', this.now())) await this.brainChanged([]);
+    } catch (err) {
+      this.logger.warn('brain.review_not_ended', `podium: a review run could not be ended with its session: ${(err as Error).message}`, { reason: (err as Error).message });
+    }
+  }
+
+  /**
+   * Offers that waited 30 days lapsed (SPEC 13.9, #1405): each recipient gets a line in their own log, and the notice that an offer waited for them is taken back. The sender's log holds none, because a sender is never told how an offer
+   * ended. A failure is logged and never stops the sweep.
+   */
+  async offersLapsed(expired: readonly { id: string; recipientId: number; projectId: number }[]): Promise<void> {
+    try {
+      const t = this.now();
+      for (const e of expired) {
+        this.memoryLog.note({ t, act: 'offer-expire', memoryId: null, ownerId: e.recipientId, projectId: null, personId: null, agentId: null, agentName: null, sessionId: null, loaded: null });
+        await this.projectNotices.withdraw(`offer:${e.id}`);
+      }
+    } catch (err) {
+      this.logger.warn('brain.offers_not_noted', `podium: the lapse of an offer could not be noted: ${(err as Error).message}`, { reason: (err as Error).message });
+    }
   }
 
   /** Chat follows the live set, but a failure in it never stops a report, a sweep or a delete. */
@@ -974,6 +1265,10 @@ export class Fleet {
     this.recordings.forgetSession(id);
     // Its recording goes with it, in chunks after this returns; a failure is logged.
     this.recordings.removeSession(id).catch((err: Error) => this.logger.error('recording.delete_failed', `podium: could not remove the recording of session ${id}: ${err.message}`, { session_id: id, reason: err.message }));
+    this.brain.forget(id);
+    this.memoryLog.forgetShown(id);
+    this.brainSessions.forget(id);
+    await this.reviewRunEnded(id);
     this.diffs.drop(id);
     this.respond.dropSession(id);
     // `person:<name>` is how Chat names a person's end, never a session; deleting by it would wipe that person's conversations (#1051).
@@ -1020,6 +1315,9 @@ export class Fleet {
     this.activity.dropSession(row.id);
     this.activityHistory.forgetSession(row.id);
     this.recordings.forgetSession(row.id);
+    this.brain.forget(row.id);
+    this.brainSessions.forget(row.id);
+    await this.reviewRunEnded(row.id);
     this.diffs.drop(row.id);
     this.respond.endSession(row.id);
     this.respond.dropSession(row.id);
@@ -1159,6 +1457,23 @@ export class Fleet {
       this.logger.error('retention.rollups_failed', `podium: could not write the daily rollups: ${(err as Error).message}`, { reason: (err as Error).message });
     }
     const out = await this.db.retain(this.now(), this.cfg.retention);
+    // What an access notice and an alert no longer owe: the windows older than 24 hours, who was told of a notice or an alert more than 30 days ago (#1433). The record lines stay.
+    try {
+      await this.storage.accessNotices.sweep(this.now());
+      await this.storage.accessAlerts.sweep(this.now());
+    } catch (err) {
+      this.logger.error('retention.access_notices_failed', `podium: could not sweep the access notices: ${(err as Error).message}`, { reason: (err as Error).message });
+    }
+    // A request to delete an archived channel that passed its seven days lapses here too (#1496): every Admin is told, and the Admin log records it as the server.
+    try {
+      const people = this.storage.people;
+      await expireDue(
+        { storage: this.storage, people, now: this.now, changed: () => { this.groupNotices.changed(); void this.groupsChanged(); } },
+        (kind, detail, _fields, actor) => people.log(kind, detail, 'podium', this.now(), actor ?? 'Podium'),
+      );
+    } catch (err) {
+      this.logger.error('retention.channel_delete_failed', `podium: could not lapse the requests to delete archived channels: ${(err as Error).message}`, { reason: (err as Error).message });
+    }
     // A session's retention ends its activity history too, whatever the policy: the shorter wins (#432). The rows go in
     // chunks in the background, so the hourly retention never waits for them; a failure is logged.
     // Each asks the fleet store whether a session is still there, again just before it removes that session's rows.
@@ -1169,6 +1484,10 @@ export class Fleet {
     this.recordings.dropMissingSessions(exists).catch((err: Error) => {
       this.logger.error('retention.recording_failed', `podium: could not remove the recordings of expired sessions: ${err.message}`, { reason: err.message });
     });
+    // What a session was shown lasts as long as anything of it an Admin could read (SPEC 13.9, #1406): the memory log's own sweep leaves it, and it goes here, with the session's activity and recordings, once the main database no longer holds the session.
+    this.storage.brain.dropMissingShown(exists, this.now()).catch((err: Error) => {
+      this.logger.error('retention.shown_failed', `podium: could not remove the record of what expired sessions were shown: ${err.message}`, { reason: err.message });
+    });
     const peers = await this.peers.retain();
     await this.chatSafely('retention', () => this.chat.maintain());
     return { ...out, peerMessages: peers.messages, peerRequests: peers.requests };
@@ -1177,6 +1496,11 @@ export class Fleet {
   close(): void {
     for (const t of this.pending.values()) clearTimeout(t);
     this.pending.clear();
+    for (const off of this.offBrainEvents) off();
+    this.offBrainEvents = [];
+    this.brainSearch.stop();
+    this.chatSearch.stop();
+    this.memoryLog.stop();
     this.hub.closeAll();
   }
 }

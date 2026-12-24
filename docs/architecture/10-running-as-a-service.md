@@ -24,10 +24,11 @@ two modes, chosen with `--mode` and saved in `~/.podium/config.env`. The reasoni
   the named volume `podium-data`, and a `--health-cmd` (the `HEALTHCHECK` instruction is dropped by Podman's
   default OCI image format).
 - It also passes the host's time zone as `TZ`, so the day for "Est. cost today" is the host's.
-- Inside, the server binds `0.0.0.0:4317`. The host-side bind is where access is limited. With built-in TLS on it
-  also binds `0.0.0.0:4318` for reporters (mutual TLS only), published the same way, and the image carries the `openssl` package (#580). `podiumctl`
+- Inside, the server binds `0.0.0.0:4317`. The host-side bind is where access is limited. Built-in TLS is always on, so it
+  also binds `0.0.0.0:4318` for reporters (mutual TLS only), published the same way, and the image carries the `openssl` package (#580), which
+  the server needs: without it the server exits (DECISIONS 87). `podiumctl`
   publishes `4318` and mounts the host folder `~/.podium/tls` at `/data/tls` (`:U` under Podman, so the `node` user owns
-  it) only when TLS is on, so the CA outlives the container and the volume. After `run` it reads the container's mounts
+  it), so the CA outlives the container and the volume. After `run` it reads the container's mounts
   and warns when `/data/tls` is missing; the server checks `/proc/self/mountinfo` and logs `tls.storage_not_persistent`
   when `/data/tls` is not on a named volume or bind mount (the anonymous volume the image's `VOLUME /data` makes does not
   count, since removing the container removes it). `rm` keeps the folder unless `--purge-tls --yes`.
@@ -53,9 +54,9 @@ two modes, chosen with `--mode` and saved in `~/.podium/config.env`. The reasoni
 - `enable` writes a launchd plist (macOS) or systemd user unit (Linux). The unit calls `podiumctl start`
   (container; idempotent) or `podiumctl run` (standalone; foreground, restarted only on a non-zero exit, so
   `stop` is not undone).
-- The reporter mod is not containerized. It runs inside each Claude Code process and posts to the server's URL.
-  It is installed from `eengelking-marketplace` (39). Its `token` option is secret, so it is set with
-  `/plugin configure`, not the `/config` menu.
+- The reporter mod is not containerized. It runs inside each agentic harness process (Claude Code or OpenCode) and posts to the server's URL.
+  It is installed from `eengelking-marketplace` (39). It has no `token` option (#683): it connects
+  with the reporter config file's certificate, and its other options are set with `/plugin configure`.
 
 ## A database on the network
 
@@ -68,13 +69,41 @@ CA. `podiumctl` sets `PODIUM_DATA_DIR` to `/data` in the container and, standalo
 `podiumctl` keeps the CA beside its database file, and one with a PostgreSQL or MariaDB `PODIUM_DB` and no `PODIUM_DATA_DIR` stops at
 start with a message that names the variable. `podiumctl config` hides the user and the password, and its status line shows `host:port/dbname`.
 
+`podiumctl` can also run that database itself (`start --db postgres|mariadb`, saved as `PODIUMCTL_DB`, refused beside `PODIUM_DB`;
+DECISIONS 92): a container of its own beside the server, in either mode, started first, with its passwords kept in files under
+`~/.podium/db/` and read through `PODIUM_DB_PASSWORD_FILE` by the server.
+
+## Backup and restore
+
+SPEC 13.9 (#1392); the steps are in [Back up and restore](../user-guide/12-back-up-and-restore.md).
+
+- **The version record.** `server/src/versionRecord.ts` writes `server-version.json` into the data folder: the version, the
+  build, the nightly day (a nightly's, otherwise null) and the database's label (`storageSpec`'s, with no user or password). `index.ts` runs everything that opens a database
+  inside it, `openStorage` and the `Fleet`, which opens the Activity history's own file on SQLite. The old record is removed
+  first and the new one written after, so an upgrade that fails part way leaves none.
+- **The label.** `podiumctl` works the label out from `PODIUM_DB` with `dbLabel` and a backup requires it to match the record.
+  `scripts/podiumctl.test.ts` compares it with `storageSpec` over the URL forms. A URL that could show part of a password
+  is refused.
+- **The copy.** `podiumctl` copies files and never connects to a database it does not run; a dump of one the person runs is
+  theirs (#1624). For a PostgreSQL or MariaDB that `podiumctl` runs (`PODIUMCTL_DB`), `backup` runs the database's own dump
+  tool inside its container with `exec`, writes a format 2 manifest (database kind, version and image), and `restore` first
+  keeps a dump of what is there in `pre-restore-<time>`, loads the backup with the database's own tool and puts the kept dump
+  back if the load fails. A PostgreSQL dump restores into the same major version only. No password is ever an argument
+  (DECISIONS 92). The manifest lists each file's SHA-256. A restore compares version and build (`releaseCheck`), verifies every file, stages
+  copies beside their destinations and swaps the whole set, keeping what was there in `pre-restore-<time>` and undoing the
+  moves if one fails.
+- **Container mode.** The same file operations (`dataFiles`) run as `node -e` in a throwaway container of the Podium image
+  with the volume, and the TLS folder as the server mounts it, so restored files belong to `node`. Contents go over stdin and
+  stdout, and the container has no network and **no log driver**, because the engine would otherwise log the database and the
+  CA key as it streams.
+
 ## The GitHub runner image
 
 `runner/Containerfile` is not the Podium image. It builds the image that runs this project's GitHub Actions runners
 (`ghcr.io/actions/actions-runner` plus the Docker CLI, `libatomic1` and `dirmngr`), and `podiumctl`, the e2e scripts and the
 release workflows never read it. The root `Containerfile` is the only one they build. Build the runner image with
 `podman build -t localhost/gh-runner:latest -f runner/Containerfile runner`. The Docker CLI inside it talks to the
-host's rootless Podman socket, which is how container jobs, `services:` and `docker build` work on a runner.
+host's rootless Podman socket, which is how `docker build` and a container started from a step work on a runner. A `services:` container starts, but its published port is not reachable as localhost, so the database jobs use `scripts/ci-in-containers.sh`.
 `runner/entrypoint.sh` registers a runner once from `GH_REPO` and `RUNNER_TOKEN`, saves the registration in
 `$STATE_DIR` and reuses it on later starts. Neither file holds a secret; the token is passed at run time. How the host
 starts the instances (the install script and the Quadlet unit) is not in this repo.

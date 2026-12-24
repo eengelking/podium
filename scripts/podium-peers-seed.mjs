@@ -6,12 +6,13 @@
 // sessions stay live, until stopped. With --talk the orchestrators also exchange messages first, delivered and taken as
 // a mod would, so Traffic (#417) has conversations of several messages to draw.
 import { randomBytes } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { reporterClient } from './reporter-call.mjs';
 
 const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 
 const HELP = `Usage: node scripts/podium-peers-seed.mjs --url <server> --secret <admin secret> [--name Ed] [--long] [--talk] [--keep]
-       [--activity-output] [--background-output] [--session-recording] [--file-diff]
+       [--activity-output] [--background-output] [--session-recording] [--file-diff] [--config-out <file>]
 
 Seeds one person's reporters with orchestrator messaging on, for looking at My reporters and Traffic in a browser.
 Never point it at a server you use: it changes the Admin's settings and adds a person.
@@ -29,7 +30,13 @@ Never point it at a server you use: it changes the Admin's settings and adds a p
                        The reporter option for each (activityOutput, backgroundOutput, sessionRecording, fileDiff) is the session's own choice: the
                        Claude Code reporter reads it from its plugin options, the OpenCode reporter from PODIUM_ACTIVITY_OUTPUT,
                        PODIUM_BACKGROUND_OUTPUT, PODIUM_SESSION_RECORDING and PODIUM_FILE_DIFF. scripts/podium-peers-e2e.sh sets both from the same flags.
-  -h        show this help`;
+  --config-out FILE  write the person's reporter config (the one the server made for them, with its own CA) to FILE, mode 0600, and print config=FILE,
+                     so a real session can report as them: set PODIUM_REPORTER_CONFIG to it. scripts/podium-peers-e2e.sh does
+  -h        show this help
+
+A reporter takes a certificate only (#683), so the seed reports with the config the server hands out for the person it makes, over mutual TLS on
+the reporter port that config names. It makes its own person, so it reads no config from ~/.podium/ and has no --config: a person you already have
+has another server's CA.`;
 
 const args = process.argv.slice(2);
 if (args.includes('-h') || args.includes('--help')) {
@@ -93,7 +100,7 @@ function report(s, status = s.status) {
     events: [],
   };
 }
-const reportAll = () => Promise.all(sessions.map((s) => call('POST', '/api/fleet/report', { 'X-Podium-Token': person.token }, report(s))));
+const reportAll = () => Promise.all(sessions.map((s) => reporter.call('POST', '/api/fleet/report', report(s))));
 const must = (r, what) => {
   if (r.status >= 300) throw new Error(`${what}: ${r.status} ${JSON.stringify(r.body)}`);
   return r;
@@ -109,6 +116,9 @@ if (made.status >= 300) {
   made = must(await admin('POST', '/people', { name: person.name }), 'person');
 }
 person.token = made.body.token;
+// A reporter has no token path (#683): the person's reporter config, over mutual TLS on the reporter port, is how the reports go. The server must have TLS on.
+if (!made.body.config?.content) throw new Error(`the server made no reporter config (is TLS on?): ${JSON.stringify(made.body.configError ?? null)}`);
+const reporter = reporterClient(made.body.config.content);
 // The name as the server stored it: what the browser signs in with, and never the raw --name text in the output.
 const storedName = made.body.person.name;
 for (const r of await reportAll()) must(r, 'report');
@@ -135,9 +145,9 @@ if (args.includes('--talk')) await talk();
 must(await browser('PUT', '/peers/links', { a: mbp.id, b: mbp.id, paused: true }), 'pause');
 must(await admin('POST', `/reporters/${pi.id}/peers/propose`, { to: mbp.id, level: 'ask' }), 'proposal');
 const tester = sessions[2];
-must(await call('POST', `/api/fleet/sessions/${tester.id}/peers/access`, { 'X-Podium-Token': person.token }, { to: pi.name, right: 'send', reason: 'I need the arm64 build of podium-reporter tested on a Raspberry Pi before the release. <b>not bold</b>' }), 'access');
+must(await reporter.call('POST', `/api/fleet/sessions/${tester.id}/peers/access`, { to: pi.name, right: 'send', reason: 'I need the arm64 build of podium-reporter tested on a Raspberry Pi before the release. <b>not bold</b>' }), 'access');
 const dev = sessions[0];
-must(await call('POST', `/api/fleet/sessions/${dev.id}/peers/messages`, { 'X-Podium-Token': person.token }, { to: `arm64-check@${pi.name}`, text: 'Also run npm run test:mod there. The registry token is [redacted].' }), 'message');
+must(await reporter.call('POST', `/api/fleet/sessions/${dev.id}/peers/messages`, { to: `arm64-check@${pi.name}`, text: 'Also run npm run test:mod there. The registry token is [redacted].' }), 'message');
 
 if (args.includes('--talk')) {
   // Sent after the pause, so it is held until the link resumes.
@@ -146,17 +156,17 @@ if (args.includes('--talk')) {
 
 /** A message from one seeded orchestrator to another, through the mod's route. */
 function sendMsg(from, to, text) {
-  return call('POST', `/api/fleet/sessions/${from.id}/peers/messages`, { 'X-Podium-Token': person.token }, { to: `${to.name}@${to.m.name}`, text });
+  return reporter.call('POST', `/api/fleet/sessions/${from.id}/peers/messages`, { to: `${to.name}@${to.m.name}`, text });
 }
 
 /** The receiver reports idle and takes what its reply hands it, as the mod does, then reports as it was. */
 async function deliver(to) {
-  const got = must(await call('POST', '/api/fleet/report', { 'X-Podium-Token': person.token }, report(to, 'waiting')), 'report idle');
+  const got = must(await reporter.call('POST', '/api/fleet/report', report(to, 'waiting')), 'report idle');
   for (const d of got.body?.peerDeliveries ?? []) {
     if (d.kind !== 'message') continue;
-    must(await call('POST', `/api/fleet/sessions/${to.id}/peers/deliveries/${d.id}/result`, { 'X-Podium-Token': person.token }, { result: 'took', at: Date.now() }), 'took');
+    must(await reporter.call('POST', `/api/fleet/sessions/${to.id}/peers/deliveries/${d.id}/result`, { result: 'took', at: Date.now() }), 'took');
   }
-  if (to.status !== 'waiting') must(await call('POST', '/api/fleet/report', { 'X-Podium-Token': person.token }, report(to)), 'report back');
+  if (to.status !== 'waiting') must(await reporter.call('POST', '/api/fleet/report', report(to)), 'report back');
 }
 
 /** Conversations of several messages for Traffic: two between machines, one on the same machine, one left waiting. */
@@ -180,7 +190,7 @@ async function talk() {
   }
   // Tester goes back to work, so the next message waits for its turn to end; --keep then reports it running.
   tester.status = 'running';
-  must(await call('POST', '/api/fleet/report', { 'X-Podium-Token': person.token }, report(tester)), 'report running');
+  must(await reporter.call('POST', '/api/fleet/report', report(tester)), 'report running');
   must(await sendMsg(dev, tester, 'Thanks. Can you run the same on Debian 12 next?'), 'waiting message');
 }
 
@@ -188,6 +198,11 @@ async function talk() {
 const line = (v) => String(v).replaceAll(/[\r\n]+/g, ' ');
 console.log(`name=${line(storedName)}`);
 console.log(`token=${line(person.token)}`);
+const configOut = arg('--config-out', '');
+if (configOut) {
+  writeFileSync(configOut, made.body.config.content, { mode: 0o600 });
+  console.log(`config=${line(configOut)}`);
+}
 if (args.includes('--keep')) {
   console.log('reporting every 8 seconds; stop with Ctrl-C');
   setInterval(() => void reportAll().catch(() => undefined), 8000);

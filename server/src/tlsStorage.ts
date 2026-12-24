@@ -21,16 +21,14 @@ export function tlsStorageProblem(mountinfo: string, dir: string): string | null
     const f = l.split(' ');
     return (f[4] === '/data/tls' || f[4] === '/data') && !ANONYMOUS_VOLUME.test(f[3] ?? '');
   });
-  return durable ? null : `TLS is on but ${dir} is not on a volume or a bind mount, so recreating the container would lose the CA and every reporter config would need reissuing. Start it with \`podiumctl start --tls\`, or mount a named volume or folder at /data.`;
+  return durable ? null : `TLS is on but ${dir} is not on a volume or a bind mount, so recreating the container would lose the CA and every reporter config would need reissuing. Run it with \`podiumctl\`, which mounts ~/.podium/tls for you, or mount a named volume or folder at /data.`;
 }
 
 export function warnIfTlsNotPersistent(o: {
-  env: NodeJS.ProcessEnv;
   dataDir: string;
   logger: Logger;
   readMountinfo?: () => string | null;
 }): void {
-  if (o.env.PODIUM_TLS !== 'on') return;
   const read = o.readMountinfo ?? (() => { try { return fs.readFileSync('/proc/self/mountinfo', 'utf8'); } catch { return null; } });
   const text = read();
   if (text === null) return;

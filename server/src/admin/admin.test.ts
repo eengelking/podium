@@ -38,7 +38,7 @@ async function setup(over: { secret?: string | null; idleMs?: number; logRetainM
       log: (l) => lines.push(l),
     }),
   );
-  return { app, people, wall, prices, features, reporters, clock, lines };
+  return { app, people, wall, prices, features, reporters, clock, lines, storage };
 }
 
 const H = { 'X-Podium-Admin': '1' };
@@ -107,10 +107,35 @@ describe('unlocking', () => {
     expect((await b.agent.get('/api/admin/people').set(H)).status).toBe(401);
   });
 
+  it('does not count a refresh a page makes by itself as activity (#1389)', async () => {
+    const { agent, clock } = await unlocked({ idleMs: 10 * 60_000 });
+    const refresh = (p: string) => agent.get(`/api/admin${p}`).set(H).set('X-Podium-Background', '1');
+    clock.t += 9 * 60_000;
+    expect((await refresh('/people')).status).toBe(200);
+    expect((await refresh('/session')).body.unlocked).toBe(true);
+    clock.t += 2 * 60_000;
+    expect((await refresh('/people')).status).toBe(401);
+    // The ended session stays ended, whatever the next request says of itself.
+    expect((await agent.get('/api/admin/people').set(H)).status).toBe(401);
+  });
+
+  it('lets the background mark only shorten a session, whatever it holds (#1389)', async () => {
+    for (const value of ['1', '0', 'false', 'no']) {
+      const { agent, clock } = await unlocked({ idleMs: 10 * 60_000 });
+      clock.t += 9 * 60_000;
+      expect((await agent.get('/api/admin/people').set(H).set('X-Podium-Background', value)).status).toBe(200);
+      clock.t += 2 * 60_000;
+      expect((await agent.get('/api/admin/people').set(H)).status, value).toBe(401);
+    }
+    // It opens nothing: without a session it is refused like any request.
+    const { app } = await setup();
+    expect((await request(app).get('/api/admin/people').set(H).set('X-Podium-Background', '1')).status).toBe(401);
+  });
+
   it('reports whether this browser is unlocked', async () => {
     const { agent } = await unlocked();
-    expect((await agent.get('/api/admin/session').set(H)).body).toEqual({ unlocked: true, enabled: true, version: expect.any(String), build: null });
-    expect((await request((await setup()).app).get('/api/admin/session').set(H)).body).toEqual({ unlocked: false, enabled: true, version: expect.any(String), build: null });
+    expect((await agent.get('/api/admin/session').set(H)).body).toEqual({ unlocked: true, enabled: true, personId: null, version: expect.any(String), build: null, nightly: null });
+    expect((await request((await setup()).app).get('/api/admin/session').set(H)).body).toEqual({ unlocked: false, enabled: true, personId: null, version: expect.any(String), build: null, nightly: null });
   });
 });
 
@@ -191,25 +216,40 @@ describe('groups and settings', () => {
     const g = await agent.post('/api/admin/groups').set(H).send({ name: 'Frontend' });
     expect(g.status).toBe(201);
     expect((await agent.post('/api/admin/groups').set(H).send({ name: 'frontend' })).status).toBe(409);
-    expect((await agent.post('/api/admin/groups').set(H).send({ name: 'x'.repeat(25) })).status).toBe(400);
+    expect((await agent.post('/api/admin/groups').set(H).send({ name: 'x'.repeat(41) })).status).toBe(400);
     const p = await agent.post('/api/admin/people').set(H).send({ name: 'Dana' });
-    expect((await agent.put(`/api/admin/people/${p.body.person.id}/group`).set(H).send({ groupId: g.body.id })).status).toBe(200);
-    expect((await agent.put(`/api/admin/people/${p.body.person.id}/group`).set(H).send({ groupId: 999 })).status).toBe(404);
-    expect((await agent.get('/api/admin/groups').set(H)).body.rows.find((r: { name: string }) => r.name === 'Frontend')).toMatchObject({ members: ['Dana'] });
-    expect((await agent.delete(`/api/admin/groups/${g.body.id}`).set(H)).status).toBe(200);
-    expect((await agent.get('/api/admin/people').set(H)).body.rows[0]).toMatchObject({ name: 'Dana', groupId: null });
+    expect((await agent.put(`/api/admin/people/${p.body.person.id}/groups/${g.body.id}`).set(H)).status).toBe(200);
+    expect((await agent.put(`/api/admin/people/${p.body.person.id}/groups/999`).set(H)).status).toBe(404);
+    expect((await agent.get('/api/admin/groups').set(H)).body.rows.find((r: { name: string }) => r.name === 'frontend')).toMatchObject({ memberCount: 1 });
+    expect((await agent.delete(`/api/admin/groups/${g.body.id}`).set(H)).body).toEqual({ ok: true, removed: 1 });
+    expect((await agent.get('/api/admin/people').set(H)).body.rows[0]).toMatchObject({ name: 'Dana', groupCount: 0 });
     expect((await people.listLog({ page: 1, pageSize: 50 })).rows.map((x) => x.kind)).toEqual(
-      expect.arrayContaining(['group_created', 'group_assigned', 'group_deleted']),
+      expect.arrayContaining(['group_created', 'group_member_added', 'group_deleted']),
     );
   });
 
-  it('switches admin-secret reporting and logs it', async () => {
+  it('refuses a group name outside the channel format with a reason a form can show, folds a capital, and shares its names with the public channels (#1504)', async () => {
+    const { agent, storage } = await unlocked();
+    const refused = async (name: unknown) => agent.post('/api/admin/groups').set(H).send({ name });
+    for (const bad of ['Front End', '-lead', 'a_b', '', 'x'.repeat(41)]) {
+      const res = await refused(bad);
+      expect([res.status, res.body.error]).toEqual([400, 'A group name is 1 to 40 lowercase letters, digits or hyphens, and starts with a letter or digit.']);
+    }
+    for (const word of ['general', 'GROUP']) expect((await refused(word)).body.error).toMatch(/is reserved\. A group name is 1 to 40/);
+    expect((await refused(42)).status).toBe(400);
+    expect(await refused('x'.repeat(40))).toMatchObject({ status: 201 });
+    expect((await refused('Front-End')).body).toMatchObject({ ok: true, name: 'front-end' });
+    // A public channel's name is taken, and a group's name is taken for a public channel.
+    await storage.chat({ now: () => 1 }).channels.create({ name: 'ops', createdBy: 'Admin', createdById: null }, 1);
+    expect([(await refused('Ops')).status, (await refused('OPS')).body.error]).toEqual([409, 'There is already a channel named ops.']);
+    expect(await storage.chat({ now: () => 2 }).channels.create({ name: 'front-end', createdBy: 'Admin', createdById: null }, 2)).toMatchObject({ ok: false, error: 'name-taken', message: 'There is already a group named front-end.' });
+  });
+
+  it('has no admin-secret reporting switch: the settings do not list it and a write of it is refused and logged as nothing (#683)', async () => {
     const { agent, people } = await unlocked();
-    expect((await agent.get('/api/admin/settings').set(H)).body).toMatchObject({ allowAdminSecretReporting: true });
-    expect((await agent.put('/api/admin/settings').set(H).send({ allowAdminSecretReporting: false })).status).toBe(200);
-    expect(await people.adminReportingAllowed()).toBe(false);
-    expect((await agent.put('/api/admin/settings').set(H).send({ allowAdminSecretReporting: 'yes' })).status).toBe(400);
-    expect((await people.listLog({ page: 1, pageSize: 50 })).rows.map((x) => x.kind)).toContain('admin_reporting_changed');
+    expect((await agent.get('/api/admin/settings').set(H)).body).not.toHaveProperty('allowAdminSecretReporting');
+    expect((await agent.put('/api/admin/settings').set(H).send({ allowAdminSecretReporting: false })).status).toBe(400);
+    expect((await people.listLog({ page: 1, pageSize: 50 })).rows.map((x) => x.kind)).not.toContain('admin_reporting_changed');
   });
 
   it('lists the wall notices with their switches and changes them, the background-sessions setting and nothing unknown', async () => {
@@ -309,6 +349,12 @@ describe('groups and settings', () => {
           on: false,
         },
         {
+          id: 'brain',
+          name: 'Brain',
+          description: expect.stringContaining('A session with no person behind it never has the brain.'),
+          on: false,
+        },
+        {
           id: 'update-check',
           name: 'Release check',
           description: expect.stringContaining('Off, this server makes no request to GitHub.'),
@@ -344,7 +390,7 @@ describe('groups and settings', () => {
       const { agent, features, people } = await unlocked();
       const res = await agent.put('/api/admin/settings').set(H).send({ features: { 'activity-feed': false } });
       expect(res.status).toBe(200);
-      expect(res.body.features).toEqual([expect.objectContaining({ id: 'activity-feed', on: false }), expect.objectContaining({ id: 'activity-output', on: false }), expect.objectContaining({ id: 'respond', on: false }), expect.objectContaining({ id: 'file-diff', on: false }), expect.objectContaining({ id: 'peer-messaging', on: false }), expect.objectContaining({ id: 'chat-everyone', on: false }), expect.objectContaining({ id: 'session-recording', on: false }), expect.objectContaining({ id: 'my-usage', on: false }), expect.objectContaining({ id: 'background-output', on: false }), expect.objectContaining({ id: 'update-check', on: true })]);
+      expect(res.body.features).toEqual([expect.objectContaining({ id: 'activity-feed', on: false }), expect.objectContaining({ id: 'activity-output', on: false }), expect.objectContaining({ id: 'respond', on: false }), expect.objectContaining({ id: 'file-diff', on: false }), expect.objectContaining({ id: 'peer-messaging', on: false }), expect.objectContaining({ id: 'chat-everyone', on: false }), expect.objectContaining({ id: 'session-recording', on: false }), expect.objectContaining({ id: 'my-usage', on: false }), expect.objectContaining({ id: 'background-output', on: false }), expect.objectContaining({ id: 'brain', on: false }), expect.objectContaining({ id: 'update-check', on: true })]);
       expect(features.featureOn('activity-feed')).toBe(false);
       expect((await agent.get('/api/admin/settings').set(H)).body.features[0].on).toBe(false);
       await agent.put('/api/admin/settings').set(H).send({ features: { 'activity-feed': true } });

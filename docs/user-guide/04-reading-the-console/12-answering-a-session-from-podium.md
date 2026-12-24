@@ -35,8 +35,7 @@ OpenCode answers too: set `PODIUM_RESPOND` (the same four levels) and `PODIUM_AC
 
 ## Sign in
 
-To answer, sign in with your name and token, the same ones as the mod's `userName` and `token` options. An Admin can use
-the name **Admin** with the admin secret. Sign in from the modal or from **Sign in** at the far right of the top bar.
+To answer, sign in with your username and token, from the modal or from **Sign in** at the far right of the top bar. If you do not have a username or token, reach out to your Administrator.
 
 Only the session's owner can respond, and an Admin only when the owner has turned on **Admin may respond** for that machine on [My reporters](14-my-reporters.md). On anyone else's card **Respond** is dimmed with their name, and an Admin without that switch can open it to read the ask but not to answer it or send anything. A
 sign-in ends after 12 hours without use, on **Sign out**, when the server restarts, and when your token changes.
@@ -53,7 +52,7 @@ own ask tells no one.
 - **A question.** Pick an option on each tab (or **Type something**), check **Review**, then **Submit answers**. Writing in
   the message box instead replaces the answer, like "Chat about this" in the terminal.
 - **A plan.** Choose **Yes, and use auto mode**, **Yes, auto-accept edits**, **Yes, manually approve edits**, or **No,
-  keep planning** with what to change. If Claude Code doesn't take an approval, the modal says so and you approve it in
+  keep planning** with what to change. If the session's harness doesn't take an approval, the modal says so and you approve it in
   the terminal. On a computer where an organization manages Claude Code, only **No, keep planning** is offered.
 - **A tool's request.** **Allow once**, or **Deny** with an optional reason. "Always allow" stays in the terminal. A
   command too long to show in full can only be allowed in the terminal, but Podium still lets you deny it.
@@ -71,7 +70,7 @@ An answer counts once the session confirms it, usually within 2 seconds. Until t
   answered by then. **Discard my answer** takes it back.
 - In the terminal, podium-reporter writes "also open in Podium. Answer here or there." while a question is open, and
   names who answered from Podium and when.
-- A tool request answered in the terminal still looks open in Podium until the command finishes, since Claude Code says
+- A tool request answered in the terminal still looks open in Podium until the command finishes, since the harness says
   nothing sooner.
 
 <!-- nav:start -->

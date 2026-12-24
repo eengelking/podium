@@ -7,6 +7,7 @@ import request from 'supertest';
 import { openSqliteStorage } from '../storage/sqlite/index.js';
 import { DEFAULT_CONFIG, Fleet } from './fleet.js';
 import { createFleetRouter } from './routes.js';
+import { standIn } from './testCertificates.js';
 import { Lockout } from './lockout.js';
 import { createRespondBridge } from './respondBridge.js';
 import { MAIN_LOOP, type ActivityEntry, type Report } from './protocol.js';
@@ -41,14 +42,14 @@ async function setup() {
   await fleet.init();
   const people = storage.people;
   const app = express();
-  app.use('/api/fleet', createFleetRouter(fleet, { token: SECRET, people, lockout: new Lockout(fleet.now), respondBridge: createRespondBridge(), log: () => {} }));
+  app.use('/api/fleet', createFleetRouter(fleet, { ...standIn(app, storage), token: SECRET, people, lockout: new Lockout(fleet.now), respondBridge: createRespondBridge(), log: () => {} }));
   closers.push(() => fleet.close());
   await fleet.features.setFeature('activity-feed', true);
   await fleet.activityHistorySettings.set({ policy: 'all' });
   const ed = await people.createPerson('Ed');
   const alex = await people.createPerson('Alex');
   const boss = await people.createPerson('Boss');
-  await people.setGroup(boss.person.id, await people.administratorsGroupId());
+  await people.addToGroup(boss.person.id, (await people.administratorsGroupId())!);
   const send = (token: string, r: Report) => request(app).post('/api/fleet/report').set('X-Podium-Token', token).send(r);
   expect((await send(ed.token, report(SID, 'Ed'))).status).toBe(200);
   const agentId = (await fleet.db.getAgents(SID))[0]!.id;
@@ -155,7 +156,8 @@ describe('an Admin paging through stored Activity (#1074)', () => {
 
   it('records nothing for a session owned by the shared Admin name', async () => {
     const s = await setup();
-    expect((await s.send(SECRET, report('sess-shared', 'Someone'))).status).toBe(200);
+    // A session the admin secret reported before 1.8 (it reports no more, #683): stored with the shared Admin name as its owner.
+    expect((await s.fleet.ingest(report('sess-shared', 'Someone'), 'Admin', null)).sessionId).toBe('sess-shared');
     const boss = await signedIn(s.app, 'Boss', s.boss.token);
     expect((await boss.get(READ('sess-shared'))).status).toBe(200);
     expect(await s.reads('sess-shared')).toHaveLength(0);
@@ -185,5 +187,47 @@ describe('an Admin paging through stored Activity (#1074)', () => {
     expect(res.status).toBeGreaterThanOrEqual(500);
     expect(JSON.stringify(res.body)).not.toContain(TEXT);
     expect(await s.logRows()).toHaveLength(0);
+  });
+});
+
+// An Admin's read of a session the maintainers of a project are told of (#1406): its stored Activity, and the other kinds of read a ping begins, for an Admin and for the admin secret.
+describe('the maintainers of a project the session was shown memories of are told', () => {
+  async function shown() {
+    const s = await setup();
+    const project = await s.fleet.storage.projects.create('shop', T0);
+    const crew = await s.people.createGroup('crew', T0);
+    const max = await s.people.createPerson('Max', [crew.id]);
+    await s.fleet.storage.projects.assignGroup(project.id, crew.id, T0);
+    await s.fleet.storage.projects.appoint(project.id, max.person.id, T0);
+    await s.fleet.storage.brain.recordShown([{ sessionId: SID, t: T0, items: [{ id: 'm1', projectId: project.id }, { id: 'm2', projectId: project.id }] }]);
+    const maxB = await signedIn(s.app, 'Max', max.token);
+    const told = async () => ((await maxB.get('/api/fleet/respond/access-notices').set(H)).body.projectReads.live as { text: string }[]).map((r) => r.text);
+    return { ...s, told };
+  }
+
+  it('tells for an Admin paging stored Activity, with the count, and for the admin secret', async () => {
+    const s = await shown();
+    expect(await s.told()).toEqual([]);
+    const boss = await signedIn(s.app, 'Boss', s.boss.token);
+    expect((await boss.get(READ())).status).toBe(200);
+    expect(await s.told()).toEqual([`Boss (an Admin, not a member) is reading the stored Activity of Ed’s session ${s.name}, which was shown 2 memories of shop.`]);
+    const secret = await signedIn(s.app, 'Admin', SECRET);
+    expect((await secret.get(READ())).status).toBe(200);
+    expect(await s.told()).toHaveLength(2);
+    expect((await s.told()).join(' ')).toContain('Admin secret (an Admin, not a member) is reading the stored Activity');
+  });
+
+  it('tells for the ask, the whole text and the live activity an Admin opens, as the ping begins them', async () => {
+    const s = await shown();
+    const boss = await signedIn(s.app, 'Boss', s.boss.token);
+    const ping = (kind: string, loop?: string) => boss.post(`/api/fleet/respond/sessions/${SID}/admin-reads/${kind}/reading`).set(H).send(loop === undefined ? {} : { loop });
+    expect((await ping('ask')).status).toBe(200);
+    expect((await ping('text', s.agentId)).status).toBe(200);
+    expect((await ping('live', s.agentId)).status).toBe(200);
+    const words = await s.told();
+    expect(words).toHaveLength(3);
+    expect(words.join('\n')).toMatch(/waiting question, plan or tool request of Ed’s session/);
+    expect(words.join('\n')).toMatch(/whole prompt and answer of an agent in Ed’s session/);
+    expect(words.join('\n')).toMatch(/live activity of an agent in Ed’s session/);
   });
 });

@@ -41,7 +41,7 @@ describe('buildRollups', () => {
     const day3 = b.usage.filter((u) => u.day === addDays(TODAY, -3));
     // p1 is repriced from its usage: one million opus input tokens at the built-in price.
     expect(day3).toHaveLength(1);
-    expect(day3[0]).toMatchObject({ owner: 'Priya', group: 'Backend', model: 'claude-opus-5-5', project: 'demo', sessions: 1, agents: 2, unpricedSessions: 0, tokIn: 100 });
+    expect(day3[0]).toMatchObject({ owner: 'Priya', group: 'backend', model: 'claude-opus-5-5', project: 'demo', sessions: 1, agents: 2, unpricedSessions: 0, tokIn: 100 });
     expect(day3[0]!.costUsd).toBeGreaterThan(0);
     // p2 runs a model nobody priced: counted, cost kept out.
     const p2 = b.usage.find((u) => u.day === addDays(TODAY, -2) && u.owner === 'Priya')!;
@@ -164,7 +164,7 @@ describe('writeRollups', () => {
     await w.fdb.upsertSession(session({ id: 'old', owner: 'Dana', started_at: at(40, 9), last_seen_at: at(40, 10), ended_at: at(40, 10), cost_usd: 9 }));
     const cost = costFn(w.deps.pricing());
     // The day 40 days back was written by an earlier run, when its sessions were all there.
-    w.storage.sqliteHandle.prepare("INSERT INTO usage_daily VALUES (?, 'Dana', '', 'm', 'p', 5, 0, 7, 0, 1, 1, 1, 1, 0)").run(addDays(TODAY, -40));
+    w.storage.sqliteHandle.prepare("INSERT INTO usage_daily (day, owner, group_name, model, project, sessions, agents, cost_usd, unpriced_sessions, tok_in, tok_out, tok_cr, tok_cw) VALUES (?, 'Dana', '', 'm', 'p', 5, 0, 7, 0, 1, 1, 1, 1)").run(addDays(TODAY, -40));
     await writeRollups(w.storage, NOW, cost, policy);
     expect(w.storage.sqliteHandle.prepare('SELECT sessions FROM usage_daily WHERE day = ?').all(addDays(TODAY, -40))).toEqual([{ sessions: 5 }]);
     // Once the sessions are gone the rollup is all that is left, and nothing touches it.

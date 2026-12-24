@@ -2,13 +2,13 @@
 // toggles on the right (a sheet over the thread on a narrow window) with search, filter chips, People and Agents and "Showing N of M". It
 // is built from what the client already has (the overview and the console's sessions), so it adds no route; a public channel's list is
 // only what this page knows, and the panel says so.
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import type { ChatOverview } from "../chatData";
 import type { ModelFamily, SessionView } from "../types";
 import { ChatAvatar } from "./ChatAvatar";
 import { ChatMenu, agentMenu, personMenu, type MenuAct } from "./ChatMenu";
 import { agentState } from "./ChatSidebar";
-import { ChSearch, ChX } from "./ChatIcons";
+import { ChSearch } from "./ChatIcons";
 import { StateIcon, type StateKind } from "./Chips";
 
 /** How many members the panel lists before "Show more". */
@@ -32,7 +32,7 @@ export interface Member {
 
 export type MemberFilter = "all" | "waiting" | "running";
 
-const STATE_WORD: Record<StateKind, string> = { running: "Running", waiting: "Waiting", deleg: "Delegating", bg: "Idle", stale: "Lost", done: "Done" };
+export const STATE_WORD: Record<StateKind, string> = { running: "Running", waiting: "Waiting", deleg: "Delegating", bg: "Idle", stale: "Lost", done: "Done" };
 const famWord = (f: ModelFamily, model: string | null) => (f === "other" ? (model ?? "Model") : f[0]!.toUpperCase() + f.slice(1));
 
 /**
@@ -91,9 +91,8 @@ export function ChatMembersStack(p: { members: readonly Member[]; open: boolean;
 // An agent keeps the key its chip had (`h:`) and a person gets `mp:`, so the sidebar row of the same one (`a:`, `p:`) is a different menu.
 const menuKey = (m: Member) => (m.sessionId ? `h:${m.sessionId}` : `mp:${m.name}`);
 
-export function ChatMembersPanel(p: {
-  id: string;
-  label: string;
+/** What the Members view of the right panel needs (#1236, #1036): the panel itself, its tabs and its X are ChatSidePanel's. */
+export interface MembersViewProps {
   members: readonly Member[];
   partial: boolean;
   menu: string | null;
@@ -103,33 +102,17 @@ export function ChatMembersPanel(p: {
   onMenu: (key: string | null, by: "button" | "context") => void;
   onMenuClose: (restoreFocus: boolean) => void;
   onPick: (key: string, act: MenuAct) => void;
-  onClose: () => void;
-  /** A button under the title, such as Add people or agents (#1278). */
+  /** A button under the tabs, such as Add people or agents (#1278). */
   action?: React.ReactNode;
   /** No menu on a row: a conversation's members are listed, not messaged from here. */
   plain?: boolean;
-}) {
+}
+
+/** The Members view of the right panel: find, filter, People and Agents, and "Showing N of M" with Show more. */
+export function ChatMembersView(p: MembersViewProps) {
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<MemberFilter>("all");
   const [shown, setShown] = useState(MEMBER_PAGE);
-  // Close (a row's open menu with it), and put the focus back on the stack that opened it.
-  const close = () => {
-    p.onMenuClose(false);
-    p.onClose();
-    document.querySelector<HTMLElement>(`[aria-controls="${p.id}"]`)?.focus();
-  };
-  const closeNow = useRef(close);
-  closeNow.current = close;
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      // An Escape something else already used (the message box closing its @ list) is not this panel's.
-      if (e.key !== "Escape" || e.defaultPrevented) return;
-      e.preventDefault();
-      closeNow.current();
-    };
-    document.addEventListener("keydown", key);
-    return () => document.removeEventListener("keydown", key);
-  }, []);
 
   const matches = filterMembers(p.members, q, filter);
   const page = matches.slice(0, shown);
@@ -180,15 +163,7 @@ export function ChatMembersPanel(p: {
   };
   const left = matches.length - page.length;
   return (
-    <aside className="ch-mem" id={p.id} aria-label={`Members of ${p.label}`} data-testid="chat-members">
-      <div className="ch-mem-h">
-        <h3>
-          Members <span className="n">{p.members.length}</span>
-        </h3>
-        <button type="button" className="ch-mem-x" aria-label="Close members" onClick={close}>
-          <ChX />
-        </button>
-      </div>
+    <>
       {p.action && <div className="ch-mem-act">{p.action}</div>}
       <div className="ch-mem-q">
         <span className="ch-mem-srch">
@@ -233,6 +208,6 @@ export function ChatMembersPanel(p: {
           {p.partial && <span className="ch-mem-note">This is only the people and agents this page knows. Others may read this too.</span>}
         </div>
       )}
-    </aside>
+    </>
   );
 }

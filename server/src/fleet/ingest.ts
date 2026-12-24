@@ -144,6 +144,7 @@ function sessionRow(r: Report, prev: SessionRow | undefined, serverTime: number,
     plan_kept_json: s.plan ? null : prev?.plan_json ?? prev?.plan_kept_json ?? null,
     reporter_version: r.reporter.version,
     reporter_build: r.reporter.build ?? null,
+    reporter_nightly: r.reporter.nightly ?? null,
     engine_version: r.reporter.engineVersion,
     loop_json: json(s.loop),
     files_json: json(s.files),
@@ -237,6 +238,8 @@ export function ingestReport(storage: Storage, report: Report, serverTime: numbe
     if (prev && namedHarness(report) !== null && prev.harness !== namedHarness(report)) throw new HarnessConflict('session belongs to another harness');
     const row = sessionRow(report, prev, serverTime, owner, ownerId);
     await f.upsertSession(row);
+    // The session's project is decided once, from its first report, and kept for its life whatever folder it moves to (#1396). It comes from what the reporter says about the folder, never from a tool's argument.
+    if (!prev) await storage.projects.startSession({ sessionId: sid, ownerId: row.owner_id, machineId: report.machine?.id ?? '', root: report.session.projectRoot ?? report.session.cwd, origin: report.session.originRepo ?? null, now: serverTime });
     // What the session waits on its person for, added up as reports arrive (#722). Nothing is written while the state is the same.
     const wait = advanceWait(await f.getSessionWait(sid), waitKindOf({ waitReason: row.wait_reason, waitNote: row.wait_note, reporterVersion: row.reporter_version }), sid, serverTime, prev?.last_seen_at ?? null);
     if (wait) await f.putSessionWait(wait);

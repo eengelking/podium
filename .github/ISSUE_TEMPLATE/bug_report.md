@@ -27,7 +27,7 @@ labels: bug
      container, your OS, `node --version`, and how the mod is installed (marketplace or `--plugin-dir`).
      `podiumctl status` is a good start.
 
-     Also run `/podium` in the Claude Code session that shows the problem (inside Claude Code, not in a
+     Also run `/podium` in the session that shows the problem (inside the agentic harness, not in a
      shell) and paste what it prints below. It shows the connection state, the `Versions:` line and the
      report counts, which tell us whether the mod is connected, refused (HTTP 401) or out of step with the
      server. It does not print your token, but look over what you paste and remove any token or other

@@ -3,6 +3,7 @@
 // reads and then writes is one transaction, which is what the SQLite lock gave it.
 import { type SessionRow, type SessionWaitRow, type AgentRow, type EventRow, type BlowoutRow, type SampleRow, SAME_USAGE, type CostRow, type CostOf, type SessionSpend, type RetentionPolicy, type StorageInfo, ADMIN_LOG_KEEP } from '../rows.js';
 import type { FleetStore, FleetStoreApi } from '../types.js';
+import { mainGroupName } from './mainGroup.js';
 import type { PgDb, Param, Params } from './conn.js';
 import { PgReportQueries } from './reportQueries.js';
 
@@ -128,12 +129,12 @@ class PgFleetStore implements FleetStoreApi {
     const rows = await this.db.all<
       CostRow & { id: string; name: string; model: string | null; owner: string | null; grp: string | null; started_at: number; last_seen_at: number; base: number | null }
     >(
-      `SELECT s.id AS id, s.name AS name, s.model AS model, s.owner AS owner, g.name AS grp, s.cost_usd AS cost_usd, s.usage_json AS usage_json, s.started_at AS started_at, s.last_seen_at AS last_seen_at,
+      `SELECT s.id AS id, s.name AS name, s.model AS model, s.owner AS owner, ${mainGroupName('s.owner_id')} AS grp, s.cost_usd AS cost_usd, s.usage_json AS usage_json, s.started_at AS started_at, s.last_seen_at AS last_seen_at,
          COALESCE(
            (SELECT m.cost_usd FROM samples m WHERE m.session_id = s.id AND m.t < :sec AND m.cost_usd IS NOT NULL ORDER BY m.t DESC LIMIT 1),
            (SELECT m.cost_usd FROM samples m WHERE m.session_id = s.id AND m.cost_usd IS NOT NULL ORDER BY m.t ASC LIMIT 1)
          ) AS base
-       FROM sessions s LEFT JOIN people p ON p.id = s.owner_id LEFT JOIN groups g ON g.id = p.group_id
+       FROM sessions s
        WHERE s.started_at >= :since OR s.ended_at IS NULL OR s.ended_at >= :since
        ORDER BY s.id`,
       { since, sec: Math.floor(since / 1000) },
@@ -234,10 +235,10 @@ class PgFleetStore implements FleetStoreApi {
     return [...by.values()].sort((a, b) => b.costUsd - a.costUsd || (a.owner ?? '').localeCompare(b.owner ?? ''));
   }
 
-  /** The group a session's owner is in, by the owner's `people.id` (#1284); null for the admin secret, a person who was deleted (no id) or a person with no group. */
+  /** The one group of a session's owner (`mainGroupName`), by the owner's `people.id` (#1284); null for the admin secret, a person who was deleted (no id) or a person with no group. */
   async groupOfOwner(ownerId: number | null): Promise<string | null> {
     if (ownerId === null) return null;
-    const r = await this.db.get<{ grp: string }>('SELECT g.name AS grp FROM people p JOIN groups g ON g.id = p.group_id WHERE p.id = ?', [ownerId]);
+    const r = await this.db.get<{ grp: string | null }>(`SELECT ${mainGroupName('p.id')} AS grp FROM people p WHERE p.id = ?`, [ownerId]);
     return r?.grp ?? null;
   }
 
@@ -247,8 +248,19 @@ class PgFleetStore implements FleetStoreApi {
     const ids = [...new Set(ownerIds.filter((o): o is number => o !== null))];
     for (const part of pieces(ids, IDS_PER_STATEMENT)) {
       // order-insensitive: the rows are put in a map by the owner's id.
-      const rows = await this.db.all<{ id: number | string; grp: string }>(`SELECT p.id AS id, g.name AS grp FROM people p JOIN groups g ON g.id = p.group_id WHERE p.id IN (${marks(part.length)})`, part);
+      const rows = await this.db.all<{ id: number | string; grp: string | null }>(`SELECT p.id AS id, ${mainGroupName('p.id')} AS grp FROM people p WHERE p.id IN (${marks(part.length)})`, part);
       for (const r of rows) out.set(Number(r.id), r.grp);
+    }
+    return out;
+  }
+
+  /** Every group of each owner that is not archived, in the order `mainGroupName` takes the first from (#1491). */
+  async allGroupsOfOwners(ownerIds: number[]): Promise<Map<number, { id: number; name: string }[]>> {
+    const ids = [...new Set(ownerIds)];
+    const out = new Map<number, { id: number; name: string }[]>(ids.map((o) => [o, []]));
+    for (const part of pieces(ids, IDS_PER_STATEMENT)) {
+      const rows = await this.db.all<{ pid: number | string; gid: number | string; gname: string }>(`SELECT pg.person_id AS pid, g.id AS gid, g.name AS gname FROM person_groups pg JOIN groups g ON g.id = pg.group_id WHERE g.archived_at IS NULL AND pg.person_id IN (${marks(part.length)}) ORDER BY pg.person_id, pg.added_at, pg.group_id`, part);
+      for (const r of rows) out.get(Number(r.pid))!.push({ id: Number(r.gid), name: r.gname });
     }
     return out;
   }
@@ -443,7 +455,7 @@ class PgFleetStore implements FleetStoreApi {
   }
 
   /**
-   * How many times Claude Code compacted the session on its own (any loop): its stored `compact` events with trigger auto (#805).
+   * How many times the session's harness compacted it on its own (any loop): its stored `compact` events with trigger auto (#805).
    * Counted in code over the compact events, so the query uses no database's JSON functions (#808).
    */
   async countAutoCompactions(sessionId: string): Promise<number> {

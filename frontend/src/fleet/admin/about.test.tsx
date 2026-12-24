@@ -58,14 +58,17 @@ describe("Admin About page", () => {
     expect(cells(table("Database"))).toEqual([["Adapter", "SQLite"], ["Engine version", "3.50.4"], ["Schema version", "52"], ["Size", "412.0 MB"]]);
   });
 
-  it("adds a Build row when the server is not a release, and leaves out a size the database cannot tell", async () => {
+  it("puts the build into the Version row, with no Build row, and leaves out a size the database cannot tell (#1394)", async () => {
     const srv = fakeServer({ unlocked: true });
     srv.about.server.build = "430d135c";
+    srv.about.reporters.push({ reporterName: "podium-reporter-claudecode", version: "1.5.0", build: "430d135c", nightly: "20261201", machines: 1, compat: "ok", support: { min: "0.2.0", max: "1.5.0" } });
     srv.about.database.sizeBytes = null;
     render(<AdminView />);
     fireEvent.click(await screen.findByRole("button", { name: "About" }));
     await screen.findByRole("heading", { level: 2, name: "Podium server" });
-    expect(cells(table("Podium server"))[1]).toEqual(["Build", "430d135c"]);
+    expect(cells(table("Podium server")).map((r) => r[0])).toEqual(["Version", "Running as", "Started", "System"]);
+    expect(cells(table("Podium server"))[0]).toEqual(["Version", "1.1.0-dev+430d135c"]);
+    expect(cells(table("Reporters"))[3]).toEqual(["Claude Code reporter", "1.5.0-nightly.20261201+430d135c", "0.2 to 1.5", "1"]);
     expect(cells(table("Database")).map((r) => r[0])).toEqual(["Adapter", "Engine version", "Schema version"]);
   });
 
@@ -177,11 +180,22 @@ describe("About text helpers", () => {
 
   it("writes the build, the container, no size and no reporters", () => {
     const text = aboutText(about());
-    expect(text.split("\n")[0]).toBe("Podium 1.6.0 (build abc1234)");
+    expect(text.split("\n")[0]).toBe("Podium 1.6.0-dev+abc1234");
     expect(text).toContain("Running as: container · started ");
     expect(text).toContain(" · up 1 h 30 min · linux arm64");
     expect(text).toContain("Database: PostgreSQL 17.2 · schema 9\n");
     expect(text.endsWith("Reporters: none connected")).toBe(true);
+  });
+
+  it("writes the label of a nightly server and of each reporter build in the copied text (#1394)", () => {
+    const text = aboutText(
+      about({
+        server: { version: "1.6.0", build: "abc1234", nightly: "20261201", runtime: "container", startedAt: 0, system: "linux arm64" },
+        reporters: [{ reporterName: "podium-reporter-claudecode", version: "1.6.0", build: "abc1234-dirty", nightly: null, machines: 2, compat: "ok", support: { min: "0.2.0", max: "1.6.0" } }],
+      }),
+    );
+    expect(text.split("\n")[0]).toBe("Podium 1.6.0-nightly.20261201+abc1234");
+    expect(text).toContain("  Claude Code reporter 1.6.0-dev+abc1234.dirty x2");
   });
 
   it("names a reporter it does not know as sent, and a reporter with no range as not checked", () => {

@@ -4,8 +4,10 @@
 // it, and an Admin's pause, disconnect and Remove all messages in a group. The callout shown to the person in the terminal is the reporter's and is not in the console (docs/e2e/COVERAGE.md).
 // Order: in each describe the tests run in order on one server, and a later one reads what an earlier one left (named where it matters); each describe resets the server once, in `before`.
 // An Admin's "reading" is made through the API the way the Admin's open page makes it (a read of the thread and its 15-second ping), because only one browser is open at a time.
-// The page decides a reading has ended by the server's clock at its last read (it hides one only once a read made after its end has landed), so the spec waits the 30 seconds out, in a retrying query (it does not move the clock).
-import { seeded } from '../../../support/commands';
+// The page decides a reading has ended by the server's clock at its last read (it hides one only once a read made after its end has landed), so the spec waits the window out, in a retrying query (it does not move the clock).
+// The describe that waits it out runs its server with the test read window (SHORT_READS, #1623): about 15 seconds instead of 30 (the words still say 30), and the Admin pings again
+// from Node (`adminPings`) while Ed's page shows the read live, as the Admin's open page would.
+import { SHORT_READS } from '../../../support/commands';
 
 const GROUP = 'c:group';
 const GENERAL = 'c:general';
@@ -34,6 +36,12 @@ const adminReads = () => {
   send('POST', `dm/${A}/${B}/reading`, {});
   cy.signIn('Ed');
 };
+/** The Admin's open pages ping both reads again, from Node, so the browser stays Ed's. */
+const adminPings = () => {
+  for (const [path, body] of [['/chat/channels/group/reading', { owner: 'Ed' }], [`/chat/dm/${A}/${B}/reading`, {}]]) {
+    cy.task('respond:as', { as: 'Admin', method: 'POST', path, body }, { log: false }).its('status').should('eq', 200);
+  }
+};
 const openMenu = (row) => {
   cy.chatRow(row).find('button.ch-more').click();
   return cy.tid('chat-menu').should('be.visible');
@@ -50,7 +58,7 @@ describe('chat: an Admin reads a person\'s conversations', () => {
   it('is set up: Ed has a note in My group and an agent has posted there, so the row has an unread count', () => {
     // The note calls the agent in, so that its post is answered (#1065).
     edNote('@invoice-v2@ed-mbp group note for the Admin');
-    cy.request({ method: 'POST', url: `/api/fleet/sessions/${A}/chat/channels/group/messages`, headers: { 'X-Podium-Token': seeded().people.Ed.token }, body: { text: 'agent says hi' }, log: false }).its('status', { log: false }).should('eq', 201);
+    cy.asReporter('POST', `/api/fleet/sessions/${A}/chat/channels/group/messages`, { text: 'agent says hi' }).its('status', { log: false }).should('eq', 201);
     cy.openConsole('#/chat');
     cy.chatRow(GROUP).find('.unread').should('have.text', '1');
   });
@@ -157,7 +165,7 @@ describe('chat: an Admin reads a person\'s conversations', () => {
 });
 
 describe('chat: what the person sees while an Admin reads', () => {
-  before(() => cy.resetServer({ seedArgs: '--talk' }));
+  before(() => cy.resetServer({ seedArgs: '--talk', env: SHORT_READS }));
 
   it('is set up: Ed has a note in My group', () => {
     edNote('a note an Admin will read');
@@ -165,6 +173,7 @@ describe('chat: what the person sees while an Admin reads', () => {
 
   it('shows a red banner naming the Admin and an "Admin reading" tag on the row, with the tip listing who reads, until the Admin stops', () => {
     adminReads();
+    adminPings();
     cy.openConsole('#/chat');
     cy.chatRow(GROUP).find('[data-testid=chat-tag-reading]').should('contain.text', 'Admin reading');
     cy.chatRow(DM).find('[data-testid=chat-tag-reading]').should('contain.text', 'Admin reading');
@@ -176,10 +185,11 @@ describe('chat: what the person sees while an Admin reads', () => {
     cy.tid('chat-reading-banner').find('[role=tooltip]').should('be.visible').and('contain.text', `Reading now: ${ADMIN} since `);
     cy.get('@tip').type('{esc}');
     cy.tid('chat-reading-banner').find('[role=tooltip]').should('not.be.visible');
+    adminPings();
     cy.chatRow(DM).find('button.ch-row').click();
     cy.tid('chat-reading-banner').should('contain.text', `${READ_AS} is reading this conversation.`);
-    // About 30 seconds after the Admin\'s last read, the notice and the tags clear, and the record line stays. The page hides a reading only once the server has answered
-    // after its end, never on its own clock (#1051), so this waits the real 30 seconds, in a query that retries.
+    // About 15 seconds (the test window) after the Admin\'s last read, the notice and the tags clear, and the record line stays. The page hides a reading only once the server
+    // has answered after its end, never on its own clock (#1051), so this waits the real window, in a query that retries.
     cy.tid('chat-reading-banner', { timeout: 60000 }).should('not.exist');
     cy.tid('chat-tag-reading').should('not.exist');
     cy.tid('chat-record').first().should('contain.text', `${READ_AS} read this conversation on `);
@@ -261,12 +271,12 @@ describe('chat: an Admin pauses and stops what is a person\'s', () => {
     cy.tid('chat-confirm').contains('button', 'Remove all messages').click();
     cy.tid('chat-message').should('have.length', 0);
     // What the Admin did stays on the thread for good, and Ed sees it too.
-    cy.tid('chat-record').should(($r) => expect([...$r].map((r) => r.textContent)).to.satisfy((t) => t.some((x) => x.includes(`${READ_AS} removed all messages on `))));
+    cy.tid('chat-record').should(($r) => expect([...$r].map((r) => r.textContent)).to.satisfy((t) => t.some((x) => x.includes(`${READ_AS} removed messages on `))));
     cy.signIn('Ed');
     cy.openConsole('#/chat');
     cy.chatRow(GROUP).find('button.ch-row').click();
     cy.tid('chat-message').should('have.length', 0);
-    cy.tid('chat-record').should(($r) => expect([...$r].map((r) => r.textContent)).to.satisfy((t) => t.some((x) => x.includes(`${READ_AS} removed all messages on `))));
+    cy.tid('chat-record').should(($r) => expect([...$r].map((r) => r.textContent)).to.satisfy((t) => t.some((x) => x.includes(`${READ_AS} removed messages on `))));
     cy.tid('chat-record').should(($r) => expect([...$r].map((r) => r.textContent)).to.satisfy((t) => t.some((x) => x.includes('disconnected the agents in this group')) && t.some((x) => x.includes('reconnected the agents in this group'))));
   });
 });

@@ -2,13 +2,16 @@ name: Nightly
 
 # A daily snapshot of `development` for testers (#528). It publishes the tag `nightly-YYYY-MM-DD` and a GitHub prerelease that
 # carries a source tarball of the tested commit and the two reporters' zips (#835, #857), then removes every earlier nightly, so one exists at a time. There is no registry.
-# A `schedule:` trigger only runs from the workflow file on the default branch, so this file takes effect when it reaches `main`;
-# it checks out `development` by name. The reporter's zip is built by the same scripts as a release's. A nightly never changes the tracked
-# dist/ (#983): that holds a release's build and moves only with a merge to `main`. Run it by hand from the Actions tab with `workflow_dispatch`.
+# A `schedule:` trigger only runs from the workflow file on the default branch, so the schedule is in nightly-trigger.yml (#1708), which
+# starts this file on `development` and so runs `development`'s copy; this file has none of its own. It checks out `development` by name. The reporter's zip is built by the same scripts as a release's. A nightly never changes the tracked
+# dist/ (#983): that holds a release's build and moves only with a merge to `main`. Unlike a release's, a nightly's zips carry the dev
+# stamp, so a nightly reporter names the commit it was built from and can be told from the release of the same number (#1394,
+# DECISIONS 84): the one exception to #983's rule that a stamped build is never zipped, asked for here and nowhere else. Run it by hand from the Actions tab with `workflow_dispatch`.
+# The nightly is the e2e gate (DECISIONS 93): `tip` picks the commit, then `test` (npm test and the build, every adapter's server) and `e2e`
+# (e2e.yml, called on that commit: the whole browser suite on every database) run side by side, and `publish` needs both, so a nightly tag
+# only ever marks a commit that passed everything. The stop-work rule in PROJECT.md reads this workflow's own conclusion, so e2e's result is in it.
 
 on:
-  schedule:
-    - cron: '0 6 * * *' # 06:00 UTC every day
   workflow_dispatch:
 
 permissions:
@@ -23,42 +26,11 @@ env:
   GH_VERSION: '2.103.2'
 
 jobs:
-  test:
-    # No fork path applies: a schedule only runs on this repo (see ci.yml).
-    # A GitHub-hosted runner with a service container for each adapter's test server (#1178), the way sonar.yml's coverage job has them: the
-    # self-hosted runners are containers on a shared Podman host, where a service's published port is not reachable as localhost. `npm test`
-    # fails when an adapter's test server is not configured and PODIUM_TEST_ONLY is not set here on purpose: a nightly runs every adapter
-    # (scripts/db-adapters.test.ts holds this file to scripts/db-adapters.mjs, so the next adapter fails `npm test` until it is added here).
-    # The services have no password: they live for one job and only the runner reaches them.
+  tip:
+    # Which commit of development this nightly tests, and whether it already has a nightly. `test` and `e2e` both need it and run side by
+    # side on that commit, and `publish` needs both, so the newest nightly-* tag always marks the last commit that passed everything.
     runs-on: ubuntu-latest
-    timeout-minutes: 45
-    services:
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_HOST_AUTH_METHOD: trust
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 12
-      mariadb:
-        image: mariadb:11.4
-        env:
-          MARIADB_ALLOW_EMPTY_ROOT_PASSWORD: "1"
-          MARIADB_DATABASE: podium_test
-        ports:
-          - 3306:3306
-        options: >-
-          --health-cmd "healthcheck.sh --connect --innodb_initialized"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 24
-    env:
-      PODIUM_TEST_PG: postgres://postgres@localhost:5432/postgres
-      PODIUM_TEST_MARIADB: mariadb://root@127.0.0.1:3306/podium_test
+    timeout-minutes: 10
     outputs:
       sha: ${{ steps.tip.outputs.sha }}
       skip: ${{ steps.tip.outputs.skip }}
@@ -66,7 +38,6 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: development
-          fetch-depth: 0
 
       - name: Install the GitHub CLI
         # The runners are generic and do not ship `gh` (#698). Each job installs it, with no sudo, from the pinned release
@@ -113,37 +84,127 @@ jobs:
             echo "skip=false" >> "$GITHUB_OUTPUT"
           fi
 
+  test:
+    needs: tip
+    if: needs.tip.outputs.skip != 'true'
+    # No fork path applies: a schedule only runs on this repo (see ci.yml).
+    # A GitHub-hosted runner with a service container for each adapter's test server (#1178): the
+    # self-hosted runners are containers on a shared Podman host, where a service's published port is not reachable as localhost. `npm test`
+    # fails when an adapter's test server is not configured and PODIUM_TEST_ONLY is not set here on purpose: a nightly runs every adapter
+    # (scripts/db-adapters.test.ts holds this file to scripts/db-adapters.mjs, so the next adapter fails `npm test` until it is added here).
+    # The services have a password made from the run: they live for one job and only the runner reaches them.
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: ${{ format('ci{0}{1}', github.run_id, github.run_attempt) }}
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+          --tmpfs /var/lib/postgresql/data:rw,size=1g
+      mariadb:
+        image: mariadb:11.4
+        env:
+          MARIADB_ROOT_PASSWORD: ${{ format('ci{0}{1}', github.run_id, github.run_attempt) }}
+          MARIADB_DATABASE: podium_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 24
+          --tmpfs /var/lib/mysql:rw,size=1g
+    env:
+      PODIUM_TEST_PG: postgres://postgres:ci${{ github.run_id }}${{ github.run_attempt }}@localhost:5432/postgres
+      PODIUM_TEST_MARIADB: mariadb://root:ci${{ github.run_id }}${{ github.run_attempt }}@127.0.0.1:3306/podium_test
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.tip.outputs.sha }}
+          fetch-depth: 0
+
       - uses: actions/setup-node@v7
-        if: steps.tip.outputs.skip != 'true'
         with:
           node-version: 26
           cache: npm
 
       - name: Install
-        if: steps.tip.outputs.skip != 'true'
         run: npm ci --ignore-scripts
 
       - name: Test (server, frontend, simulator, podiumctl)
-        if: steps.tip.outputs.skip != 'true'
         run: npm test
 
       - name: Build (UI, server, scripts type-check)
-        if: steps.tip.outputs.skip != 'true'
         run: npm run build
 
+  e2e:
+    # The browser suite on every database (DECISIONS 93), the same file a PR runs, called on the commit `tip` chose. It runs beside `test`
+    # and its result is part of this workflow's conclusion, so the nightly is the e2e gate: `publish` needs it, and no nightly tag marks a
+    # commit whose e2e run failed. The one exception is a single flaky spec that passes when run alone (see e2e.yml): green, with a warning.
+    needs: tip
+    if: needs.tip.outputs.skip != 'true'
+    uses: ./.github/workflows/e2e.yml
+    with:
+      ref: ${{ needs.tip.outputs.sha }}
+
+  failure-notes:
+    # A morning-after failure names what merged since the last nightly that passed: the newest nightly-* tag marks it, because `publish`
+    # needs `test` and `e2e` both.
+    needs: [tip, test, e2e]
+    if: always() && (needs.test.result == 'failure' || needs.e2e.result == 'failure')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.tip.outputs.sha }}
+          fetch-depth: 0
+
+      - name: Name the merges since the last nightly
+        env:
+          SHA: ${{ needs.tip.outputs.sha }}
+          TEST: ${{ needs.test.result }}
+          E2E: ${{ needs.e2e.result }}
+        run: |
+          set -euo pipefail
+          last="$(git for-each-ref --count=1 --sort=-refname --format='%(refname:short)' 'refs/tags/nightly-*')"
+          {
+            echo "### The nightly failed on \`${SHA}\`"
+            echo
+            echo "- tests and build: ${TEST}"
+            echo "- e2e on every database: ${E2E}"
+            echo
+            if [ -n "$last" ]; then
+              echo "Merged since \`${last}\`, the last nightly that passed (\`git log ${last}..${SHA} --oneline\`):"
+              echo
+              echo '```'
+              git log -n 100 --oneline "${last}..${SHA}"
+              echo '```'
+            else
+              echo "There is no earlier nightly tag to compare with."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
   publish:
-    needs: test
-    if: needs.test.outputs.skip != 'true'
+    needs: [tip, test, e2e]
+    if: needs.tip.outputs.skip != 'true'
     runs-on: [self-hosted, Linux, X64]
     permissions:
       contents: write
     env:
       GH_TOKEN: ${{ github.token }}
-      SHA: ${{ needs.test.outputs.sha }}
+      SHA: ${{ needs.tip.outputs.sha }}
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ needs.test.outputs.sha }}
+          ref: ${{ needs.tip.outputs.sha }}
           fetch-depth: 0
 
       - name: Install the GitHub CLI
@@ -177,6 +238,11 @@ jobs:
           day="$(date -u +%F)"
           tag="nightly-${day}"
           echo "NIGHTLY_TAG=${tag}" >> "$GITHUB_ENV"
+          # The reporters' build comes first, while the checkout is still clean, so its dev stamp names the commit without -dirty.
+          # A full build into dist-dev/ (git-ignored), emptied first, so the zips hold the source of the commit and nothing older.
+          # It also records the day (YYYYMMDD, UTC) the reporter is a nightly of, so the reporter sends it and a console can label it (#1394).
+          stamp="${day//-/}"
+          node scripts/plugin-build.mjs --dev-stamp --nightly "$stamp"
           releases="$(gh release list --limit 100 --json tagName --jq '.[] | select(.tagName | startswith("nightly-")) | .tagName')"
           previous="${releases%%$'\n'*}"
 
@@ -194,21 +260,28 @@ jobs:
           {
             echo "Nightly snapshot of \`development\` for ${day} (UTC), built from \`${SHA}\`."
             echo
-            echo "**This is unreleased and may be broken.** It passed \`npm test\` and \`npm run build\`, nothing more. Install a \`vX.Y.Z\` release if you want a supported version."
+            echo "**This is unreleased and may be broken.** It passed \`npm test\` and \`npm run build\` (the server suite on SQLite, PostgreSQL and MariaDB) and the whole end-to-end suite on SQLite, PostgreSQL and MariaDB, nothing more. Install a \`vX.Y.Z\` release if you want a supported version."
             echo
             echo "$changes"
             echo
             echo "$commits"
           } > notes.md
 
-          git archive --format=tar.gz --prefix="podium-${tag}/" -o "podium-${tag}.tar.gz" "$SHA"
+          # The source tarball is the commit's files and nothing else: git archive carries no .git, so a server built from it would look like a release. It
+          # holds nightly.json too (the commit and the day), which `podiumctl build` records in server/build.json (#1394). The file is appended to the tar
+          # before it is compressed, which works with any git and tar; `git archive --add-virtual-file` would need git 2.42 and the runner's is not pinned.
+          nightly_dir="$(mktemp -d)"
+          mkdir "${nightly_dir}/podium-${tag}"
+          printf '{"commit":"%s","date":"%s"}\n' "$(git rev-parse --short=8 "$SHA")" "$stamp" > "${nightly_dir}/podium-${tag}/nightly.json"
+          git archive --format=tar --prefix="podium-${tag}/" -o "podium-${tag}.tar" "$SHA"
+          tar -rf "podium-${tag}.tar" -C "$nightly_dir" "podium-${tag}/nightly.json"
+          gzip -n "podium-${tag}.tar"
+          rm -rf "$nightly_dir"
           # The reporter as an archive for Claude Desktop (#835), named for the version development carries and the day.
-          # A full build, which empties dist/ in this throwaway checkout first, so the zips hold the source of the commit and nothing older.
-          node scripts/plugin-build.mjs
-          zip="$(node scripts/podium-reporter-zip.mjs --out . --suffix "-${tag}")"
+          zip="$(node scripts/podium-reporter-zip.mjs --dev-stamped --out . --suffix "-${tag}")"
           test -f "$zip"
           # The OpenCode reporter's archive (#857), named podium-opencode-<version>-nightly-<date>.zip.
-          ozip="$(node scripts/podium-reporter-zip.mjs --harness opencode --out . --suffix "-${tag}")"
+          ozip="$(node scripts/podium-reporter-zip.mjs --harness opencode --dev-stamped --out . --suffix "-${tag}")"
           test -f "$ozip"
 
           # A same-day rerun after a new commit moves the tag, so the old release of that day goes first. It is replaced, never left empty.

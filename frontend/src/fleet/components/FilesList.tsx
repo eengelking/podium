@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { DiffPreloader } from "../diffPreload";
 import { ownsSession } from "../respond";
+import { usePersonLeft } from "../signInTurn";
 import { usePageVisible } from "../usePageVisible";
 import type { ChangedFile, FilesReport, SessionView } from "../types";
 import { useRespond, type RespondContext } from "../useRespond";
@@ -154,6 +155,8 @@ export function FilesList({ report, hint, session }: { report: FilesReport | nul
   const opener = useRef<HTMLElement | null>(null);
   const access = diffAccess(session, ctx);
   const preload = useDiffPreload(session, report?.files, access.kind === "open");
+  // The person who opened a diff left (#1547): it closes, and the loader goes with their access.
+  usePersonLeft(() => setDiffOf(null));
   if (!report || report.files.length === 0) {
     return (
       <>

@@ -39,6 +39,24 @@ the end). Hover it to see the full value.
 A stale card has a **Remove** button (also on its rail row, and **Remove now** on its page) to clear it at once. The
 session stays in History, and the card comes back if the session reports again.
 
+## Notices
+
+A notice shows in the lower-right corner of whatever page you are on. One shows at a time, the most severe first and then
+the newest. With two or more, a bar under it has **Back** and **Next**, which page through them without dismissing any.
+Every notice has an X in its upper right. On a notice that asks nothing of you, the X dismisses it. On one that still
+needs you (one you must acknowledge, an Admin reading something of yours right now, or one whose link leads to
+something you must decide), the X only closes the popup: the notice stays in the list at the bottom of the page and
+comes back for the next new notice.
+
+After about 10 seconds an Info notice that needs nothing from you leaves the corner and stays in the list. A
+confirmation of something you did goes entirely, unless it has something to press, such as **Undo**. Warning and
+Critical notices stay. While a menu or dialog is open, or you are typing in a message box, only a Critical notice
+stays on screen.
+
+The row at the bottom of the page counts the notices that wait, by severity, or says "No notices". Click it, or the tab on
+its edge, to list every notice you have not dismissed. Esc, the X or a click outside closes the list and dismisses
+nothing.
+
 <!-- nav:start -->
 ---
 

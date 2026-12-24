@@ -2,6 +2,10 @@
 // it and when not. The markup is rendered from the app (screens.tsx), so this file holds only the words and the selectors.
 // A statement here describes what the app does today; a change to it is made with the update skill, after approval.
 import type { SectionSpec } from "./html";
+import { MEMORIES_SAMPLES } from "./samples.memories";
+import { BRAIN_SAMPLES } from "./samples.brain";
+import { CHATMORE_SAMPLES } from "./samples.chatmore";
+import { ADMINMORE_SAMPLES } from "./samples.adminmore";
 
 /** One rendering of a component: a part (the selector) cut out of a screen (a key of SCREENS in screens*.tsx). */
 interface Case {
@@ -25,7 +29,7 @@ export const SAMPLES: Sample[] = [
     id: "top-bar",
     title: "Top bar",
     files: ["components/TopBar.tsx", "components/BrandLink.tsx", "components/ConnectionPill.tsx", "components/ThemePicker.tsx", "components/UpdateEveryPicker.tsx", "components/EdgeTab.tsx", "components/TopBarTab.tsx", "components/StreamTopBar.tsx", "components/CertPill.tsx", "components/WallOptions.tsx"],
-    purpose: "The row at the top of every page: the logo and name as a link to the fleet, the page name, how many reporters are live, the update interval, the theme and mode, and sign-in. It leaves off the button for the page you are on, Admin, Traffic and My reporters included. A page with no wall of its own (History, Admin) draws the shared bar from StreamTopBar, which owns the fleet stream and has no Hide top bar or wall button. After Signed in as there are 16 px before the next link.",
+    purpose: "The row at the top of every page: the logo and name as a link to the fleet, the page name, how many reporters are live, the update interval, the theme and mode, and sign-in. It leaves off the button for the page you are on, Admin, Traffic and My reporters included. A page with no wall of its own (History, Admin) draws the shared bar from StreamTopBar, which reads the console's one fleet stream and has no Hide top bar or wall button. After Signed in as there are 16 px before the next link.",
     use: ["As the one header of a page.", "Showing a page-wide control (theme, update interval, sign-in) that applies everywhere.", "A page with no wall: the shared StreamTopBar."],
     avoid: ["Putting a control that belongs to one screen here.", "A second header row of page-wide controls.", "A button in the bar that leads to the page you are on."],
     a11y: "The logo link names the destination. The theme is a native select and the mode a radio group that moves with the arrow keys. The pane tab at the edge is a button that says what it collapses. The icon tab says Hide top bar or Show top bar and whether the bar is open.",
@@ -153,28 +157,31 @@ export const SAMPLES: Sample[] = [
   },
   {
     id: "notices",
-    title: "Notices and toast",
-    files: ["components/NoticeStack.tsx"],
-    purpose: "Informational notices sit together at the bottom of the wall, one per row, each with an X. Closing one turns it off for everyone and a confirmation says where to switch it back on.",
-    use: ["A note that can be read once and dismissed: at the bottom of the wall, with an X, and a switch in Admin > Settings."],
-    avoid: ["Putting an error or a connection problem here. Errors are not notices.", "A notice with no X or no way to turn it back on."],
-    a11y: "The X says which notice it closes. The confirmation is a status message with its own X and a link to Admin > Settings.",
+    title: "Notices",
+    files: ["components/NoticeCorner.tsx", "components/NoticeCard.tsx", "components/wallNotices.tsx", "components/noticeStore.ts"],
+    purpose: "One notice at a time in the lower-right corner of every page, the most severe first. Every card has an X in its upper right: it dismisses a notice that needs no action, and only closes the popup of one that still needs an action (an Acknowledge card, a live Admin read), which stays in the list. A link sits under the note on the left and the notice's own buttons on the right. Under the card a bar with Back, a position and Next appears from two notices on. All of them are in a list over a blurred page. A notice about the wall has its own Turn off or Skip button, which acts for everyone and says where to switch it back on.",
+    use: ["A note a person reads once and dismisses, on whatever page they are on. A notice about the wall has an X, which dismisses it for this person only, and a switch in Admin > Settings."],
+    avoid: ["Putting an error or a connection problem here. Errors are not notices.", "A notice with no X, or a Hide button beside the X."],
+    a11y: "The X says which notice it closes, and comes first in the tab order, then the link, the buttons and the bar. A new notice is announced, a critical one at once. The list holds the focus, Esc closes it and the focus returns to what opened it.",
     cases: [
-      { label: "A notice at the bottom of the wall", screen: "app-notices", selector: ".notices" },
-      { label: "After closing it", screen: "app-notice-closed", selector: ".toast" },
-      { label: "A newer Podium is available", screen: "app-update-notice", selector: ".notices" },
+      { label: "A notice in the lower-right corner", screen: "app-notices", selector: ".corner" },
+      { label: "After closing it", screen: "app-notice-closed", selector: ".corner" },
+      { label: "A newer Podium is available", screen: "app-update-notice", selector: ".corner" },
       { label: "An error the wall shows (not a notice)", screen: "app-remove-failed", selector: ".notice" },
     ],
   },
   {
-    id: "legend",
-    title: "Legend",
-    files: ["components/Legend.tsx"],
-    purpose: "What the squares on a card and in the agent tree mean. It sits under the middle column, outside the scrolling area, so it never moves with the content.",
-    use: ["Explaining a mark that has no word beside it."],
-    avoid: ["Repeating what a label already says."],
-    a11y: "Each key is text beside its mark.",
-    cases: [{ label: "The legend", screen: "wall", selector: ".legend" }],
+    id: "notifications-area",
+    title: "Notifications area and list",
+    files: ["components/NoticeDock.tsx"],
+    purpose: "The row under the middle of every page that says how many notices wait and of which severity. Its line and its edge tab open the list of all of them, which rises over a blurred page. At 1040 px and below the row is pinned to the bottom of the window.",
+    use: ["As the one way to every notice not yet dismissed."],
+    avoid: ["A second count or bell elsewhere on the page.", "Dismissing anything by opening or closing the list."],
+    a11y: "Each severity is a shape, a word and a count. The edge tab says Show or Hide notifications and whether the list is open.",
+    cases: [
+      { label: "The area with a notice waiting", screen: "app-notices", selector: ".cdock" },
+      { label: "The list", screen: "app-notice-list", selector: ".nlist" },
+    ],
   },
   {
     id: "board",
@@ -455,7 +462,7 @@ export const SAMPLES: Sample[] = [
   {
     id: "chat-conversation",
     title: "Conversation of people and agents",
-    files: ["components/ChatConversation.tsx"],
+    files: ["components/ChatThread.tsx"],
     purpose: "The thread of a Direct Message that is between people, with an agent in it only when a person added one. It has the same header, messages and message box as every other thread of Chat, with the members stack in the header and an Add button. A message that named an agent says who it was for and whether it was delivered. A message of your own can be edited or deleted, and a deleted one leaves a line. Only its members read it. An Admin reads one only when an agent is in it, and then everyone in it is told. When every agent in it has ended, it is deleted.",
     use: ["Talking with one or more people, and bringing your own agents into it.", "Addressing an agent in it with @."],
     avoid: ["Showing it to anyone who is not in it, except an Admin when an agent is in it.", "Drawing a message as markup. It is text."],
@@ -507,7 +514,7 @@ export const SAMPLES: Sample[] = [
     files: ["components/ChatForms.tsx"],
     purpose: "The two forms Chat opens in a modal. New channel takes a name, a description of up to 280 characters and, optionally, what it is about (an issue, a milestone or a project). It also edits a description, with the name and the link fixed. New direct message takes one or more people or your own agents, with a search, and a first message. A refusal is shown in the server's own words in a red banner, and a field that a refusal is about is marked.",
     use: ["Starting a channel or a conversation.", "Changing a channel's description."],
-    avoid: ["A refusal in a toast. It is in the form, where the person can fix it.", "Keeping the person's text. It is sent, never kept."],
+    avoid: ["Showing a refusal in a toast, away from the form where it can be fixed.", "Saving a draft of what was typed once the form closes."],
     a11y: "Each form is a dialog with a labelled field for every input. A hint is tied to its field. A field a refusal is about says it is invalid, and the banner is an alert that takes the focus. The first field takes the focus when the form opens.",
     cases: [
       { label: "New channel", screen: "chat-new-channel", selector: ".ch-dlg" },
@@ -520,7 +527,7 @@ export const SAMPLES: Sample[] = [
     files: ["components/ChatRules.tsx"],
     purpose: "The rules Chat runs by, in the modal the (i) in the Chat banner opens: who reads what, how agents act, how to stop a session and what an Admin sees. Each rule has an icon, the same drawing the sidebar uses for the thing it is about.",
     use: ["Saying who can read what, and how to stop a runaway session, where the person is already looking."],
-    avoid: ["A rule here that the app does not keep.", "Putting the rules in the thread. They are one click away in the banner."],
+    avoid: ["Listing a rule the app does not enforce.", "Repeating the rules in the thread, when the (i) in the banner opens them."],
     a11y: "The rules are headed lists. Each icon is decorative and every rule is words.",
     cases: [{ label: "The modal, opened from the banner", screen: "chat-rules", selector: ".podium-modal" }],
   },
@@ -719,7 +726,7 @@ export const SAMPLES: Sample[] = [
     use: ["Any Admin list longer than one page. Showing N of M, rows per page 25, 50 or 100, default 50."],
     avoid: ["A pager that slices a list the server did not count."],
     a11y: "\"Showing N to M of T\" is a status message. The rows-per-page select has a label. Previous and Next are disabled at the ends.",
-    cases: [{ label: "Page 1 of a list", screen: "admin-people", selector: ".apager" }],
+    cases: [{ label: "Page 1 of a list", screen: "admin-people-paged", selector: ".apager" }],
   },
   {
     id: "admin-people",
@@ -854,9 +861,9 @@ export const SAMPLES: Sample[] = [
   {
     id: "admin-certificates",
     title: "Certificates",
-    files: ["admin/CertificatesTab.tsx", "admin/CertStatusPanel.tsx", "admin/CertSettings.tsx", "admin/CertHttp.tsx", "admin/CertIcons.tsx", "admin/NamesModal.tsx"],
-    purpose: "Podium's own certificate authority and the certificate it serves with: a status band, the CA and serving rows with a status badge each, the renewal settings, the switch for reporters over HTTP, and the certificates kept. The names a certificate carries open in a dialog.",
-    use: ["Seeing when a certificate ends, renewing it, and choosing whether reporters may still use HTTP."],
+    files: ["admin/CertificatesTab.tsx", "admin/CertStatusPanel.tsx", "admin/CertSettings.tsx", "admin/CertIcons.tsx", "admin/NamesModal.tsx"],
+    purpose: "Podium's own certificate authority and the certificate it serves with: a status band, the CA and serving rows with a status badge each, the renewal settings, and the certificates kept. The names a certificate carries open in a dialog.",
+    use: ["Seeing when a certificate ends and renewing it."],
     avoid: ["A status said by color alone. The badge is a shape, a word and a color.", "Showing the page as an error when TLS is off. It says so quietly."],
     a11y: "The status table is named. A setting saves when its field is left and shows a refused value in place with its reason. The names dialog is a dialog that returns focus to its button.",
     cases: [
@@ -896,4 +903,8 @@ export const SAMPLES: Sample[] = [
       { label: "A replay", screen: "rec-replay", selector: "main, .replay" },
     ],
   },
+  ...MEMORIES_SAMPLES,
+  ...BRAIN_SAMPLES,
+  ...CHATMORE_SAMPLES,
+  ...ADMINMORE_SAMPLES,
 ];

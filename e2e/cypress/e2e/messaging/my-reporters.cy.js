@@ -1,12 +1,23 @@
 // SPEC 8.1 My reporters (#347): requests waiting for you, your reporters, defaults and the rights grid.
 // Order: the tests below run in order on one server, and a later one reads what an earlier one left (named where it matters); the file resets the server once, in `before`.
 describe('my reporters', () => {
+  // The page header (DECISIONS 97): the page's one h1, visible, and one description, longer only where the person's own reporters are listed.
+  const LEAD = 'The machines that report your sessions to this server, and which of them may message each other.';
+  const header = (lead) => {
+    cy.get('main[aria-label="My reporters"] h1').should('have.length', 1).and('have.text', 'My reporters').and('not.have.class', 'vh').and('be.visible');
+    cy.get('main[aria-label="My reporters"] .page-h .lead').should('have.text', lead);
+  };
+
   context('signed in as Ed, with messaging on', () => {
     before(() => cy.resetServer({ seedArgs: '--talk' }));
     beforeEach(() => {
       cy.signIn('Ed');
       cy.openConsole('#/me/reporters');
       cy.get('h1').should('have.text', 'My reporters');
+    });
+
+    it('has a page header that says only your own reporters are listed', () => {
+      header(`${LEAD} Only your own reporters are here.`);
     });
 
     it('shows the link in the top bar with the number waiting, and leaves it off its own page', () => {
@@ -37,20 +48,25 @@ describe('my reporters', () => {
       cy.get('select[id="g-e2e0000pi001-e2e0000mbp01"]').should('have.value', 'ask');
     });
 
-    it('lists the three reporters of this person with system, messaging, version and live orchestrators', () => {
+    it('lists the three reporters of this person with machine first, then state, system, messaging, version and no live orchestrators column (#1698)', () => {
       cy.get('table.ptab tbody tr').should('have.length', 3);
-      // The cells, in order: State, Machine, System, Messaging, Reporter version, Last report, Admin may respond (#1251), Live orchestrators.
+      // The cells, in order: Machine, State, System, Messaging, Brain (#1395), Reporter version, Last report, Admin may respond (#1251), Memories (#1698, the mockup's order).
       cy.readFile('/repo/package.json').then((pkg) => cy.contains('table.ptab tr', 'ed-mbp').find('td').should(($td) => {
         const cell = (i) => $td.eq(i).text().trim();
-        expect(cell(0)).to.contain('Reporting');
+        expect(cell(0)).to.contain('ed-mbp');
+        expect(cell(1)).to.contain('Reporting');
         expect(cell(2)).to.contain('macOS 26.1');
         expect(cell(3)).to.contain('On');
-        expect(cell(4)).to.eq(pkg.version);
-        expect(cell(6)).to.contain('Off');
-        expect(cell(7)).to.eq('8');
+        // The seeded server has the Admin's Brain flag off, so the word is Off and its note says why.
+        expect(cell(4)).to.contain('Turned off by your Admin');
+        expect(cell(5)).to.eq(pkg.version);
+        expect(cell(7)).to.contain('Off');
+        expect(cell(8)).to.contain('Memories');
+        expect($td).to.have.length(9);
       }));
       cy.contains('table.ptab tr', 'build-pi').should('contain.text', 'Debian 12, arm64');
-      cy.contains('Showing 1 to 3 of 3');
+      // Three reporters fit one page, so there is no count line or pager under the table (#1684).
+      cy.get('.apager').should('not.exist');
     });
 
     it('turns "Trust my own reporters" on and off', () => {
@@ -93,6 +109,15 @@ describe('my reporters', () => {
       cy.get('select[id="g-e2e0000ci001-e2e0000mbp01"]').find(':selected').should('contain.text', 'Can see');
     });
 
+    it('is no taller than the window at 1440 px: the page scrolls inside itself and the grid keeps its labels', () => {
+      cy.viewport(1440, 900);
+      // A label for each choice in the grid, hidden from sight and left for a screen reader, which used to stretch the document to about 2220 px (#1547).
+      cy.get('table.pm-grid label.vh').should('have.length.greaterThan', 3);
+      cy.get('label[for="g-e2e0000mbp01-e2e0000pi001"]').should('have.text', 'ed-mbp to build-pi');
+      cy.get('.apage').should(($page) => expect($page[0].scrollHeight, 'the page has more than a window of content').to.be.greaterThan($page[0].clientHeight));
+      cy.document().should((doc) => expect(doc.documentElement.scrollHeight).to.be.at.most(doc.documentElement.clientHeight));
+    });
+
     it('switches the rights view between Grid and Board', () => {
       cy.get('[role=radiogroup][aria-label=View]').contains('[role=radio]', 'Board').click().should('have.attr', 'aria-checked', 'true');
       cy.get('table.pm-grid').should('not.exist');
@@ -109,12 +134,14 @@ describe('my reporters', () => {
       cy.get('#podium-top').contains('a, button', /^My reporters/).should('not.exist');
       cy.visit('/#/me/reporters');
       cy.contains('Sign in to see your reporters');
+      header(LEAD);
     });
 
     it('says the admin secret has no reporters', () => {
       cy.signIn('Admin');
       cy.visit('/#/me/reporters');
       cy.contains('The admin secret has no reporters');
+      header(LEAD);
     });
 
     it('says a person with no machine yet has none', () => {
@@ -122,16 +149,18 @@ describe('my reporters', () => {
       cy.visit('/#/me/reporters');
       cy.contains('No reporters yet');
       cy.contains('A machine shows here once it reports with your name and token.');
+      header(LEAD);
     });
   });
 
   context('with orchestrator messaging off', () => {
     before(() => cy.resetServer({ seedArgs: '--flags none' }));
     it('says messaging is off and where to turn it on', () => {
-      // With every feature off nothing needs a sign-in, so the server refuses one; the page still says why it is empty.
+      // Signed out, the page still says why it is empty (a person can sign in with every feature off, #684; the revoked rows are in my-reporters-revoked.cy.js).
       cy.visit('/#/me/reporters');
       cy.contains('Orchestrator messaging is off');
       cy.contains('Until then there is nothing to set here.');
+      header(LEAD);
     });
   });
 });

@@ -98,7 +98,7 @@ CREATE TABLE groups (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, n
 CREATE TABLE people (
   id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, name_lower TEXT NOT NULL UNIQUE,
   key_id TEXT NOT NULL UNIQUE, token_hash TEXT NOT NULL,   -- token_last4 existed until migration 17 (#277)
-  group_id INTEGER REFERENCES groups(id) ON DELETE SET NULL,
+  group_id INTEGER REFERENCES groups(id) ON DELETE SET NULL,   -- until migration 63 (#1390): memberships are in person_groups
   created_at INTEGER NOT NULL, rotated_at INTEGER, revoked_at INTEGER, last_report_at INTEGER
 );
 CREATE TABLE person_machines (person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE, machine TEXT NOT NULL, last_seen_at INTEGER NOT NULL, PRIMARY KEY (person_id, machine));
@@ -109,12 +109,13 @@ CREATE TABLE reporters (                                                  -- #14
   key TEXT PRIMARY KEY,                                                    -- the machine id the reporter sends (`<machine id>#<owner>` for a second account on the same machine, #221), else 'addr:<source address>' (a mod that sends none) or 'hooks:<source address>' (settings hooks)
   kind TEXT NOT NULL, machine_id TEXT, machine_name TEXT, source_address TEXT,  -- kind: 'mod' or 'hooks'
   owner TEXT, credential TEXT,                                             -- credential: 'pdm_<key id>' or 'admin secret', never a token; NULL when auth is off
+  credential_kind TEXT,                                                    -- #684, migration 65: how it last proved who it is, 'certificate' or 'token'; NULL until it reports again
   reporter_version TEXT NOT NULL, engine_version TEXT,                     -- reporter_version is 'hooks' for settings hooks
   first_seen_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL
 );
 CREATE TABLE reporter_sessions (reporter_key TEXT NOT NULL REFERENCES reporters(key) ON DELETE CASCADE, session_id TEXT NOT NULL, PRIMARY KEY (reporter_key, session_id));  -- counts a reporter's sessions and finds the recent ones that still exist
 CREATE TABLE reporter_ignores (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, pattern TEXT NOT NULL, created_at INTEGER NOT NULL, UNIQUE (kind, pattern));  -- #167, migration 13: a report from a reporter that matches a rule is refused. kind is key, address or version; pattern is text with * for "anything"
-CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);       -- allow_admin_secret_reporting: '1' (default) or '0'; feature.<id>: '0' once the Admin turns a feature flag off and '1' once on, an unset flag taking its default (on, except `respond`, `file-diff`, `peer-messaging`, `chat-everyone`, `session-recording`, `activity-output` and `my-usage`, which are off, #206, #319, #347, #353, #431, #726, #1034); wall_card_title_machine and wall_update_dismissed (#1129 and the release check's close); tls.* (`tls.serving.*`, `tls.reporter.lifetimeDays`, `tls.header.countdown`, `tls.allowReportersOverHttp`); wall_notice.<id>: '0' once a notice is off; wall_show_background_sessions: '1' when on (default off); model_prices: JSON of only what the Admin changed from the built-in prices, `{ "<key>": { std?, long? } }` (#117); peer_settings: JSON of the orchestrator messaging limits and retention, `{ roundTrips, perMinute, maxChars, retainDays }` (#347); activity_history: JSON of the Admin's Activity history choice, `{ policy, n, unit, capGb }`, an unset row meaning `default` (#432); recording_settings: JSON of the session recording limits, `{ keepHours, budgetMb, sessionMb }`, an unset row meaning `{ 6, 4096, 512 }` (#353); the recordings themselves are in `activity.sqlite`, not here; chat_scope, `chat.*` and `chat.flag.*`: Chat's server scope, limits and channel flags ([What Chat keeps](#what-chat-keeps-and-where-1034), #1034)
+CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);       -- `allow_admin_secret_reporting` is removed in 1.8 (the admin secret no longer reports, #683), and a row left in an old database is unread; feature.<id>: '0' once the Admin turns a feature flag off and '1' once on, an unset flag taking its default (on, except `respond`, `file-diff`, `peer-messaging`, `chat-everyone`, `session-recording`, `activity-output`, `background-output`, `my-usage` and `brain`, which are off, #206, #319, #347, #353, #431, #726, #897, #1034, #1395); wall_card_title_machine and wall_update_dismissed (#1129 and the release check's close); tls.* (`tls.serving.*`, `tls.reporter.lifetimeDays`, `tls.header.countdown`; `tls.allowReportersOverHttp` is removed in 1.8, and a row left in an old database is unread); wall_notice.<id>: '0' once a notice is off; wall_show_background_sessions: '1' when on (default off); model_prices: JSON of only what the Admin changed from the built-in prices, `{ "<key>": { std?, long? } }` (#117); peer_settings: JSON of the orchestrator messaging limits and retention, `{ roundTrips, perMinute, maxChars, retainDays }` (#347); activity_history: JSON of the Admin's Activity history choice, `{ policy, n, unit, capGb }`, an unset row meaning `default` (#432); recording_settings: JSON of the session recording limits, `{ keepHours, budgetMb, sessionMb }`, an unset row meaning `{ 6, 4096, 512 }` (#353); the recordings themselves are in `activity.sqlite`, not here; chat_scope, `chat.*` and `chat.flag.*`: Chat's server scope, limits and channel flags ([What Chat keeps](#what-chat-keeps-and-where-1034), #1034)
 ```
 
 Migration 22 (#484) adds the daily rollups that Admin > Reporting reads ([8.1](../08-ui/08-01-what-the-ui-must-do.md#admin-layout-143-mockuppodium-adminhtml)). A rollup row
@@ -295,9 +296,142 @@ CREATE TABLE person_certificates (fingerprint_sha256 TEXT PRIMARY KEY, serial TE
 CREATE INDEX person_certificates_person ON person_certificates(person_id);
 -- 24 (#838): the `peers` option each session last reported; a reporter takes part while any of its live sessions does
 ALTER TABLE reporter_sessions ADD COLUMN peers INTEGER;
+-- 64 (#1394; PostgreSQL and MariaDB step 39): what labels a development or nightly build. A reporter's row keeps the build and the nightly day beside
+-- its version, and a session keeps the day beside its build. NULL for a release, for a row stored before, and for a reporter that sends neither;
+-- a report sets the reporter's two on every report, so one that moves to a release loses them
+ALTER TABLE reporters ADD COLUMN reporter_build TEXT;
+ALTER TABLE reporters ADD COLUMN reporter_nightly TEXT;
+ALTER TABLE sessions ADD COLUMN reporter_nightly TEXT;
+-- 65 (#684; PostgreSQL and MariaDB step 40): a reporter's row keeps how it last proved who it is, `certificate` or `token`, and a token reporter the
+-- server refused over HTTP is remembered by the person it belongs to. credential_kind is NULL until the reporter reports again.
+-- reporter_refusals holds one row per person and source address, never a token, and goes with the person
+ALTER TABLE reporters ADD COLUMN credential_kind TEXT;
+CREATE TABLE reporter_refusals (
+  person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE, source_address TEXT NOT NULL, machine_name TEXT, reason TEXT NOT NULL,
+  first_at INTEGER NOT NULL, last_at INTEGER NOT NULL, refusals INTEGER NOT NULL,
+  PRIMARY KEY (person_id, source_address)
+);
+CREATE INDEX reporter_refusals_last ON reporter_refusals(last_at);
+-- 66 (#1396, PostgreSQL and MariaDB step 41): the projects of the brain (SPEC 13.3). A project has a shown name and is found by its repository names, one row of
+-- project_names per name key (the name folded to lower case in code, ASCII only), so a name belongs to one project. A group assigned to a project makes its people
+-- members; an Admin appoints maintainers. session_projects keeps the project a session started in, with the folder and the repository name its first report gave;
+-- directory_rules a person's name for a folder with no remote on one machine. project_changes records every group assigned or removed and every maintainer
+-- appointed or removed with the names at the time and no foreign key, so it outlives them. All seven tables are new, so no row is rewritten
+CREATE TABLE projects (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, created_at INTEGER NOT NULL);
+CREATE TABLE project_names (name_key TEXT PRIMARY KEY, name TEXT NOT NULL, project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE, added_at INTEGER NOT NULL);
+CREATE INDEX project_names_project ON project_names(project_id, added_at);
+CREATE TABLE project_groups (project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE, group_id INTEGER NOT NULL REFERENCES groups(id) ON DELETE CASCADE, assigned_at INTEGER NOT NULL, PRIMARY KEY (project_id, group_id));
+CREATE INDEX project_groups_group ON project_groups(group_id, project_id);
+CREATE TABLE project_maintainers (project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE, person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+  appointed_at INTEGER NOT NULL, by_id INTEGER, by_name TEXT NOT NULL, PRIMARY KEY (project_id, person_id));
+CREATE TABLE session_projects (session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE, project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL,
+  owner_id INTEGER, machine_id TEXT NOT NULL, root TEXT NOT NULL, origin TEXT, started_at INTEGER NOT NULL);
+CREATE INDEX session_projects_owner ON session_projects(owner_id, machine_id);
+CREATE TABLE directory_rules (person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE, machine_id TEXT NOT NULL, directory TEXT NOT NULL, project_name TEXT NOT NULL,
+  created_at INTEGER NOT NULL, PRIMARY KEY (person_id, machine_id, directory));
+CREATE TABLE project_changes (id INTEGER PRIMARY KEY AUTOINCREMENT, t INTEGER NOT NULL, kind TEXT NOT NULL, project_id INTEGER NOT NULL, project_name TEXT NOT NULL,
+  group_id INTEGER, group_name TEXT, person_id INTEGER, person_name TEXT, by_id INTEGER, by_name TEXT NOT NULL);
+-- 67 (#1395, PostgreSQL and MariaDB step 42): what a person decides about the brain for each of their reporters (SPEC 13.1 and 13.3). brain_reporters holds the mode the person chose, sync or memory, and whether the brain is on for the reporter (enabled; a reporter with no row is off, and since #1689 turning it off sets the mode back to sync and the folder sync to off),
+-- and the person who set it; brain_agent_maintainers the permission, off by default, for a reporter's agents to act as maintainer in one project. A reporter key is the key of the reporters table with no
+-- foreign key to it, so a reporter taken off the list keeps what its person set. Both tables are new, so no row is rewritten
+CREATE TABLE brain_reporters (reporter_key TEXT PRIMARY KEY, person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE, mode TEXT NOT NULL, enabled INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+CREATE INDEX brain_reporters_person ON brain_reporters(person_id, reporter_key);
+CREATE TABLE brain_agent_maintainers (reporter_key TEXT NOT NULL, project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE, person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+  granted_at INTEGER NOT NULL, PRIMARY KEY (reporter_key, project_id));
+CREATE INDEX brain_agent_maintainers_person ON brain_agent_maintainers(person_id, reporter_key, project_id);
+-- 68 (#1434, PostgreSQL and MariaDB step 43): the record of replaced credentials (SPEC 13.13). credential_replacements has one row for each Rotate token, Issue new token and Reissue config: who did it, when, the certificate a reissue
+-- ended, and the first sign-in or reporter connection with the new credential. credential_replacement_told names the people told of each. Both are new, so no row is rewritten
+CREATE TABLE credential_replacements (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE, kind TEXT NOT NULL, t INTEGER NOT NULL, by_name TEXT NOT NULL, by_id INTEGER,
+  fingerprint_replaced TEXT, first_used_at INTEGER, first_used_detail TEXT);
+CREATE INDEX credential_replacements_person ON credential_replacements(person_id, t, seq);
+CREATE INDEX credential_replacements_fingerprint ON credential_replacements(fingerprint_replaced);
+CREATE TABLE credential_replacement_told (replacement_id TEXT NOT NULL REFERENCES credential_replacements(id) ON DELETE CASCADE, person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+  PRIMARY KEY (replacement_id, person_id));
+CREATE INDEX credential_replacement_told_person ON credential_replacement_told(person_id, replacement_id);
+-- 75 (#1397, PostgreSQL and MariaDB step 50): the memory of the brain (SPEC 13.2, 13.9). All nine tables are new, so no row is rewritten. owner_id has no foreign key; versions, resources and edges use random ids
+-- and none has a foreign key to people. brain_queries goes with its person. The tables and indexes are in server/src/storage/sqlite/db.ts, postgres/schema.ts and mariadb/schema.ts
+-- brain_memories, brain_versions, brain_version_tags, brain_version_refs, brain_resources, brain_edges, brain_requests, brain_queries (owner_id REFERENCES people(id) ON DELETE CASCADE), brain_changes
+-- 76 (#1427, PostgreSQL and MariaDB step 51): the memory log (SPEC 13.13). One row for each touch of a memory, never any text; no foreign key. The table and indexes are in server/src/storage/sqlite/db.ts, postgres/schema.ts and mariadb/schema.ts
+-- brain_log (acts include search, one row per memory search with the returned ids and never the query) (seq, t, act, memory_id, owner_id, project_id, person_id, agent_id, agent_name, session_id, loaded)
+-- 78 (#1398, PostgreSQL and MariaDB step 53): the checked mark of a memory (SPEC 13.2). Three nullable columns, so no row is rewritten: a memory that exists was never checked
+ALTER TABLE brain_memories ADD COLUMN checked_at INTEGER;
+ALTER TABLE brain_memories ADD COLUMN checked_by TEXT;
+ALTER TABLE brain_memories ADD COLUMN checked_by_name TEXT;
+-- 79 (#1433, PostgreSQL and MariaDB step 54): the join, read and leave alert (SPEC 13.13). All three tables are new, so no row is rewritten. access_windows is one open row for each person and project whose access an Admin's act gave (via, the Admin, the group when one is involved,
+-- gained_at); it is deleted when the access is given up and swept after 24 hours. access_alerts is one row for each alert raised, with the names as they were then and no foreign key, so it is the permanent record line. access_alert_told names who is told of it
+-- (maintainer, admin or member); it goes with the person and, after 30 days, with the sweep. The tables and indexes are in server/src/storage/sqlite/db.ts, postgres/schema.ts and mariadb/schema.ts
+-- access_windows (person_id REFERENCES people(id) ON DELETE CASCADE, project_id REFERENCES projects(id) ON DELETE CASCADE, via, group_id, group_name, by_id, by_name, gained_at; PRIMARY KEY (person_id, project_id))
+-- access_alerts (seq, t, person_id, person_name, project_id, project_name, via, group_id, group_name, by_id, by_name, gained_at, read_count, memory_count)
+-- access_alert_told (alert_seq REFERENCES access_alerts(seq) ON DELETE CASCADE, person_id REFERENCES people(id) ON DELETE CASCADE, kind; PRIMARY KEY (alert_seq, person_id))
+-- 80 (#1433, PostgreSQL and MariaDB step 55): the notices of a change to who can read a project (SPEC 13.13). Both tables are new, so no row is rewritten. access_notices is one row for each change to one project (the action, the project, the group and the one person it was about with their
+-- names as they were then, who did it, how many gained or lost access and how many of them kept it another way, and the group_changes line of the same act as change_id); it has no foreign key and is the permanent record. access_notice_told names who is told: the person
+-- whose access changed (with the group they keep access through), a maintainer, or a member or an admin when the project has no maintainer; it goes with the person and, after 30 days, with the sweep
+-- access_notices (seq, t, action, project_id, project_name, group_id, group_name, person_id, person_name, by_id, by_name, affected, kept, keeps_name, change_id)
+-- access_notice_told (notice_seq REFERENCES access_notices(seq) ON DELETE CASCADE, person_id REFERENCES people(id) ON DELETE CASCADE, kind, keeps_name; PRIMARY KEY (notice_seq, person_id))
+-- 81 (#1402, PostgreSQL and MariaDB step 56): the pin of a memory (SPEC 13.8). One nullable column, so no row is rewritten: a memory that exists was never pinned. It is when the person pinned it, NULL when not, and it is part of no version and no change of the memory
+ALTER TABLE brain_memories ADD COLUMN pinned_at INTEGER;
+-- 83 (#1584, PostgreSQL and MariaDB step 58): the reason an Admin typed for a delete or a purge (SPEC 13.3), kept on the memory so its owner or maintainers see it. One nullable column, so no row is rewritten: a memory that exists has none. A restore sets it to NULL. The Admin's changed limits need no step: they are the `brain_limits` row of `settings`
+ALTER TABLE brain_memories ADD COLUMN trash_reason TEXT;
+-- 85 (#1036, PostgreSQL and MariaDB step 60): the pins of Chat and the notices of a pin removed. All three tables are new, so no row is rewritten. See "Chat pins (#1036)" below
+CREATE TABLE chat_pins (message_id TEXT PRIMARY KEY, thread TEXT NOT NULL, pinned_by_id INTEGER, pinned_by_name TEXT NOT NULL, pinned_at INTEGER NOT NULL, seq INTEGER NOT NULL);
+CREATE INDEX chat_pins_thread ON chat_pins(thread, pinned_at, seq);
+CREATE INDEX chat_pins_seq ON chat_pins(seq);
+CREATE TABLE chat_pin_notices (id INTEGER PRIMARY KEY, thread TEXT NOT NULL, message_id TEXT NOT NULL, by_id INTEGER, by_name TEXT NOT NULL, by_admin INTEGER NOT NULL, person_id INTEGER, created_at INTEGER NOT NULL);
+CREATE INDEX chat_pin_notices_thread ON chat_pin_notices(thread, created_at);
+CREATE INDEX chat_pin_notices_person ON chat_pin_notices(person_id, created_at);
+CREATE INDEX chat_pin_notices_created ON chat_pin_notices(created_at);
+CREATE TABLE chat_pin_notice_acks (notice_id INTEGER NOT NULL, person_id INTEGER NOT NULL, acknowledged_at INTEGER NOT NULL, PRIMARY KEY (notice_id, person_id));
+-- 88 (#1515, PostgreSQL and MariaDB step 63): a pin makes a memory. Every new column is NULL or its default for a row that exists, so no row is rewritten. See "Chat pins (#1036)" below
+ALTER TABLE chat_pins ADD COLUMN memory_id TEXT;
+ALTER TABLE chat_pins ADD COLUMN request_id TEXT;
+ALTER TABLE chat_pins ADD COLUMN shared INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX chat_pins_request ON chat_pins(request_id);
+CREATE INDEX chat_pins_person ON chat_pins(pinned_by_id, pinned_at, seq);
+ALTER TABLE chat_pin_notices ADD COLUMN kind TEXT NOT NULL DEFAULT 'removed';
+CREATE TABLE chat_unpins (message_id TEXT PRIMARY KEY, unpinned_at INTEGER NOT NULL);
+CREATE INDEX chat_unpins_at ON chat_unpins(unpinned_at);
+CREATE TABLE chat_pin_releases (message_id TEXT PRIMARY KEY, thread TEXT NOT NULL, memory_id TEXT, request_id TEXT, pinned_by_id INTEGER, pinned_by_name TEXT NOT NULL);
+ALTER TABLE brain_memories ADD COLUMN source_message TEXT;
+ALTER TABLE brain_memories ADD COLUMN source_thread TEXT;
+ALTER TABLE brain_memories ADD COLUMN source_at INTEGER;
+ALTER TABLE brain_memories ADD COLUMN source_removed_at INTEGER;
+ALTER TABLE brain_memories ADD COLUMN pin_message TEXT;
+ALTER TABLE brain_memories ADD COLUMN share_thread TEXT;
+CREATE INDEX brain_memories_share ON brain_memories(share_thread);
+-- 98 (#1738, PostgreSQL and MariaDB step 73): who asked for a memory made from a request, as `person:<id>`, because its first version is trimmed and a decided request is swept. NULL for every other memory. The upgrade fills it from the first version or the request where either is left
+ALTER TABLE brain_memories ADD COLUMN requested_by TEXT;
+-- 91 (#1608, PostgreSQL and MariaDB step 66): threads. `thread_of` is the id of the root message a reply belongs to, in each of the five message tables; it is NULL for every row that exists, which is a message of the main chat, so no row is rewritten. It is not `reply_to`, which quotes another message. See "Threads (#1608)" below
+ALTER TABLE public_messages ADD COLUMN thread_of TEXT;
+CREATE INDEX public_messages_thread ON public_messages(thread_of, created_at, seq);
+ALTER TABLE group_messages ADD COLUMN thread_of TEXT;
+CREATE INDEX group_messages_thread ON group_messages(thread_of, created_at, seq);
+ALTER TABLE gchannel_messages ADD COLUMN thread_of TEXT;
+CREATE INDEX gchannel_messages_thread ON gchannel_messages(thread_of, created_at, seq);
+ALTER TABLE conversation_messages ADD COLUMN thread_of TEXT;
+CREATE INDEX conversation_messages_thread ON conversation_messages(thread_of, created_at, seq);
+ALTER TABLE peer_messages ADD COLUMN thread_of TEXT;
+CREATE INDEX peer_messages_thread ON peer_messages(thread_of, sent_at, seq);
 -- 26 (#890): open requests are listed oldest first, with an insertion number as peer messages have (migration 25)
 ALTER TABLE peer_requests ADD COLUMN seq INTEGER;              -- existing rows numbered by time, then id
 CREATE INDEX peer_requests_seq ON peer_requests(created_at, seq);
+-- Migrations not printed above:
+-- 77 (PostgreSQL and MariaDB step 52, SPEC 13.4): brain_votes, brain_vote_events, brain_use_days, brain_use_marks, and brain_memories.weight_use, weight_vote, weight_at
+-- 82 (step 57): brain_reporters.access
+-- 84 (#1404, step 59): brain_flags, brain_maintainer_asks, brain_project_notices, and new columns on brain_requests
+-- 86 (step 61): brain_mirrors, brain_trash_marks, brain_sync_uploads, brain_sync_upload_items, brain_conflicts, brain_reporters.sync_direction
+-- 87 (step 62): brain_shown
+-- 89 (step 64): brain_sync_folders, brain_merge_notices, brain_import_asks
+-- 90 (step 65): brain_log.query_text
+-- 92 (step 67): brain_flags.reason
+-- 93 (step 68): brain_reviewers, brain_review_runs, brain_review_reads, brain_review_proposals
+-- 94 (step 69): brain_offers, brain_offer_blocks
+-- 95 (step 70): brain_visits
+-- 96 (step 71): brain_sync_upload_items.origin_json, brain_sync_folders.first_sync_json
+-- 97 (step 72): brain_log.memory_name, request_id, detail_json
+-- 99 (#1693, PostgreSQL and MariaDB step 74): what each person's reporter last said of its brain (SPEC 13.11): the status line, the offline copy's date and size, and the name, kind and time of the changes waiting. One row for a reporter,
+-- the values as one JSON text that no query looks inside. It holds memory names, so only its owner reads it. It is written only when it differs, deleted when the reporter states its brain option off, and goes with the person. A new table, so no row is rewritten
+CREATE TABLE brain_reporter_status (reporter_key TEXT PRIMARY KEY, person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE, status TEXT NOT NULL, reported_at INTEGER NOT NULL);
+CREATE INDEX brain_reporter_status_person ON brain_reporter_status(person_id, reporter_key);
 ```
 
 Migration 28 (#851; PostgreSQL and MariaDB main step 4) records the harness a session runs under and who worked out its cost (6.5):
@@ -330,7 +464,7 @@ ALTER TABLE people DROP COLUMN token_last4;
 
 ## The messaging and Chat tables as they are now (#1296)
 
-The sections below follow the order the migrations came in, so a table is printed first as the migration that made it left it and changed in a later paragraph. This is each of them after the last migration (SQLite 61, PostgreSQL and MariaDB step 36), read from the schema. PostgreSQL and MariaDB carry the same columns, keys and indexes; only SQLite lays three tables out without a `rowid` ([Physical layout](../../architecture/02-components/19-storage.md#physical-layout)).
+The sections below follow the order the migrations came in, so a table is printed first as the migration that made it left it and changed in a later paragraph. This is each of them after migration 61 (PostgreSQL and MariaDB main step 36), read from the schema. Later migrations add `chat_admin_reads.detail` (62) and `thread_of` on the message tables (91, below). PostgreSQL and MariaDB carry the same columns, keys and indexes; only SQLite lays three tables out without a `rowid` ([Physical layout](../../architecture/02-components/19-storage.md#physical-layout)).
 
 ```
 agent_ids              (id PK autoincrement, session_id UNIQUE)
@@ -391,7 +525,7 @@ CREATE TABLE peer_messages (id TEXT PRIMARY KEY, owner TEXT, link TEXT, from_key
 ## What Chat keeps, and where (#1034)
 
 Chat has three tables, one for each audience, so that a missed filter can never send one audience's text to another. A
-conversation between agents, or between a person and one agent, is `peer_messages` above. The group channel is
+conversation between agents, or between a person and one agent, is `peer_messages` above. My group is
 `group_messages` and General is `public_messages`, which since migration 45 (#1035, below) also holds the public channels' messages, keyed by channel. **`peer_messages` is never copied into, merged with or returned together with the
 other two**: each has its own read and write path in the storage interface, and a test holds the server's code to it.
 
@@ -439,7 +573,7 @@ CREATE TABLE chat_admin_reads (   -- one row per Admin and thread and reading se
   PRIMARY KEY (thread, admin_key, started_at)
 );
 CREATE INDEX chat_admin_reads_seen ON chat_admin_reads(last_seen_at);
-ALTER TABLE chat_admin_reads ADD COLUMN kind TEXT NOT NULL DEFAULT 'read';   -- migration 34: 'read', 'cleared', 'paused', 'resumed', 'disconnected', 'reconnected', or (#1078, on an `act:<name>` thread, no migration) 'recording_stopped', 'recording_deleted', 'activity_deleted', 'session_deleted', 'access_revoked', 'person_deleted', 'reporter_removed' or (#1251) 'respond_refused', or (#1328, with its words in `detail`) 'links_paused', 'links_resumed', 'link_removed', 'channel_edited' or 'channel_removed'
+ALTER TABLE chat_admin_reads ADD COLUMN kind TEXT NOT NULL DEFAULT 'read';   -- migration 34: 'read', 'cleared', 'paused', 'resumed', 'disconnected', 'reconnected', or (#1078, on an `act:<name>` thread, no migration) 'recording_stopped', 'recording_deleted', 'activity_deleted', 'session_deleted', 'access_revoked', 'person_deleted', 'reporter_removed', (#1487) 'group_renamed' or (#1251) 'respond_refused', or (#1328, with its words in `detail`) 'links_paused', 'links_resumed', 'link_removed', 'channel_edited' or 'channel_removed'
 ```
 
 Migration 35 (#1051; PostgreSQL and MariaDB main step 11) keeps a record until each person it names has seen it:
@@ -450,6 +584,10 @@ ALTER TABLE chat_admin_reads ADD COLUMN seen TEXT NOT NULL DEFAULT '[]';     -- 
 ```
 
 A row made before migration 35 owes nobody, so retention treats it as before. General's rows owe nobody either.
+
+An Admin's read of a request's words (#1389, no migration) is a row of kind `read` on the thread `request:<owner id>:<request id>`: one row for every confirmed
+read, never merged, with JSON in `detail` naming what was read (names and session ids, never the words). It is owed to the owner like any other, and is seen one
+row at a time.
 
 Migration 44 (#1061; PostgreSQL and MariaDB main step 20) finds a person's unseen records without reading every record. `chat_admin_owed` holds one row for each person a record is owed to and has not seen it, and it is the only place that says so: `chat_admin_reads.seen` is no longer written, and `people` stays as the list the record was made with.
 
@@ -561,6 +699,89 @@ ALTER TABLE chat_admin_reads DROP COLUMN seen;                                  
 ALTER TABLE chat_admin_reads ADD COLUMN detail TEXT NOT NULL DEFAULT '';                                  -- 62 (#1328): the words after the Admin's name for a stop on a person's links or a public channel they opened; a reporter or a channel name, never any message text
 ```
 
+## Chat pins (#1036)
+
+A pin marks one message of any Chat audience ([DECISIONS 91](../../decisions/91-chat-pins-are-kept-from-retention-and-chat-search-is-a-second-in-process-index-searched-one-audience-at-a-time.md)). The tables are migration 85 (PostgreSQL and MariaDB step 60), above, and the store is `ChatPinsApi` (`Storage.chat.pins`).
+
+- **`chat_pins`** is one row for each pinned message, keyed by the message id, which is unique across the audiences, so one table serves General, the public channels, My group, the group channels, the conversations of people and the Direct Messages. `thread` is the read-state key of its conversation (`public`, `public:<name>`, `group:<id>`, `gch:<id>`, `convo:<id>` or `dm:<a>|<b>`). `pinned_by_id` is the person's id (bound by id, never by name) and `pinned_by_name` the name as it was then; `seq` is the insertion number (`MAX(seq) + 1`), so two pins made at one time list in the same order on every database (newest `pinned_at` first, then the later `seq`).
+- **The store never reads a message.** Who may pin, unpin or see a pin is checked by the server first, against the audience's own store, so a pin route of one audience cannot answer about another's message.
+- **What a pin keeps.** A pinned message is skipped by every age sweep of Chat (General, the public channels, every group, every group channel, the conversations of people, and the messages of a link past the Admin's period) and by **Remove all messages**, which leaves the pinned messages with their pins. Its author cannot delete it (`409` `pinned`, "This message is pinned, so it is a memory and cannot be removed. Unpin it first.") and can still edit it. Once unpinned, it gets a fresh retention period counted from the unpin (#1515): `chat_unpins` holds when each message was last unpinned, every age sweep keeps a message unpinned after its cutoff, and the hourly run drops a record older than 400 days, longer than any period counts.
+- **What removes a pin.** An unpin. Removing a public channel, deleting a conversation or a Direct Message, the last person leaving a conversation (or being deleted from it), and the hidden Direct Message sweep ([7.5](07-05-lifecycle-timers.md)) remove the messages and their pins in the same step. Removing a public channel also removes the notices of its pins.
+- **`chat_pin_notices`** is one row for each pin removed that someone is told of, written in the same transaction as the unpin: the thread and message, who removed it (`by_id`, `by_name`), `by_admin`, and `person_id`, the person named (the pinner, when an Admin removed someone else's pin; NULL otherwise). It never holds a message's text. A shared conversation (a channel, a group channel, a conversation of people) is told through one row, not one for each reader: the server works out who can read the thread when it lists a person's notices, and the person named is shown it wherever it was. A person's own unpin in their own My group or Direct Message writes no row.
+- **`chat_pin_notice_acks`** is each person's acknowledgement of a notice, `(notice_id, person_id)`. A notice is listed for 7 days, and the hourly run deletes the older ones with their acknowledgements.
+- **No foreign key.** A pin and a notice name people by id, which is never reused, and outlive them as the messages do.
+- **The memory a pin holds (#1515, [13.2](../13-the-brain/13-02-the-memory.md#132-a-memory-made-from-a-pin)).** `chat_pins.memory_id` is the memory the pin made, `request_id` the request it waits on (a channel pin to a project its pinner does not maintain), and `shared` whether the conversation's members read it. On the memory, `brain_memories.pin_message` is the message whose pin holds it (NULL when nothing pins it, so it may be trashed and purged again), `share_thread` the conversation whose members read it, and `source_message`, `source_thread`, `source_at` and `source_removed_at` where it came from and when its chat went. `chat_pin_notices.kind` says what a notice is about: `removed`, `released`, `request-ended` or `assigned`. A removal that drops pins holding a memory or a request first writes each to `chat_pin_releases`, in the same step; the hourly run marks each memory chat removed, tells its pinner and deletes the row.
+- **The reporter callout** for a pin an Admin removed is a stop of kind `pin_removed` on the person's `act:<id>` record (`chat_admin_reads` and `chat_admin_owed`, #1328), recorded before the pin is removed, so it is owed until they have seen it, as the other stops are.
+
+## Threads (#1608)
+
+A thread is the replies to one message of a Chat audience, the root. A reply keeps the id of its root in `thread_of` (migration 91, above), in the table of its own audience: `public_messages` (General and the public channels), `group_messages` (My group), `gchannel_messages` (a group channel), `conversation_messages` and `peer_messages` (a Direct Message). The stores in `types.ts` keep the reads of the main chat and of a thread apart.
+
+- **A reply is not on the page.** `page`, and the counts that say how many messages a chat holds (`count`, `counts`, a conversation's `messages`, a Direct Message's `messages` in its summary), read only the rows whose `thread_of` is NULL. `getMessage` returns any row, with its `threadOf`.
+- **`threadPage(root, { before, limit })`** returns the replies of one root, oldest first within the page and the newest page first, with the cursor of `page` (strictly older than it, so a removed row cannot break it; a cursor the server did not give out throws), and `total`, every reply of the root. A group channel's takes the reader as `page` does and answers null for a person who is not a member, and a Direct Message's takes the owner and the pair and answers an empty page for a pair the owner does not own.
+- **`replyCounts(roots)`** is one grouped read: for each root that has a reply, its count and the time of the newest reply. A root with none is absent.
+- **The store stores.** It does not check that `thread_of` names a message, that the root is itself a root (a thread is one level deep), or that it is in the same channel or conversation: the server checks that before it posts. `thread_of` is a different thing from `reply_to`, which quotes another message and shows as a reply row; a message may carry both.
+- **Retention.** A reply is kept by every age sweep and by **Remove all messages** while its root is pinned, and for the fresh period after its root is unpinned (a thread is pinned by its root, [Chat pins](#chat-pins-1036)); a pin on the reply itself keeps it too. A reply whose root a sweep removed is removed with it, so none is left with no root, unless the reply is pinned or was itself unpinned within the period. Deleting a root (a tombstone) keeps its replies and the thread still reads under it. Removing a channel, a conversation or a person removes the replies with the rest.
+- **A Direct Message to two agents** is stored as one row for each agent. Every row carries the same `thread_of`, and two rows merge into one message only when they are in the same thread (or both in the main conversation), so an edit or a delete reaches the rows of that message and no other.
+
+## Group channels (#1391)
+
+A group channel is a private channel for an Admin group of two or more people ([DECISIONS 88](../../decisions/88-an-admin-group-has-a-private-channel-that-an-admin-reads-only-by-name-and-with-every-member-told.md)), and a fifth audience in Chat. It is not a row of `group_messages` (My group, one person's), not a key of `public_messages`, and not in the conversation tables of #1278 (they merge with Direct Messages, delete a conversation that has no person left and cap members at 50). It has its own tables, which do not use the `group_*` prefix, so a reader of the schema cannot mistake it for My group; #1486 gives their names and columns, in every adapter, with a `contract.ts` case.
+
+- **Its key** is the id of its group (#1486): `gchannels.id` is `groups.id`, with no foreign key, and `gchannel_messages` and `gchannel_agents` name it as `channel_id`. Deleting a group archives the group and its channel together (`groups.archived_at`, `gchannels.archived_at`), so deleting a group cannot delete its history, and `unarchiveGroup` restores both. Access is worked out from current membership (`person_groups`, not revoked) when the channel is read, and not stored as a copy of it.
+- **Its columns** (migration 70; PostgreSQL and MariaDB step 45). `groups` gains `archived_at` (INTEGER, NULL while live) and, with #1496, `deleted_at`. `gchannels`: `id` (primary key, the group's), `name`, `created_at`, `archived_at`, `archived_by_id`, `archived_by_name`, `unarchived_at`, `unarchived_by_id`, `unarchived_by_name`. `gchannel_messages` has the columns of `public_messages` with `channel_id` in place of the channel key (`id`, `channel_id`, `author_kind`, `author_ref`, `author_name`, `text`, `created_at`, `issue`, `project`, `milestone`, `reply_to`, `mentions_json`, `seq`, `author_id`, `edited_at`, `deleted_at`), indexed by (`channel_id`, `created_at`, `seq`), `created_at` and `seq`. `gchannel_agents`: `channel_id`, `session_id`, `owner_id`, `added_at`, primary key (`channel_id`, `session_id`), indexed by `owner_id`.
+- **A membership change** is the permanent line in the channel and is read from `group_changes` below, written in the same transaction as the change and never swept. So are the archive, the unarchive and a rename (#1487): a rename writes one row with `action` `renamed`, no person (`person_id` 0), the Admin who made it, and both names in `group_name` as `<old> <new>` (a group name has no space), and the channel shows it as "<Admin> renamed this group from <old> to <new>". A rename to the name the group already has writes none. The rename and its line are one transaction. Revoking a person writes a `revoked` line, and restoring one (a certificate reissued, or a new token, which lifts the revocation) a `restored` line, in every live group of theirs, even one with fewer than two members (the line waits for the channel); a group that is archived writes none (#1488). The Admin's history of memberships (`membershipChanges`) still lists only `added` and `removed`.
+- **Who is told** of a line is stored with it, in the same transaction, in `group_change_told` (migration 72; PostgreSQL and MariaDB step 47), by the change's id and the person's id and never a name: `change_id`, `group_id`, `person_id`, `kind`, `acked_at` (null until the person acknowledges), primary key (`change_id`, `person_id`), indexed by `person_id`, with no foreign key, as `group_changes` has none. The kind is `member` (a current member of the channel at that moment, not the person who acted and never a revoked person), `removed` (the person who was removed or revoked: their notice is critical, and acknowledging it is only their closing it), or `admin` (an Admin who is not a member, told of an archive or an unarchive; every current member is told of those too). The severity is not stored: it is `info` for a person added or restored, `warning` for someone else removed or revoked and for an archive and an unarchive, and `critical` for the person removed. A group with fewer than two members has no channel and tells nobody, and a change to an archived group writes no line and tells nobody. The upgrade makes the table empty, so nothing an older database holds is owed. A deleted person's rows are removed with them. `people.groupNoticesOwed(personId)` reads what a person is owed, oldest first (by time, then by change), and `people.acknowledgeGroupNotice(changeId, personId)` acknowledges one.
+- **Names** follow the channel naming format and share one list with the public channels' names (7.7). An archived channel is renamed `<name>-<archiveEpoch>` and is never removed by retention; after an unarchive, a message goes only once it is older than `retainDays` and `gchannels.unarchived_at` is at least `retainDays` ago (#1494). Data binds to ids (DECISIONS 77), and spend reports gain a group id (#1505).
+- **A group of fewer than two** has no channel, except Administrators, whose channel always exists. Only current members count (a revoked person does not): the channel is made when a second current member joins, or a revoked person is restored and the group then has two (#1486). The upgrade gives a channel to each group with two current members, and (migration 73; PostgreSQL and MariaDB step 48, #1493) to the group the `built_in` flag marks, with the group's id, its name and its creation time, whatever the number of Admins in it; a first start gets it the same way, and `ensureChannel` makes it too, so the flagged group never lacks one. Nothing archives, deletes or renames it, so it is never in Admin > Archived channels, and its members are the Admins in the group, who read it as members.
+- **Permanently deleting an archived group channel** (#1496; migration 74, PostgreSQL and MariaDB step 49) acts on an ARCHIVED group and its channel together, which share one id (a group with no channel is archived and deleted the same way). A named Admin (never the admin secret) asks, and asking is their approval; every Admin named at that moment is asked, as a snapshot, and must approve. An Admin who is deleted, revoked or taken out of Administrators later no longer counts, and one made an Admin later is not asked. One refusal ends the request, and a request lapses seven days after it was asked. An Admin who is the only one deletes at once. Only the Admin who asked can cancel it, which clears it and tells no one. The tables are new, with no foreign key: `channel_delete_requests` (`group_id` primary key, `requested_at`, `requested_by_id`, `requested_by_name`, `expires_at`, `state` `open`, `refused` or `expired`, `ended_at`, `ended_by_id`, `ended_by_name`, `admins_at_start`; one row for each group, and an ended request stays until a new one replaces it or the group is unarchived, and an open one blocks an unarchive) and `channel_delete_answers` (`group_id`, `person_id`, `person_name`, `answer` `approved` or `pending`, `answered_at`; primary key (`group_id`, `person_id`), indexed by `person_id`). `groups.deleted_at` is set when the delete has run, and `group_changes.detail` (null otherwise) holds the counts and lapse date of a notice as JSON, never a name or text. The events are `group_changes` rows with no person and the actions `delete_requested`, `delete_approved`, `delete_refused`, `delete_expired` and `deleted`: they are not channel lines, they are told to every named Admin but the one who acted and to no member of the channel, and they survive the delete (the Admin log is the caller's). The delete is one transaction, by the group's id: it removes the channel's messages, agents, read counts, Admin-read records and flags (`chat.flag.gch:<id>:global` and `...:person:<id>`), the channel's lines in `group_changes` and their acknowledgements, the memberships, the project assignments, the channel row, the group's rows of `group_renames`, and the request and its answers; it rewrites the group's name in `usage_daily`, `person_sessions_daily`, `person_places_daily` (the rows and their numbers stay) and `project_changes` to `(deleted group <id>)`, and renames the group row to the same, which no group can have, so the id is never given out again and nothing lists, finds or unarchives it. The name the group was archived under stays only in the notices of the delete's events, which only Admins are told, and in the Admin log.
+
+## Several groups per person (#1390)
+
+Migration 63 (PostgreSQL and MariaDB main step 38) lets a person be in any number of groups. `people.group_id` is gone, so a membership is kept in one place:
+
+```sql
+CREATE TABLE person_groups (
+  person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE, group_id INTEGER NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+  added_at INTEGER NOT NULL, PRIMARY KEY (person_id, group_id)
+);
+CREATE INDEX person_groups_group ON person_groups(group_id, person_id);
+CREATE TABLE group_changes (   -- every membership added or removed
+  id INTEGER PRIMARY KEY AUTOINCREMENT, t INTEGER NOT NULL, person_id INTEGER NOT NULL, group_id INTEGER NOT NULL, group_name TEXT NOT NULL,
+  action TEXT NOT NULL,        -- 'added', 'removed', 'revoked' or 'restored' (#1488); with no person (`person_id` 0) 'archived', 'unarchived' (#1486), 'renamed' (#1487, `group_name` is `<old> <new>`), or 'delete_requested', 'delete_approved', 'delete_refused', 'delete_expired' or 'deleted' (#1496)
+  by_id INTEGER, by_name TEXT NOT NULL,  -- the Admin: their people.id (NULL for the admin secret) and the name the server gave them
+  detail TEXT                  -- 74 (#1496): the counts and lapse date of a delete notice, as JSON; NULL for every other row; never a name or text
+);
+```
+
+- **The upgrade** makes a membership for each person who had a group, with the person's `created_at` as `added_at` (no time of joining was
+  kept, and this one is earlier than any added later). It records no change.
+- **The one group.** A person in several groups has their spend counted once, in the group they have been in longest
+  (DECISIONS 89). Every figure that needs one group per person (spend, the reports and the daily rollups) uses that group: the earliest
+  `added_at`, and the lower group id when two are the same, as for a person created in several.
+  Each adapter defines it once (`mainGroup.ts`), as a subquery and never a join, so a person in several groups is counted once. The daily
+  rows already stored keep the group name they were written with. The wall's people and group view is the one place that lists a
+  person under every group that is not archived (#1491): `allGroupsOfOwners` returns each as `{ id, name }` in that same order, so its
+  first is the one group, and the wall's totals still come from the one group.
+- **The record** has no foreign key, so it outlives the person and the group. A change is recorded when one membership is added or removed,
+  when a person is created in groups, and for each membership that ends because the group or the person is deleted. Nothing purges it.
+- A person is an Administrator when any of their groups is the built-in group and their token is not revoked.
+
+## Group names (#1504)
+
+Migration 69 (PostgreSQL and MariaDB main step 44) gives a group's name the format of a public channel's ([7.7](07-07-hardening.md)) and makes the built-in group a flag, not a name:
+
+```sql
+ALTER TABLE groups ADD COLUMN built_in INTEGER NOT NULL DEFAULT 0;      -- 1 for the built-in group: the one that opens Admin
+UPDATE groups SET built_in = 1 WHERE name_lower = 'administrators';     -- the only place the name is read; nothing reads it afterwards
+CREATE TABLE group_renames (   -- each group the upgrade renamed, kept
+  seq INTEGER PRIMARY KEY AUTOINCREMENT, t INTEGER NOT NULL, group_id INTEGER NOT NULL, old_name TEXT NOT NULL, new_name TEXT NOT NULL   -- no foreign key
+);
+```
+
+- **The upgrade** renames the built-in group `administrators` and each other group that does not already fit and is free: lowercase, a space to a hyphen, any other character dropped, cut to 40, and a number (`-2` and up, the whole name kept within 40) when another group or a public channel has the name. It writes one `group_renames` row and one Admin log row (`group_renamed`, source `upgrade`) for each, and Admin > Groups lists them. A new server (no person and no group but the built-in one) is renamed with no record.
+- **A name** is checked on create and rename as a public channel's is, and a group and a public channel cannot share one (`createGroup`, `renameGroup` and a public channel's create). `renameGroup` refuses the built-in group.
+
 A delivery's conversation was its message's conversation said again, and a key that began with it left the retention delete no way in but a scan of every delivery. A conversation's deliveries are now those of its messages, and a store call that names a message in another conversation finds nothing, as before. `chat_admin_owed.person_key` was the older name key and said the id again, and its person index duplicated the key's first columns; a row that names no person (`person_id` NULL) is not kept, because nothing can see it and step 51 had already removed such rows. `chat_admin_reads.seen` held `[]` for every record made since `chat_admin_owed` was made, because a record is seen when its owed row is deleted, so the owed table was filled once from the lists an older record holds (step 57, in code, as the store did before) and the column goes after it (step 58). `people` stays: deleting a person decides from it whether a record other people had seen is kept, and no Admin notice, record line or Admin log row changes.
 
 Migrations 56, 57 and 59 also lay three SQLite tables out without a `rowid` (`conversation_deliveries`, `chat_admin_owed`, `chat_read_state`), as the Activity history's `loops` table already was. That is how SQLite stores a row, not a table, column, index or key, so PostgreSQL and MariaDB have no step for it: MariaDB's InnoDB keeps a row once in its primary key, and PostgreSQL keeps a key beside its row and has no layout that stores it once. Each is declared in `server/src/storage/sqlite/contractAdapter.ts` with the contract case that holds the data the same, and `adapters.test.ts` reads each adapter's layouts back from its database ([DECISIONS 78](../../decisions/78-an-adapter-may-differ-in-physical-layout-when-the-difference-is-declared-and-checked.md)). On 100,000 messages with two deliveries each (200,000 delivery rows) the table and its key went from 59.1 MB to 24.1 MB; per 100,000 rows `chat_admin_owed` went from 22.3 MB to 14.4 MB and `chat_read_state` from 15.5 MB to 9.9 MB.
@@ -642,6 +863,15 @@ PRIMARY KEY (day, owner_id, owner, model, project)   -- the key gains owner_id; 
 
 `owner_id` has no foreign key, like the one on `sessions`. It is part of the key so that a person who was deleted and a new person of the same name keep their rows of one day apart, and it is `0` and not NULL because a key column cannot be NULL. `owner` stays as the display text. A row is a person's by its `owner_id`: My usage and the group a session is counted in go by the id, so a deleted person's spend is in the fleet's totals and in no person's or group's figures, and a new person of the same name has none of it. SQLite cannot change a key, so migration 52 makes each table again and copies its rows; PostgreSQL and MariaDB add the column and replace the key. Rows already stored are given the id of the person their owner name matches, only when the row's `day` is not before the day the person was made (a day before it is an earlier holder of the name, and a newcomer is not given that person's spend), and a row that matches nobody, or fails that check, keeps `0` and loses its `group_name`; deleting a person takes `group_name` off their rows the same way. The hourly rebuild writes each day's rows from the stored sessions with the session's `owner_id`, and `group_name` from the person that id names.
 
+Migration 71 (#1505; PostgreSQL and MariaDB main step 46) binds the daily rows that name a group to the group by id, as migration 52 binds a person ([DECISIONS 88](../../decisions/88-an-admin-group-has-a-private-channel-that-an-admin-reads-only-by-name-and-with-every-member-told.md) rule 13):
+
+```sql
+-- on usage_daily, person_sessions_daily and person_places_daily
+group_id INTEGER NOT NULL DEFAULT 0     -- the groups.id of the person's one group when the row was made; 0 is no group. The key does not change
+```
+
+`group_id` has no foreign key, and a `groups.id` is never reused (SQLite `AUTOINCREMENT`, a PostgreSQL identity column and a MariaDB `AUTO_INCREMENT` column, none of which gives a number again; deleting a group archives it and removes no row, and a permanent delete of its archived channel (#1496) keeps the group row, renamed `(deleted group <id>)`, [7.2 group channels](#group-channels-1391)). `group_name` stays as the name kept with the row. A report shows a row's group by the name its id has now, so a rename moves no row, and an archived group shows as `<name>-<archiveEpoch>` as stored and by its original name again after an unarchive. A row with `group_id` `0` shows the name kept with it, and a row of a group whose channel was permanently deleted shows `(deleted group <id>)`, the name the delete rewrote it to (#1496). A new group that takes an old name has a new id and starts with none of the history. A rename, an archive or an unarchive changes no row; the hourly rebuild writes each day's rows with the id of the person's one group (the one `mainGroup` picks, so a person in two groups is one row, counted once, in the group they have been in longest), and deleting a person sets `group_id` to `0` with the group name. The upgrade gives each stored row the id of the group whose name is its `group_name` without regard to case, or else the group the upgrade to the channel format (migration 69) renamed from that name; a row that matches none keeps `0` and its text.
+
 Migration 36 (#1113; PostgreSQL and MariaDB main step 12) keeps how long a closed session can be resumed:
 
 ```sql
@@ -676,7 +906,7 @@ Admin log and General keep their name as text, but a session and a day's spend k
 - **Order.** A page orders by `created_at, seq` in every adapter (`seq` is the insertion number, so a tie is decided the same
   way everywhere), and a page back starts strictly before its cursor, so a message deleted between two page reads cannot break it.
 - **Direct messages.** A conversation is concluded and deleted when an agent in it finishes or is deleted (#1283), and hidden, not deleted, when its agents only lose their heartbeat (`hidden_at`); see [7.5](07-05-lifecycle-timers.md). Concluding changes no table. How long it is kept follows the harness's resume window, which `sessions.resume_window_days` holds (NULL when no report has said).
-- **Settings rows**, all in `settings`: `chat.retainDays` (days a channel keeps its messages, default 30, 1 to 365),
+- **Settings rows**, all in `settings`: `chat.retainDays` (days a channel keeps its messages, default 90, 1 to 365),
   `chat.graceHours` (hours a hidden conversation is kept when none of its agents has a resume window, default 24, 1 to 720), `chat.maxChars` (the longest channel message, message to another person's agent,
   or message to one's own agent from Chat, default 4,000, 1 to 20,000) and `chat.perMinute` (posts or messages a minute for one author, default 6, 1
   to 600). A value outside its range is ignored on read and refused on write. `chat.flag.<scope>` holds a channel's flags as
@@ -733,9 +963,11 @@ The sweeper runs this hourly:
 - Sessions ended more than 30 days ago are deleted with their rows.
 - Admin log rows older than 90 days are deleted, except that the newest 100 rows are always kept, so a quiet
   server keeps some history (#303).
-- Chat (#1034): a channel message older than the Admin's `retainDays` (30 days unless the Admin sets another) is deleted from
-  General, every public channel (#1035; the channel itself stays, however old) and every group, and the messages of a Direct Message hidden for longer than the longest resume window of its agents (#1113, 30 days unless
+- Access notices and alerts (#1433, [13.13](../13-the-brain/13-13-the-record.md)): who was told of a notice or an alert raised more than 30 days ago is deleted (`access_notice_told`, `access_alert_told`), and an open `access_windows` row more than 24 hours old is deleted, because nothing can raise an alert from it. `access_notices` and `access_alerts` are never swept: they are the permanent record. A failing sweep is logged and does not stop the rest of the run.
+- Chat (#1034): a channel message older than the Admin's `retainDays` (90 days unless the Admin sets another, #1495) is deleted from
+  General, every public channel (#1035; the channel itself stays, however old), every group and every group channel (#1494; one with no members too, never an archived one, and an unarchived one only once it has been unarchived for `retainDays`; its lines from `group_changes` are never deleted), and the messages of a Direct Message hidden for longer than the longest resume window of its agents (#1113, 30 days unless
   the harness says another) are deleted, or longer than `graceHours` (24 unless set) when neither agent has a window ([7.5](07-05-lifecycle-timers.md)). A Direct Message with a live agent is still removed by the messaging rule below.
+  A pinned message is kept by the age sweeps until it is unpinned (#1036), and so are the replies of a pinned root, which a sweep removes with their root otherwise ([Threads](#threads-1608)); the hidden Direct Message sweep removes a conversation whole, pins included ([Chat pins](#chat-pins-1036)). The notices of a pin removed are deleted after 7 days.
 - Orchestrator messages on a link whose newest message is older than the Admin's period (30 days unless the Admin
   sets another) are deleted, as are the messages of a session the server no longer holds and closed requests past the
   same period. Rights and requests about a reporter that has been removed go too. Deleting a session deletes its
@@ -771,6 +1003,42 @@ The thresholds are env-configurable: `RETAIN_SAMPLES_MS`, `RETAIN_EVENTS_MS`, `R
 `RETAIN_ADMIN_LOG_MS` and `RETAIN_ROLLUP_MS` (395 days). `GET /api/admin/log` also returns the period as `retainMs`, and Admin > Admin log says
 "Entries are kept for N days."
 
+## Reaching the database at start (#1624)
+
+These hold for PostgreSQL and MariaDB, whether `podiumctl` runs the database ([4.4](../04-architecture.md#a-database-podiumctl-runs),
+[DECISIONS 92](../../decisions/92-podiumctl-can-run-the-database-a-person-chooses-in-a-container-beside-podium-with-durability-kept-on.md))
+or the person runs it. SQLite has no server to reach: opening the file is the check, as before.
+
+**The password from a file.** The setting is `PODIUM_DB_PASSWORD_FILE`, the path of the file. It is named the way the other
+database settings are (`PODIUM_DB`, `PODIUM_DATA_DIR`), with the `_FILE` ending the database images use for the same thing
+(`POSTGRES_PASSWORD_FILE`, `MARIADB_PASSWORD_FILE`). An empty value is the same as not setting it.
+
+- When the setting names a file, the server reads the database password from it once at start, drops one trailing newline (`\n`)
+  and nothing else (no other space or line ending is trimmed), and connects with it. The `PODIUM_DB` URL then holds the user and
+  no password.
+- An unreadable or empty file stops the server at start, as does a file that holds only the newline. The message names the file
+  and the reason (`ENOENT`, `EACCES`, `EISDIR` and the like) and never holds its content.
+- A `PODIUM_DB` URL that holds a password while the setting is set stops the server at start and says to give the password one way.
+  The setting with a SQLite `PODIUM_DB` stops the server at start too.
+- Without the setting, a URL that holds its password works as before.
+- The password is never logged, returned by `/health` or put in an error, whichever way it came.
+
+**The check before start.** Before it migrates and before it opens any port, the server connects to its database and checks
+that it answers. The check runs at every start on PostgreSQL or MariaDB, whether the password came from the file or from the URL.
+
+- While the database cannot be reached yet (the connection is refused or cut, the host name does not resolve yet or the host is not
+  routed yet, the connection times out, or the database says it is starting up), the server tries again, once a second, until it
+  answers or 60 s have passed. The 60 s is the same wait `podiumctl start` gives a managed database. One try may take up to 5 s to
+  connect before it counts as a timeout, so the last try can end a few seconds after the 60 s.
+- A failure that waiting cannot fix stops the server at once: a wrong password, an unknown user or database, or a refused TLS
+  connection (a server without TLS, or a certificate that does not verify). So does any failure the adapter does not know as one
+  of the kinds above.
+- The server logs one line when it starts waiting and one when the database answers, naming the database by its label
+  (`host:port/dbname`), never the user or the password. When it gives up, or stops at once, it logs one line with the database's
+  label and the database's own last error, without the password, and exits with a non-zero status. A database that answers at
+  the first try logs nothing more than before.
+- Each adapter says which of its driver's failures are worth waiting for; the wait itself is the same for every database.
+
 ## PostgreSQL (#822)
 
 `PODIUM_DB=postgres://user:password@host:5432/dbname` (or `postgresql://`) makes PostgreSQL the database
@@ -798,6 +1066,8 @@ tables above, and every rule that comes with them, hold on PostgreSQL as written
 - **Limits.** One server process for each database: the server holds a session advisory lock, and a second server on the same
   database stops at start. Podium does not move data from a SQLite file into PostgreSQL, and it supports no read replica or high
   availability. The password is never logged or returned by `/health`, which show `host:port/dbname`.
+- **Run by `podiumctl`.** `podiumctl` can run PostgreSQL 17 for an install, in a container beside the server
+  ([A database podiumctl runs](../04-architecture.md#a-database-podiumctl-runs)).
 
 ## MariaDB (#823)
 
@@ -830,6 +1100,8 @@ that comes with them, hold on MariaDB as written, with these differences in how 
   second server on the same database stops at start. Podium does not move data from a SQLite file or a PostgreSQL database into
   MariaDB, it supports no replica, cluster or high availability, and MySQL is not supported. The password is never logged or
   returned by `/health`, which show `host:port/dbname`.
+- **Run by `podiumctl`.** `podiumctl` can run MariaDB 11.4 for an install, in a container beside the server
+  ([A database podiumctl runs](../04-architecture.md#a-database-podiumctl-runs)).
 
 <!-- nav:start -->
 ---

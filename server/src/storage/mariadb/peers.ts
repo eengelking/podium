@@ -6,8 +6,10 @@ import type { PeerStoreApi, PeerStoreOptions, AsyncPeerReporterLookup } from '..
 import type { MariaDbConn } from './conn.js';
 import { MariaPeerService } from './peerService.js';
 import { mariaPeerLookup } from './peerLookup.js';
+import { REPORTING_MS } from '../rows.js';
 
-export const mariaPeers = (db: MariaDbConn, opts: PeerStoreOptions): PeerStoreApi => peerStoreOver(db, mariaPeerLookup(db, opts.startedAt), opts);
+/** `reportingMs` is the storage's reporting threshold (#1623), so a person's own reporters show the state the Admin's list does. */
+export const mariaPeers = (db: MariaDbConn, opts: PeerStoreOptions, reportingMs: number = REPORTING_MS): PeerStoreApi => peerStoreOver(db, mariaPeerLookup(db, opts.startedAt, reportingMs), opts);
 
 /** The store over a given reporter lookup (the tests pass a hand-written one). */
 export function peerStoreOver(db: MariaDbConn, lookup: AsyncPeerReporterLookup, opts: PeerStoreOptions): PeerStoreApi {
@@ -42,7 +44,7 @@ export function peerStoreOver(db: MariaDbConn, lookup: AsyncPeerReporterLookup, 
     rights: stepped(svc.rights, ['effective', 'rightsOf', 'defaults', 'limits', 'setRight', 'pauseLink', 'pauseReporter', 'personLink', 'propose', 'requestAccess', 'openRequests']),
     messages: {
       live: (sessionId) => svc.messages.live(sessionId),
-      ...stepped(svc.messages, ['list', 'message', 'send', 'result', 'conversations', 'conversation', 'conversationOf', 'conversationPairs', 'conversationCounts', 'sendFromPerson', 'sendAcross', 'page', 'editMessage', 'deleteMessage', 'deleteConversation', 'ownerConversations', 'hideConversation', 'showConversation', 'purgeHidden']),
+      ...stepped(svc.messages, ['list', 'message', 'send', 'result', 'conversations', 'conversation', 'conversationOf', 'conversationPairs', 'conversationCounts', 'sendFromPerson', 'sendAcross', 'page', 'threadPage', 'replyCounts', 'editMessage', 'deleteMessage', 'deleteConversation', 'ownerConversations', 'hideConversation', 'showConversation', 'purgeHidden']),
       // Memory only, so it answers at once; the interface is async like the rest.
       notice: async (sessionId, text) => svc.messages.notice(sessionId, text),
     },
@@ -54,7 +56,8 @@ export function peerStoreOver(db: MariaDbConn, lookup: AsyncPeerReporterLookup, 
     setPersonLink: (personKey, toKey, op, actor, pausedBy) => step(() => svc.setPersonLink(personKey, toKey, op, actor, pausedBy)),
     setDefaults: (ownerId, patch, actor) => step(() => svc.setDefaults(ownerId, patch, actor)),
     ownerView: (ownerId, now) => step(() => svc.ownerView(ownerId, now)),
-    adminView: (key) => step(() => svc.adminView(key)),
+    adminView: (key, page) => step(() => svc.adminView(key, page)),
+    requestWords: (id) => step(() => svc.requestWords(id)),
     ended: (sessionId) => step(() => svc.ended(sessionId)),
     deleted: (sessionIds) => step(() => svc.deleted(sessionIds)),
     dropAll: () => step(() => svc.dropAll()),

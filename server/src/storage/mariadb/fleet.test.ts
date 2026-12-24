@@ -273,7 +273,7 @@ describe.skipIf(!TEST_MARIADB)('mariadb fleet store', () => {
   });
 
   it('splits today\'s cost by owner with each owner\'s group, and finds an owner\'s group', async () => {
-    const backend = await people.createGroup('Backend');
+    const backend = await people.createGroup('backend');
     const { person: priya } = await people.createPerson('Priya N.', backend.id);
     const { person: dana } = await people.createPerson('Dana K.');
     await f.upsertSession(session({ id: 'a', owner: 'Priya N.', owner_id: priya.id, cost_usd: 2, started_at: 5000 }));
@@ -284,13 +284,13 @@ describe.skipIf(!TEST_MARIADB)('mariadb fleet store', () => {
     await f.upsertSession(session({ id: 'old', owner: 'Dana K.', owner_id: dana.id, cost_usd: 9, started_at: 10, ended_at: 20 }));
     await f.upsertSession(session({ id: 'unpriced', owner: 'Dana K.', owner_id: dana.id, cost_usd: null, started_at: 6000 }));
     expect(await f.costByOwnerSince(1000)).toEqual([
-      { owner: 'Priya N.', group: 'Backend', costUsd: 5 },
+      { owner: 'Priya N.', group: 'backend', costUsd: 5 },
       { owner: 'Dana K.', group: null, costUsd: 1 },
       { owner: 'Admin', group: null, costUsd: 0.5 },
       { owner: null, group: null, costUsd: 0.25 },
     ]);
     expect((await f.costByOwnerSince(1000)).reduce((n, r) => n + r.costUsd, 0)).toBe(await f.costSince(1000));
-    expect(await f.groupOfOwner(priya.id)).toBe('Backend');
+    expect(await f.groupOfOwner(priya.id)).toBe('backend');
     expect(await f.groupOfOwner(dana.id)).toBeNull();
     expect(await f.groupOfOwner(priya.id + 1000)).toBeNull();
     expect(await f.groupOfOwner(null)).toBeNull();

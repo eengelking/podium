@@ -13,7 +13,7 @@ import { Modal } from "./Modal";
 // one column where it is narrower than 720px (a container query in fleet.css picks which). Nothing is kept: closing
 // the modal drops it, and opening it again asks again. Long lines wrap by default (#623, mockup/podium-file-diff-wrap.html):
 // each line sits on the side-by-side grid by its pair number (--r), so the two halves of a row stay level, and the choice
-// is kept in the browser. Previous and Next step through the report's files in the Files tab's order without closing the modal
+// is kept in the browser. Back and Next step through the report's files in the Files tab's order without closing the modal
 // (#630, mockup/podium-file-diff-step.html): the Files tab's footer, with the file it opens named on each button. Only the file
 // in view is asked for, and a reply for a file the person has left is dropped.
 
@@ -211,7 +211,7 @@ function footNote(reply: FileDiffReply): string {
 
 type Step = { files: ChangedFile[]; index: number; onStep: (index: number) => void };
 
-/** The Files tab's footer in the modal's bottom row: where this file sits, and Previous and Next, disabled at the ends. */
+/** The Files tab's footer in the modal's bottom row: where this file sits, and Back and Next, disabled at the ends. */
 function Stepper({ files, index, onStep }: Step) {
   const prev = useRef<HTMLButtonElement>(null);
   const next = useRef<HTMLButtonElement>(null);
@@ -234,7 +234,7 @@ function Stepper({ files, index, onStep }: Step) {
         Showing file {index + 1} of {files.length}
       </span>
       <nav className="pg" aria-label="Files in this diff">
-        <button type="button" ref={prev} aria-label={`Previous file${before ? `: ${before.path}` : ""}`} title={`Previous file${before ? `: ${before.path}` : ""}`} disabled={!before} onClick={go(-1)}>
+        <button type="button" ref={prev} aria-label={`Back to the previous file${before ? `: ${before.path}` : ""}`} title={`Back to the previous file${before ? `: ${before.path}` : ""}`} disabled={!before} onClick={go(-1)}>
           {"‹"}
         </button>
         <button type="button" ref={next} aria-label={`Next file${after ? `: ${after.path}` : ""}`} title={`Next file${after ? `: ${after.path}` : ""}`} disabled={!after} onClick={go(1)}>

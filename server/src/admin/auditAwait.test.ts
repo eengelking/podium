@@ -39,7 +39,7 @@ async function setup() {
   const store = storage.personCerts;
   const tls = new LiveTlsSettings(storage.tlsSettings, storage.tx);
   await tls.load();
-  const certificates = { settings: tls, renewer: () => null, people: { store, issuer: () => ({ dir, port: 8443, caCerts: () => [material.caCert] }) } };
+  const certificates = { settings: tls, renewer: () => ({}) as never, people: { store, issuer: () => ({ dir, port: 8443, caCerts: () => [material.caCert] }) } };
   const app = express();
   app.use('/api/admin', createAdminRouter({ secret: SECRET, storage, people, log: () => {}, certificates }));
   const agent = request.agent(app);

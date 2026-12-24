@@ -112,6 +112,7 @@ function chatApi(w: World): ChatApi {
   return {
     concluded: async () => ({ ok: true as const, concluded: [] }),
     dismissConcluded: async () => ({ ok: true as const }),
+    groupChannels: async () => ({ ok: true as const, channels: [] }),
     overview: async (owner?: string | null) => structuredClone(owner && w.owners?.[owner] ? { ...w.overview, ...w.owners[owner] } : w.overview),
     markRead: async () => ({ ok: true as const, unread: 0, mentions: 0 }),
     addresses: async () => ({ ok: true as const, addresses: structuredClone(BOOK) }),

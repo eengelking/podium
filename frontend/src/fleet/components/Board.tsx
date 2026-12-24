@@ -151,12 +151,12 @@ export function Board(props: {
       return next;
     });
 
-  const groups = useMemo(() => (peopleActive(props.sessions) ? [...new Set(props.sessions.map((s) => s.ownerGroup).filter((g): g is string => !!g))].sort((a, b) => a.localeCompare(b)) : []), [props.sessions]);
+  const groups = useMemo(() => (peopleActive(props.sessions) ? [...new Set(props.sessions.flatMap((s) => s.ownerGroups.map((g) => g.name)))].sort((a, b) => a.localeCompare(b)) : []), [props.sessions]);
   const meOn = prefs.me && !!props.me;
   const visible = useMemo(() => {
     let list = props.sessions;
     if (meOn) list = filterByPeople(list, meFilter(props.me!));
-    if (group && groups.includes(group)) list = list.filter((s) => s.ownerGroup === group);
+    if (group && groups.includes(group)) list = list.filter((s) => s.ownerGroups.some((g) => g.name === group));
     return list;
   }, [props.sessions, props.me, meOn, group, groups]);
   const plansOnly = prefs.view === "plans";
@@ -359,7 +359,7 @@ export function Board(props: {
               {board.withoutSteps.length} {board.withoutSteps.length === 1 ? "session has" : "sessions have"} no open steps
             </b>
             <InfoNote label="How to get steps here">
-              Podium builds the board from each session's task list. Start Claude Code with <code>CLAUDE_CODE_ENABLE_TODO_TOOLS=1</code> or add it to the <code>env</code> block of <code>~/.claude/settings.json</code>, then ask Claude to track the work as a task list.{" "}
+              Podium builds the board from each session's task list. Start Claude Code with <code>CLAUDE_CODE_ENABLE_TODO_TOOLS=1</code> or add it to the <code>env</code> block of <code>~/.claude/settings.json</code>, then ask Claude to track the work as a task list. In OpenCode, turn on <code>experimental.todo</code> in <code>opencode.json</code>.{" "}
               <a href={GOTCHAS_URL} target="_blank" rel="noreferrer">
                 A session shows no plan
               </a>

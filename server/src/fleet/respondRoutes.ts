@@ -36,18 +36,20 @@ export interface RespondDeps {
   people: PeopleStoreApi | null;
   logger: Logger;
   lockout: Lockout;
-  requireToken: RequestHandler<NamedParams>;
+  requireCertificate: RequestHandler<NamedParams>;
   identityOf: (res: Response) => Identity;
   /** Idle time before a sign-in ends. */
   signInIdleMs?: number;
+  /** How often the page checks its sign-in, sent on /me only when set: a test server's (#1623). The page checks once a minute without it. */
+  signInCheckMs?: number;
   /** Filled in so Admin can open for a browser already signed in here as an Administrator (#215). */
   bridge?: RespondBridge;
   /** Runs ahead of the sign-in, to note a plain-HTTP connection (#306). It never blocks. */
   onSignIn?: RequestHandler;
-  /** Another feature that needs the sign-in is on (orchestrator messaging, #347), so a browser can sign in for it. */
-  alsoSignIn?: () => boolean;
   /** Mounts more routes on the browser router, behind its no-store, cross-site and body-size checks (#347). */
   extendBrowser?: (browser: Router, h: BrowserHelpers) => void;
+  /** Routes of the browser router that parse their own, larger JSON body: its 64 KB parser leaves them out, because it would read the body first and refuse it (#1404). */
+  ownBody?: (req: Request) => boolean;
 }
 
 const COOKIE = 'podium_respond';
@@ -145,12 +147,13 @@ export function mountRespondRoutes(router: Router, d: RespondDeps): RespondAcces
 
   /** Authentication on and the Admin's file-diff flag (#319). The reporter's fileDiff option is the mod's to check. */
   const diffEnabled = (): boolean => d.token !== null && fleet.features.featureOn(FILE_DIFF);
-  /** A browser can sign in when any feature that needs the sign-in is on. The respond routes still need `enabled()`. */
-  /** Authentication on and a keep policy for the Activity history (#432): stored entries are read by a signed-in owner or Admin. */
-  const historyEnabled = (): boolean => d.token !== null && fleet.activityHistorySettings.get().policy !== 'default';
   /** Authentication on and the Admin's My usage flag (#726): a person signs in to see their own figures. */
   const myUsageEnabled = (): boolean => d.token !== null && fleet.features.featureOn(MY_USAGE);
-  const signInEnabled = (): boolean => enabled() || diffEnabled() || historyEnabled() || myUsageEnabled() || (d.alsoSignIn?.() ?? false);
+  /**
+   * A person can always sign in to the console while authentication is on (#684, DECISIONS 86): the sign-in is not an optional feature. Every feature that
+   * needs it keeps its own gate (`enabled()`, `diffEnabled()`, `myUsageEnabled()`, the keep policy, messaging, recording), so signing in gives access to none of them.
+   */
+  const signInEnabled = (): boolean => d.token !== null;
 
   const refuse = refuser(logger, 'respond.refused', { session: true });
 
@@ -226,7 +229,7 @@ export function mountRespondRoutes(router: Router, d: RespondDeps): RespondAcces
   };
 
   /** The mod's answer to a request for a file's diff (#319). The text goes to the one waiting browser request and nowhere else. */
-  router.put('/sessions/:id/diffs/:requestId', d.requireToken, jsonBody({ limit: '1mb' }), asyncHandler(async (req, res) => {
+  router.put('/sessions/:id/diffs/:requestId', d.requireCertificate, jsonBody({ limit: '1mb' }), asyncHandler(async (req, res) => {
     const row = modSession(req, res, await fleet.db.getSession(req.params.id!), diffEnabled, 'file diff is off');
     if (!row) return;
     const sent = (req.body as { text?: unknown } | undefined)?.text;
@@ -243,7 +246,7 @@ export function mountRespondRoutes(router: Router, d: RespondDeps): RespondAcces
     res.json({ ok: true });
   }));
 
-  router.put('/sessions/:id/asks/:askId', d.requireToken, jsonBody({ limit: '512kb' }), asyncHandler(async (req, res) => {
+  router.put('/sessions/:id/asks/:askId', d.requireCertificate, jsonBody({ limit: '512kb' }), asyncHandler(async (req, res) => {
     const row = modSession(req, res, await fleet.db.getSession(req.params.id!));
     if (!row) return;
     const v = validateAsk(req.body);
@@ -261,7 +264,7 @@ export function mountRespondRoutes(router: Router, d: RespondDeps): RespondAcces
     else res.json({ ok: true });
   }));
 
-  router.get('/sessions/:id/asks/:askId/answer', d.requireToken, asyncHandler(async (req, res) => {
+  router.get('/sessions/:id/asks/:askId/answer', d.requireCertificate, asyncHandler(async (req, res) => {
     const row = modSession(req, res, await fleet.db.getSession(req.params.id!));
     if (!row) return;
     const raw = typeof req.query.wait === 'string' && /^\d{1,3}$/.test(req.query.wait) ? Number(req.query.wait) : RESPOND_LIMITS.holdSeconds;
@@ -278,7 +281,7 @@ export function mountRespondRoutes(router: Router, d: RespondDeps): RespondAcces
     else res.status(410).json({ ok: false, error: 'closed', outcome: out.outcome });
   }));
 
-  router.post('/sessions/:id/asks/:askId/close', d.requireToken, json, asyncHandler(async (req, res) => {
+  router.post('/sessions/:id/asks/:askId/close', d.requireCertificate, json, asyncHandler(async (req, res) => {
     const row = modSession(req, res, await fleet.db.getSession(req.params.id!));
     if (!row) return;
     const b = req.body as Record<string, unknown> | undefined;
@@ -294,7 +297,7 @@ export function mountRespondRoutes(router: Router, d: RespondDeps): RespondAcces
     res.json({ ok: true });
   }));
 
-  router.post('/sessions/:id/deliveries/:deliveryId/result', d.requireToken, json, asyncHandler(async (req, res) => {
+  router.post('/sessions/:id/deliveries/:deliveryId/result', d.requireCertificate, json, asyncHandler(async (req, res) => {
     const row = modSession(req, res, await fleet.db.getSession(req.params.id!));
     if (!row) return;
     const result = (req.body as Record<string, unknown> | undefined)?.result;
@@ -341,7 +344,7 @@ export function mountRespondRoutes(router: Router, d: RespondDeps): RespondAcces
     next();
   });
 
-  browser.use(json);
+  browser.use((req, res, next) => (d.ownBody?.(req) ? next() : json(req, res, next)));
 
   /** Who a request's cookie says is signed in, or null. A revoked or rotated token, or an idle sign-in, ends it. */
   const viewerOf = async (req: Request): Promise<Viewer | null> => {
@@ -385,8 +388,9 @@ export function mountRespondRoutes(router: Router, d: RespondDeps): RespondAcces
   }
 
   browser.get('/me', asyncHandler(async (req, res) => {
-    const v = signInEnabled() ? await viewerOf(req) : null;
-    const me: RespondMe = { enabled: signInEnabled(), signedIn: !!v, name: v?.name ?? null, id: v?.personId ?? null, admin: v?.admin ?? false, myUsage: myUsageEnabled() };
+    const enabledNow = signInEnabled();
+    const v = enabledNow ? await viewerOf(req) : null;
+    const me: RespondMe = { enabled: enabledNow, signedIn:!!v, name: v?.name ?? null, id: v?.personId ?? null, admin: v?.admin ?? false, myUsage: myUsageEnabled(), ...(d.signInCheckMs === undefined ? {} : { checkMs: d.signInCheckMs }) };
     res.json(me);
   }));
 
@@ -416,7 +420,7 @@ export function mountRespondRoutes(router: Router, d: RespondDeps): RespondAcces
 
   browser.post('/sign-in', d.onSignIn ?? ((_req, _res, next) => next()), asyncHandler(async (req, res) => {
     if (!signInEnabled()) {
-      refuse(req, res, 403, 'responding is off');
+      refuse(req, res, 403, 'authentication is off');
       return;
     }
     const src = sourceOf(req);
@@ -457,6 +461,10 @@ export function mountRespondRoutes(router: Router, d: RespondDeps): RespondAcces
       return;
     }
     lockout.succeed(src);
+    // Another person's Admin session in this browser ends before the newcomer is signed in (#1547).
+    d.bridge?.signedIn(req, signIn.personId);
+    // The first sign-in with a token an Admin replaced is marked (#1434). A failure to mark it never refuses the person.
+    if (found?.person) await fleet.credentials.firstUse(found.person.id, 'console', null).catch((err: unknown) => logger.warn('credential.first_use_failed', `podium: could not mark the first use of a token: ${(err as Error).message}`, { reason: (err as Error).message }));
     if (signIns.size >= MAX_SIGN_INS) signIns.delete(signIns.keys().next().value as string);
     const sid = randomBytes(32).toString('hex');
     signIns.set(sid, signIn);
@@ -756,6 +764,8 @@ export async function replyFor(fleet: Fleet, token: string | null, sessionId: st
   const owner = (await fleet.db.getSession(sessionId))?.owner ?? null;
   const respond = token !== null && fleet.respondFlagsOn() && owner !== null;
   const diffs = token !== null && fleet.features.featureOn(FILE_DIFF) && owner !== null ? fleet.diffs.listFor(sessionId) : [];
+  // A message handed to this session for a group channel is checked once more before it goes (#1489): access that was lost since, to its owner leaving or to a stop, drops it.
+  if (respond) await fleet.chat.groupChannels.recheck(sessionId);
   return { respond, deliveries: respond ? fleet.respond.deliveriesFor(sessionId) : [], diffs };
 }
 

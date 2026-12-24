@@ -10,6 +10,9 @@ order: 63
 
 # 63. A call that returns a person's content must be listed in a registry, or the build fails (#1080)
 
+*Amended by #1389: the scan also reads the brain's fields and any type that holds such a type, and a memory query takes only an
+`owner-only` entry. The list is in SPEC 13.9. The text below is what was decided for #1080.*
+
 ## Context
 
 PROJECT.md says an Admin never reads a person's content in silence. The audit in #1043 found seven reads that broke that rule, and #1072 to #1082 fixed them one at a time. Each fix holds today, but nothing stops the next route from returning a message, a prompt or a tool input to an Admin with no notice. The rule was kept by a reviewer remembering it, and the audit itself was a one-off read of the route files.

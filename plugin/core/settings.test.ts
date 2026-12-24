@@ -2,14 +2,15 @@ import { describe, test, expect } from 'claude-code/testing'
 import { parseSettingsFile, settingsPath, tooOpen, trustedSettings } from './settings.ts'
 
 describe('trusted settings (#856)', () => {
-  test('defaults: local server, no token, no name, every consent off', () => {
+  test('defaults: no name, every consent off', () => {
     const s = trustedSettings({}, null)
-    expect(s).toMatchObject({ serverUrl: 'http://127.0.0.1:4317', token: '', userName: null })
+    expect(s).toMatchObject({ userName: null })
     expect(Object.values(s.consent).every((v) => v === false)).toBe(true)
   })
   test('the environment wins over the file', () => {
-    const s = trustedSettings({ PODIUM_TOKEN: 'env', PODIUM_SERVER: 'http://e' }, 'PODIUM_TOKEN=file\nPODIUM_SERVER=http://f\nPODIUM_USER=Dana\n')
-    expect(s).toMatchObject({ token: 'env', serverUrl: 'http://e', userName: 'Dana' })
+    const s = trustedSettings({ PODIUM_USER: 'Ed' }, 'PODIUM_USER=Dana\n')
+    expect(s).toMatchObject({ userName: 'Ed' })
+    expect(trustedSettings({}, 'PODIUM_USER=Dana\n')).toMatchObject({ userName: 'Dana' })
   })
   test('a variable set to nothing overrides the file, so one run can opt out', () => {
     expect(trustedSettings({ PODIUM_SESSION_RECORDING: '' }, 'PODIUM_SESSION_RECORDING=true').consent.sessionRecording).toBe(false)
@@ -17,6 +18,15 @@ describe('trusted settings (#856)', () => {
   test('a consent option is on only for exactly "true"', () => {
     const on = trustedSettings({ PODIUM_RESPOND: 'true', PODIUM_SESSION_RECORDING: 'yes', PODIUM_PEERS: '1' }, 'PODIUM_FILE_DIFF=true\nPODIUM_ACTIVITY_FEED=TRUE')
     expect(on.consent).toMatchObject({ respond: true, sessionRecording: false, peers: false, fileDiff: true, activityFeed: false })
+  })
+  test('PODIUM_BRAIN is what the machine allows the brain to do, and only sync or memory turn it on (#1395)', () => {
+    const mode = (v: string | undefined, file: string | null = null) => trustedSettings(v === undefined ? {} : { PODIUM_BRAIN: v }, file).brain
+    expect(mode(undefined)).toBe('off')
+    expect(mode('sync')).toBe('sync')
+    expect(mode('memory')).toBe('memory')
+    expect(mode(undefined, 'PODIUM_BRAIN=memory')).toBe('memory')
+    expect(mode('', 'PODIUM_BRAIN=memory')).toBe('off')
+    for (const v of ['off', 'true', 'on', 'SYNC', 'readwrite', 'all']) expect(mode(v)).toBe('off')
   })
   test('PODIUM_RESPOND names how far answering goes, and a plain true is the lowest level', () => {
     const level = (v: string | undefined, file: string | null = null) => trustedSettings(v === undefined ? {} : { PODIUM_RESPOND: v }, file)

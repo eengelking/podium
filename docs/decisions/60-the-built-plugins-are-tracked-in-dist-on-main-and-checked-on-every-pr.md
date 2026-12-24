@@ -12,6 +12,8 @@ order: 60
 
 *Supersedes 58 (#927): the built plugins are no longer published to a `plugin-dist` branch. Amends 12 and 56 in the places named below.*
 
+*Amended by [84](84-a-version-is-set-when-its-release-cycle-starts.md) (#1394): the nightly alone zips a dev-stamped build (the tracked `dist/` still never holds a stamp), and the version is set when a release cycle starts rather than in release-prep, so `dist/` may carry a lower number than `development`.*
+
 **Context.** A marketplace plugin is copied from git, so the built `dist/<harness>/` has to exist in git. Entry 58 put it on a
 separate branch that a workflow wrote after every merge to `main`. That kept build output out of the source branches, but it needed
 a bot with write access, a branch to protect, a manual seed before the first release, a script that refused a dev-stamped tree,
@@ -25,7 +27,7 @@ new place until the release had made it exist.
 **Decision.**
 
 - **`dist/` is tracked.** It holds `dist/claudecode/` and `dist/opencode/`, the same built folders as before. The
-  `release-prep/<version>` PR into `development` rebuilds it with `npm run plugin:build:release`, after the version bump, and
+  `release-prep/<version>` PR into `development` rebuilds it with `npm run plugin:build:release`, after the version is set (at the start of the cycle, [84](84-a-version-is-set-when-its-release-cycle-starts.md)), and
   commits it. Feature and fix PRs never touch it, so on `development` it holds the last release's build until the next
   release-prep. `main` only ever receives a release (or a hotfix) with its final build, and everything on `main` is final.
 - **The build starts clean.** A build that names no harness empties the whole output folder first, so a file the source no
@@ -70,3 +72,9 @@ edit for every release.
 to history at each release. The release PR is the only PR that changes them, so the review noise stays in one place. A commit that
 lands on `development` after release-prep makes `dist/` stale, and the check fails the release PR until release-prep is redone.
 Entry 12's rule that a plugin fix needs a version bump to reach users still holds.
+
+<!-- nav:start -->
+---
+
+Previous: [59. An OpenCode session stays open, and reachable, while a TUI is attached (#984)](59-an-opencode-session-stays-open-while-a-tui-is-attached.md) · Up: [Decisions](README.md) · Next: [61. Chat keeps each audience in its own table, and a person may write to another person's agent only with its owner's approval (#1034)](61-chat-keeps-each-audience-in-its-own-table-and-a-person-may-write-to.md)
+<!-- nav:end -->

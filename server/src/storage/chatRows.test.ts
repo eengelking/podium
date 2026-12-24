@@ -1,6 +1,6 @@
 // The rule that says when a person can no longer change a Chat message (#1269): an agent was handed it and has started or finished with it.
 import { describe, expect, it } from 'vitest';
-import { bumpAnswers, foldBumps, lockedByDelivery, newestChange, peerPersonKey, refuseChange, toChannelMessage, type DbChannelRow } from './chatRows.js';
+import { bumpAnswers, foldBumps, lockedByDelivery, newestChange, peerPersonKey, refuseChange, threadPageOf, toChannelMessage, toReplyCounts, type DbChannelRow } from './chatRows.js';
 import type { ChannelMention, MentionState } from './types.js';
 
 const m = (sessionId: string | null, state: MentionState): ChannelMention => ({ sessionId, peerKey: null, typed: 'x@box', state, why: null, stateAt: 0 });
@@ -93,5 +93,27 @@ describe('foldBumps (#1309)', () => {
     ]);
     // The same people in the opposite order fold to the same list, so two transactions that count them take their row locks in one order (#1296).
     expect(foldBumps([{ personId: 9, mention: false }, { personId: 5, mention: false }, { personId: 7, mention: true }])).toEqual(foldBumps([{ personId: 7, mention: true }, { personId: 9, mention: false }, { personId: 5, mention: false }]));
+  });
+});
+
+describe('threads (#1608)', () => {
+  it('reads thread_of as threadOf, null for a message of the main chat and for a row read before the column was there', () => {
+    expect(toChannelMessage(row({ thread_of: 'pub_00000000_root' })).threadOf).toBe('pub_00000000_root');
+    expect(toChannelMessage(row({ thread_of: null })).threadOf).toBeNull();
+    expect(toChannelMessage(row()).threadOf).toBeNull();
+  });
+  it('keeps threadOf and replyTo apart: a reply that quotes another message has both', () => {
+    expect(toChannelMessage(row({ thread_of: 'pub_00000000_root', reply_to: 'pub_00000000_quoted' }))).toMatchObject({ threadOf: 'pub_00000000_root', replyTo: 'pub_00000000_quoted' });
+  });
+  it('makes reply counts of the grouped rows, reading a number a database sends as text or a big integer, and has none for no row', () => {
+    expect(toReplyCounts([])).toEqual({});
+    expect(toReplyCounts([{ thread_of: 'a', n: 2, last: 9 }, { thread_of: 'b', n: '3', last: '12' }, { thread_of: 'c', n: 4n, last: 5n }])).toEqual({ a: { count: 2, lastAt: 9 }, b: { count: 3, lastAt: 12 }, c: { count: 4, lastAt: 5 } });
+  });
+  it('cuts a thread page from the replies read newest first: oldest first, the cursor of the oldest kept, none when there is no extra row', () => {
+    const rows = [5, 4, 3].map((seq) => ({ at: 100, seq }));
+    const page = threadPageOf(rows, 2, (r) => r.at, (r) => r.seq, (r) => r.seq, 7);
+    expect(page).toEqual({ messages: [4, 5], older: '100.4', total: 7 });
+    expect(threadPageOf(rows, 3, (r) => r.at, (r) => r.seq, (r) => r.seq, 3)).toEqual({ messages: [3, 4, 5], older: null, total: 3 });
+    expect(threadPageOf([], 3, (r: { at: number; seq: number }) => r.at, (r) => r.seq, (r) => r.seq, 0)).toEqual({ messages: [], older: null, total: 0 });
   });
 });

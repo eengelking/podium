@@ -33,7 +33,8 @@ export interface ClientSocket {
 export type CertAuth =
   | { kind: 'none' }
   | { kind: 'person'; person: PersonRow; cert: PersonCertRow }
-  | { kind: 'refused'; reason: string };
+  /** `replaced` is set when an Admin reissued the person's config and this is the certificate that ended (#1434): who did it and when, for the reporter to say. */
+  | { kind: 'refused'; reason: string; replaced?: { by: string; at: number } };
 
 export interface CertAuthDeps {
   certs: PersonCertsApi;
@@ -41,6 +42,8 @@ export interface CertAuthDeps {
   /** SHA-256 fingerprints of the CA certificate(s) a client certificate may have been issued by. */
   trustedIssuers: () => string[];
   now: () => number;
+  /** Who replaced the certificate with this fingerprint, and when (#1434). Without it a replaced certificate is refused as revoked, with no word of who. */
+  replacedCert?: (fingerprint: string) => Promise<{ by: string; at: number } | null>;
 }
 
 /**
@@ -58,7 +61,11 @@ export async function certAuth(socket: ClientSocket, d: CertAuthDeps): Promise<C
   }
   const cert = await d.certs.find(fingerprint);
   if (!cert) return { kind: 'refused', reason: 'client certificate is not one Podium issued' };
-  if (cert.revokedAt !== null) return { kind: 'refused', reason: 'client certificate was revoked' };
+  if (cert.revokedAt !== null) {
+    // A reissue ends the earlier certificate with the reason `reissued`: say it was replaced, when and by whom, so the person is not left to guess (#1434).
+    const replaced = cert.reason === 'reissued' ? await d.replacedCert?.(fingerprint) : null;
+    return replaced ? { kind: 'refused', reason: 'client certificate was replaced', replaced } : { kind: 'refused', reason: 'client certificate was revoked' };
+  }
   if (cert.notAfter < d.now()) return { kind: 'refused', reason: 'client certificate has expired' };
   if (!d.trustedIssuers().includes(cert.issuerFingerprint)) return { kind: 'refused', reason: 'client certificate was issued by a CA that is not trusted' };
   const person = await d.people.getPerson(cert.personId);

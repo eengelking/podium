@@ -5,9 +5,15 @@ import { MariaPeerMessages } from './peerMessages.js';
 import { MariaPeerSettings } from './peerSettings.js';
 import { takesMessages, isPersonKey, type LinkPauser, type PersonLinkOp, type Actor, type MachineName, type RightRow, type AnswerOutcome, type MessageTrail, type OwnerRequestView, type PeerRequestRow, type Refusal, type RightsTrail } from '../../fleet/peerTypes.js';
 import { PEER_LIMITS, type PeerAnswer, type PeerRequest, type Report } from '../../fleet/protocol.js';
-import { LEVEL_WORDS, type PeerReply, type OwnerPeersView, type AdminPeersView } from '../rows.js';
+import { LEVEL_WORDS, type PeerReply, type OwnerPeersView, type AdminPeersView, type PageIn, type PeerRequestWords } from '../rows.js';
+import { adminRequests, wordsOf } from '../peerRequestViews.js';
+import { clampPage } from './people.js';
 import type { AsyncPeerReporterLookup } from '../types.js';
 import type { MariaDbConn } from './conn.js';
+import { dropPinsOf } from './chatPins.js';
+
+/** A message whose agent the server no longer holds; a person's end (`person:<id>`) is never a session. */
+const ORPHAN_WHERE = "(substr(from_session, 1, 7) <> 'person:' AND from_session NOT IN (SELECT id FROM sessions)) OR (substr(to_session, 1, 7) <> 'person:' AND to_session NOT IN (SELECT id FROM sessions))";
 
 /** The keys of the reporters a trail names, so their machine names can be read before the handler runs. */
 function trailKeys(t: object): string[] {
@@ -201,7 +207,7 @@ export class MariaPeerService {
    * this reporter's pairs only, for Pause all links: working them out for every pair would cost a few queries per pair on
    * each poll, and the Grid reads levels from the rights.
    */
-  adminView(key: string): Promise<AdminPeersView | null> {
+  adminView(key: string, page: Partial<PageIn> = {}): Promise<AdminPeersView | null> {
     return this.db.tx(async () => {
       const ref = await this.reporters.get(key);
       if (!ref) return null;
@@ -224,8 +230,16 @@ export class MariaPeerService {
         trust: owner !== null && mine.length ? (await this.rights.defaults(owner)).trust : false,
         rights,
         effective,
-        requests,
+        ...adminRequests(requests, clampPage(page)),
       };
+    });
+  }
+
+  /** One request with its words (#1389), or null. The Admin's read route records and tells the person before it answers any of it. */
+  requestWords(id: string): Promise<PeerRequestWords | null> {
+    return this.db.tx(async () => {
+      const r = await this.rights.getRequest(id);
+      return r ? wordsOf(r, await this.ownerRequestView(r), r.messageId ? await this.messages.message(r.messageId) : null) : null;
     });
   }
 
@@ -264,7 +278,9 @@ export class MariaPeerService {
     return this.db.tx(async () => {
       const cutoff = this.now() - (await this.settings.retainMs());
       const quiet = await this.messages.retain(cutoff);
-      const orphans = await this.db.run('DELETE FROM peer_messages WHERE (substr(from_session, 1, 7) <> \'person:\' AND from_session NOT IN (SELECT id FROM sessions)) OR (substr(to_session, 1, 7) <> \'person:\' AND to_session NOT IN (SELECT id FROM sessions))');
+      // A message whose agent is gone has its pins go with it, since no one can read it again (#1036).
+      await dropPinsOf(this.db, 'peer_messages', ORPHAN_WHERE, []);
+      const orphans = await this.db.run(`DELETE FROM peer_messages WHERE ${ORPHAN_WHERE}`);
       return { messages: quiet + orphans, requests: await this.rights.retain(cutoff) };
     });
   }

@@ -9,6 +9,7 @@ import os from 'node:os';
 import { MAIN_LOOP, type ActivityEntry, type ActivityEvent, type AgentReport, ChangedFile, Effort, Failure, FilesReport, LoopReport, MachineInfo, Plan, Report } from '../server/src/fleet/protocol.ts';
 import { trimTrailingSlashes } from '../plugin/core/machine.ts';
 import { costOf, shortName, windowOf, type Family } from '../plugin/claudecode/hooks/models.ts';
+import { ReporterSetupError, exitOnSetupError, reporterFor, reporterOptionsHelp } from './reporter-call.mjs';
 
 const HELP = `podium-sim: POST simulated Claude Code session reports to a Podium server.
 It starts no harness and plays the reporter itself, so it takes no harness option; its models and prices come from
@@ -28,12 +29,13 @@ Options:
   --nested          Keep one session running the nested-agents scenario: a subagent under a subagent,
                     a fork under a subagent, a subagent under a fork, four levels deep (#101)
   --reporter-version V  Version the reports claim (default 0.1.0-sim, which the server cannot read, so no warning); try 0.1.0 or 0.99.0 to see a mismatch
-  --token T         Send X-Podium-Token: T
-  --person NAME[=TOKEN]  Report some sessions as this person (repeat for more people). Sessions go to
-                    the people in turn. With TOKEN they send that person's token from Admin; without
-                    it they send --token. Each person reports from two machines.
-  --unnamed         With --person, also keep a share of sessions with no name (they send --token:
-                    with the admin secret they show under Admin, with no token under Unassigned)
+${reporterOptionsHelp()}
+                    A server with sign-in takes a report only from a client certificate (#683), so one of the two is needed. With --config every
+                    session reports as the person the config is for, over mutual TLS on the reporter port. With --open the server has no sign-in,
+                    which the scripts that start their own server (podium-perf*.mjs, podium-throwaway-fleet.sh) already do.
+  --person NAME     With --open, report some sessions as this person (repeat for more people). Sessions go to the people in turn. Each person
+                    reports from two machines. Not with --config: a certificate is one person.
+  --unnamed         With --open and --person, also keep a share of sessions with no name (under Unassigned)
   --print           Print each report as one JSON line instead of POSTing (no server needed)
   --ticks N         With --print: stop after N ticks
   -h, --help        Show this help
@@ -234,10 +236,9 @@ interface SimStep {
   agentId: string | null;
 }
 
-/** A person the simulator reports as, with the token their sessions send (null: the --token one). */
+/** A person the simulator reports as (--open only: a certificate is one person). */
 export interface SimPerson {
   name: string;
-  token: string | null;
 }
 
 interface SimOwner extends SimPerson {
@@ -391,11 +392,6 @@ export class Simulator {
     const box = n % 3 === 2 ? 'build' : 'laptop';
     const os = box === 'build' ? 'Ubuntu 24.04' : SIM_LAPTOP_OS[[...p.name].reduce((a, c) => a + c.charCodeAt(0), 0) % SIM_LAPTOP_OS.length];
     return { ...p, machine: { name: `${slug}-${box}`, id: simMachineId(`${p.name}:${box}`), ...(os ? { os } : {}) } };
-  }
-
-  /** The token a session's reports send: its person's, else the --token one. */
-  tokenFor(sessionId: string): string | null {
-    return this.sessions.find((x) => x.id === sessionId)?.owner?.token ?? null;
   }
 
   private ev(s: SimSession, kind: ActivityEvent['kind'], agentId: string | null, text: string, data: Record<string, unknown> | null = null) {
@@ -900,7 +896,10 @@ interface Args {
   chaos: boolean;
   agents: number;
   reporterVersion: string | undefined;
-  token: string | null;
+  /** The reporter config file to report with (--config), or null for the default search. */
+  config: string | null;
+  /** Report over plain HTTP to a server with no sign-in (--open). */
+  open: boolean;
   print: boolean;
   ticks: number;
   people: SimPerson[];
@@ -909,7 +908,7 @@ interface Args {
 }
 
 export function parseArgs(argv: string[]): Args | 'help' {
-  const a: Args = { url: 'http://127.0.0.1:4317', sessions: 5, speed: 1, seed: 1, duration: 0, chaos: false, agents: 0, reporterVersion: undefined, token: null, print: false, ticks: 0, people: [], unnamed: false, nested: false };
+  const a: Args = { url: 'http://127.0.0.1:4317', sessions: 5, speed: 1, seed: 1, duration: 0, chaos: false, agents: 0, reporterVersion: undefined, config: null, open: false, print: false, ticks: 0, people: [], unnamed: false, nested: false };
   for (let i = 0; i < argv.length; i++) {
     const k = argv[i]!;
     const val = () => {
@@ -932,13 +931,16 @@ export function parseArgs(argv: string[]): Args | 'help' {
       case '--chaos': a.chaos = true; break;
       case '--agents': a.agents = Math.round(num(0, 190)); break;
       case '--reporter-version': a.reporterVersion = val(); break;
-      case '--token': a.token = val(); break;
+      case '--config': a.config = val(); break;
+      case '--open': a.open = true; break;
+      case '--reporter-url': val(); break; // read from argv by reporter-call.mjs
+      case '--token': throw new Error('--token is gone (#683): a server with sign-in takes a report only from a client certificate. Use --config <reporter config file>, or --open against a server with no sign-in');
       case '--person': {
         const v = val();
-        const eq = v.indexOf('=');
-        const name = (eq < 0 ? v : v.slice(0, eq)).trim();
+        if (v.includes('=')) throw new Error('--person NAME=TOKEN is gone (#683): a person\'s token no longer signs a report in. Use --person NAME with --open, or --config for one person');
+        const name = v.trim();
         if (!name) throw new Error('--person needs a name');
-        a.people.push({ name, token: eq < 0 ? null : v.slice(eq + 1) || null });
+        a.people.push({ name });
         break;
       }
       case '--unnamed': a.unnamed = true; break;
@@ -948,6 +950,7 @@ export function parseArgs(argv: string[]): Args | 'help' {
       default: throw new Error(`unknown option ${k} (see --help)`);
     }
   }
+  if (a.config && (a.people.length || a.unnamed)) throw new Error('--config reports every session as the one person the certificate is for; --person and --unnamed need --open');
   return a;
 }
 
@@ -962,32 +965,45 @@ export function logSafe(s: string): string {
   return out;
 }
 
-/** Refusals already printed, so a wrong token is reported once and not every second. */
+/** What post() needs of a client: reporter-call.mjs's, or any stand-in with this call. */
+export interface ReportClient {
+  call(method: string, path: string, body?: unknown): Promise<{ status: number; body: unknown }>;
+}
+
+/** Refusals already printed, so one refusal is reported once and not every second. */
 const refused = new Set<string>();
 
-export async function post(args: Args, report: Report, token: string | null = null): Promise<{ acked: number; watch: string[] } | null> {
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  if (token ?? args.token) headers['X-Podium-Token'] = (token ?? args.token)!;
+/** The people the sessions report as: the one a certificate is for (the server takes no other name over mutual TLS), else those of --person. */
+export function peopleFor(client: { user: string | null }, people: SimPerson[]): SimPerson[] {
+  return client.user ? [{ name: client.user }] : people;
+}
+
+/** A reply body as text for a log line: a string as it is, anything else as JSON. */
+const textOf = (body: unknown): string => (typeof body === 'string' ? body : JSON.stringify(body) ?? '');
+
+export async function post(client: ReportClient, report: Report): Promise<{ acked: number; watch: string[] } | null> {
+  let res: { status: number; body: unknown };
   try {
-    const res = await fetch(`${args.url}/api/fleet/report`, { method: 'POST', headers, body: JSON.stringify(report), signal: AbortSignal.timeout(3000) });
-    if (res.status === 401 || res.status === 409) {
-      const who = `${res.status}:${report.userName ?? ''}`;
-      if (refused.has(who)) return null;
-      refused.add(who);
-      console.error(`podium-sim: report refused (${res.status}) for ${logSafe(report.userName ?? 'a session with no name')}: ${logSafe((await res.text()).slice(0, 200))}`);
-      return null;
-    }
-    if (res.status === 400) {
-      const body = await res.text();
-      console.error(`podium-sim: report rejected: ${logSafe(body.slice(0, 200))}`);
-      return { acked: report.events.length, watch: [] }; // never retry a 400
-    }
-    if (!res.ok) return null;
-    const body = (await res.json()) as { ackedEvents?: number; watch?: unknown };
-    return { acked: body.ackedEvents ?? 0, watch: Array.isArray(body.watch) ? body.watch.filter((x): x is string => typeof x === 'string') : [] };
-  } catch {
+    res = await client.call('POST', '/api/fleet/report', report);
+  } catch (err) {
+    // A server that does not trust the certificate is not going to; the run stops (main) and does not try again every second.
+    if (err instanceof ReporterSetupError) throw err;
     return null;
   }
+  if (res.status === 401 || res.status === 409) {
+    const who = `${res.status}:${report.userName ?? ''}`;
+    if (refused.has(who)) return null;
+    refused.add(who);
+    console.error(`podium-sim: report refused (${res.status}) for ${logSafe(report.userName ?? 'a session with no name')}: ${logSafe(textOf(res.body).slice(0, 200))}`);
+    return null;
+  }
+  if (res.status === 400) {
+    console.error(`podium-sim: report rejected: ${logSafe(textOf(res.body).slice(0, 200))}`);
+    return { acked: report.events.length, watch: [] }; // never retry a 400
+  }
+  if (res.status < 200 || res.status > 299) return null;
+  const body = (res.body ?? {}) as { ackedEvents?: number; watch?: unknown };
+  return { acked: body.ackedEvents ?? 0, watch: Array.isArray(body.watch) ? body.watch.filter((x): x is string => typeof x === 'string') : [] };
 }
 
 async function main() {
@@ -1018,7 +1034,9 @@ async function main() {
     return;
   }
 
-  const sim = new Simulator({ sessions: a.sessions, seed: a.seed, chaos: a.chaos, extraAgents: a.agents, reporterVersion: a.reporterVersion, now: Date.now, home: os.homedir(), people: a.people, unnamed: a.unnamed, nested: a.nested });
+  // Before the first report: with no usable config (or no --open) the run stops here and sends nothing.
+  const client: ReportClient & { user: string | null; close(): void } = await reporterFor(process.argv.slice(2), { url: a.url, timeoutMs: 3000 }).catch(exitOnSetupError);
+  const sim = new Simulator({ sessions: a.sessions, seed: a.seed, chaos: a.chaos, extraAgents: a.agents, reporterVersion: a.reporterVersion, now: Date.now, home: os.homedir(), people: peopleFor(client, a.people), unnamed: a.unnamed, nested: a.nested });
   console.log(`podium-sim: ${a.sessions} sessions, seed ${a.seed}, speed ${a.speed}${a.chaos ? ', chaos' : ''}${a.nested ? ', nested' : ''} -> ${a.url}`);
   let stopping = false;
   let failures = 0;
@@ -1027,7 +1045,13 @@ async function main() {
   const tick = async () => {
     if (stopping) return;
     const reports = sim.step();
-    const acks = await Promise.all(reports.map((r) => post(a, r, sim.tokenFor(r.session.id))));
+    let acks: Awaited<ReturnType<typeof post>>[];
+    try {
+      acks = await Promise.all(reports.map((r) => post(client, r)));
+    } catch (err) {
+      stopping = true;
+      return exitOnSetupError(err);
+    }
     reports.forEach((r, i) => {
       const n = acks[i];
       if (!n) return;
@@ -1044,7 +1068,8 @@ async function main() {
     stopping = true;
     if (timer) clearTimeout(timer);
     const finals = sim.endAll();
-    await Promise.all(finals.map((r) => post(a, r, sim.tokenFor(r.session.id))));
+    await Promise.all(finals.map((r) => post(client, r).catch(() => null)));
+    client.close();
     console.log(`podium-sim: ${why}; ended ${finals.length} sessions`);
     process.exit(0);
   };

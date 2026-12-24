@@ -27,7 +27,7 @@ describe('openDb', () => {
     const db = openDb(':memory:');
     const tables = (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all() as { name: string }[]).map((r) => r.name);
     expect(tables).toEqual(expect.arrayContaining(['admin_log', 'agent_texts', 'agents', 'blowouts', 'events', 'groups', 'people', 'person_machines', 'peer_messages', 'peer_owner_settings', 'peer_requests', 'peer_rights', 'reporter_ignores', 'reporter_sessions', 'reporters', 'samples', 'schema_migrations', 'sessions', 'settings']));
-    expect(db.prepare('SELECT version FROM schema_migrations').all()).toEqual([{ version: 1 }, { version: 2 }, { version: 3 }, { version: 4 }, { version: 5 }, { version: 6 }, { version: 7 }, { version: 8 }, { version: 9 }, { version: 10 }, { version: 11 }, { version: 12 }, { version: 13 }, { version: 14 }, { version: 15 }, { version: 16 }, { version: 17 }, { version: 18 }, { version: 19 }, { version: 20 }, { version: 21 }, { version: 22 }, { version: 23 }, { version: 24 }, { version: 25 }, { version: 26 }, { version: 27 }, { version: 28 }, { version: 29 }, { version: 30 }, { version: 31 }, { version: 32 }, { version: 33 }, { version: 34 }, { version: 35 }, { version: 36 }, { version: 37 }, { version: 38 }, { version: 39 }, { version: 40 }, { version: 41 }, { version: 42 }, { version: 43 }, { version: 44 }, { version: 45 }, { version: 46 }, { version: 47 }, { version: 48 }, { version: 49 }, { version: 50 }, { version: 51 }, { version: 52 }, { version: 53 }, { version: 54 }, { version: 55 }, { version: 56 }, { version: 57 }, { version: 58 }, { version: 59 }, { version: 60 }, { version: 61 }, { version: 62 }]);
+    expect(db.prepare('SELECT version FROM schema_migrations').all()).toEqual([{ version: 1 }, { version: 2 }, { version: 3 }, { version: 4 }, { version: 5 }, { version: 6 }, { version: 7 }, { version: 8 }, { version: 9 }, { version: 10 }, { version: 11 }, { version: 12 }, { version: 13 }, { version: 14 }, { version: 15 }, { version: 16 }, { version: 17 }, { version: 18 }, { version: 19 }, { version: 20 }, { version: 21 }, { version: 22 }, { version: 23 }, { version: 24 }, { version: 25 }, { version: 26 }, { version: 27 }, { version: 28 }, { version: 29 }, { version: 30 }, { version: 31 }, { version: 32 }, { version: 33 }, { version: 34 }, { version: 35 }, { version: 36 }, { version: 37 }, { version: 38 }, { version: 39 }, { version: 40 }, { version: 41 }, { version: 42 }, { version: 43 }, { version: 44 }, { version: 45 }, { version: 46 }, { version: 47 }, { version: 48 }, { version: 49 }, { version: 50 }, { version: 51 }, { version: 52 }, { version: 53 }, { version: 54 }, { version: 55 }, { version: 56 }, { version: 57 }, { version: 58 }, { version: 59 }, { version: 60 }, { version: 61 }, { version: 62 }, { version: 63 }, { version: 64 }, { version: 65 }, { version: 66 }, { version: 67 }, { version: 68 }, { version: 69 }, { version: 70 }, { version: 71 }, { version: 72 }, { version: 73 }, { version: 74 }, { version: 75 }, { version: 76 }, { version: 77 }, { version: 78 }, { version: 79 }, { version: 80 }, { version: 81 }, { version: 82 }, { version: 83 }, { version: 84 }, { version: 85 }, { version: 86 }, { version: 87 }, { version: 88 }, { version: 89 }, { version: 90 }, { version: 91 }, { version: 92 }, { version: 93 }, { version: 94 }, { version: 95 }, { version: 96 }, { version: 97 }, { version: 98 }, { version: 99 }]);
     db.close();
   });
 
@@ -98,6 +98,7 @@ describe('openDb', () => {
     old.exec('DROP INDEX sessions_cleared_from');
     old.exec('ALTER TABLE sessions DROP COLUMN cleared_from');
     old.exec('ALTER TABLE sessions DROP COLUMN reporter_build');
+    old.exec('ALTER TABLE sessions DROP COLUMN reporter_nightly');
     old.exec('ALTER TABLE sessions DROP COLUMN plan_kept_json');
     old.exec('ALTER TABLE sessions DROP COLUMN harness');
     old.exec('ALTER TABLE sessions DROP COLUMN cost_source');
@@ -111,6 +112,11 @@ describe('openDb', () => {
     // Migration 61 keys `peer_owner_settings` by `owner_id`, which SQLite will not drop; the older steps make the table again.
     old.exec('DROP TABLE peer_owner_settings');
     for (const t of ['peer_rights', 'peer_requests']) old.exec(`ALTER TABLE ${t} DROP COLUMN owner_id`);
+    // Migration 91 adds `thread_of`, and an index that ends in `seq`, to the tables that hold a message (#1608); the older database has neither. The group channel table goes below.
+    for (const t of ['peer_messages', 'public_messages', 'group_messages', 'conversation_messages']) {
+      old.exec(`DROP INDEX ${t}_thread`);
+      old.exec(`ALTER TABLE ${t} DROP COLUMN thread_of`);
+    }
     // Migration 60 indexes `peer_messages.owner_id` and the `seq` of two tables, which the older steps only create, and SQLite will not drop a column an index is on.
     old.exec('DROP INDEX peer_messages_owner');
     old.exec('ALTER TABLE peer_messages DROP COLUMN owner_id');
@@ -132,14 +138,45 @@ describe('openDb', () => {
       old.exec('DROP INDEX IF EXISTS peer_messages_owner'); // it ends in `seq` too
       old.exec(`ALTER TABLE ${t} DROP COLUMN seq`);
     }
-    for (const t of ['reporter_sessions', 'reporters', 'person_machines', 'people', 'groups', 'admin_log', 'settings', 'agent_texts']) old.exec(`DROP TABLE ${t}`);
+    // Migration 66 makes the project tables, which the older steps do not, so the old database has none (#1396).
+    // Migration 68 makes the record of replaced credentials (#1434), and 67 the brain's per-reporter tables (#1395); both reference the projects and the people dropped below.
+    for (const t of ['credential_replacement_told', 'credential_replacements']) old.exec(`DROP TABLE ${t}`);
+    for (const t of ['brain_agent_maintainers', 'brain_reporter_status', 'brain_reporters']) old.exec(`DROP TABLE ${t}`);
+    // Migration 85 makes the pins of Chat and the notices of a pin removed (#1036); the older database has none of it.
+    for (const t of ['chat_pin_notice_acks', 'chat_pin_notices', 'chat_pins']) old.exec(`DROP TABLE ${t}`);
+    // Migration 88 makes the record of an unpin and the releases of a pin whose chat went (#1515), and adds the memory columns to the pins and the memories, all dropped with their tables here.
+    for (const t of ['chat_pin_releases', 'chat_unpins']) old.exec(`DROP TABLE ${t}`);
+    // Migrations 79 and 80 make the join, read and leave alert and the notices of a change to who can read a project (#1433); the older database has none of it.
+    for (const t of ['access_notice_told', 'access_notices', 'access_alert_told', 'access_alerts', 'access_windows']) old.exec(`DROP TABLE ${t}`);
+    // Migration 95 makes the table of the last visit to the Overview (#1673), which references the people dropped below; the older database has none of it.
+    old.exec('DROP TABLE brain_visits');
+    // Migration 94 makes the offers' tables (#1405), which reference the people, projects and memories dropped below; the older database has none of it.
+    for (const t of ['brain_offer_blocks', 'brain_offers']) old.exec(`DROP TABLE ${t}`);
+    // Migration 93 makes the reviewer's tables (#1407), which reference the people, projects and memories dropped below; the older database has none of it.
+    for (const t of ['brain_review_proposals', 'brain_review_reads', 'brain_review_runs', 'brain_reviewers']) old.exec(`DROP TABLE ${t}`);
+    for (const t of ['brain_project_notices', 'brain_maintainer_asks', 'project_changes', 'directory_rules', 'session_projects', 'project_maintainers', 'project_groups', 'project_names', 'projects']) old.exec(`DROP TABLE ${t}`);
+    // Migration 77 makes the weight, votes and daily counts of the brain (#1400), and 84 the flags (#1404); the older database has none of it.
+    for (const t of ['brain_flags', 'brain_use_marks', 'brain_use_days', 'brain_vote_events', 'brain_votes']) old.exec(`DROP TABLE ${t}`);
+    // Migration 89 makes the folders of the sync of memory files, the notices of an automatic merge and the asks to list memory files (#1411); the older database has none of it.
+    for (const t of ['brain_import_asks', 'brain_merge_notices', 'brain_sync_folders']) old.exec(`DROP TABLE ${t}`);
+    // Migration 86 makes the mirrors, trash marks, sync uploads and conflicts of sync of the brain (#1408), which reference the memories dropped below; the older database has none of it.
+    for (const t of ['brain_conflicts', 'brain_sync_upload_items', 'brain_sync_uploads', 'brain_trash_marks', 'brain_mirrors']) old.exec(`DROP TABLE ${t}`);
+    // Migration 76 makes the memory log (#1427), and 87 the record of what a session was shown (#1406), and 75 the memory of the brain (#1397); the older database has none of it.
+    old.exec('DROP TABLE brain_log');
+    old.exec('DROP TABLE brain_shown');
+    for (const t of ['brain_changes', 'brain_queries', 'brain_requests', 'brain_edges', 'brain_resources', 'brain_version_refs', 'brain_version_tags', 'brain_versions', 'brain_memories']) old.exec(`DROP TABLE ${t}`);
+    // Migration 74 makes the tables of the permanent delete of an archived group channel (#1496).
+    for (const t of ['channel_delete_answers', 'channel_delete_requests']) old.exec(`DROP TABLE ${t}`);
+    // Migration 70 makes the group channel tables (#1486) and adds `groups.archived_at`, which the older database is given again when `groups` is dropped and made below.
+    for (const t of ['gchannel_agents', 'gchannel_messages', 'gchannels']) old.exec(`DROP TABLE ${t}`);
+    for (const t of ['group_renames', 'group_change_told', 'group_changes', 'person_groups', 'reporter_refusals', 'reporter_sessions', 'reporters', 'person_machines', 'people', 'groups', 'admin_log', 'settings', 'agent_texts']) old.exec(`DROP TABLE ${t}`);
     // Migration 54 drops `peer_messages.handed` and `peer_requests_owner`, which the older steps only create, so the old database has them back (#1296).
     old.exec('ALTER TABLE peer_messages ADD COLUMN handed INTEGER NOT NULL DEFAULT 0');
     old.exec('CREATE INDEX IF NOT EXISTS peer_requests_owner ON peer_requests(owner)');
     old.exec('DELETE FROM schema_migrations WHERE version >= 2');
     old.close();
     const db = openDb(file);
-    expect(db.prepare('SELECT version FROM schema_migrations ORDER BY version').all()).toEqual([{ version: 1 }, { version: 2 }, { version: 3 }, { version: 4 }, { version: 5 }, { version: 6 }, { version: 7 }, { version: 8 }, { version: 9 }, { version: 10 }, { version: 11 }, { version: 12 }, { version: 13 }, { version: 14 }, { version: 15 }, { version: 16 }, { version: 17 }, { version: 18 }, { version: 19 }, { version: 20 }, { version: 21 }, { version: 22 }, { version: 23 }, { version: 24 }, { version: 25 }, { version: 26 }, { version: 27 }, { version: 28 }, { version: 29 }, { version: 30 }, { version: 31 }, { version: 32 }, { version: 33 }, { version: 34 }, { version: 35 }, { version: 36 }, { version: 37 }, { version: 38 }, { version: 39 }, { version: 40 }, { version: 41 }, { version: 42 }, { version: 43 }, { version: 44 }, { version: 45 }, { version: 46 }, { version: 47 }, { version: 48 }, { version: 49 }, { version: 50 }, { version: 51 }, { version: 52 }, { version: 53 }, { version: 54 }, { version: 55 }, { version: 56 }, { version: 57 }, { version: 58 }, { version: 59 }, { version: 60 }, { version: 61 }, { version: 62 }]);
+    expect(db.prepare('SELECT version FROM schema_migrations ORDER BY version').all()).toEqual([{ version: 1 }, { version: 2 }, { version: 3 }, { version: 4 }, { version: 5 }, { version: 6 }, { version: 7 }, { version: 8 }, { version: 9 }, { version: 10 }, { version: 11 }, { version: 12 }, { version: 13 }, { version: 14 }, { version: 15 }, { version: 16 }, { version: 17 }, { version: 18 }, { version: 19 }, { version: 20 }, { version: 21 }, { version: 22 }, { version: 23 }, { version: 24 }, { version: 25 }, { version: 26 }, { version: 27 }, { version: 28 }, { version: 29 }, { version: 30 }, { version: 31 }, { version: 32 }, { version: 33 }, { version: 34 }, { version: 35 }, { version: 36 }, { version: 37 }, { version: 38 }, { version: 39 }, { version: 40 }, { version: 41 }, { version: 42 }, { version: 43 }, { version: 44 }, { version: 45 }, { version: 46 }, { version: 47 }, { version: 48 }, { version: 49 }, { version: 50 }, { version: 51 }, { version: 52 }, { version: 53 }, { version: 54 }, { version: 55 }, { version: 56 }, { version: 57 }, { version: 58 }, { version: 59 }, { version: 60 }, { version: 61 }, { version: 62 }, { version: 63 }, { version: 64 }, { version: 65 }, { version: 66 }, { version: 67 }, { version: 68 }, { version: 69 }, { version: 70 }, { version: 71 }, { version: 72 }, { version: 73 }, { version: 74 }, { version: 75 }, { version: 76 }, { version: 77 }, { version: 78 }, { version: 79 }, { version: 80 }, { version: 81 }, { version: 82 }, { version: 83 }, { version: 84 }, { version: 85 }, { version: 86 }, { version: 87 }, { version: 88 }, { version: 89 }, { version: 90 }, { version: 91 }, { version: 92 }, { version: 93 }, { version: 94 }, { version: 95 }, { version: 96 }, { version: 97 }, { version: 98 }, { version: 99 }]);
     expect(db.prepare("SELECT tool_calls, tool_counts_json FROM agents WHERE id = 'a'").get()).toEqual({ tool_calls: 7, tool_counts_json: null });
     expect(db.prepare("SELECT name, loop_json, files_json, attached, detached_at, owner, machine_json, cleared_from FROM sessions WHERE id = 's1'").get()).toEqual({ name: 'demo', loop_json: null, files_json: null, attached: null, detached_at: null, owner: null, machine_json: null, cleared_from: null });
     db.close();
@@ -201,7 +238,7 @@ describe('openDb', () => {
     const rotated = people.rotate(made.person.id);
     expect(rotated?.token).not.toBe(made.token);
     expect(people.findByKeyId('aabbccddeeff')?.name).toBe('Ada');
-    expect(db.prepare('SELECT COUNT(*) AS n FROM schema_migrations').get()).toEqual({ n: 62 });
+    expect(db.prepare('SELECT COUNT(*) AS n FROM schema_migrations').get()).toEqual({ n: 99 });
     db.close();
   });
 
@@ -235,6 +272,7 @@ describe('openDb', () => {
     for (const t of ['peer_messages', 'person_certificates']) {
       old.exec(`DROP INDEX ${t}_seq`);
       old.exec(`DROP INDEX IF EXISTS ${t}_counter`);
+      old.exec(`DROP INDEX IF EXISTS ${t}_thread`); // migration 91 ends in `seq` too
       old.exec('DROP INDEX IF EXISTS peer_messages_owner'); // it ends in `seq` too
       old.exec(`ALTER TABLE ${t} DROP COLUMN seq`);
     }
@@ -292,7 +330,7 @@ describe('openDb', () => {
     a.close();
     const db = openDb(file);
     expect(db.prepare('PRAGMA journal_mode').get()).toEqual({ journal_mode: 'wal' });
-    expect(db.prepare('SELECT COUNT(*) AS n FROM schema_migrations').get()).toEqual({ n: 62 });
+    expect(db.prepare('SELECT COUNT(*) AS n FROM schema_migrations').get()).toEqual({ n: 99 });
     expect(db.prepare('SELECT name FROM sessions').all()).toEqual([{ name: 'demo' }]);
     expect(db.prepare('PRAGMA foreign_keys').get()).toEqual({ foreign_keys: 1 });
     db.close();
@@ -422,10 +460,22 @@ describe('openDb', () => {
     });
   });
 
+  it('gives a group an id that is never given again, which the daily rows bind to (#1505)', () => {
+    const db = openDb(':memory:');
+    const add = (name: string): number => Number(db.prepare('INSERT INTO groups (name, name_lower, created_at) VALUES (?, ?, 1)').run(name, name).lastInsertRowid);
+    const first = add('ids-one');
+    db.prepare('DELETE FROM groups WHERE id = ?').run(first);
+    const second = add('ids-two');
+    expect(second).toBeGreaterThan(first);
+    expect((db.prepare("SELECT sql FROM sqlite_master WHERE name = 'groups'").get() as { sql: string }).sql).toContain('AUTOINCREMENT');
+    // the column is on all three tables, and a row written without one has none
+    for (const table of ['usage_daily', 'person_sessions_daily', 'person_places_daily']) expect(db.prepare(`SELECT group_id FROM ${table} WHERE group_id <> 0`).all(), table).toEqual([]);
+  });
+
   it('splits today\'s cost by owner with each owner\'s group, and finds an owner\'s group', () => {
     const f = new FleetDb(openDb(':memory:'));
     const people = new PeopleStore(f.db);
-    const backend = people.createGroup('Backend');
+    const backend = people.createGroup('backend');
     const { person: priya } = people.createPerson('Priya N.', backend.id);
     const { person: dana } = people.createPerson('Dana K.');
     f.upsertSession(session({ id: 'a', owner: 'Priya N.', owner_id: priya.id, cost_usd: 2, started_at: 5000 }));
@@ -436,13 +486,13 @@ describe('openDb', () => {
     f.upsertSession(session({ id: 'old', owner: 'Dana K.', owner_id: dana.id, cost_usd: 9, started_at: 10 }));
     f.upsertSession(session({ id: 'unpriced', owner: 'Dana K.', owner_id: dana.id, cost_usd: null, started_at: 6000 }));
     expect(f.costByOwnerSince(1000)).toEqual([
-      { owner: 'Priya N.', group: 'Backend', costUsd: 5 },
+      { owner: 'Priya N.', group: 'backend', costUsd: 5 },
       { owner: 'Dana K.', group: null, costUsd: 1 },
       { owner: 'Admin', group: null, costUsd: 0.5 },
       { owner: null, group: null, costUsd: 0.25 },
     ]);
     expect(f.costByOwnerSince(1000).reduce((n, r) => n + r.costUsd, 0)).toBe(f.costSince(1000));
-    expect(f.groupOfOwner(priya.id)).toBe('Backend');
+    expect(f.groupOfOwner(priya.id)).toBe('backend');
     expect(f.groupOfOwner(dana.id)).toBeNull();
     expect(f.groupOfOwner(priya.id + 1000)).toBeNull();
     expect(f.groupOfOwner(null)).toBeNull();

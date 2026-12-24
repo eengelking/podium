@@ -3,12 +3,13 @@
 // menu. A People and agents row takes the color of the agent's state when pointed at or focused, the same colors as its avatar's mark.
 // People and agents is paged ten at a time (#1272, mockup/podium-chat-people-cap.html), and its "+" opens New direct message.
 import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
-import { adminPauseOf, channelTag, conversationName, conversationSub, MAX_PUBLIC_CHANNELS, PEOPLE_PER_PAGE, dmKey, orderPeople, peopleSort, dmName, dmSub, dmTag, liveReaders, type AgentStatus, type ChatAgent, type ChatChannel, type ChatOverview, type ConversationInfo, type DirectInfo, type Tag } from "../chatData";
+import { adminPauseOf, channelTag, conversationName, conversationSub, groupChannelSub, MAX_PUBLIC_CHANNELS, PEOPLE_PER_PAGE, dmKey, orderPeople, peopleSort, dmName, dmSub, dmTag, liveReaders, type AgentStatus, type ChatAgent, type ChatChannel, type ChatOverview, type ConversationInfo, type DirectInfo, type GroupChannelInfo, type GroupChannelOther, type Tag } from "../chatData";
 import type { SessionView } from "../types";
 import { AdminTags, ReadPicker } from "./ChatAdmin";
+import { useRequestReads } from "../requestReads";
 import { ChatAvatar, ChatAvatarPair, type AvatarProps } from "./ChatAvatar";
-import { ChChev, ChDm, ChDots, ChGroup, ChHash, ChPlus, TagGlyph } from "./ChatIcons";
-import { ChatMenu, agentMenu, channelMenu, conversationMenu, dmMenu, personMenu, type MenuAct, type MenuSpec } from "./ChatMenu";
+import { ChChev, ChClock, ChDm, ChDots, ChEye, ChGroup, ChHash, ChLock, ChPause, ChPlus, TagGlyph } from "./ChatIcons";
+import { ChatMenu, agentMenu, channelMenu, conversationMenu, dmMenu, groupChannelMenu, personMenu, type MenuAct, type MenuSpec } from "./ChatMenu";
 import { stateKind, type StateKind } from "./Chips";
 import { PageNav } from "./PageNav";
 import { Tip } from "./Tip";
@@ -89,6 +90,8 @@ function Tags({ tag, admin }: { tag: Tag | null; admin: ReactNode }) {
 }
 
 export interface SidebarProps {
+  /** The search field (#1036, Q4, C2): first in the sidebar, above Read as an Admin. */
+  search?: ReactNode;
   overview: ChatOverview;
   sessions: Record<string, SessionView>;
   /** The selected row's key: `c:general`, `c:group`, or `d:<agents>`. */
@@ -104,6 +107,11 @@ export interface SidebarProps {
   onDm: (d: DirectInfo) => void;
   /** Opens a conversation of people and agents (#1278). */
   onConvo: (id: string) => void;
+  /** The group channels the viewer is in (#1492), listed beside the channels, and the way to open one by its group id. */
+  groupChannels: GroupChannelInfo[];
+  /** For an Admin: the group channels they are not in, listed apart under Group channels; reading one asks first and tells its members (#1490). */
+  otherGroupChannels: GroupChannelOther[];
+  onGroupChannel: (groupId: number) => void;
   onAgent: (a: ChatAgent) => void;
   /** A person's row: opens New direct message with their name searched. */
   onPerson: (name: string) => void;
@@ -116,6 +124,8 @@ export interface SidebarProps {
   onReadAs: (name: string | null) => void;
   /** The server's clock now, for hiding a reading whose time has passed. */
   serverNow: number;
+  /** The same for the group channels, whose list is read apart from the overview and so has its own clock (#1490). */
+  groupNow: number;
 }
 
 /** A conversation of people and agents: the other person's avatar, or two of them overlapped (the people first, then the agents). Its row and its header draw it (#1345). */
@@ -141,6 +151,8 @@ export function ChatSidebar(p: SidebarProps) {
     return () => clearTimeout(t);
   }, [said]);
   const fold = (id: string) => () => setShut((m) => ({ ...m, [id]: !m[id] }));
+  // An Admin reading a held message of a Direct Message (#1389) tags its row too.
+  const requestReads = useRequestReads()?.records ?? [];
   const row = (key: string, spec: MenuSpec | null, content: ReactNode, opts: { open: () => void; aria: string; cls?: string; title?: string; menuOwner?: boolean; leaving?: boolean; unread?: boolean }) => {
     const on = p.selected === key;
     const ctx = (e: MouseEvent) => {
@@ -190,7 +202,8 @@ export function ChatSidebar(p: SidebarProps) {
     const name = dmName(d);
     const key = `d:${dmKey(d)}`;
     const ro = p.readAs !== null;
-    const readers = ro ? [] : liveReaders(d.adminReading, p.serverNow);
+    const held = requestReads.filter((r) => r.live && r.sessions?.includes(d.a.sessionId) && r.sessions.includes(d.b.sessionId));
+    const readers = ro ? [] : [...liveReaders(d.adminReading, p.serverNow), ...held.map((r) => ({ admin: r.admin, since: r.startedAt, until: r.until }))];
     return row(key, dmMenu(d, true, ro), (
       <>
         {dmAvatar(d, p.sessions)}
@@ -221,6 +234,55 @@ export function ChatSidebar(p: SidebarProps) {
     ), { open: () => p.onConvo(c.id), aria: `Actions for ${name}`, unread: !ro && c.unread + c.mentions > 0 });
   };
 
+  /** A group channel (#1492): the channel icon with a lock on its corner and the word Private in its tag line, so it is never taken for a public one. */
+  const groupChannelRow = (c: GroupChannelInfo) => {
+    const ro = p.readAs !== null;
+    const badge = ro ? null : c.mentions > 0 ? <span className="unread" aria-label={`${c.mentions} mention${c.mentions === 1 ? "" : "s"} of you`}>@ {c.mentions}</span> : c.unread > 0 ? <span className="unread" aria-label={`${c.unread} new`}>{c.unread}</span> : null;
+    const held = c.disconnected ? "Your agents are disconnected" : c.paused ? "Agents paused" : null;
+    // The members of a channel an Admin reads are told on its row (#1433, as the Admin's own row for the same channel has it); the readers come from the same read that raises the lower-right notice.
+    const readers = ro ? [] : liveReaders(c.adminReading, p.groupNow);
+    return row(`g:${c.groupId}`, groupChannelMenu(c), (
+      <>
+        <span className="ic-wrap gc-priv">
+          <ChHash />
+          <span className="gc-lock"><ChLock /></span>
+        </span>
+        <span className="stack">
+          <span className="nm" title={`${c.name}, private`}><bdi>{c.name}</bdi></span>
+          <span className="sub">{groupChannelSub(c)}</span>
+          <span className="tags">
+            <span className="tag"><ChLock /><span>Private</span></span>
+            {held && <span className="tag warn"><ChPause /><span>{held}</span></span>}
+            <AdminTags readers={readers} pause={null} />
+          </span>
+        </span>
+        {badge}
+      </>
+    ), { open: () => p.onGroupChannel(c.groupId), aria: `Actions for ${c.name}`, unread: c.unread + c.mentions > 0 });
+  };
+
+  /** A group channel the Admin is not in (#1490): it says that reading asks first and tells its members; the admin secret is told it needs a named Admin. It has no menu, because the Admin stops nothing here until they read it. */
+  const otherRow = (c: GroupChannelOther) => {
+    const named = o.me.person;
+    const readers = liveReaders(c.adminReading, p.groupNow);
+    return row(`g:${c.groupId}`, null, (
+      <>
+        <span className="ic-wrap gc-priv">
+          <ChHash />
+          <span className="gc-lock"><ChLock /></span>
+        </span>
+        <span className="stack">
+          <span className="nm" title={`${c.name}, private`}><bdi>{c.name}</bdi></span>
+          <span className="sub">{c.members} {c.members === 1 ? "member" : "members"}</span>
+          <span className="tags">
+            <span className="tag"><ChLock /><span>Private</span></span>
+            {readers.length > 0 ? <span className="tag crit" data-testid="chat-tag-reading"><ChEye /><span>Admin reading</span></span> : named ? <span className="tag gc-read"><ChEye /><span>Reading tells members</span></span> : <span className="tag gc-off"><span>Needs a named Admin</span></span>}
+          </span>
+        </span>
+      </>
+    ), { open: () => p.onGroupChannel(c.groupId), aria: `Actions for ${c.name}`, cls: named ? undefined : "gc-dim" });
+  };
+
   const agentRow = ({ item: a, leaving }: { item: ChatAgent; leaving: boolean }) => {
     const kind = agentState(p.sessions, a.sessionId, a.status);
     return row(`a:${a.sessionId}`, agentMenu(a.name, a.sessionId, kind, true, { mention: p.mention }), (
@@ -247,10 +309,10 @@ export function ChatSidebar(p: SidebarProps) {
     ), { open: () => p.onPerson(name), aria: `Actions for ${name}`, title: `Message ${name}` });
   };
   const others = o.people.filter((x) => !x.you);
-  // People and agents, paged ten at a time (#1272): rows that need this person first (unread, mentions, a running agent), then the newest last message.
+  // People and agents, paged ten at a time (#1272): rows that need this person first (unread, mentions, an agent that is running, delegating or waiting for you), then the newest last message.
   const peopleEntries = orderPeople([
-    ...agentRows.map((it) => ({ key: `a:${it.item.sessionId}`, name: it.item.name, ...peopleSort(o.directs, (x) => x.sessionId === it.item.sessionId, it.leaving || agentState(p.sessions, it.item.sessionId, it.item.status) === "running"), node: () => agentRow(it) })),
-    ...others.map((x) => ({ key: `p:${x.name}`, name: x.name, ...peopleSort(o.directs, (q) => q.kind === "person" && q.name === x.name, false), node: () => personRow(x.name) })),
+    ...agentRows.map((it) => ({ key: `a:${it.item.sessionId}`, name: it.item.name, ...peopleSort(o.directs, (x) => x.sessionId === it.item.sessionId, agentState(p.sessions, it.item.sessionId, it.item.status), it.leaving), node: () => agentRow(it) })),
+    ...others.map((x) => ({ key: `p:${x.name}`, name: x.name, ...peopleSort(o.directs, (q) => q.kind === "person" && q.name === x.name, null), node: () => personRow(x.name) })),
   ]);
   const pePages = Math.max(1, Math.ceil(peopleEntries.length / PEOPLE_PER_PAGE));
   const peAt = Math.min(pePage, pePages - 1);
@@ -269,15 +331,22 @@ export function ChatSidebar(p: SidebarProps) {
   const capped = o.channels.filter((c) => c.kind === "public" && c.id !== "general").length >= MAX_PUBLIC_CHANNELS;
   return (
     <nav className="ch-side" aria-label="Chat">
+      {p.search}
       {o.me.admin && <ReadPicker people={o.people.filter((x) => !x.you).map((x) => x.name)} value={p.picked} onChange={p.onReadAs} />}
-      <Sec id="ch" title="Channels" count={o.channels.length} shut={!!shut.ch} onToggle={fold("ch")} add={{ label: "New channel", tip: "Create a channel", onClick: p.onNewChannel, disabled: capped, describedBy: capped ? "cap-why" : undefined }}>
+      <Sec id="ch" title="Channels" count={o.channels.length + p.groupChannels.length} shut={!!shut.ch} onToggle={fold("ch")} add={{ label: "New channel", tip: "Create a channel", onClick: p.onNewChannel, disabled: capped, describedBy: capped ? "cap-why" : undefined }}>
         {capped && (
           <p className="hint ch-pad" id="cap-why">
             This server has {MAX_PUBLIC_CHANNELS} channels besides General, the most it keeps. An Admin can remove one that is no longer used.
           </p>
         )}
-        <ul className="ch-list" id="list-ch">{o.channels.map(channelRow)}</ul>
+        <ul className="ch-list" id="list-ch">{o.channels.map(channelRow)}{p.groupChannels.map(groupChannelRow)}</ul>
       </Sec>
+      {p.otherGroupChannels.length > 0 && (
+        <Sec id="gr" title="Group channels" count={p.otherGroupChannels.length} shut={!!shut.gr} onToggle={fold("gr")}>
+          <p className="hint gc-secnote">{person ? "You are not in these. Reading one asks first and tells every member." : "Reading one needs a named Admin. The admin secret cannot read a group channel."}</p>
+          <ul className="ch-list" id="list-gr">{p.otherGroupChannels.map(otherRow)}</ul>
+        </Sec>
+      )}
       {reading ? (
         <Sec id="dm" title="Direct Messages" count={o.directs.length + convos.length} shut={!!shut.dm} onToggle={fold("dm")}>
           <ul className="ch-list" id="list-dm">
@@ -320,6 +389,25 @@ export function ChatSidebar(p: SidebarProps) {
           <p className="hint ch-pad">Direct Messages and People and agents belong to a person. Sign in with a person's name to message your own agents.</p>
         </section>
       )}
+      <RetentionNote days={o.settings.retainDays} admin={o.me.admin} />
     </nav>
+  );
+}
+
+/**
+ * What Chat keeps and for how long (#1495, mockup/podium-group-channels.html): the Admin's chat retention, read from the overview, so it is the live value and
+ * moves when an Admin changes it. An Admin is told where it is set and that an archived channel is exempt.
+ */
+function RetentionNote({ days, admin }: { days: number; admin: boolean }) {
+  return (
+    <p className="gc-keep" id="keep">
+      <ChClock />
+      <span>
+        <b>Chat keeps messages for {days === 1 ? "1 day" : `${days} days`}.</b>{" "}
+        {admin
+          ? "An Admin sets it in Admin > Settings. A group channel's membership lines are never removed, and retention never removes an archived channel."
+          : "A group channel's membership lines are never removed."}
+      </span>
+    </p>
   );
 }

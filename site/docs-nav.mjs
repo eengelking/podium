@@ -89,6 +89,8 @@ export const STATIC_DIRS = [
   // The interactive atlas page is served at /atlas-map/ because /atlas/ is the page built from ATLAS.md.
   { from: "atlas", to: "atlas-map", only: ".html", rename: { "podium-atlas.html": "index.html" } },
   { from: "images", to: "images" },
+  // Files a page tells a person to save, such as the settings-hook command (#686).
+  { from: "downloads", to: "downloads" },
 ];
 
 /** The app stylesheets the standards pages load, copied unchanged from the same version of the repository. */

@@ -29,10 +29,10 @@ export interface Fail {
   ok: false;
   status: number;
   error: string;
-  /** For a form that must say which field is wrong (#1035): the store's reason, such as `name-taken`. Not in every refusal. */
-  reason?: string;
+  /** The refusal's code (a lowercase, hyphenated word such as `name-taken`), which a form reads to say which field is wrong (#1035, #1612). Not in every refusal. */
+  code?: string;
 }
-export const fail = (status: number, error: string, reason?: string): Fail => ({ ok: false, status, error, ...(reason ? { reason } : {}) });
+export const fail = (status: number, error: string, code?: string): Fail => ({ ok: false, status, error, ...(code ? { code } : {}) });
 /** A conversation that is not there, and one the viewer may not read, are answered in the same words, so nothing says which (#1051). */
 export const noConversation = (): Fail => fail(404, 'There is no such conversation.');
 /** A text with nothing in it, or nothing left once it is cleaned. */
@@ -76,8 +76,28 @@ export const channelPersonScope = (c: ChannelId, personId: number): string => (c
 /** The prefix every flag scope of one public channel starts with, to forget them when it is removed. */
 export const channelScopePrefix = (c: ChannelId): string => `channel:${c}:`;
 
+/**
+ * A group channel (#1489, DECISIONS 88) is its own audience, not a `ChannelId`: it is named by the id it shares with its group, `gch:<id>`, and never by a name, so a name
+ * can never resolve to General, a public channel, My group or another group's channel. This is the whole of its address; `isPublicChannel` knows nothing of it.
+ */
+export const groupChannelAddress = (id: number): string => `gch:${id}`;
+/** The group channel an address (`gch:5`) or a bare id (`5`) names, or null for anything else: a name, a zero, a longer number, a different prefix. */
+export function groupChannelIdOf(raw: unknown): number | null {
+  const m = typeof raw === 'string' ? /^(?:gch:)?([1-9]\d{0,9})$/.exec(raw) : null;
+  return m ? Number(m[1]) : null;
+}
+/** A group channel's thread, the key of its read counts: the same string as its address. */
+export const groupChannelThreadOf = (id: number): string => groupChannelAddress(id);
+/** The group channel a thread names, or null for any other thread. */
+export const groupChannelOfThread = (thread: string): number | null => (thread.startsWith('gch:') ? groupChannelIdOf(thread) : null);
+/** The scope keys of a group channel's flags in `settings`: the Admin's for everyone in it, and one person's for their own agents. */
+export const gchGlobalScope = (id: number): string => `gch:${id}:global`;
+export const gchPersonScope = (id: number, personId: number): string => `gch:${id}:person:${personId}`;
+
 /** Something that happened in Chat that the Admin log records: ids and who, never text. */
 export type ChatEvent =
+  // A group channel (#1489): ids and who, never text. `what` is the action; `everyone` is an Admin's stop for the whole channel. `delivered` and `dropped` are what became of a message handed to an agent (#1525).
+  | { kind: 'gch'; what: 'sent' | 'edited' | 'deleted' | 'agent_joined' | 'agent_left' | 'paused' | 'resumed' | 'disconnected' | 'reconnected' | 'delivered' | 'dropped'; id: number; by: string; messageId?: string; sessionId?: string; everyone?: boolean }
   | { kind: 'sent' | 'delivered' | 'dropped'; channel: ChannelId; owner: string | null; by: string; messageId: string; sessionId: string | null; why?: string }
   | { kind: 'paused' | 'resumed' | 'disconnected' | 'reconnected' | 'cleared'; channel: ChannelId; owner: string | null; by: string; everyone: boolean; count: number }
   | { kind: 'dm_sent'; owner: string; by: string; messageId: string; sessionId: string }
@@ -86,7 +106,8 @@ export type ChatEvent =
   | { kind: 'dm_deleted'; owner: string; by: string; a: string; b: string; count: number }
   // A Direct Message concluded because an agent in it ended (#1283); nobody did it, so there is no `by`.
   | { kind: 'dm_concluded'; owner: string; a: string; b: string; count: number }
-  | { kind: 'admin_read'; by: string; scope: 'group' | 'dm'; thread: string; owners: string[] }
+  // `gch` (#1490): `channel` is the group channel's name when it was read, `owners` the people told, `empty` that it had no members (so the other Admins are told) and `unreachable` that there was no one to tell at all.
+  | { kind: 'admin_read'; by: string; scope: 'group' | 'dm' | 'gch'; thread: string; owners: string[]; channel?: string; empty?: true; unreachable?: true; sole?: true; search?: true }
   // `owners` are the names the Admin log shows; who is told is found by id (#1284).
   | { kind: 'admin_browse'; by: string; person: string }
   | { kind: 'conversation_opened'; by: string; conversation: string; members: number }
@@ -94,7 +115,11 @@ export type ChatEvent =
   | { kind: 'conversation_message_edited' | 'conversation_message_deleted'; by: string; conversation: string; messageId: string }
   | { kind: 'conversation_members_added'; by: string; conversation: string; count: number }
   | { kind: 'conversation_left'; by: string; conversation: string; deleted: boolean }
-  | { kind: 'purged'; channelMessages: number; directMessages: number }
+  | { kind: 'purged'; channelMessages: number; groupChannelMessages: number; directMessages: number }
+  // A pin (#1036): the thread and the message id, never its text. `pinner` is the name of the person whose pin was removed, `byAdmin` that an Admin removed another person's, and `told` how many of that
+  // person's live reporter sessions show it now.
+  | { kind: 'pinned'; by: string; thread: string; messageId: string }
+  | { kind: 'unpinned'; by: string; thread: string; messageId: string; pinner: string; byAdmin: boolean; told: number }
   | { kind: 'channel_opened' | 'channel_edited' | 'channel_removed'; channel: ChannelId; by: string; messages?: number; /** An Admin's edit or removal of a channel somebody else opened (#1328): who opened it, and how many of their live reporter sessions show the notice now. */ opener?: string; told?: number; unrecorded?: true };
 
 /** What Chat tells the host changed, and so the whole of what the stream carries: a change counter and a coarse scope, no name, count or id (#1034). */
@@ -121,6 +146,8 @@ export interface ChatHost {
   liveIds(): string[];
   /** The admin secret and anything else that must never be stored or sent on. */
   secrets(): string[];
+  /** How long an Admin's read stays live after its last ping when a test server shortens it (#1623); unset, it is `LIVE_MS`. */
+  readonly readLiveMs?: number;
   /** Tells open consoles that Chat changed (content-free). */
   signal(s: ChatSignal): void;
   warn(what: string, err: unknown): void;

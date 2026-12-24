@@ -8,16 +8,17 @@
 .adminv h1 { margin: 0; font-size: 22px; font-weight: 650; letter-spacing: -0.02em; }
 .adminv h2 { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: -0.01em; }
 .adminv .lead { color: var(--ink2); margin: 4px 0 0; max-width: 62ch; }
-.adminv .hint { color: var(--muted); font-size: 12px; margin: 2px 0 0; max-width: 66ch; }
-.adminv .hint.ink2 { color: var(--ink2); }
-.adminv .hint.gap { margin-left: 8px; }
-.adminv .err { color: var(--crit-text); font-size: 12.5px; padding: 8px 16px; border-top: 1px solid var(--grid); }
+/* `.sg-adm` is a dialog of Admin's (#1390). The modal is portaled to <body>, outside .adminv, so the rules for fields, buttons,
+   tables, the pager and the callout name both. */
+:is(.adminv, .sg-adm) .hint { color: var(--muted); font-size: 12px; margin: 2px 0 0; max-width: 66ch; }
+:is(.adminv, .sg-adm) .hint.ink2 { color: var(--ink2); }
+:is(.adminv, .sg-adm) .err { color: var(--crit-text); font-size: 12.5px; padding: 8px 16px; border-top: 1px solid var(--grid); }
 .adminv .errbox { color: var(--crit-text); font-size: 12.5px; border: 1px solid color-mix(in srgb, var(--crit-text) 40%, transparent); border-radius: 8px; padding: 12px 16px; }
 .adminv .strong { font-weight: 600; }
-.adminv .muted { color: var(--muted); }
+:is(.adminv, .sg-adm) .muted { color: var(--muted); }
 .adminv .nowrap { white-space: nowrap; }
 .adminv .bad { color: var(--crit-text); }
-.adminv .row2 { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+:is(.adminv, .sg-adm) .row2 { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 
 /* shell: a side menu that runs the full height, and a page that scrolls on its own */
 .adminv .shell { display: grid; grid-template-columns: var(--rail-base) minmax(0, 1fr); height: 100%; min-height: 0; }
@@ -37,10 +38,10 @@
 .adminv .navbtn[aria-current="page"] { background: var(--sel); color: var(--ink); font-weight: 600; border-left-color: var(--ink); border-radius: 0 6px 6px 0; }
 .adminv .navbtn .n { font: 11px var(--font-mono); color: var(--muted); font-weight: 400; }
 .adminv .navfoot { margin-top: auto; display: grid; gap: 8px; }
-.adminv .apage { padding: 24px 32px 0; min-width: 0; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
+/* Every box here that scrolls is positioned, so a screen-reader label (.vh, which is absolute) stays inside it and cannot make the document taller than the window (#1547). */
+.adminv .apage { position: relative; padding: 24px 32px 0; min-width: 0; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
 .adminv .apage-in { display: grid; gap: 24px; align-content: start; flex: 1; padding-bottom: 32px; }
 .adminv .afoot-narrow { display: none; }
-.adminv .page-tools { display: flex; justify-content: flex-end; gap: 8px; margin: 0 0 12px; }
 .adminv .page-h { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
 .adminv .asec { display: grid; gap: 12px; min-width: 0; }
 .adminv .asec-h { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
@@ -67,45 +68,107 @@
 }
 
 /* controls */
-.adminv .f { display: grid; gap: 4px; min-width: 0; }
-.adminv .f label { font-size: 12px; color: var(--ink2); font-weight: 500; }
-.adminv .f.grow { flex: 1 1 220px; max-width: 360px; }
+:is(.adminv, .sg-adm) .f { display: grid; gap: 4px; min-width: 0; }
+:is(.adminv, .sg-adm) .f label { font-size: 12px; color: var(--ink2); font-weight: 500; }
+:is(.adminv, .sg-adm) .f.grow { flex: 1 1 220px; max-width: 360px; }
 .adminv .f.fixed { flex: 0 1 200px; }
 .adminv .f.inline { display: flex; align-items: center; gap: 12px; max-width: 520px; }
 .adminv .f.inline label { white-space: nowrap; font-size: 13px; color: var(--ink); font-weight: 500; }
-.adminv .field { background: var(--raised); border: 1px solid var(--border); color: var(--ink); border-radius: 6px; min-height: 32px; padding: 0 10px; font: inherit; width: 100%; }
-.adminv .field.sm { width: auto; min-height: 26px; padding: 0 6px; font-size: 12px; }
-.adminv .scroll:focus-visible { outline: 2px solid var(--sonnet); outline-offset: 1px; }
-.adminv .btn { min-height: 30px; padding: 0 12px; font-size: 12.5px; justify-content: center; white-space: nowrap; }
-.adminv .btn.sm { min-height: 26px; padding: 0 8px; font-size: 12px; }
-.adminv .btn:disabled { opacity: .4; cursor: default; }
-.adminv .btn:disabled:hover { background: var(--raised); }
-.adminv .btn.pri { background: var(--ink); color: var(--bg); border-color: var(--ink); }
-.adminv .btn.pri:hover { background: var(--ink2); }
-.adminv .btn.dng { color: var(--crit-text); }
-.adminv .tool { display: flex; gap: 12px 16px; align-items: flex-end; flex-wrap: wrap; padding: 12px 16px; border-bottom: 1px solid var(--border); }
-.adminv .tool.alone { border-bottom: 0; }
+:is(.adminv, .sg-adm) .field { background: var(--raised); border: 1px solid var(--border); color: var(--ink); border-radius: 6px; min-height: 32px; padding: 0 10px; font: inherit; width: 100%; }
+:is(.adminv, .sg-adm) .field.sm { width: auto; min-height: 26px; padding: 0 6px; font-size: 12px; }
+.adminv .field[aria-invalid="true"] { border-color: var(--crit-text); }
+:is(.adminv, .sg-adm) .scroll:focus-visible { outline: 2px solid var(--sonnet); outline-offset: 1px; }
+:is(.adminv, .sg-adm) .btn { min-height: 30px; padding: 0 12px; font-size: 12.5px; justify-content: center; white-space: nowrap; }
+:is(.adminv, .sg-adm) .btn.sm { min-height: 26px; padding: 0 8px; font-size: 12px; }
+:is(.adminv, .sg-adm) .btn:disabled { opacity: .4; cursor: default; }
+:is(.adminv, .sg-adm) .btn:disabled:hover { background: var(--raised); }
+:is(.adminv, .sg-adm) .btn.pri { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+:is(.adminv, .sg-adm) .btn.pri:hover { background: var(--ink2); }
+:is(.adminv, .sg-adm) .btn.dng { color: var(--crit-text); }
+/* A button that cannot be used and keeps the focus: one that says why in its tip (#1390), or a Read button while a read is out (#1389). */
+.adminv .btn[aria-disabled="true"] { opacity: .4; cursor: default; }
+.adminv .btn[aria-disabled="true"]:hover { background: var(--raised); }
+:is(.adminv, .sg-adm) .tool { display: flex; gap: 12px 16px; align-items: flex-end; flex-wrap: wrap; padding: 12px 16px; border-bottom: 1px solid var(--border); }
+:is(.adminv, .sg-adm) .tool.alone { border-bottom: 0; }
 
 /* tables */
-.adminv .tw2 { overflow-x: auto; }
+.adminv .tw2 { overflow-x: auto; position: relative; }
 .adminv .tw2.scroll { max-height: min(62vh, 640px); overflow: auto; }
-.adminv .ptab { width: 100%; border-collapse: collapse; font-size: 13px; }
-.adminv .ptab th { position: sticky; top: 0; background: var(--surface); z-index: 1; text-align: left; color: var(--muted); font-weight: 500; font-size: 12px; padding: 8px 16px; border-bottom: 1px solid var(--border); white-space: nowrap; }
-.adminv .ptab td { padding: 10px 16px; border-bottom: 1px solid var(--grid); vertical-align: middle; }
-.adminv .ptab tr:last-child td { border-bottom: 0; }
+:is(.adminv, .sg-adm) .ptab { width: 100%; border-collapse: collapse; font-size: 13px; }
+:is(.adminv, .sg-adm) .ptab th { position: sticky; top: 0; background: var(--surface); z-index: 1; text-align: left; color: var(--muted); font-weight: 500; font-size: 12px; padding: 8px 16px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+:is(.adminv, .sg-adm) .ptab td { padding: 10px 16px; border-bottom: 1px solid var(--grid); vertical-align: middle; }
+:is(.adminv, .sg-adm) .ptab tr:last-child td { border-bottom: 0; }
 .adminv .ptab th.n, .adminv .ptab td.n { text-align: right; }
 /* A column of switches is centered under its heading (#1251, mockup/podium-admin-respond-allow.html). */
 .adminv .ptab th.c, .adminv .ptab td.c { text-align: center; }
-.adminv .ptab tr.revoked td { color: var(--muted); }
-.adminv .who { font-weight: 600; white-space: nowrap; }
-.adminv .who.isadmin { color: var(--admin-text); }
+:is(.adminv, .sg-adm) .ptab tr.revoked td { color: var(--muted); }
+/* My reporters > Brain (#1395, mockup/podium-my-reporters-brain.html): the Memories window, the Brain note and the words of a tab. These are the mockup's own rules, scoped as it scopes them. */
+.adminv .modal.sm.mm-rm { width: min(820px, 100%); height: min(78vh, 760px); max-height: 100%; }
+.adminv .modal.mm-rm .mh h2 { overflow-wrap: anywhere; }
+.adminv .modal.mm-rm .sbody:focus-visible { outline: 2px solid var(--sonnet); outline-offset: -2px; }
+.adminv .modal.mm-rm .tabs { margin: 0; padding: 0 8px; flex: none; }
+.adminv .modal.mm-rm .mh, .adminv .modal.mm-rm .sfoot { flex: none; }
+.adminv .modal.mm-rm .sfoot { border-top: 1px solid var(--grid); }
+.adminv .modal.mm-rm .sbody { overflow: auto; min-height: 0; flex: 1 1 auto; padding-bottom: 14px; }
+.adminv .modal.mm-rm .srow { padding: 12px 0; flex-wrap: wrap; gap: 8px 24px; }
+.adminv .modal.mm-rm .srow:last-child { border-bottom: 0; }
+.adminv .modal.mm-rm .srow .setname { flex: 1 1 260px; }
+.adminv .modal.mm-rm .srow .setname p { margin: 2px 0 0; }
+.adminv .modal.mm-rm .warnbar { margin: 0 -18px 4px; padding: 10px 18px; flex-wrap: nowrap; }
+.adminv .modal.mm-rm .warnbar .tx { flex: 1 1 0; overflow-wrap: anywhere; }
+.adminv .modal.mm-rm .sbody > .warnbar:first-child { margin-top: -14px; }
+/* Add a project at a narrow width: the button keeps its own height beside the named field and does not stretch over the label too. */
+.adminv .tool.mm-addproj { align-items: flex-end; }
+/* The Status tab (#1693): the waiting changes line up with the tab's text, and its rows keep clear of what follows. */
+.adminv .modal.mm-rm .mm-rows > li { padding: 10px 0; }
+.adminv .modal .kv { margin-bottom: 4px; }
+.adminv .modal.mm-rm .warnbar + .kv { margin-top: 10px; }
+/* A tab that is only a sentence, under a warning: the same gap above it as a setting row has. */
+.adminv .modal.mm-rm .warnbar + .mm-what { margin-top: 10px; }
+/* A question or a notice in the Memories window keeps clear of what is above and below it, and its buttons of its words (mockup/podium-my-reporters-brain.html). */
+.adminv .modal.mm-rm .callout.mm-ask { margin: 8px 0 12px; }
+.adminv .modal.mm-rm .callout p.row2 { margin-top: 4px; }
+/* A row that is only a name and a switch keeps them on one line. */
+.adminv .modal.mm-rm .srow .setname:has(> b:only-child) { flex: 1 1 0; overflow-wrap: anywhere; }
+@media (max-width: 480px) {
+  .adminv .modal.mm-rm .tabs { gap: 0; padding: 0 4px; }
+  .adminv .modal.mm-rm .tabs [role="tab"] { padding-inline: 7px; }
+  .adminv .modal.sm.mm-rm .sfoot .grow { order: 0; }
+  .adminv .modal.sm.mm-rm .sfoot .btn { margin-left: auto; }
+}
+.adminv .mm-segw { flex-wrap: wrap; }
+.adminv .mm-dd { display: block; margin-top: 2px; }
+.adminv .mm-what { margin: 0; color: var(--ink); }
+.adminv .mm-what.mm-gap0, .adminv .mm-gap0 { margin-bottom: 12px; }
+.adminv .mm-pad { padding: 12px 16px; }
+.adminv .mm-pad0 { padding: 0; margin: 0; }
+.adminv .mm-h3 { margin: 16px 0 8px; font-size: 13.5px; }
+.adminv .mm-warnline { display: flex; gap: 6px; align-items: center; margin: 12px 0 0; color: var(--warn-text); font-size: 12.5px; }
+.adminv .mm-intro { display: grid; gap: 8px; }
+.adminv .mm-intro h2 { margin: 0; font-size: 16px; }
+.adminv .mm-intro p { margin: 0; color: var(--ink2); max-width: 75ch; }
+/* The popover of a Brain word: the tip's box, but it takes the pointer and holds buttons. */
+.adminv .tipbox .mm-thead { display: block; }
+.adminv .tipbox .mm-titem { display: block; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--grid); }
+.adminv .tipbox .mm-titem .badge { display: flex; white-space: normal; }
+.adminv .modal.mm-rm .callout.mm-ask ol { margin: 6px 0 0; padding-left: 18px; }
+.adminv .tipbox .mm-ttext, .adminv .tipbox .mm-tgo { display: block; color: var(--ink2); margin: 2px 0 0 20px; }
+.adminv .tipbox .mm-tgo { color: var(--ink); text-decoration: underline; text-underline-offset: 2px; }
+.adminv .tipbox b { font-weight: 600; }
+.adminv .mm-pop .tipbox { pointer-events: auto; min-width: 220px; }
+.adminv .mm-pop button.mm-word { font: inherit; color: inherit; background: none; border: 0; border-bottom: 1px dotted var(--muted); border-radius: 0; padding: 0; cursor: pointer; }
+.adminv .mm-pop button.mm-titem { width: 100%; font: inherit; text-align: left; color: inherit; background: none; border: 0; border-top: 1px solid var(--grid); border-radius: 0; padding: 8px 0 0; cursor: pointer; }
+.adminv .mm-pop button.mm-titem:hover .mm-tgo { text-decoration-thickness: 2px; }
+.adminv .mm-pop button:focus-visible { outline: 2px solid var(--sonnet); outline-offset: 2px; }
+.adminv tr.mm-target > td:first-child { box-shadow: inset 3px 0 0 var(--ink); }
+.adminv .badge.mm-popwrap { gap: 6px; }
+:is(.adminv, .sg-adm) .who.isadmin { color: var(--admin-text); }
 .adminv .acts { display: flex; gap: 6px; justify-content: flex-end; align-items: center; flex-wrap: wrap; }
 .adminv .confirm { display: flex; gap: 8px; align-items: center; justify-content: flex-end; flex-wrap: wrap; color: var(--ink2); font-size: 12px; }
-.adminv .mchips { display: inline-flex; gap: 4px; flex-wrap: wrap; }
 .adminv .tail { font-family: var(--font-mono); color: var(--ink2); }
-.adminv .badge { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; white-space: nowrap; }
-.adminv .badge.ok { color: var(--good-text); }
-.adminv .badge.off { color: var(--muted); }
+:is(.adminv, .sg-adm) .badge { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; white-space: nowrap; }
+:is(.adminv, .sg-adm) .badge.ok { color: var(--good-text); }
+:is(.adminv, .sg-adm) .badge.off { color: var(--muted); }
 .adminv .badge.soon { color: var(--deleg-text); }
 .adminv .badge.serious { color: color-mix(in srgb, var(--serious) 60%, var(--ink)); }
 .adminv .badge.bad { color: var(--crit-text); }
@@ -114,7 +177,7 @@
 .adminv .ptab td.nw .hint { display: block; }
 /* A running recording (#353): a filled dot, the word, the critical color. */
 .adminv .badge.recording { color: var(--crit-text); }
-.adminv .apager { display: flex; justify-content: space-between; align-items: center; gap: 8px 16px; flex-wrap: wrap; padding: 8px 16px; border-top: 1px solid var(--border); }
+:is(.adminv, .sg-adm) .apager { display: flex; justify-content: space-between; align-items: center; gap: 8px 16px; flex-wrap: wrap; padding: 8px 16px; border-top: 1px solid var(--border); }
 
 /* switch rows: every on/off setting */
 .adminv .srow { display: flex; gap: 24px; align-items: center; justify-content: space-between; padding: 12px 16px; border-bottom: 1px solid var(--grid); }
@@ -161,10 +224,10 @@
 .adminv .rstate.reporting, .adminv .rstate.idle { color: var(--good-text); }
 .adminv .rstate.silent { color: var(--serious-text); }
 .adminv .rstate.restart { color: var(--muted); }
-.adminv .thbtn { display: inline-flex; gap: 4px; align-items: center; color: inherit; font-weight: inherit; }
-.adminv .thbtn:hover { color: var(--ink); }
+:is(.adminv, .sg-adm) .thbtn { display: inline-flex; gap: 4px; align-items: center; color: inherit; font-weight: inherit; }
+:is(.adminv, .sg-adm) .thbtn:hover { color: var(--ink); }
 /* The arrow always takes its room, so showing it, hiding it or moving it to another heading moves nothing (#1144). */
-.adminv .thbtn .sarrow { display: inline-block; width: 1em; text-align: center; }
+:is(.adminv, .sg-adm) .thbtn .sarrow { display: inline-block; width: 1em; text-align: center; }
 .adminv .ptab tr.rw { cursor: pointer; }
 .adminv .ptab tr.rw:hover td { background: var(--hover); }
 .adminv .rname { font-weight: 600; display: block; }
@@ -172,15 +235,14 @@
 .adminv .compat { display: inline-flex; align-items: center; font-size: 12px; white-space: nowrap; color: var(--ink2); }
 .adminv .compat.outdated, .adminv .compat.newer { color: var(--warn); }
 .adminv .compat.unknown { color: var(--muted); }
-.adminv .admsec { display: inline-flex; align-items: center; gap: 5px; padding: 1px 7px; border-radius: 4px; font-size: 11.5px; font-weight: 600; white-space: nowrap; color: var(--warn); border: 1px solid var(--warn); background: color-mix(in srgb, var(--warn) 12%, transparent); }
 .adminv .tokid { color: var(--muted); font-size: 11.5px; }
 .adminv .warnbar { display: flex; gap: 10px 14px; align-items: center; flex-wrap: wrap; padding: 10px 16px; border-bottom: 1px solid var(--border); background: color-mix(in srgb, var(--warn) 12%, transparent); box-shadow: inset 3px 0 0 var(--warn); }
 .adminv .warnbar .wicon { color: var(--warn); width: 16px; height: 16px; flex: none; }
 .adminv .warnbar .tx { flex: 1 1 320px; min-width: 0; color: var(--ink); }
-.adminv .callout { margin: 14px 16px; padding: 12px 14px; border: 1px solid var(--warn); border-radius: 8px; background: color-mix(in srgb, var(--warn) 12%, transparent); display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 10px; }
-.adminv .callout .wicon { color: var(--warn); width: 18px; height: 18px; margin-top: 1px; }
-.adminv .callout h3 { margin: 0; font-size: 14px; font-weight: 650; color: var(--ink); }
-.adminv .callout p, .adminv .callout ol { grid-column: 2; margin: 0; color: var(--ink2); max-width: 70ch; }
+:is(.adminv, .sg-adm) .callout { margin: 14px 16px; padding: 12px 14px; border: 1px solid var(--warn); border-radius: 8px; background: color-mix(in srgb, var(--warn) 12%, transparent); display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 10px; }
+:is(.adminv, .sg-adm) .callout .wicon { color: var(--warn); width: 18px; height: 18px; margin-top: 1px; }
+:is(.adminv, .sg-adm) .callout h3 { margin: 0; font-size: 14px; font-weight: 650; color: var(--ink); }
+:is(.adminv, .sg-adm) .callout p, :is(.adminv, .sg-adm) .callout ol { grid-column: 2; margin: 0; color: var(--ink2); max-width: 70ch; }
 .adminv .callout ol { padding-left: 18px; display: grid; gap: 2px; }
 .adminv .callout b { color: var(--ink); font-weight: 600; }
 /* Room above the harness picker and above the steps under it (#857, mockup/podium-reporter-harness-picker.html). */
@@ -244,11 +306,11 @@
 .adminv .pm-state.paused { color: var(--muted); }
 /* Defaults: a choice drops under its name on a narrow screen instead of running off the side. */
 .adminv .pm-defs .srow { flex-wrap: wrap; gap: 8px 24px; }
-.adminv .pm-note { padding: 10px 16px; border-top: 1px solid var(--grid); }
-.adminv .pm-note .hint { margin: 0; }
+:is(.adminv, .sg-adm) .pm-note { padding: 10px 16px; border-top: 1px solid var(--grid); }
+:is(.adminv, .sg-adm) .pm-note .hint { margin: 0; }
 .adminv .pm-note .hint + .hint { margin-top: 4px; }
 /* The Grid: rows send, columns receive; the diagonal is hatched, a pair with messaging off is raised. */
-.adminv .pm-gridwrap { overflow-x: auto; }
+.adminv .pm-gridwrap { overflow-x: auto; position: relative; }
 .adminv .pm-grid { border-collapse: separate; border-spacing: 0; font-size: 12px; min-width: 660px; width: 100%; }
 .adminv .pm-grid th, .adminv .pm-grid td { padding: 8px 10px; border-bottom: 1px solid var(--grid); border-right: 1px solid var(--grid); text-align: left; vertical-align: top; }
 .adminv .pm-grid tr > *:last-child { border-right: 0; }
@@ -289,9 +351,8 @@
 @media (max-width: 1040px) { .adminv .pm-board { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 560px) { .adminv .pm-board { grid-template-columns: minmax(0, 1fr); } }
 
-/* Administrators group (#172): the built-in tag and the secret's fixed member chip */
-.adminv .atag { display: inline-flex; align-items: center; margin-left: 8px; padding: 0 6px; border: 1px solid var(--border); border-radius: 4px; font-size: 11.5px; color: var(--ink2); font-weight: 400; white-space: nowrap; }
-.adminv .chip.dashed { border-style: dashed; color: var(--ink2); }
+/* Administrators group (#172): the built-in tag */
+:is(.adminv, .sg-adm) .atag { display: inline-flex; align-items: center; margin-left: 8px; padding: 0 6px; border: 1px solid var(--border); border-radius: 4px; font-size: 11.5px; color: var(--ink2); font-weight: 400; white-space: nowrap; }
 
 /* Spend (#239, mockup/podium-admin-spend.html): the fleet panel's bars, widened for a page; the total and live sessions sit at the right of the toolbar. */
 .adminv .tool .f .lab { font-size: 12px; color: var(--ink2); font-weight: 500; }
@@ -369,7 +430,7 @@
 
 /* Activity history (#432, mockup/podium-activity-history.html): the Data and Stored activity pages. Colors are tokens from tokens.css. */
 .adminv .result { padding: 10px 16px; border-bottom: 1px solid var(--border); color: var(--ink); background: var(--raised); font-size: 12.5px; }
-.adminv .formacts { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+:is(.adminv, .sg-adm) .formacts { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .adminv .srow select.field { width: auto; min-width: 200px; }
 .adminv .srow .row2 { display: inline-flex; gap: 8px; align-items: center; flex-wrap: nowrap; }
 .adminv .srow .row2 select.field { min-width: 0; }
@@ -406,7 +467,113 @@
 .adminv .menubox .mgroup { display: grid; gap: 2px; }
 .adminv .ptab tr.confirmrow td { padding: 0; border-bottom: 1px solid var(--grid); }
 .adminv .ptab tr.confirmrow .callout { margin: 8px 16px; }
-.adminv .ptab td.pcell .who { display: block; }
+:is(.adminv, .sg-adm) .ptab td.pcell .who { display: block; }
+
+/* A person in several groups (#1390, mockup/podium-several-groups.html). A cell with many items is one count button, a row is
+   at most two lines, and the columns never move on a sort, a page or a search. */
+/* Fixed columns: widths are set here, never by the rows. The first text column takes what is left. */
+:is(.adminv, .sg-adm) table.sg-fixed { table-layout: fixed; width: 100%; }
+:is(.adminv, .sg-adm) table.sg-fixed th, :is(.adminv, .sg-adm) table.sg-fixed td { padding-left: 12px; padding-right: 12px; }
+:is(.adminv, .sg-adm) table.sg-fixed td { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.adminv table.sg-fixed th.chk, .adminv table.sg-fixed td.chk { padding-right: 0; }
+/* The question under a row is sentences, not a cell value: it wraps and keeps its own spacing. */
+.adminv table.sg-fixed tr.confirmrow td { white-space: normal; padding: 0; }
+.adminv table.sg-people { min-width: 1122px; }
+.adminv table.sg-gpage { min-width: 520px; }
+/* People: shares of the table, so every column grows with a wider window. At the minimum width they are, in px: Person 224,
+   Groups 122, Machines 148, Certificate 176, Token 144, Last report 164, Actions 104. */
+.sg-c-chk { width: 40px; }
+.adminv table.sg-people .sg-c-name { width: 19.96%; }
+.adminv table.sg-people .sg-c-groups { width: 10.87%; }
+.adminv table.sg-people .sg-c-mach { width: 13.19%; }
+.adminv table.sg-people .sg-c-cert { width: 15.69%; }
+.adminv table.sg-people .sg-c-tok { width: 12.83%; }
+.adminv table.sg-people .sg-c-last { width: 14.62%; }
+.adminv table.sg-people .sg-c-acts { width: 9.27%; }
+.sg-c-acts { width: 104px; }
+.sg-c-gname { width: 45%; }
+/* The group cell: the name, then its channel on a second line (#1487). */
+.adminv .gc-g { display: grid; gap: 2px; min-width: 0; }
+.adminv .gc-ch2 { display: block; margin: 0; overflow: hidden; text-overflow: ellipsis; }
+.adminv .gc-ch2 svg { display: inline-block; vertical-align: -1px; margin-right: 4px; }
+/* Archived channels (#1511, #1496, mockup/podium-delete-archived-channel.html): six fixed columns, and on a narrow window only the name, when and the Actions menu. The name cell wraps, because it holds a request's status. */
+.adminv table.gc-arch { min-width: 760px; }
+.adminv .gc-arch .gc-c-name { width: 36%; }
+.adminv .gc-arch .gc-c-orig { width: 11%; }
+.adminv .gc-arch .gc-c-when { width: 19%; }
+.adminv .gc-arch .gc-c-n { width: 8%; }
+.adminv .gc-arch .gc-c-acts { width: 150px; }
+.adminv .gc-arch th.gc-c-acts, .adminv .gc-arch td.gc-c-acts { text-align: left; }
+.adminv .gc-arch th.mm-num .thbtn { justify-content: flex-end; width: 100%; }
+.adminv .gc-arch th.mm-num, .adminv .gc-arch td.mm-num { text-align: right; font-variant-numeric: tabular-nums; }
+.adminv .gc-arch td .mono { font: 12px var(--font-mono); }
+.adminv table.sg-fixed.gc-arch td { overflow-wrap: anywhere; }
+.adminv table.sg-fixed.gc-arch td.name, .adminv table.sg-fixed.gc-arch td.nw { white-space: normal; overflow: visible; text-overflow: clip; }
+.adminv table.gc-arch td.name .badge { margin-top: 6px; }
+@media (max-width: 520px) {
+  .adminv table.gc-arch { min-width: 0; }
+  .adminv .gc-arch col.gc-c-orig, .adminv .gc-arch col.gc-c-n, .adminv .gc-arch th:nth-child(2), .adminv .gc-arch td:nth-child(2), .adminv .gc-arch th:nth-child(4), .adminv .gc-arch td:nth-child(4), .adminv .gc-arch th:nth-child(5), .adminv .gc-arch td:nth-child(5) { display: none; }
+  .adminv .gc-arch .gc-c-name { width: 38%; }
+  .adminv .gc-arch .gc-c-when { width: 34%; }
+  .adminv .gc-arch .gc-c-acts { width: 28%; }
+  .adminv table.sg-fixed.gc-arch th, .adminv table.sg-fixed.gc-arch td { padding-left: 8px; padding-right: 8px; }
+}
+.podium .modal.sm.sg-adm.gc-wide { width: min(560px, calc(100vw - 32px)); max-width: none; }
+:is(.adminv, .sg-adm) code { font-family: var(--font-mono); font-size: .92em; }
+.sg-adm .gc-see p { margin: 0; }
+.sg-c-num { width: 100px; }
+.sg-c-state { width: 100px; }
+.sg-c-rm { width: 112px; }
+.sg-c-seen { width: 164px; } /* room for a time with AM or PM */
+:is(.adminv, .sg-adm) table.sg-fixed .thbtn { text-align: left; white-space: nowrap; }
+/* A name is shown whole while its column can hold it: on one line, or on two. Only then is it cut, with its title. */
+:is(.adminv, .sg-adm) .ptab td .sg-name, :is(.adminv, .sg-adm) .ptab td.pcell .who.sg-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }
+
+/* Search to pick: Chat's autocomplete list (.ch-ac) under a form input, which opens downward. */
+:is(.adminv, .sg-adm) .mm-combo { max-width: 520px; }
+:is(.adminv, .sg-adm) .mm-combo .ch-ac .err { padding: 6px 8px; border: 0; }
+:is(.adminv, .sg-adm) .mm-combo .field { width: 100%; }
+:is(.adminv, .sg-adm) .mm-combo .field:disabled { opacity: .5; cursor: not-allowed; }
+:is(.adminv, .sg-adm) .mm-combo .ch-ac li[aria-disabled="true"] .h { color: var(--muted); }
+:is(.adminv, .sg-adm) .mm-combo .ch-ac { top: calc(100% + 4px); bottom: auto; max-height: min(300px, 40vh); scroll-padding-bottom: 52px; }
+:is(.adminv, .sg-adm) .mm-combo .ch-ac li.ft { position: sticky; bottom: -6px; background: var(--raised); padding-bottom: 6px; }
+:is(.adminv, .sg-adm) .mm-combo .ch-ac li.ft:first-child { margin-top: 0; border-top: 0; }
+.adminv .panel .tool .mm-combo { flex: 1 1 240px; max-width: 400px; }
+/* A panel or dialog that holds one must not clip its list. */
+.adminv .panel.mm-pop, .podium .modal.sm.mm-pop { overflow: visible; }
+
+/* A chip with its X. */
+.adminv .chip.mm-tag { min-height: 24px; padding: 0 8px; font-size: 12px; }
+.adminv .chip.mm-tag.mm-edit { color: var(--ink); padding: 0 0 0 8px; gap: 2px; background: var(--surface); }
+.adminv .mm-tagx { width: 24px; height: 24px; display: grid; place-items: center; border-radius: 4px; color: var(--ink2); }
+.adminv .mm-tagx:hover { background: var(--sel); color: var(--ink); }
+.adminv .mm-tagx:focus-visible { outline: 2px solid var(--sonnet); outline-offset: -2px; }
+.adminv .mm-tagx svg { width: 10px; height: 10px; stroke: currentColor; stroke-width: 1.6; fill: none; stroke-linecap: round; }
+/* The picked groups: one row under the two fields, never two. Its line takes the whole panel width and the row inside is set to
+   the fields' own width. It is drawn after the button, so the fields keep their size; where the button has dropped under the
+   Groups field (sg-stacked) the row sits between the two. */
+.adminv .sg-chipline { order: 1; flex: 0 0 100%; min-width: 0; }
+.adminv .sg-stacked .sg-chipline { order: 0; }
+.adminv .sg-chips { display: flex; flex-wrap: nowrap; gap: 4px; align-items: center; min-width: 0; max-width: 100%; }
+.adminv .sg-chips .sg-chip { flex: 0 0 auto; min-width: 0; max-width: 100%; }
+.adminv .sg-chips .sg-chip:only-child, .adminv .sg-chips .sg-chip:first-child:nth-last-child(2) { flex-shrink: 1; }
+.adminv .sg-chipname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.adminv .sg-chips .mm-tagx, .adminv .sg-chips .sg-more { flex: none; }
+
+/* The list dialogs: the search stays out of the part that scrolls, and the height holds as pages and searches change. */
+.podium .modal.sm.sg-dlg { width: min(520px, 100%); height: min(82vh, 760px); max-height: min(82vh, 760px); }
+.podium .modal.sm.sg-dlg.sg-bare { height: auto; }
+.podium .modal.sm.sg-adm .sbody { overflow: auto; min-height: 0; flex: 1 1 auto; padding-bottom: 14px; }
+.podium .modal.sm.sg-dlg .sbody.sg-list { padding: 0; min-height: 96px; }
+.sg-adm .sg-top { flex: none; }
+.sg-adm .sg-top .tool .f.grow, .sg-adm .sg-top .tool .mm-combo { flex: 1 1 100%; max-width: none; }
+.podium .modal.sg-adm .ttl h2 { overflow-wrap: anywhere; }
+.podium .modal.sm.sg-adm .sfoot { border-top: 1px solid var(--grid); }
+.sg-adm .apager { flex: none; }
+@media (max-width: 560px) { .podium .modal.sm.sg-dlg { height: 94vh; max-height: 94vh; } }
+/* A question or a failure above the list can be taller than a short window leaves: then the dialog itself scrolls, so the pager and
+   Done are never drawn outside it. */
+.podium .modal.sm.sg-dlg:not(.sg-bare):has(.sg-top > .callout, .sg-top > .err) { overflow: hidden auto; }
 
 /* Reporting > Tools (#720): an MCP server's row opens to the tools under it, indented and a step lighter. */
 .adminv .rowbtn .chev { width: 12px; height: 12px; flex: none; color: var(--muted); transition: transform .12s; }
@@ -414,3 +581,100 @@
 .adminv .rowbtn .srvnote { color: var(--ink2); }
 .adminv .ptab tr.mtool { background: var(--raised); }
 .adminv .ptab tr.mtool td:first-child { padding-left: 28px; }
+
+/* An Admin's read of the words of a request (#1389, mockup/podium-admin-request-read.html). Placement only: the notices, rows, quote and dialog parts are the app's. */
+.adminv .callout.ar-ask { margin: 0; }
+.podium.podium-modal.adminv .modal.sm .sbody { overflow: auto; min-height: 0; flex: 1 1 auto; padding-bottom: 14px; overflow-wrap: anywhere; }
+.adminv .ar-h3 { margin: 16px 0 8px; font-size: 13px; }
+.adminv .ar-box { border: 1px solid var(--grid); border-radius: 6px; background: var(--bg); padding: 10px 14px; }
+.adminv .ar-gap { margin-top: 10px; }
+.adminv .srow.ar-req { flex-wrap: wrap; gap: 8px 24px; }
+.adminv .ar-req .setname { flex: 1 1 280px; overflow-wrap: anywhere; }
+.adminv .ar-words { flex: 1 1 100%; min-width: 0; display: grid; gap: 4px; }
+.adminv .pm-quote.ar-scroll, .adminv .pm-reqs .pm-quote { max-height: min(40vh, 280px); overflow: auto; }
+.adminv .pm-reqs .confirm > .q { overflow-wrap: anywhere; }
+.adminv .ar-scroll:focus-visible, .adminv .pm-reqs .pm-quote:focus-visible { outline: 2px solid var(--sonnet); outline-offset: 2px; }
+.podium .adminv .read-notes.above { display: grid; gap: 6px; margin: 0; min-width: 0; }
+.podium .adminv .read-notes.above .ch-nav.ro { flex-wrap: wrap; margin: 0; }
+.adminv .read-notes .ch-nav > span { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+.adminv .read-notes .ch-nav > .btn, .adminv .read-notes .ch-nav > .x { flex: none; margin-left: auto; }
+.adminv .ar-more { justify-self: start; }
+
+/* Memory projects (#1396, mockup/podium-admin-memories.html): a project's name opens it, its repository names sit under it, and the list stacks by its own width with a Sort by select. */
+.adminv .mm-open { font: inherit; font-weight: 600; color: var(--ink); text-align: left; overflow-wrap: anywhere; background: none; border: 0; padding: 0; cursor: pointer; }
+.adminv .mm-open:hover { text-decoration: underline; text-underline-offset: 3px; }
+.adminv .mm-cell { display: grid; gap: 4px; min-width: 0; }
+.adminv .mm-titleline { display: flex; gap: 6px 8px; align-items: center; flex-wrap: wrap; }
+.adminv .mm-desc { color: var(--ink2); font-size: 12.5px; overflow-wrap: anywhere; }
+.adminv .ptab th.mm-num, .adminv .ptab td.mm-num { text-align: right; font-variant-numeric: tabular-nums; }
+.adminv table.mm-fixed { table-layout: fixed; width: 100%; }
+@container (min-width: 901px) { .adminv table.mm-fixed th, .adminv table.mm-fixed td { padding-left: 12px; padding-right: 12px; } }
+.adminv table.mm-fixed td { overflow-wrap: anywhere; }
+.adminv table.mm-fixed .badge { white-space: normal; align-items: flex-start; }
+.adminv table.mm-fixed .thbtn { text-align: left; }
+.adminv table.mm-fixed th.mm-num .thbtn { text-align: right; width: 100%; justify-content: flex-end; }
+/* A list of rows, each with its words and its button. */
+.adminv .mm-rows { list-style: none; margin: 0; padding: 0; }
+.adminv .mm-rows > li { display: flex; gap: 8px 16px; justify-content: space-between; align-items: center; flex-wrap: wrap; padding: 10px 16px; border-bottom: 1px solid var(--grid); }
+.adminv .mm-rows > li:last-child { border-bottom: 0; }
+.adminv .mm-rows > li > div { min-width: 0; flex: 1 1 200px; overflow-wrap: anywhere; }
+.adminv .mm-rows .sub { display: block; color: var(--muted); font-size: 12px; }
+.adminv .mm-rows .chip { margin-left: 8px; }
+.adminv .mm-filter { flex: 1 1 240px; max-width: 360px; }
+/* The Admin menu takes the rail's width from the page, so a table stacks by its own width and not only by the window's. */
+.adminv .mm-tbox { container-type: inline-size; }
+/* The reporters table's machine column gives way to the others, so its Memories buttons stay inside the panel at 1440 px (#1682). */
+.adminv .mm-list.mm-reporters td.name { min-width: 0; }
+.adminv .tool.mm-sortsel { display: none; }
+@container (max-width: 900px) {
+  .adminv .tool.mm-sortsel { display: flex; }
+  .adminv .mm-list thead { display: none; }
+  .adminv .mm-list, .adminv .mm-list tbody, .adminv .mm-list tr, .adminv .mm-list td { display: block; width: auto; min-width: 0; text-align: left; }
+  .adminv .mm-list tr { padding: 10px 16px; border-bottom: 1px solid var(--grid); }
+  .adminv .mm-list tr:last-child { border-bottom: 0; }
+  .adminv .mm-list td, .adminv .mm-list td.name { display: inline-block; border: 0; padding: 2px 12px 2px 0; min-width: 0; }
+  .adminv .mm-list td.name { display: block; padding-right: 0; }
+  .adminv .mm-list td.mm-c[data-l]::before { content: attr(data-l) ": "; color: var(--muted); font-size: 12px; }
+  .adminv .mm-list td.n { display: block; padding-top: 6px; }
+  .adminv .mm-list td .acts { justify-content: flex-start; }
+}
+/* Stacked, a reporter's block starts with its machine (mockup, `mm-list`): the name first, then the labelled cells. */
+@container (max-width: 900px) {
+  .adminv .mm-list.mm-namefirst tr { display: flex; flex-wrap: wrap; align-items: baseline; }
+  .adminv .mm-list.mm-namefirst td.name { order: -1; flex: 1 1 100%; }
+}
+
+/* The Folders tab and the import offer of the Memories window, and the choice of what to write in Import (#1411, mockup/podium-my-reporters-brain.html and podium-my-memories.html). */
+.adminv .mm-impmeta { display: flex; gap: 8px 20px; align-items: center; flex-wrap: wrap; padding: 8px 16px; border-top: 1px solid var(--grid); color: var(--ink2); font-size: 12.5px; }
+.adminv .mm-impwhat { display: inline-flex; gap: 8px; align-items: center; }
+.adminv select.field.mm-projsel { max-width: 100%; min-width: 0; text-overflow: ellipsis; }
+.adminv .mm-list td:has(> .mm-projsel) { max-width: 100%; }
+.adminv .mm-stcell { display: grid; gap: 4px; justify-items: start; }
+.adminv .mm-stcell .mm-dd { margin-top: 0; }
+/* A link drawn as a button keeps its label in the middle, which `mm-dd` alone (a block) does not. */
+.adminv .mm-stcell a.btn.mm-dd { display: inline-flex; justify-content: center; }
+.adminv .mm-first { margin-bottom: 12px; }
+
+@media (max-width: 720px) {
+  .adminv table.mm-cards thead { display: none; }
+  .adminv table.mm-cards, .adminv table.mm-cards tbody, .adminv table.mm-cards tr, .adminv table.mm-cards td { display: block; width: auto; min-width: 0; text-align: left; }
+  .adminv table.mm-cards tr { padding: 10px 16px; border-bottom: 1px solid var(--grid); }
+  .adminv table.mm-cards td, .adminv table.mm-cards td.name { display: inline-block; border: 0; padding: 2px 12px 2px 0; min-width: 0; width: auto; }
+  .adminv table.mm-cards td.name { display: block; padding-right: 0; }
+  .adminv table.mm-cards td.mm-c[data-l]::before { content: attr(data-l) ": "; color: var(--muted); font-size: 12px; }
+  .adminv table.mm-cards td.n { display: block; padding-top: 6px; text-align: left; }
+}
+.adminv table.mm-folders col.c1 { width: 21%; }
+.adminv table.mm-folders col.c2 { width: 19%; }
+.adminv table.mm-folders col.c3 { width: 13%; }
+.adminv table.mm-folders col.c4 { width: 29%; }
+.adminv table.mm-folders col.c5 { width: 18%; }
+.adminv table.mm-fixed .seg button { white-space: nowrap; overflow-wrap: normal; }
+/* A question under a folder's row (#1411): the whole width of the row, and its select inside the callout. */
+.adminv .callout.mm-ask > div { min-width: 0; flex: 1 1 auto; }
+.adminv .callout.mm-ask .f { margin-top: 8px; }
+.adminv .callout.mm-ask select.field { width: 100%; min-width: 0; text-overflow: ellipsis; }
+@media (max-width: 720px) {
+  .adminv table.mm-cards tr.confirmrow { padding: 0; }
+  .adminv table.mm-cards tr.confirmrow td { display: block; width: auto; padding: 0; }
+}

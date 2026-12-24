@@ -8,7 +8,7 @@ import type { SessionRow, SessionWaitRow } from './rows.js';
 export type RollupRaw = Record<string, string | number | null>;
 
 /** A stored session with the name of its owner's group. */
-export type StoredSession = SessionRow & { grp: string | null };
+export type StoredSession = SessionRow & { grp: string | null; /** The id of `grp`, the one group (#1505); null for none. */ grp_id: number | null };
 
 /**
  * The daily rollup tables. `tools_daily`, `tool_sessions_daily` and `harness_versions_daily` are the tool counts (#720), and `tool_stats_daily` how each tool failed, asked and
@@ -28,6 +28,8 @@ export interface ReportQueries {
   storedPeak(day: string): number | undefined;
   /** Each person's name with the name of their group ('' when none). */
   ownerGroupNames(): { n: string; g: string }[];
+  /** Every group by id with the name it has now (#1505): the name of an archived group is `<name>-<archiveEpoch>`, as stored. Reports look a daily row's group up here. */
+  groupNamesById(): { id: number; name: string }[];
   /** Each person with their group name (null when none) and the time of their last report. */
   knownPeople(): { name: string; grp: string | null; last: number | null }[];
   countReporters(): number;

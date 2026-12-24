@@ -75,7 +75,7 @@ describe('wall options', () => {
   it('closes on a press outside it, on the wall and on the banner\'s own text', () => {
     cy.openConsole('#/');
     cy.openWallOptions();
-    cy.contains('Square color is the model').click();
+    cy.get('.kpis').click();
     shut();
     cy.openWallOptions();
     cy.displaySettings().find('.bt').click();

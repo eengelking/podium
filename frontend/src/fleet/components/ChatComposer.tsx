@@ -24,6 +24,8 @@ export interface ComposerProps {
   onDraft: (v: string) => void;
   /** Why the box is off, or null. It disables the box and says why under it. */
   off: string | null;
+  /** The words in the empty box while it is on, in place of the usual ones (the thread's box says "Reply in thread", #1608). */
+  placeholder?: string;
   /** The one word for the box's placeholder while it is off ("Paused"); the reason is the note under it. */
   offWord?: string | null;
   note: string;
@@ -258,7 +260,7 @@ export function ChatComposer(p: ComposerProps) {
             aria-controls={open ? listId : cmdOpen ? cmdId : undefined}
             aria-activedescendant={open ? `${listId}-${active}` : cmdOpen ? `${cmdId}-${Math.min(cmd.ta, cmd.matches.length - 1)}` : undefined}
             disabled={p.off !== null}
-            placeholder={p.off !== null ? (p.offWord ?? "Off") : p.channel ? "Write a message. Type @ to address someone." : p.commands ? "Write a message, or type / for a command." : "Write a message."}
+            placeholder={p.off !== null ? (p.offWord ?? "Off") : p.placeholder ? p.placeholder : p.channel ? "Write a message. Type @ to address someone." : p.commands ? "Write a message, or type / for a command." : "Write a message."}
             value={p.draft}
             data-testid="chat-box"
             onChange={(e) => {

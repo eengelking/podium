@@ -135,6 +135,7 @@ function fakeChat(over: Partial<Fake> = {}) {
   const api = {
     concluded: vi.fn(async () => ({ ok: true as const, concluded: [] })),
     dismissConcluded: vi.fn(async () => ({ ok: true as const })),
+    groupChannels: vi.fn(async () => ({ ok: true as const, channels: [] })),
     overview: vi.fn(async () => structuredClone(overview)),
     markRead: vi.fn(async () => ({ ok: true as const, unread: 0, mentions: 0 })),
     addresses: vi.fn(async () => ({ ok: true as const, addresses: structuredClone(BOOK) })),
@@ -206,14 +207,14 @@ afterEach(() => {
 });
 
 describe("the menu on your own message", () => {
-  it("opens at the pointer on a right-click, with Edit message and Delete message and their keys, and has no ... button", async () => {
+  it("opens at the pointer on a right-click, with Edit message, Pin message and Delete message and their keys, and has no ... button", async () => {
     await groupPage();
     expect(document.querySelector(".ch-msg .ch-more")).toBeNull();
     expect(fireEvent.contextMenu(msg(0), { clientX: 130, clientY: 210 })).toBe(false);
     const m = menu();
     expect(m).toHaveClass("ed-menu", "at");
     expect(m).toHaveStyle({ left: "130px", top: "210px" });
-    expect(within(m).getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Edit message" + "E", "Delete message" + "Del"]);
+    expect(within(m).getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Edit message" + "E", "Open thread", "Pin message", "Delete message" + "Del"]);
     expect(item("Delete message")).toHaveClass("dng");
     expect(within(m).getAllByRole("menuitem")[0]).toHaveFocus();
     expect(item("Edit message")).not.toHaveAttribute("aria-disabled");
@@ -251,18 +252,29 @@ describe("the menu on your own message", () => {
     }
   });
 
-  it("offers no menu on another's message, on a deleted one, or on one of yours the server says nothing about", async () => {
+  it("offers no menu on a deleted message; another's has Pin message first, and one of yours the server says nothing about has Pin message with Edit and Delete off (#1036)", async () => {
     const chat = fakeChat();
     chat.w.groupMsgs.push(cmsg("q6", "from before", { canChange: false, createdAt: T0 - 5 * MIN }));
     await groupPage(chat);
-    // q2 is the agent's, q4 the tombstone, q6 has neither canChange nor changeWhy: the browser's own menu stays.
-    for (const i of [1, 3, 5]) {
-      expect(fireEvent.contextMenu(msg(i))).toBe(true);
-      expect(screen.queryByRole("menu", { name: "Your message" })).toBeNull();
-    }
+    // q4 is the tombstone: the browser's own menu stays.
+    expect(fireEvent.contextMenu(msg(3))).toBe(true);
+    expect(screen.queryByRole("menu")).toBeNull();
+    // q2 is the agent's: its message has a menu of its own, which is not yours.
+    expect(fireEvent.contextMenu(msg(1))).toBe(false);
+    expect(screen.queryByRole("menu", { name: "Your message" })).toBeNull();
+    // Open thread and Pin message first (#1608), then what the sender's own menu offers.
+    expect(within(screen.getByRole("menu", { name: /^Message by / })).getAllByRole("menuitem").map((i) => i.textContent).slice(0, 2)).toEqual(["Open thread", "Pin message"]);
+    key(screen.getByRole("menu"), "Escape");
+    // q6 has neither canChange nor changeWhy: it can still be pinned, and Edit and Delete stay off.
     focus(msg(5));
     key(msg(5), "Enter");
-    expect(screen.queryByRole("menu", { name: "Your message" })).toBeNull();
+    const mine = screen.getByRole("menu", { name: "Your message" });
+    expect(within(mine).getAllByRole("menuitem").map((i) => [i.textContent, i.getAttribute("aria-disabled")])).toEqual([
+      ["Edit messageE", "true"],
+      ["Open thread", null],
+      ["Pin message", null],
+      ["Delete messageDel", "true"],
+    ]);
   });
 
   it("keeps both items for a message already sent to an agent, disabled, with the reason, and a choice says why and keeps the menu open", async () => {
@@ -278,7 +290,11 @@ describe("the menu on your own message", () => {
     expect(said()).toHaveTextContent(LOCKED);
     expect(screen.queryByRole("textbox", { name: "Edit your message" })).toBeNull();
     expect(screen.queryByRole("alertdialog")).toBeNull();
-    // Both stay focusable, so the reason can be read.
+    // Both stay focusable, so the reason can be read; Open thread and Pin message sit between them.
+    key(menu(), "ArrowDown");
+    expect(item("Open thread")).toHaveFocus();
+    key(menu(), "ArrowDown");
+    expect(item("Pin message")).toHaveFocus();
     key(menu(), "ArrowDown");
     expect(del).toHaveFocus();
   });
@@ -286,8 +302,12 @@ describe("the menu on your own message", () => {
   it("moves with Up, Down, Home and End, closes on Tab, a click elsewhere and a resize, and a scroll only after 400 ms", async () => {
     await groupPage();
     fireEvent.contextMenu(msg(0), { clientX: 10, clientY: 10 });
-    const [edit, del] = within(menu()).getAllByRole("menuitem");
+    const [edit, thread, pin, del] = within(menu()).getAllByRole("menuitem");
     key(edit!, "ArrowDown");
+    expect(thread).toHaveFocus();
+    key(thread!, "ArrowDown");
+    expect(pin).toHaveFocus();
+    key(pin!, "ArrowDown");
     expect(del).toHaveFocus();
     key(del!, "ArrowDown");
     expect(edit).toHaveFocus();
@@ -730,7 +750,7 @@ describe("the delete confirmation", () => {
 
   it("shows a refusal inside the dialog and keeps it open", async () => {
     const { chat } = await ask();
-    chat.fake.deleteChannelMessage.mockRejectedValueOnce(new RespondError(409, { ok: false, reason: "locked", error: LOCKED }));
+    chat.fake.deleteChannelMessage.mockRejectedValueOnce(new RespondError(409, { ok: false, code: "locked", error: LOCKED }));
     fireEvent.click(screen.getByRole("button", { name: "Delete message" }));
     await flush();
     expect(within(screen.getByRole("alertdialog")).getByRole("alert")).toHaveTextContent(LOCKED);

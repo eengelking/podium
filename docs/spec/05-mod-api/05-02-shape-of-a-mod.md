@@ -23,10 +23,11 @@ Rules the module must obey:
   - Returning without `next` answers for yourself (never do this in the reporter except for the commands and
     tool it registers).
   - `next({ ...e, x })` rewrites.
-  - The reporter only observes: it must always call `next(e)` and return what it resolves to unchanged. The
-    one exception is answering for Podium ([5.3](05-03-events-the-reporter-hooks.md#responding-from-podium)): with the `respond` option on, the
-    hooks for an open ask may return an answer from Podium while `next(e)` is still pending, and nothing
-    else.
+  - The reporter observes: it calls `next(e)` and returns what it resolves to unchanged. The exceptions are
+    answering for Podium ([5.3](05-03-events-the-reporter-hooks.md#responding-from-podium): with `respond` on, the hooks for an open ask may return an
+    answer while `next(e)` is still pending), a message handed over mid-turn, which is added to the main loop's next
+    tool result (#1264), memory mode ([13.12](../13-the-brain/13-12-memory-mode.md)), which changes the memory section, the context and a
+    submitted prompt's context, and the commands and tools the reporter registers.
 - A hook that throws or outlasts its budget is skipped. Wrap every reporter hook body in `try/catch`; on error, record it in a bounded in-memory error list and still `return next(e)`. For hooks where `next` may already have run, never call it twice.
 - Module variables are lost on hot reload. That is fine for the reporter: rebuild state from `$.agent.list()`, `$.session.*` and `$.session.usage()` on `session.start` and on reload, and accept some lost event history.
 - Reload: a reload runs `register` again and fires `session.start` again. `$.store` (across sessions) and `$.state` (the session's) survive.

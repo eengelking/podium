@@ -18,6 +18,8 @@ interface Fake {
   written: { path: string; text: string }[]
   /** The sleeps that are waiting, resolved by the test. */
   sleeps: { ms: number; wake: () => void }[]
+  /** The `--version` runs the link made. */
+  versionRuns: { argv: readonly string[]; timeoutMs?: number }[]
 }
 
 /** A stand-in for `$`: files by path, the PATH's `node`, what the helper prints, and what the helper answers. */
@@ -25,6 +27,8 @@ function fake(o: {
   files?: Record<string, string>
   env?: Record<string, string>
   pathNode?: string | null
+  /** What `<node> --version` prints (default a new one), or 'throws' when it cannot be run (#685). */
+  nodeVersion?: string | 'throws'
   helperOut?: string[]
   helperExits?: boolean
   answers?: Array<{ status: number; headers?: Record<string, string> }>
@@ -47,6 +51,7 @@ function fake(o: {
   }
   const written: Fake['written'] = []
   const sleeps: Fake['sleeps'] = []
+  const versionRuns: Fake['versionRuns'] = []
   const answers = [...(o.answers ?? [])]
   const $: LinkEngine = {
     env: { get: async (n) => o.env?.[n] },
@@ -71,7 +76,12 @@ function fake(o: {
       },
     },
     process: {
-      run: async () => {
+      run: async (argv, init) => {
+        if (argv[1] === '--version') {
+          versionRuns.push({ argv, timeoutMs: init?.timeoutMs })
+          if (o.nodeVersion === 'throws') throw new Error('EACCES')
+          return { exitCode: 0, stdout: o.nodeVersion ?? 'v22.2.0\n' }
+        }
         if (o.pathNode) return { exitCode: 0, stdout: `${o.pathNode}\n` }
         throw new Error('ENOENT')
       },
@@ -106,7 +116,7 @@ function fake(o: {
     clock: { sleep: (ms) => new Promise<void>((wakeUp) => sleeps.push({ ms, wake: wakeUp })) },
     plugin: { root: '/plugin' },
   }
-  return { $, fetched, spawned, finishHelper: () => end(), emit, written, sleeps }
+  return { $, fetched, spawned, finishHelper: () => end(), emit, written, sleeps, versionRuns }
 }
 
 const found = (user = 'Dana Lee', expires = '2026-04-01T00:00:00.000Z'): FoundConfig => ({
@@ -290,6 +300,13 @@ describe('starting the helper (#584)', () => {
       expect(link.problem()?.code).toBe('CLIENT_CERT_REJECTED')
     })
 
+    test('a 401 that says an Admin replaced the certificate names who and when (#1434)', async () => {
+      const { link } = await start({ onWrite: answering(401, {}, JSON.stringify({ ok: false, replaced: { by: 'Dana', at: new Date(2026, 10, 26, 14, 2).getTime() } })) })
+      await get(link)
+      expect(link.problem()).toMatchObject({ code: 'CERT_REPLACED', status: 'certificate replaced' })
+      expect(link.problem()?.text).toContain('replaced by Dana (an Admin) on Nov 26 at 2:02 PM')
+    })
+
     test('a helper that stops while a request waits fails that request with the reason', async () => {
       const { f, link } = await start({ onWrite: () => {} })
       const pending = get(link)
@@ -388,6 +405,17 @@ describe('starting the helper (#584)', () => {
     expect(link.problem()).toBeNull()
   })
 
+  test('a PODIUM_NODE that is not there says which path it named, and still sends nothing (#685)', async () => {
+    const f = fake({ pathNode: '/p/node' })
+    const link = await startLink(f.$, found(), { ...env, node: '/nowhere/node' }, opts)
+    expect(link.problem()?.status).toBe('no node')
+    expect(link.problem()?.text).toContain('PODIUM_NODE is set to /nowhere/node')
+    expect(link.problem()?.text).toContain('unset it')
+    await expect(link.fetch('https://podium.lan:4318/a', { method: 'GET', headers: {} })).rejects.toThrow(/PODIUM_NODE/)
+    expect(f.spawned).toEqual([])
+    expect(f.fetched).toEqual([])
+  })
+
   test('no node says so plainly, spawns nothing, and sends nothing', async () => {
     const f = fake({})
     const link = await startLink(f.$, found(), env, opts)
@@ -396,6 +424,47 @@ describe('starting the helper (#584)', () => {
     await expect(link.fetch('https://podium.lan:4318/a', { method: 'GET', headers: {} })).rejects.toThrow(/node/)
     expect(f.spawned).toEqual([])
     expect(f.fetched).toEqual([])
+  })
+
+  test('a node older than the helper needs is not started, and says which one and what to do (#685)', async () => {
+    const f = fake({ pathNode: '/p/node', nodeVersion: 'v18.19.0\n' })
+    const link = await startLink(f.$, found(), env, opts)
+    expect(link.problem()?.code).toBe('NODE_TOO_OLD')
+    expect(link.problem()?.status).toBe('old node')
+    expect(link.problem()?.text).toBe('node 18.19.0 is older than the 20.17 the helper needs. Install a newer Node.js or set PODIUM_NODE to one.')
+    await expect(link.fetch('https://podium.lan:4318/a', { method: 'GET', headers: {} })).rejects.toThrow(/older than the 20\.17/)
+    expect(f.versionRuns).toEqual([{ argv: ['/p/node', '--version'], timeoutMs: 3000 }])
+    expect(f.spawned).toEqual([])
+    expect(f.fetched).toEqual([])
+  })
+
+  test('20.17 itself and anything newer starts the helper', async () => {
+    for (const nodeVersion of ['v20.17.0\n', 'v24.1.0\n']) {
+      const f = fake({ pathNode: '/p/node', nodeVersion })
+      const link = await startLink(f.$, found(), env, opts)
+      await link.fetch('https://podium.lan:4318/a', { method: 'GET', headers: {} })
+      expect(link.problem()).toBeNull()
+      expect(f.spawned).toHaveLength(1)
+    }
+  })
+
+  test('a PODIUM_NODE that is not a working node says so, and the helper is not started (#685)', async () => {
+    for (const nodeVersion of ['', 'throws'] as const) {
+      const f = fake({ files: { '/usr/bin/false': '' }, nodeVersion })
+      const link = await startLink(f.$, found(), { ...env, node: '/usr/bin/false' }, opts)
+      expect(link.problem()?.code).toBe('NODE_UNUSABLE')
+      expect(link.problem()?.status).toBe('no node')
+      expect(link.problem()?.text).toBe('PODIUM_NODE is set to /usr/bin/false, and that file is not a working node: `--version` printed no version. Fix that path, or unset it so the PATH and the usual places are searched.')
+      expect(f.spawned).toEqual([])
+    }
+  })
+
+  test('a node found by the PATH that prints no version says so without naming PODIUM_NODE', async () => {
+    const f = fake({ pathNode: '/p/node', nodeVersion: '' })
+    const link = await startLink(f.$, found(), env, opts)
+    expect(link.problem()?.code).toBe('NODE_UNUSABLE')
+    expect(link.problem()?.text).toBe('/p/node is not a working node: `--version` printed no version. Install Node.js, or set PODIUM_NODE to a working one.')
+    expect(f.spawned).toEqual([])
   })
 
   test('a file for another name is refused before anything starts', async () => {
@@ -468,6 +537,163 @@ describe('starting the helper (#584)', () => {
     const link = await startLink(f.$, found(), env, opts)
     link.stop()
     await expect(link.fetch('https://podium.lan:4318/a', { method: 'GET', headers: {} })).rejects.toThrow()
+  })
+})
+
+describe('one helper at a time on a socket (#1157)', () => {
+  interface Child {
+    argv: readonly string[]
+    say: (text: string) => void
+    exit: () => void
+    /** True once the link left this child's loop, which is what kills the child. */
+    ended: boolean
+  }
+  /** Every spawn is its own child, with its own stdout and a record of whether the link ended it. */
+  const children = (f: Fake): Child[] => {
+    const kids: Child[] = []
+    f.$.process.spawn = (req) => {
+      f.spawned.push(req)
+      const queue: string[] = []
+      let done = false
+      let wake = () => {}
+      const kid: Child = {
+        argv: req.argv,
+        ended: false,
+        say: (t) => {
+          queue.push(t)
+          wake()
+        },
+        exit: () => {
+          done = true
+          wake()
+        },
+      }
+      kids.push(kid)
+      return {
+        [Symbol.asyncIterator]() {
+          return {
+            async next() {
+              for (;;) {
+                if (queue.length) return { done: false as const, value: { stream: 'stdout', text: queue.shift() as string } }
+                if (done) return { done: true as const, value: undefined }
+                await new Promise<void>((r) => (wake = r))
+              }
+            },
+            async return() {
+              kid.ended = true
+              kid.exit()
+              return { done: true as const, value: undefined }
+            },
+          }
+        },
+      }
+    }
+    return kids
+  }
+  const settle = async () => {
+    for (let i = 0; i < 30; i++) await Promise.resolve()
+  }
+  const get = (link: Awaited<ReturnType<typeof startLink>>) => link.fetch('https://podium.lan:4318/a', { method: 'GET', headers: {} })
+  const begin = async () => {
+    const f = fake({ pathNode: '/p/node' })
+    const kids = children(f)
+    const clock = { t: NOW }
+    const link = await startLink(f.$, found(), env, { sessionName: 'Dana Lee', now: () => clock.t })
+    return { f, kids, clock, link }
+  }
+
+  test('a helper slow to say ready is ended before another starts on the same socket, and its own end changes nothing after', async () => {
+    const { f, kids, clock, link } = await begin()
+    f.sleeps.find((s) => s.ms === 5000)?.wake()
+    await settle()
+    await expect(get(link)).rejects.toThrow(/did not say it was ready/)
+    clock.t += 10_000
+    const second = get(link)
+    await settle()
+    expect(kids).toHaveLength(2)
+    // Both would listen on this one path, and the first to exit would remove the other's socket.
+    expect(kids[1]?.argv[3]).toBe(kids[0]?.argv[3])
+    expect(kids[0]?.ended).toBe(true)
+    kids[1]?.say('ready\n')
+    expect((await second).status).toBe(200)
+    // The first helper's stream ending late does not mark the second one stopped.
+    kids[0]?.say('ready\n')
+    kids[0]?.exit()
+    await settle()
+    expect(link.problem()).toBeNull()
+    expect((await get(link)).status).toBe(200)
+    expect(f.spawned).toHaveLength(2)
+  })
+
+  test('a helper whose socket is gone is ended and started again, so the session does not stay offline', async () => {
+    const { f, kids, clock, link } = await begin()
+    kids[0]?.say('ready\n')
+    await settle()
+    const raw = f.$.http.fetch
+    let gone = true
+    f.$.http.fetch = async (u, i) => {
+      if (gone) throw Object.assign(new Error(`connect ENOENT ${i?.socketPath}`), { code: 'ENOENT' })
+      return raw(u, i)
+    }
+    await expect(get(link)).rejects.toThrow(/ENOENT/)
+    // Not before the restart limit: the request fails with no new helper.
+    await expect(get(link)).rejects.toThrow(/not running/)
+    expect(kids).toHaveLength(1)
+    clock.t += 10_000
+    gone = false
+    const again = get(link)
+    await settle()
+    expect(kids[0]?.ended).toBe(true)
+    expect(kids).toHaveLength(2)
+    kids[1]?.say('ready\n')
+    expect((await again).status).toBe(200)
+    expect(link.problem()).toBeNull()
+  })
+
+  test('a socket that refuses the connection is the same: the helper is started again', async () => {
+    const { f, kids, clock, link } = await begin()
+    kids[0]?.say('ready\n')
+    await settle()
+    const raw = f.$.http.fetch
+    let refused = true
+    f.$.http.fetch = async (u, i) => {
+      if (refused) throw new Error(`connect ECONNREFUSED ${i?.socketPath}`)
+      return raw(u, i)
+    }
+    await expect(get(link)).rejects.toThrow(/ECONNREFUSED/)
+    clock.t += 10_000
+    refused = false
+    const again = get(link)
+    await settle()
+    kids[1]?.say('ready\n')
+    expect((await again).status).toBe(200)
+    expect(kids[0]?.ended).toBe(true)
+  })
+
+  test('any other failure of the request leaves the helper running', async () => {
+    const { f, kids, clock, link } = await begin()
+    kids[0]?.say('ready\n')
+    await settle()
+    const raw = f.$.http.fetch
+    let fail = true
+    f.$.http.fetch = async (u, i) => {
+      if (fail) throw new Error('the request timed out')
+      return raw(u, i)
+    }
+    await expect(get(link)).rejects.toThrow(/timed out/)
+    clock.t += 10_000
+    fail = false
+    expect((await get(link)).status).toBe(200)
+    expect(kids).toHaveLength(1)
+    expect(kids[0]?.ended).toBe(false)
+  })
+
+  test('stop ends the helper that is running now', async () => {
+    const { kids, link } = await begin()
+    kids[0]?.say('ready\n')
+    await settle()
+    link.stop()
+    expect(kids[0]?.ended).toBe(true)
   })
 })
 

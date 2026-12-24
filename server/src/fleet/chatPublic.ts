@@ -63,7 +63,7 @@ export class PublicChannels {
     };
   }
 
-  /** A person or an Admin opens a channel. The reply is the stored channel; a refusal says which field was wrong in `reason`. */
+  /** A person or an Admin opens a channel. The reply is the stored channel; a refusal says which field was wrong in `code`. */
   async open(viewer: ChatViewer, body: Record<string, unknown>): Promise<{ ok: true; channel: PublicChannel } | Fail> {
     if (viewer.personId === null && !viewer.admin) return fail(403, 'Only a signed-in person or an Admin can open a channel.');
     const asked = this.shape(body);

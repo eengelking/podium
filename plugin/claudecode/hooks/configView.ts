@@ -2,7 +2,7 @@
 // it and makes the change. The rows and words are the shared ones in core/settingsWindow.ts.
 //
 // The pane changes a row only through `$.config.set`, from the person's own pick in it, which writes where Claude Code keeps the
-// plugin's options. The token has no row there (the engine lists none for a `sensitive` option) and none here.
+// plugin's options. There is no token option (#683), so no row for one.
 import { checkValue, settingsFor, WRITABLE_OPTIONS, type Setting } from '../../core/settingsWindow.ts';
 
 const PLUGIN = 'podium-reporter';

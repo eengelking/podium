@@ -12,12 +12,13 @@ import { type Request, type RequestHandler, type Response, type Router } from 'e
 import { jsonBody } from '../jsonBody.js';
 import type { Fleet } from './fleet.js';
 import type { Identity } from './routes.js';
-import { ADMIN_OWNER, ADMIN_SECRET_ACTOR, LEVEL_WORDS, type PeerReply } from '../storage/rows.js';
-import type { PeopleStoreApi } from '../storage/types.js';
+import { ADMIN_OWNER, ADMIN_SECRET_ACTOR, LEVEL_WORDS, REFUSED_TOKEN_RETAIN_MS, type PeerReply } from '../storage/rows.js';
+import type { PeopleStoreApi, ReporterStoreApi } from '../storage/types.js';
 import { PEER_ANSWERS, PEER_DROP_WORDS, PEER_LEVELS, PEER_LIMITS, PEER_RESULTS, type PeerAnswer, type PeerLevel, type PeerResult } from './protocol.js';
 import type { Actor, LiveOrchestrator, MachineName, MessageRow, MessageTrail, PeerRequestRow, Refusal, ReporterRef, RightsTrail } from './peerTypes.js';
 import type { Logger } from '../logging/logger.js';
 import { asyncHandler, type NamedParams } from './asyncHandler.js';
+import { REFUSED_WORDS, reporterRefused } from './refusedReporters.js';
 import { agentGate, refuser, sourceOf } from './routeGate.js';
 import { isPersonId } from './chatTypes.js';
 import { cleanPeerText } from '../storage/peerText.js';
@@ -31,8 +32,10 @@ export interface PeerDeps {
   /** The admin secret; null when authentication is off, and messaging with it. */
   token: string | null;
   people: PeopleStoreApi | null;
+  /** The reporters store, for the person's own refused token reporters (#684); absent in a test that has none. */
+  reporters?: ReporterStoreApi | null;
   logger: Logger;
-  requireToken: RequestHandler<NamedParams>;
+  requireCertificate: RequestHandler<NamedParams>;
   identityOf: (res: Response) => Identity;
 }
 
@@ -148,13 +151,13 @@ export function mountPeerRoutes(router: Router, d: PeerDeps): void {
   const refuse = refuser(logger, 'peers.refused', { session: true });
   const modPeer = agentGate(fleet, d.identityOf, refuse, enabled);
 
-  router.get('/sessions/:id/peers', d.requireToken, asyncHandler(async (req, res) => {
+  router.get('/sessions/:id/peers', d.requireCertificate, asyncHandler(async (req, res) => {
     const m = modPeer(req, res, await fleet.db.getSession(req.params.id!));
     if (!m) return;
     res.json({ ok: true, ...(await fleet.peers.messages.list(m.row.id)) });
   }));
 
-  router.post('/sessions/:id/peers/messages', d.requireToken, json, asyncHandler(async (req, res) => {
+  router.post('/sessions/:id/peers/messages', d.requireCertificate, json, asyncHandler(async (req, res) => {
     const m = modPeer(req, res, await fleet.db.getSession(req.params.id!));
     if (!m) return;
     const body = (req.body ?? {}) as Record<string, unknown>;
@@ -164,7 +167,7 @@ export function mountPeerRoutes(router: Router, d: PeerDeps): void {
     if (text === null) return void res.status(400).json({ ok: false, error: 'text must be a string', path: '$.text' });
     // The reporter redacts before it sends, but it cannot know Podium's own credentials, and an older or other client may not redact at all: the server
     // scrubs as Chat does (`ChatCore.redact`), once, before the length is judged and before any adapter stores the text (#1329).
-    const clean = scrubStored(cleanPeerText(text), d.token ? [d.token] : [], true);
+    const clean = scrubPeerText(text, d.token);
     const redactions = marksIn(clean) - marksIn(text);
     const out = await withSource(sourceOf(req), () => fleet.peers.messages.send(m.row.id, to, clean));
     if (!out.ok) {
@@ -174,12 +177,13 @@ export function mountPeerRoutes(router: Router, d: PeerDeps): void {
     res.status(202).json(redactions > 0 ? { ...out, redactions } : out);
   }));
 
-  router.post('/sessions/:id/peers/access', d.requireToken, json, asyncHandler(async (req, res) => {
+  router.post('/sessions/:id/peers/access', d.requireCertificate, json, asyncHandler(async (req, res) => {
     const m = modPeer(req, res, await fleet.db.getSession(req.params.id!));
     if (!m) return;
     const body = (req.body ?? {}) as Record<string, unknown>;
     const to = str(body.to);
-    const reason = str(body.reason) ?? '';
+    // The same scrub as a message's text, so a reason never reaches storage, the console or a toast with a Podium credential (#1336).
+    const reason = scrubPeerText(str(body.reason) ?? '', d.token);
     if (body.right !== 'see' && body.right !== 'send') return void res.status(400).json({ ok: false, error: 'right must be see or send', path: '$.right' });
     if (to === null || !to.trim() || to.length > PEER_LIMITS.address) return void res.status(400).json({ ok: false, error: 'to must be a machine, or name@machine', path: '$.to' });
     const target = reporterNamed(await fleet.peers.reporters.ofOwner(m.o.ownerId), to);
@@ -193,7 +197,7 @@ export function mountPeerRoutes(router: Router, d: PeerDeps): void {
     else res.json({ ok: true, state: 'declined', to: target.machine });
   }));
 
-  router.post('/sessions/:id/peers/requests/:requestId', d.requireToken, json, asyncHandler(async (req, res) => {
+  router.post('/sessions/:id/peers/requests/:requestId', d.requireCertificate, json, asyncHandler(async (req, res) => {
     const m = modPeer(req, res, await fleet.db.getSession(req.params.id!));
     if (!m) return;
     const answer = (req.body as { answer?: unknown } | undefined)?.answer;
@@ -215,7 +219,7 @@ export function mountPeerRoutes(router: Router, d: PeerDeps): void {
     res.json({ ok: true, outcome: out.request.outcome, ...(applied ? { level: applied.level } : {}), ...(paused ? { paused: true } : {}) });
   }));
 
-  router.post('/sessions/:id/peers/deliveries/:deliveryId/result', d.requireToken, json, asyncHandler(async (req, res) => {
+  router.post('/sessions/:id/peers/deliveries/:deliveryId/result', d.requireCertificate, json, asyncHandler(async (req, res) => {
     const m = modPeer(req, res, await fleet.db.getSession(req.params.id!));
     if (!m) return;
     const result = (req.body as { result?: unknown } | undefined)?.result;
@@ -236,6 +240,11 @@ export function mountPeerRoutes(router: Router, d: PeerDeps): void {
     const conversations = (await fleet.peers.messages.conversations(range)).filter((c) => !isPersonId(c.a.sessionId) && !isPersonId(c.b.sessionId));
     res.json({ enabled: true, conversations, retainDays: (await fleet.peers.settings.get()).retainDays, serverTime: now() });
   }));
+}
+
+/** Free text an agent wrote, cleaned and scrubbed of the admin secret and secret-shaped values, as Chat's `ChatCore.redact` does: the one rule for peer text (#1329, #1336). */
+function scrubPeerText(text: string, adminSecret: string | null | undefined): string {
+  return scrubStored(cleanPeerText(text), adminSecret ? [adminSecret] : [], true);
 }
 
 /** One of the owner's reporters by its machine name (or the machine part of `name@machine`), case-insensitively. */
@@ -283,6 +292,18 @@ export function mountPeerBrowserRoutes(browser: Router, d: PeerDeps, h: BrowserH
       .map((id) => fleet.peers.messages.live(id))
       .filter((o): o is LiveOrchestrator => !!o && o.reporterKey === key)
       .map((o) => ({ sessionId: o.sessionId, name: o.name, status: o.status, peers: o.peers === true }));
+
+  /**
+   * The signed-in person's own token reporters that were refused over HTTP, with when and how many times (#684, DECISIONS 86): what My reporters shows as refused, needing a reporter config.
+   * It is the person's own record and no one else's: there is no Admin read of it, so nothing here needs the notice an Admin read of a person's content carries. It does not depend on messaging being on.
+   * A person with a certificate for the same machine has no row: the record is cleared by the first report with a certificate.
+   */
+  browser.get('/peers/refused', asyncHandler(async (req, res) => {
+    const v = await h.viewerOf(req);
+    if (!v || v.personId === null) return void refuse(req, res, 403, v ? 'the admin secret has no reporters of its own: sign in with your own name and token' : 'sign in to see your reporters');
+    const t = now();
+    res.json({ refused: (await d.reporters?.refusedTokenReporters(v.personId, t)) ?? [], retainDays: Math.round(REFUSED_TOKEN_RETAIN_MS / 86_400_000), serverTime: t });
+  }));
 
   browser.get('/peers', asyncHandler(async (req, res) => {
     const me = await owner(req, res);
@@ -345,6 +366,8 @@ export function mountPeerBrowserRoutes(browser: Router, d: PeerDeps, h: BrowserH
     const key = req.params.key!;
     const ref = await fleet.peers.reporters.get(key);
     if (!ref || ref.ownerId === null || ref.ownerId !== me.personId) return void res.status(404).json({ ok: false, error: 'no such reporter' });
+    // Turning it on for a reporter the server refuses changes nothing, and the page's switch is off and disabled there (#1693).
+    if (allow && (await reporterRefused(d, me.personId, key, now()))) return void res.status(403).json({ ok: false, error: REFUSED_WORDS, code: 'reporter-refused' });
     const out = await withSource(sourceOf(req), () => fleet.setAdminAllowed(key, allow, me.actor));
     if (!out.ok) return void send(res, out);
     res.json({ ok: true, adminRespond: allow });
@@ -389,7 +412,9 @@ export function mountPeerBrowserRoutes(browser: Router, d: PeerDeps, h: BrowserH
     if (!owns && isPersonChat(rows)) return void refuse(req, res, 403, CHAT_ONLY);
     // An Admin who is not its owner is recorded before the text is answered, and the owner is told in the console and in podium-reporter (#1072).
     if (!owns && !await fleet.chat.noteConversationRead(v, req.params.a!, req.params.b!)) return void res.status(404).json({ ok: false, error: 'no such conversation' });
-    res.json({ messages: rows.map(messageView) });
+    // The owner also gets the records of an Admin reading a held message of this conversation (#1389), which have a thread of their own.
+    const requestReads = owns ? { requestReads: await fleet.chat.adminReads.requestRecordsOf(v.personId!, [req.params.a!, req.params.b!]) } : {};
+    res.json({ messages: rows.map(messageView), ...requestReads });
   }));
 }
 

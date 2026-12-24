@@ -36,6 +36,16 @@ export interface FleetState {
   readsRev: number;
   /** The console's content-free `replay` signal (#1075): when it moves, the person reads again who is replaying their recordings. */
   replayRev: number;
+  /** The console's content-free `brain-access` signal (#1395): when it moves, My reporters reads the brain's switches again. */
+  brainAccessRev: number;
+  /** The content-free `brain` signal (#1402): when it moves, My memories asks its gated routes again. The event carries only a counter and a scope, so nothing about a memory is held here. */
+  brainRev: number;
+  /** The console's content-free `credentials` signal (#1434): when it moves, My reporters reads its notices of replaced credentials and its history again. */
+  credentialsRev: number;
+  /** The console's content-free `group-notices` signal (#1488): when it moves, the lower-right corner reads the notices of changes to a group's channel the person is owed again. */
+  groupNoticesRev: number;
+  /** The console's content-free `access-notices` signal (#1433), and the `group-notices` and group `chat` signals it also follows: when it moves, the corner reads the access notices, the join, read and leave alerts and the Admin reads of a group channel again. */
+  accessNoticesRev: number;
 }
 
 export type FleetAction =
@@ -47,6 +57,11 @@ export type FleetAction =
   | { type: "chat" }
   | { type: "reads" }
   | { type: "replay" }
+  | { type: "brainAccess" }
+  | { type: "brain" }
+  | { type: "credentials" }
+  | { type: "groupNotices" }
+  | { type: "accessNotices" }
   | { type: "tick"; serverTime: number; kpis: Kpis }
   | { type: "disconnected"; at: number }
   | { type: "error"; message: string }
@@ -69,6 +84,11 @@ export const initialState: FleetState = {
   chatRev: 0,
   readsRev: 0,
   replayRev: 0,
+  brainAccessRev: 0,
+  brainRev: 0,
+  credentialsRev: 0,
+  groupNoticesRev: 0,
+  accessNoticesRev: 0,
 };
 
 function capEvents(list: ActivityView[]): ActivityView[] {
@@ -103,6 +123,11 @@ export function fleetReducer(state: FleetState, action: FleetAction): FleetState
         chatRev: state.chatRev + 1,
         readsRev: state.readsRev + 1,
         replayRev: state.replayRev + 1,
+        brainAccessRev: state.brainAccessRev + 1,
+        brainRev: state.brainRev + 1,
+        credentialsRev: state.credentialsRev + 1,
+        groupNoticesRev: state.groupNoticesRev + 1,
+        accessNoticesRev: state.accessNoticesRev + 1,
         serverTime: action.body.serverTime,
         config: action.body.config ?? state.config,
         sessions,
@@ -153,6 +178,17 @@ export function fleetReducer(state: FleetState, action: FleetAction): FleetState
       return { ...state, readsRev: state.readsRev + 1 };
     case "replay":
       return { ...state, replayRev: state.replayRev + 1 };
+    case "brainAccess":
+      return { ...state, brainAccessRev: state.brainAccessRev + 1 };
+    case "brain":
+      return { ...state, brainRev: state.brainRev + 1 };
+    case "credentials":
+      return { ...state, credentialsRev: state.credentialsRev + 1 };
+    case "groupNotices":
+      // A removal from a group with a channel is one notice with the access notice of the same change, so a group notice moves both.
+      return { ...state, groupNoticesRev: state.groupNoticesRev + 1, accessNoticesRev: state.accessNoticesRev + 1 };
+    case "accessNotices":
+      return { ...state, accessNoticesRev: state.accessNoticesRev + 1 };
     case "wall":
       return { ...state, ...live(), wall: action.wall };
     case "tick":

@@ -12,29 +12,31 @@ export interface ConcludedRead {
 
 const NONE: Concluded[] = [];
 
-export function useConcluded(api: Pick<ChatApi, "concluded" | "dismissConcluded">, on: boolean, rev: number): ConcludedRead {
-  const [items, setItems] = useState<Concluded[]>(NONE);
+/** `turn` counts the changes of who is signed in: a list read in an earlier one is never given out. */
+export function useConcluded(api: Pick<ChatApi, "concluded" | "dismissConcluded">, on: boolean, rev: number, turn = 0): ConcludedRead {
+  const [read, setRead] = useState({ turn, items: NONE });
+  const items = read.turn === turn ? read.items : NONE;
   useEffect(() => {
     if (!on) {
-      setItems(NONE);
+      setRead({ turn, items: NONE });
       return;
     }
     let live = true;
     api
       .concluded()
       // The same list keeps its identity, so nothing that draws from it is drawn again.
-      .then((r) => live && setItems((cur) => (JSON.stringify(cur) === JSON.stringify(r.concluded) ? cur : r.concluded)))
+      .then((r) => live && setRead((cur) => (cur.turn === turn && JSON.stringify(cur.items) === JSON.stringify(r.concluded) ? cur : { turn, items: r.concluded })))
       // A read that failed keeps what was shown: the next signal reads again.
       .catch(() => undefined);
     return () => {
       live = false;
     };
-  }, [api, on, rev]);
+  }, [api, on, rev, turn]);
   const dismiss = useCallback(
     async (id: string) => {
       try {
         await api.dismissConcluded(id);
-        setItems((cur) => cur.filter((x) => x.id !== id));
+        setRead((cur) => ({ ...cur, items: cur.items.filter((x) => x.id !== id) }));
         return null;
       } catch (err) {
         return err instanceof Error ? err.message : "the server did not answer";

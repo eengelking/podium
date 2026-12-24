@@ -1,7 +1,7 @@
 // Getting reports to the server (SPEC 6.1, 6.7): an event queue capped at 500, one POST at a time,
 // acks by count, backoff 1 s, 2 s, 5 s, 10 s while the server is unreachable. Nothing here awaits
 // anything a tool call waits on: hooks only call `enqueue`; the flush timer calls `send`.
-import { withBuild } from './build.ts';
+import { versionLabel } from './versionLabel.ts';
 import { reportBody } from './feed.ts';
 import { trimTrailingSlashes } from './machine.ts';
 import { attentionKey, HOLD_FROM_BYTES, holdMs } from './pacing.ts';
@@ -17,7 +17,7 @@ export const EVENTS_PER_REPORT = 100;
  * `plainFetch`) to a server that accepts the connection and goes quiet.
  */
 export const REPORT_TIMEOUT_MS = 60_000;
-/** How long to wait after the server refuses the token or name: it will not change until the settings do. */
+/** How long to wait after the server refuses the certificate or name: it will not change until the settings do. */
 const REFUSED_RETRY_MS = 60_000;
 /** More watched loops than a report can carry agents is not a list the mod takes whole. */
 const MAX_WATCHED = 201;
@@ -25,7 +25,7 @@ const MAX_WATCHED = 201;
 const MAX_DIFF_REQUESTS = 4;
 /** Messages and commands one reply can hand over (#206). */
 const MAX_DELIVERIES = 20;
-const MAX_ADMIN_NOTICES = 8;
+const MAX_ADMIN_NOTICES = 64;
 
 /** Why a refusal is one the user can act on (#850): a v2 report an older server cannot read (its 400 names `$.v`), or a session id kept by another harness. */
 function rejectReasonOf(status: number, text: string, version: number): 'version' | 'harness' | null {
@@ -88,19 +88,6 @@ function isDiffRequest(v: unknown): v is DiffRequest {
   return !!d && typeof d === 'object' && typeof d.id === 'string' && d.id.length > 0 && typeof d.path === 'string' && d.path.length > 0;
 }
 
-/** Whether a server URL is plain `http:` to a host that is not this machine, so the token it sends is not encrypted in transit (#306). */
-export function plainHttpRemote(serverUrl: string): boolean {
-  let u: URL;
-  try {
-    u = new URL(serverUrl);
-  } catch {
-    return false;
-  }
-  if (u.protocol !== 'http:') return false;
-  const h = u.hostname.replace(/^\[|\]$/g, '').toLowerCase();
-  return !(h === 'localhost' || h === '::1' || /^127(\.\d{1,3}){3}$/.test(h));
-}
-
 export interface HttpResult {
   status: number;
   ok: boolean;
@@ -110,14 +97,37 @@ export interface HttpResult {
 }
 export type FetchLike = (url: string, init: { method: string; headers: Record<string, string>; body?: string }) => Promise<HttpResult>;
 
+/** The `error` a reply's JSON body names (the TLS helper's code, when the helper answered in the server's place); null when it names none. */
+export function errorCode(out: { text: string }): string | null {
+  try {
+    const e = (JSON.parse(out.text) as { error?: unknown } | null)?.error;
+    return typeof e === 'string' ? e : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A connection that failed. Where a call goes through the TLS helper (Claude Code), a refused, reset or unresolvable connection is not a thrown
+ * error but a 502 (or 504) from the helper whose body names it (`{"error":"ECONNREFUSED"}`); where the harness connects itself (OpenCode) it is
+ * `unreachable`. Only a 502, 504 or 0 whose `error` is such a name counts: Podium's own answers, a 5xx included, carry other words.
+ */
+const CONNECT_FAILURE = /^(?:ECONNREFUSED|ECONNRESET|ENOTFOUND|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|EAI_AGAIN|EPIPE|UPSTREAM_ERROR)$|^fetch failed$|\b(?:ECONNREFUSED|ECONNRESET|ENOTFOUND|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|EAI_AGAIN)\b/;
+export const connectFailed = (out: { status: number; text: string }): boolean => {
+  if (out.status !== 502 && out.status !== 504 && out.status !== 0) return false;
+  const e = errorCode(out);
+  return e !== null && CONNECT_FAILURE.test(e);
+};
+
 export interface TransportConfig {
   serverUrl: string;
-  token: string;
   heartbeatMs: number;
   /** This reporter's own version; passed in so the transport never imports it. */
   version: string;
   /** The commit of a dev build of this reporter (#400); absent or null for a release. */
   build?: string | null;
+  /** The day (YYYYMMDD) of the nightly this reporter is (#1394); absent or null for any other build. */
+  nightly?: string | null;
   /** How long a report POST waits for an answer; `REPORT_TIMEOUT_MS` when absent. Tests set it small. */
   timeoutMs?: number;
 }
@@ -158,6 +168,8 @@ export class Transport {
   serverVersion: string | null = null;
   /** The commit of a dev build of the server (#400); null for a release, and from a server that predates it. */
   serverBuild: string | null = null;
+  /** The day (YYYYMMDD) of the nightly the server is (#1394); null for any other build, and from a server that predates it. */
+  serverNightly: string | null = null;
   /** What the server reads correctly; null until a reply says (an older server never does). */
   support: ReporterSupport | null = null;
   /** The loops the last accepted report's reply says someone is watching (#118); empty from a server that predates it. */
@@ -232,7 +244,7 @@ export class Transport {
    * anything else keeps them and backs off. A large report that differs from the last one only in counters is `held` until
    * `holdMs` has passed since the last one (#752) unless `force` is set; nothing is posted and the events stay queued.
    */
-  send(build: (events: ActivityEvent[]) => Report, now: number, force = false): Promise<SendOutcome> {
+  send(build: (events: ActivityEvent[]) => Report | Promise<Report>, now: number, force = false): Promise<SendOutcome> {
     if (this.inFlight) return Promise.resolve('busy');
     this.inFlight = true;
     const p = this.post(build, now, force);
@@ -251,10 +263,12 @@ export class Transport {
     if (this.current) await this.current.catch(() => undefined);
   }
 
-  private async post(build: (events: ActivityEvent[]) => Report, now: number, force: boolean): Promise<SendOutcome> {
+  private async post(build: (events: ActivityEvent[]) => Report | Promise<Report>, now: number, force: boolean): Promise<SendOutcome> {
     const events = this.queue.slice(0, EVENTS_PER_REPORT);
     try {
-      const report = build(events);
+      // Only a report that has something to read first (#1693) is waited for: the others are sent in the same step as before.
+      const built = build(events);
+      const report = built instanceof Promise ? await built : built;
       const body = reportBody(report);
       // Pacing never fails a send: a report whose key cannot be read is sent at once. The key is only read when a large report is involved.
       let key: string | null = null;
@@ -268,18 +282,19 @@ export class Transport {
       if (!force && key !== null && this.holds(now, key)) return 'held';
       // A refusal only stands until the next attempt: a 401, an outage or a success must not leave an old reason showing.
       this.rejectReason = null;
+      // No credential header: the connection's client certificate is the credential (#683).
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (this.cfg.token) headers['X-Podium-Token'] = this.cfg.token;
       const res = await this.withTimeout(this.fetch(this.url, { method: 'POST', headers, body }));
       if (res.ok) {
         let acked = events.length;
         try {
-          const body = JSON.parse(res.text) as { ackedEvents?: unknown; liveSessions?: unknown; reporterCompat?: unknown; serverVersion?: unknown; serverBuild?: unknown; reporterSupport?: unknown; watch?: unknown; watchOutput?: unknown; watchBackground?: unknown; respond?: unknown; deliveries?: unknown; diffs?: unknown; peers?: unknown; peerDeliveries?: unknown; peerRequests?: unknown; adminNotices?: unknown; recording?: unknown };
+          const body = JSON.parse(res.text) as { ackedEvents?: unknown; liveSessions?: unknown; reporterCompat?: unknown; serverVersion?: unknown; serverBuild?: unknown; serverNightly?: unknown; reporterSupport?: unknown; watch?: unknown; watchOutput?: unknown; watchBackground?: unknown; respond?: unknown; deliveries?: unknown; diffs?: unknown; peers?: unknown; peerDeliveries?: unknown; peerRequests?: unknown; adminNotices?: unknown; recording?: unknown };
           if (typeof body.ackedEvents === 'number') acked = Math.max(0, Math.min(events.length, body.ackedEvents));
           if (typeof body.liveSessions === 'number') this.liveSessions = body.liveSessions;
           this.compat = body.reporterCompat === 'outdated' || body.reporterCompat === 'newer' || body.reporterCompat === 'ok' ? body.reporterCompat : null;
           this.serverVersion = typeof body.serverVersion === 'string' ? body.serverVersion : null;
           this.serverBuild = typeof body.serverBuild === 'string' ? body.serverBuild : null;
+          this.serverNightly = typeof body.serverNightly === 'string' ? body.serverNightly : null;
           const sup = body.reporterSupport as Partial<ReporterSupport> | null | undefined;
           this.support = sup && typeof sup.min === 'string' && typeof sup.max === 'string' ? { min: sup.min, max: sup.max } : null;
           this.watch = Array.isArray(body.watch) ? body.watch.filter((id): id is string => typeof id === 'string').slice(0, MAX_WATCHED) : [];
@@ -291,7 +306,7 @@ export class Transport {
           this.peers = body.peers === true;
           this.peerDeliveries = this.peers && Array.isArray(body.peerDeliveries) ? body.peerDeliveries.filter(isPeerDelivery).slice(0, PEER_LIMITS.deliveries) : [];
           this.peerRequests = this.peers && Array.isArray(body.peerRequests) ? body.peerRequests.filter(isPeerRequest).slice(0, PEER_LIMITS.requests) : [];
-          this.adminNotices = Array.isArray(body.adminNotices) ? body.adminNotices.filter(isAdminNotice).slice(0, MAX_ADMIN_NOTICES) : [];
+          this.adminNotices = Array.isArray(body.adminNotices) ? body.adminNotices.filter(isAdminNotice).filter((n) => !n.legacy).slice(0, MAX_ADMIN_NOTICES) : [];
           this.recording = isRecordingGrant(body.recording) ? body.recording : null;
         } catch {
           // a 200 without a JSON body still acks what was sent
@@ -366,18 +381,18 @@ export class Transport {
         return 'refused';
       }
       if (res.status === 401) {
-        // The token is wrong, revoked, or does not belong to the configured name. Keep the events, wait a long
-        // while (nothing changes until the settings do), and say so once. The token is never put in a message.
+        // The certificate is revoked, expired or not this person's. Keep the events, wait a long
+        // while (nothing changes until the config does), and say so once.
         this.refused = true;
         this.ownerRefused = false;
         this.online = false;
         this.nextAttemptAt = now + REFUSED_RETRY_MS;
         this.lastSentAt = now;
         this.lastKey = null;
-        this.lastError = 'server refused the token or name (401)';
+        this.lastError = 'server refused the certificate (401)';
         if (!this.loggedRefusal) {
           this.loggedRefusal = true;
-          this.log('podium-reporter: the server refused this reporter (401): check the Podium token and user name settings');
+          this.log('podium-reporter: the server refused this reporter (401): check its reporter config file (a revoked or expired certificate, or another person\'s file)');
         }
         return 'refused';
       }
@@ -428,9 +443,9 @@ export class Transport {
 
   /** `problem` is what the TLS link says is wrong (#584), shown ahead of the connection state. */
   statusText(problem?: string | null, context?: string | null): string {
-    const name = `${plainHttpRemote(this.cfg.serverUrl) ? '⚠ ' : ''}${withBuild(`podium v${this.cfg.version}`, this.cfg.build)}${context ? ` [${context}]` : ''}`;
+    const name = `podium v${versionLabel(this.cfg.version, this.cfg.build, this.cfg.nightly)}${context ? ` [${context}]` : ''}`;
     if (problem) return `${name} ○ ${problem}`;
-    if (this.refused) return `${name} ○ token refused`;
+    if (this.refused) return `${name} ○ certificate refused`;
     if (this.ownerRefused) return `${name} ○ refused: session belongs to someone else`;
     if (this.rejectReason === 'version') return `${name} ○ server too old for this reporter`;
     if (this.rejectReason === 'harness') return `${name} ○ refused: session belongs to another harness`;
@@ -443,16 +458,9 @@ export class Transport {
     return live;
   }
 
-  /** What to tell the user when the server is plain http beyond this machine (#306); null when it is not. Names no address and no token. */
-  plainHttpNotice(): string | null {
-    return plainHttpRemote(this.cfg.serverUrl)
-      ? 'The Podium server is reached over plain HTTP beyond this machine, so the token and everything reported are not encrypted in transit. Use an https:// server URL (a TLS proxy in front of Podium) in the podium-reporter settings.'
-      : null;
-  }
-
-  /** What to tell the user when the server refused the token or name; null when it did not. */
+  /** What to tell the user when the server refused the certificate or name; null when it did not. */
   refusalNotice(): string | null {
-    return this.refused ? 'The server refused this reporter. Check that the Podium token belongs to the user name in the podium-reporter settings (claude plugin configure podium-reporter), or ask the server owner for a new token.' : null;
+    return this.refused ? 'The server refused this reporter. Its certificate may be revoked or expired, or its config file may be for another person. Ask the Admin for a new reporter config (Admin > People) and put it in ~/.podium/.' : null;
   }
 
   /** What to tell the user when the server refused a v2 report it cannot read, or one for a session of another harness (#850); null otherwise. */

@@ -11,10 +11,10 @@ const ev = (type: string, data: Record<string, unknown>, created: number): BusEv
 
 function reporter(reply: { status: number; text: string }, log: (l: string) => void = () => undefined) {
   const fetch: FetchLike = async () => ({ status: reply.status, ok: reply.status >= 200 && reply.status < 300, text: reply.text });
-  return new Reporter({ fetch, now: () => 5000, runIn: () => async () => ({ exitCode: 1, stdout: '' }), log }, { ...optionsOf({}, null, { PODIUM_SERVER: 'http://podium.test:4317/', PODIUM_TOKEN: 't' }, null), idleMs: 600_000 });
+  return new Reporter({ fetch, now: () => 5000, runIn: () => async () => ({ exitCode: 1, stdout: '' }), log }, { ...optionsOf({}, null, {}), serverUrl: 'http://podium.test:4317/', idleMs: 600_000 });
 }
 
-const sign = { signIn: { configPath: null, tokenSet: true }, signedIn: true, context: null };
+const sign = { signIn: { configPath: null }, signedIn: true, context: null };
 
 describe('dedupe: a warning is said once (#969)', () => {
   it('passes a line on the first time and drops the same line after', () => {
@@ -95,7 +95,7 @@ describe('podiumText: what /podium shows (#969)', () => {
 describe('podiumText: the console address (#969)', () => {
   it('drops every slash at the end of the address, and only those', () => {
     const facts = (serverUrl: string) => ({ serverUrl, home: '/h', tls: null, version: '1', ...sign });
-    const summary = { online: null, liveSessions: null, serverVersion: null, notices: [], sent: 0, failed: 0, rejected: 0, queued: 0, dropped: 0, lastError: null, sessions: 0, messaging: { option: false, canPrompt: false, reported: false, serverSays: false } };
+    const summary = { online: null, liveSessions: null, serverVersion: null, serverBuild: null, serverNightly: null, notices: [], sent: 0, failed: 0, rejected: 0, queued: 0, dropped: 0, lastError: null, sessions: 0, messaging: { option: false, canPrompt: false, reported: false, serverSays: false } };
     expect(podiumText(summary, facts('http://x///'))).toContain('Podium fleet console: http://x/#/');
     expect(podiumText(summary, facts('http://x/a/b'))).toContain('Podium fleet console: http://x/a/b/#/');
     expect(podiumText(summary, facts('///'))).toContain('Podium fleet console: /#/');
@@ -119,7 +119,7 @@ describe('statusChange and noticeOf: the toast (#969)', () => {
   });
 
   it('shows a problem as a warning and a good state as information', () => {
-    expect(noticeOf('podium v1 ○ token refused')).toEqual({ title: 'Podium', message: 'podium v1 ○ token refused', variant: 'warning' });
+    expect(noticeOf('podium v1 ○ certificate refused')).toEqual({ title: 'Podium', message: 'podium v1 ○ certificate refused', variant: 'warning' });
     expect(noticeOf('podium v1 ● 1 live')).toEqual({ title: 'Podium', message: 'podium v1 ● 1 live', variant: 'info' });
   });
 });
@@ -153,28 +153,38 @@ describe('podiumText: sign-in, messaging, context and the commands (#987)', () =
 
   it('says how the reporter signs in and the commands it takes, and never a token', () => {
     const base = reporter({ status: 200, text: '{}' }).summary();
-    const t = podiumText(base, { serverUrl: 'http://x', home: '/h', tls: null, version: '1', signIn: { configPath: '/h/.podium/a.pem', tokenSet: true }, signedIn: true, context: null });
+    const t = podiumText(base, { serverUrl: 'http://x', home: '/h', tls: null, version: '1', signIn: { configPath: '/h/.podium/a.pem' }, signedIn: true, context: null });
     expect(t).toContain('Sign-in: reporter config file /h/.podium/a.pem (mTLS)');
     expect(t).toContain('Name this session: /podium name <text>. Contexts (which Podium server): /podium context');
     expect(t).not.toContain('Context:');
-    expect(podiumText(base, { serverUrl: 'http://x', home: '/h', tls: null, version: '1', signIn: { configPath: null, tokenSet: false }, signedIn: false, context: null })).toContain('Sign-in: none');
+    expect(podiumText(base, { serverUrl: 'http://x', home: '/h', tls: null, version: '1', signIn: { configPath: null }, signedIn: false, context: null })).toContain('Sign-in: none');
   });
-  it('says the commit of a dev build on the Versions line, and nothing for a release', () => {
+  it('says the label on the Versions line, the server\'s too, and the number alone for a release (#1394)', () => {
     const base = reporter({ status: 200, text: '{}' }).summary();
     const facts = { serverUrl: 'http://x', home: '/h', tls: null, version: '1.4.0', ...sign };
-    expect(podiumText(base, { ...facts, build: 'a1b2c3d4-dirty' })).toContain('Versions: reporter 1.4.0 · Dev: a1b2c3d4-dirty');
+    expect(podiumText(base, { ...facts, build: 'a1b2c3d4-dirty' })).toContain('Versions: reporter 1.4.0-dev+a1b2c3d4.dirty');
+    expect(podiumText(base, { ...facts, build: 'a1b2c3d4', nightly: '20261201' })).toContain('Versions: reporter 1.4.0-nightly.20261201+a1b2c3d4');
     expect(podiumText(base, { ...facts, build: null })).toContain('Versions: reporter 1.4.0');
     expect(podiumText(base, facts)).not.toContain('Dev:');
+    const server = { ...base, serverVersion: '1.4.1', serverBuild: '9f8e7d6c', serverNightly: '20261130' };
+    expect(podiumText(server, { ...facts, build: 'a1b2c3d4' })).toContain('Versions: reporter 1.4.0-dev+a1b2c3d4, server 1.4.1-nightly.20261130+9f8e7d6c');
   });
   it('names the context that chose the reporter config file', () => {
     const base = reporter({ status: 200, text: '{}' }).summary();
     const t = podiumText(base, { serverUrl: 'https://p.test:4318/', home: '/h', tls: null, version: '1', ...sign, context: 'work' });
     expect(t).toContain('Context: work (https://p.test:4318). Switch it for the next session with /podium context use <name>.');
   });
+  it('says there is no server address, and leaves it out of the context line, when no config file was found (#930)', () => {
+    const base = reporter({ status: 200, text: '{}' }).summary();
+    const t = podiumText(base, { serverUrl: '', home: '/h', tls: null, version: '1', ...sign, context: 'work' });
+    expect(t).toContain('Podium fleet console: no server address, because there is no reporter config file');
+    expect(t).toContain('Context: work. Switch it for the next session');
+    expect(t).not.toContain('()');
+  });
   it('gives the reason messaging is off, the first that holds, and says on when nothing stops it', () => {
     expect(messagingOffReason({ ...on, option: false }, true)).toContain('PODIUM_PEERS is off');
     expect(messagingOffReason({ ...on, canPrompt: false }, true)).toContain('cannot submit a prompt');
-    expect(messagingOffReason(on, false)).toContain('no per-person token');
+    expect(messagingOffReason(on, false)).toContain('no reporter config file');
     expect(messagingOffReason({ ...on, reported: false }, true)).toContain('no session has reported yet');
     expect(messagingOffReason({ ...on, serverSays: false }, true)).toContain("messaging flag is off");
     expect(messagingOffReason(on, true)).toBeNull();
@@ -312,9 +322,25 @@ describe('the Admin board: the lines that stay where the host has no transcript 
     expect(b.lines(601_500)).toEqual(['Podium: B (an Admin) removed all messages in your Podium group.']);
     expect(b.lines(700_000)).toEqual([]);
   });
-  it('keeps at most a few lines, the newest', () => {
+  it('folds only information lines, the oldest first, into a count', () => {
     const b = new AdminBoard(600_000, 3);
-    for (let i = 0; i < 5; i++) b.add(`id${i}`, `line ${i}`, i);
-    expect(b.lines(10)).toEqual(['line 2', 'line 3', 'line 4']);
+    for (let i = 0; i < 5; i++) b.add(`id${i}`, `line ${i}`, i, 'info');
+    expect(b.lines(10)).toEqual(['line 2', 'line 3', 'line 4', '2 more notices are in the console.']);
+  });
+
+  it('never drops a warning, a critical line or a line with no severity, whatever the room (#1686)', () => {
+    const b = new AdminBoard(600_000, 3);
+    const severities = ['critical', 'warning', undefined, 'info', 'warning', undefined, 'info'] as const;
+    severities.forEach((s, i) => b.add(`id${i}`, `line ${i}`, i, s));
+    expect(b.lines(10)).toEqual(['line 0', 'line 1', 'line 2', 'line 4', 'line 5', '2 more notices are in the console.']);
+    expect(b.lines(700_000)).toEqual([]);
+  });
+
+  it('keeps one count line for each source the server counts, the newest (#1686)', () => {
+    const b = new AdminBoard(600_000, 3);
+    b.add('gn-more-2-a', '2 more group notices are in the console.', 1);
+    b.add('an-more-2-a', '2 more notices are in the console.', 2);
+    b.add('gn-more-3-b', '3 more group notices are in the console.', 3);
+    expect(b.lines(10)).toEqual(['2 more notices are in the console.', '3 more group notices are in the console.']);
   });
 });

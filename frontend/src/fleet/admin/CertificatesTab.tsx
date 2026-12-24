@@ -1,19 +1,15 @@
 // Admin > Server > Certificates (#586, T8; mockup/podium-tls-certificates.html, accepted on #573). The status of the CA and the
 // serving certificate, the renewal settings, Renew now, rotating the CA with an overlap and retiring the old one (#588, T10),
-// and the certificates Podium kept. The HTTP switch of the same mockup belongs to a later issue (T11).
+// and the certificates Podium kept. The HTTP switch of the same mockup is gone (#683): a reporter has no other way to connect.
 import { useEffect, useRef, useState } from "react";
 import { IconWarn } from "../components/Icons";
 import { AdminError, type AdminApi } from "./adminApi";
-import { CertHttp } from "./CertHttp";
 import { CertSettings, type SaveSetting } from "./CertSettings";
 import { CertStatusPanel } from "./CertStatusPanel";
 import { dateOf, stageOf, type CertsView } from "./certFormat";
 import { plural } from "../tlsStatus";
 import { Panel, Section } from "./Page";
 import { failText, useList } from "./useList";
-
-/** What GET /certificates answers while TLS is off. */
-const TLS_OFF = "TLS is off";
 
 export function CertificatesTab({ api, onLocked, now = Date.now }: { api: AdminApi; onLocked: () => void; now?: () => number }) {
   const list = useList<CertsView>(api, "/certificates", onLocked);
@@ -87,13 +83,6 @@ export function CertificatesTab({ api, onLocked, now = Date.now }: { api: AdminA
   };
   const retire = () => caAction("/certificates/retire-ca", undefined, (r) => `Retired the old CA. ${r.refused ? `${plural(r.refused, "reporter")} now need${r.refused === 1 ? "s" : ""} a new reporter config from Admin > People.` : "No reporter was using it."}`);
 
-  if (list.error === TLS_OFF) {
-    return (
-      <Panel>
-        <div className="empty">TLS is off. Start Podium with built-in TLS to manage certificates here.</div>
-      </Panel>
-    );
-  }
   if (!view) {
     return list.error ? (
       <div className="errbox" role="alert">
@@ -111,7 +100,6 @@ export function CertificatesTab({ api, onLocked, now = Date.now }: { api: AdminA
     <>
       <CertStatusPanel view={view} now={t} onRetire={retire} />
       <CertSettings view={view} save={save} />
-      <CertHttp view={view} save={save} />
       <Section id="c-h" title="Rotate by hand" help="For a change of host name, or if a private key may have been exposed.">
         <Panel>
           <div className="srow">

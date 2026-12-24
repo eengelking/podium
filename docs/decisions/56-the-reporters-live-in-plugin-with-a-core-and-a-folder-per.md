@@ -12,6 +12,8 @@ order: 56
 
 *Supersedes the rename plan in 55 (#854): `mod/` becomes `plugin/`, not `reporters/`, and it happens before the second reporter.*
 
+*Amended by [84](84-a-version-is-set-when-its-release-cycle-starts.md) (#1394): the nightly stamps its build and zips it. The text below is what was decided on 2026-11-02.*
+
 **Context.** The Claude Code reporter was `mod/podium-reporter/`, installed as the plain source tree. A second reporter (#855)
 needs the same transport, failure, redaction and plan code. A marketplace installs only the plugin's own folder, and an import
 that leaves it is refused, so shared code outside the folder cannot ship. Entry 55 planned `mod/` to `reporters/` with

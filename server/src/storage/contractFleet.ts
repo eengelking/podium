@@ -46,8 +46,8 @@ export function fleetCases(o: Openers): void {
     const t = await sameOnAll(o, async (s, rec) => {
       const f = s.fleet;
       const { person } = await s.people.createPerson('Ann', null, T0);
-      const crew = await s.people.createGroup('Crew', T0);
-      await s.people.setGroup(person.id, crew.id);
+      const crew = await s.people.createGroup('crew', T0);
+      await s.people.addToGroup(person.id, crew.id, T0);
       const { person: annTwo } = await s.people.createPerson('ann-two', null, T0);
       // equal spend on three owners, so the order of the split is decided by the tie rule and not by the amounts
       const rows = [
@@ -75,7 +75,7 @@ export function fleetCases(o: Openers): void {
       await rec('group of an id nobody holds', f.groupOfOwner(person.id + 1000));
     });
     expect(t.get('group of nobody')).toBeNull();
-    expect(t.get('group of Ann')).toBe('Crew');
+    expect(t.get('group of Ann')).toBe('crew');
   });
 
   it('agrees on every adapter for sessions that were cleared, dropped, deleted or ended, and for the reporter versions they carry', async () => {
@@ -135,8 +135,8 @@ export function fleetCases(o: Openers): void {
     const t = await sameOnAll(o, async (s, rec) => {
       const f = s.fleet;
       const { person } = await s.people.createPerson('Ann', null, T0);
-      const crew = await s.people.createGroup('Crew', T0);
-      await s.people.setGroup(person.id, crew.id);
+      const crew = await s.people.createGroup('crew', T0);
+      await s.people.addToGroup(person.id, crew.id, T0);
       const { person: solo } = await s.people.createPerson('solo', null, T0);
       await f.upsertSession(session({ id: 'b', owner: 'Ann', owner_id: person.id, started_at: T0 + 2 }));
       await f.upsertSession(session({ id: 'a', owner: 'solo', owner_id: solo.id, started_at: T0 + 1 }));
@@ -237,19 +237,19 @@ export function fleetCases(o: Openers): void {
     expect(t.get('live kept')).toBeDefined();
   });
 
-  it('keeps the characters that draw nothing out of a person\'s name and a group\'s, and refuses a line separator (#1051)', async () => {
+  it('keeps the characters that draw nothing out of a person\'s name, refuses a line separator, and refuses them in a group\'s name (#1051, #1504)', async () => {
     const t = await sameOnAll(o, async (s, rec) => {
       await rec('person with bidi and zero-width', s.people.createPerson('Al\u202Eex\u200B', null, T0).then((r) => r.person.name));
       await rec('the plain name is taken', s.people.createPerson('Alex', null, T0).then(() => 'created', (e: Error) => e.message));
       await rec('person with a line separator', s.people.createPerson('A\u2028B', null, T0).then(() => 'created', (e: Error) => e.message));
       await rec('person with a next-line', s.people.createPerson('A\u0085B', null, T0).then(() => 'created', (e: Error) => e.message));
       await rec('person of only format characters', s.people.createPerson('\u200B\u200D', null, T0).then(() => 'created', (e: Error) => e.message));
-      await rec('group with a bidi control', s.people.createGroup('Ops\u202E', T0).then((g) => g.name));
+      await rec('group with a bidi control', s.people.createGroup('Ops\u202E', T0).then(() => 'created', (e: Error) => e.message));
     });
     expect(t.get('person with bidi and zero-width')).toBe('Alex');
     expect(String(t.get('the plain name is taken'))).toMatch(/taken/);
     for (const k of ['person with a line separator', 'person with a next-line', 'person of only format characters']) expect(t.get(k), k).not.toBe('created');
-    expect(t.get('group with a bidi control')).toBe('Ops');
+    expect(t.get('group with a bidi control')).toBe('A group name is 1 to 40 lowercase letters, digits or hyphens, and starts with a letter or digit.');
   });
 
   it('stores text with non-ASCII letters, emoji, quotes, backslashes and wildcards as it is, and finds it by a search that treats them as plain characters (#1007)', async () => {
@@ -266,7 +266,7 @@ export function fleetCases(o: Openers): void {
     const t = await sameOnAll(o, async (s, rec) => {
       // the people, group, machine and Admin-log paths
       for (const [i, name] of odd.entries()) await rec(`person ${i}`, s.people.createPerson(name, null, T0 + i).then((r) => plain(r.person)));
-      for (const [i, name] of odd.entries()) await rec(`group ${i}`, s.people.createGroup(`g ${name}`, T0 + i));
+      for (const [i, name] of odd.entries()) await rec(`group ${i}`, s.people.createGroup(`g ${name}`, T0 + i).then(() => 'created', (e: Error) => e.message));
       for (const [i, name] of odd.entries()) await s.people.log('note', name, name, T0 + i, name);
       await rec('people', s.people.list({ pageSize: 50 }).then((r) => ({ ...r, rows: r.rows.map(plain) })));
       // the built-in group is created when the database is, so its time is the wall clock's and is not compared
@@ -335,7 +335,7 @@ export function fleetCases(o: Openers): void {
     // value far past its length. A difference here is a store that throws on one database and not another; the answer is one rule for all.
     const long = 'y'.repeat(70_000);
     const t = await sameOnAll(o, async (s, rec) => {
-      await rec('group', s.people.createGroup(long, T0));
+      await rec('group', s.people.createGroup(long, T0).then(() => 'created', (e: Error) => e.message));
       await rec('person', s.people.createPerson(long, null, T0).then((r) => r.person.name.length));
       await rec('person by name', s.people.findByName(long).then((p) => p?.name.length ?? null));
       await rec('feature', s.featureFlags.setFeature(long, true));
@@ -416,7 +416,7 @@ export function peopleCases(o: Openers): void {
     const t = await sameOnAll(o, async (s, rec) => {
       // a time that is not a number is refused; only that it was refused is compared, since the message is the database's
       await rec('refused', s.people.createGroup('s2', Number.NaN).then(() => 'created', () => 'refused'));
-      await rec('next', s.people.createGroup('é', 2 ** 31));
+      await rec('next', s.people.createGroup('late', 2 ** 31));
       await rec('after that', s.people.createGroup('plain', T0));
       // the same for the other rows that take an id: a person, an Admin log line and an ignore rule, each after a refused call
       await rec('person refused', s.people.createPerson('p1', null, Number.NaN).then(() => 'created', () => 'refused'));
@@ -447,15 +447,16 @@ export function peopleCases(o: Openers): void {
       await rec('administrator by token', p.findAdministratorByToken(token).then(bare));
       await rec('not an administrator', p.findAdministratorByToken(rankToken));
       await rec('wrong token', p.findAdministratorByToken('podium_x'));
-      const g = await rec('group', p.createGroup('Crew', T0));
+      const g = await rec('group', p.createGroup('crew', T0));
       await rec('get group', p.getGroup(g.id));
       await rec('get unknown group', p.getGroup(99_999));
-      await rec('set group', p.setGroup(rank.id, g.id));
-      await rec('set group of an unknown person', p.setGroup(99_999, g.id));
-      await rec('person with group', p.getPerson(rank.id).then(bare));
-      await rec('delete group', p.deleteGroup(g.id));
-      await rec('delete group again', p.deleteGroup(g.id));
-      await rec('person after the group went', p.getPerson(rank.id).then(bare));
+      await rec('add to group', p.addToGroup(rank.id, g.id, T0 + 1));
+      await rec('add an unknown person', p.addToGroup(99_999, g.id, T0 + 1));
+      await rec('person with group', p.membershipOf(rank.id));
+      await rec('unknown membership', p.membershipOf(99_999));
+      await rec('delete group', p.deleteGroup(g.id, T0 + 2));
+      await rec('delete group again', p.deleteGroup(g.id, T0 + 3));
+      await rec('person after the group went', p.membershipOf(rank.id));
     });
     expect(t.get('find by unknown key id')).toBeUndefined();
     expect(t.get('not an administrator')).toBeUndefined();
@@ -556,11 +557,11 @@ export function reporterCases(o: Openers): void {
       await rec('by platform (the future)', r.platformCounts(T0 + 10_000));
     });
     expect(t.get('heard since T0 + 50')).toEqual([
-      { reporterName: 'podium-reporter-claudecode', version: '1.10.0', machines: 1 },
-      { reporterName: 'podium-reporter-claudecode', version: '1.3.2', machines: 1 },
-      { reporterName: 'podium-reporter-claudecode', version: '1.6.0', machines: 2 },
-      { reporterName: 'podium-reporter-claudecode', version: '1.9.0', machines: 1 },
-      { reporterName: 'podium-reporter-opencode', version: '1.5.0', machines: 1 },
+      { reporterName: 'podium-reporter-claudecode', version: '1.10.0', build: null, nightly: null, machines: 1 },
+      { reporterName: 'podium-reporter-claudecode', version: '1.3.2', build: null, nightly: null, machines: 1 },
+      { reporterName: 'podium-reporter-claudecode', version: '1.6.0', build: null, nightly: null, machines: 2 },
+      { reporterName: 'podium-reporter-claudecode', version: '1.9.0', build: null, nightly: null, machines: 1 },
+      { reporterName: 'podium-reporter-opencode', version: '1.5.0', build: null, nightly: null, machines: 1 },
     ]);
     expect((t.get('heard since the start') as { version: string }[]).map((v) => v.version)).toContain('0.9.0');
     expect(t.get('heard since the future')).toEqual([]);
@@ -569,6 +570,46 @@ export function reporterCases(o: Openers): void {
       expect.arrayContaining([expect.objectContaining({ os: 'macOS', machines: 2 }), expect.objectContaining({ os: 'Ubuntu 24.04', machines: 1 }), expect.objectContaining({ os: null, machines: 1 })]),
     );
     expect(t.get('by platform (the future)')).toEqual([]);
+  });
+
+  it('keeps the build and the nightly day a reporter sent beside its version, in every view of a reporter, counts reporters of one version apart by them, and clears them when a report carries none (#1394)', async () => {
+    const t = await sameOnAll(o, async (s, rec) => {
+      const r = s.reporters;
+      await r.record(seen('b1', 'dev box', { version: '1.8.0', build: 'a1b2c3d4-dirty' }), T0 + 1);
+      await r.record(seen('b2', 'night box', { version: '1.8.0', build: 'a1b2c3d4', nightly: '20261201' }), T0 + 2);
+      await r.record(seen('b3', 'release box', { version: '1.8.0' }), T0 + 3);
+      await r.record(seen('b4', 'other nightly', { version: '1.8.0', build: 'a1b2c3d4', nightly: '20261202', reporterName: 'podium-reporter-opencode' }), T0 + 4);
+      // a session keeps the same two beside its reporter version
+      await s.fleet.upsertSession(session({ id: 'sn', reporter_version: '1.8.0', reporter_build: 'a1b2c3d4', reporter_nightly: '20261201' }));
+      await s.fleet.upsertSession(session({ id: 'sr', reporter_version: '1.8.0' }));
+      await rec('sessions', (async () => [await s.fleet.getSession('sn'), await s.fleet.getSession('sr')].map((x) => [x!.reporter_version, x!.reporter_build ?? null, x!.reporter_nightly ?? null]))());
+      await rec('list', (await r.list({ sort: 'name', dir: 1 }, T0 + 5)).rows.map((x) => [x.name, x.version, x.build, x.nightly]));
+      await rec('detail', (async () => { const d = (await r.get('b2', T0 + 5))!; return [d.version, d.build, d.nightly]; })());
+      await rec('counts', r.versionCounts(0));
+      const ref = (x: { key: string; version: string; build?: string | null; nightly?: string | null }) => [x.key, x.version, x.build, x.nightly];
+      await rec('lookup get', (async () => ref((await r.peerLookup().get('b2'))!))());
+      await rec('lookup many', (async () => (await r.peerLookup().getMany(['b1', 'b2', 'b3'])).map(ref).sort((a, b) => String(a[0]).localeCompare(String(b[0]))))());
+      // the same reporter moves to a release: a report that carries neither takes the old ones away
+      await r.record(seen('b2', 'night box', { version: '1.8.1' }), T0 + 6);
+      await rec('detail after a release', (async () => { const d = (await r.get('b2', T0 + 7))!; return [d.version, d.build, d.nightly]; })());
+    });
+    expect(t.get('list')).toEqual([
+      ['dev box', '1.8.0', 'a1b2c3d4-dirty', null],
+      ['night box', '1.8.0', 'a1b2c3d4', '20261201'],
+      ['other nightly', '1.8.0', 'a1b2c3d4', '20261202'],
+      ['release box', '1.8.0', null, null],
+    ]);
+    expect(t.get('sessions')).toEqual([['1.8.0', 'a1b2c3d4', '20261201'], ['1.8.0', null, null]]);
+    expect(t.get('detail')).toEqual(['1.8.0', 'a1b2c3d4', '20261201']);
+    expect(t.get('counts')).toEqual([
+      { reporterName: 'podium-reporter-claudecode', version: '1.8.0', build: null, nightly: null, machines: 1 },
+      { reporterName: 'podium-reporter-claudecode', version: '1.8.0', build: 'a1b2c3d4', nightly: '20261201', machines: 1 },
+      { reporterName: 'podium-reporter-claudecode', version: '1.8.0', build: 'a1b2c3d4-dirty', nightly: null, machines: 1 },
+      { reporterName: 'podium-reporter-opencode', version: '1.8.0', build: 'a1b2c3d4', nightly: '20261202', machines: 1 },
+    ]);
+    expect(t.get('lookup get')).toEqual(['b2', '1.8.0', 'a1b2c3d4', '20261201']);
+    expect(t.get('lookup many')).toEqual([['b1', '1.8.0', 'a1b2c3d4-dirty', null], ['b2', '1.8.0', 'a1b2c3d4', '20261201'], ['b3', '1.8.0', null, null]]);
+    expect(t.get('detail after a release')).toEqual(['1.8.1', null, null]);
   });
 
   it('agrees on every adapter for the keys a sender is known by, the filtered key list, removing, and the refused-report list', async () => {

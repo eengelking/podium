@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { familyName, modelVersion, delegateText, waitingOnByRow, ORCHESTRATOR_ROW, agentCounts, sessionCounts, orchestratorCostUsd, sessionAgentSec, agentOrder, agentTokens, branchTotals, sessionTokens, buildTree, currentStep, inferredStep, orderedSteps, planComplete, filterSessions, parentOf, planProgress, splitDetached, sortAgents, sortSessions, treeDepth, treeOrder, type SortKey } from "./logic";
+import { familyName, modelVersion, delegateText, waitingOnByRow, ORCHESTRATOR_ROW, agentCounts, sessionCounts, orchestratorCostUsd, sessionAgentSec, agentOrder, agentTokens, branchTotals, sessionTokens, buildTree, currentStep, inferredStep, orderedSteps, planComplete, filterSessions, parentOf, planProgress, splitDetached, sortAgents, sortSessions, treeDepth, treeOrder, COST_HINT_SESSION, TOKENS_HINT, type SortKey } from "./logic";
 import { makeAgent, makeSession } from "./fixtures";
 import type { SessionView } from "./types";
 
@@ -12,6 +12,13 @@ const S = [
   makeSession({ id: "d", name: "delta", status: "running", modelFamily: "haiku", context: { tokens: 1, window: 1, percent: 10 }, costUsd: null, startedAt: 5, blowouts: blow(0) }),
   makeSession({ id: "e", name: "echo", status: "running", modelFamily: "opus", context: { tokens: 1, window: 1, percent: 10 }, costUsd: 2, startedAt: 7, blowouts: blow(1) }),
 ];
+
+describe("the cost and tokens tooltips (#1359)", () => {
+  it("claim nothing about whose figure it is, so they read the same for every harness", () => {
+    expect(COST_HINT_SESSION).toBe("The whole session: the orchestrator and every agent, nested ones included. The rows in the agent table add up to it, give or take the agents' estimates.");
+    expect(TOKENS_HINT).toBe("Tokens in the context window now: input, cache read and cache write of the latest request. A running total is in the side panel.");
+  });
+});
 
 describe("sortSessions", () => {
   const names = (k: SortKey) => sortSessions(S, k).map((s) => s.name);

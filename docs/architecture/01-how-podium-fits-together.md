@@ -10,8 +10,8 @@ order: 1
 This page shows how the reporter mod, the server and the UI connect, for a contributor reading the code for the first time.
 
 ```
- Claude Code session ──(reporter mod: hooks -> state.ts reducers -> report.ts)──┐
- Claude Code session ──(  flush timer: POST /api/fleet/report every 1 s when   )──┼──> server (Express, 127.0.0.1:4317)
+ harness session     ──(reporter mod: hooks -> state.ts reducers -> report.ts)──┐
+ harness session     ──(  flush timer: POST /api/fleet/report every 1 s when   )──┼──> server (Express, 127.0.0.1:4317)
  simulator (podium-sim) ─(  something changed, 5 s heartbeat, backoff offline )──┘      routes.ts: validate (protocol.ts)
                                                                                         fleet.ts:  ingest.ts -> storage (SQLite)
  browser (React, frontend/src/fleet) <── GET /api/fleet/state (first paint) ──────────   derive.ts: SessionView, KPIs, series
@@ -51,8 +51,10 @@ It broadcasts the changed `SessionView` (at most one per session per 500 ms) and
 
 - `useFleet` loads `/state`, applies stream messages with a pure reducer (`store.ts`), treats 6 s of silence as
   disconnected and reopens the stream, whose first message is a full snapshot.
+- `Console.tsx`, above the page switch, holds the tab's one stream and sign-in and mounts every place that raises a
+  notice, so each page shares them (#1547).
 - Sorting, filtering, the agent tree and chart points are pure functions in `logic.ts` and `chart.ts`.
-- Styles are `fleet.css` and `admin/admin.css`, scoped under `.podium` and `.adminv`. Every color token is in `tokens.css`, which `fleet.css` imports.
+- Styles are the stylesheets under `frontend/src/fleet/` (`fleet.css`, `chat.css`, `admin/admin.css`, `myMemories.css`, `offerPages.css`), scoped under `.podium` and `.adminv`. Every color token is in `tokens.css`, which `fleet.css` imports.
 - The UI computes nothing it could not recompute from one `SessionView`.
 
 ## Design standards (#354)

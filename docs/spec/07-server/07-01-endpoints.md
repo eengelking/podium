@@ -10,6 +10,7 @@ order: 1
 
 All JSON unless noted. The routes are grouped below: fleet routes (read by the console and written by the
 mod), the mod's responding routes, the browser's responding routes, and the Admin API.
+The brain's routes, for reporters, the browser and the Admin API, are listed in [13.11](../13-the-brain/13-11-interfaces.md) and are not repeated here.
 
 ## Fleet routes
 
@@ -17,7 +18,7 @@ mod), the mod's responding routes, the browser's responding routes, and the Admi
 |---|---|
 | `POST /api/fleet/report` | Ingest ([6.1](../06-reporter-protocol/06-01-endpoint.md)). |
 | `GET /api/fleet/state` | Everything live plus the latest 150 events. First paint and resync. Details below. |
-| `GET /api/fleet/stream` | SSE (7.3). |
+| `GET /api/fleet/stream` | SSE ([7.6](07-06-sse-stream.md)). |
 | `GET /api/fleet/sessions/:id` | One `SessionView`, live or historical. 404 if unknown. |
 | `GET /api/fleet/sessions/:id/agents/:agentId/text` | The agent's whole task prompt and final answer ([6.4](../06-reporter-protocol/06-04-failure-and-excerpt-rules.md)). Details below. |
 | `GET /api/fleet/sessions/:id/agents/:agentId/activity?every=` | A loop's activity feed ([6.4](../06-reporter-protocol/06-04-failure-and-excerpt-rules.md)). Details below. |
@@ -29,12 +30,12 @@ mod), the mod's responding routes, the browser's responding routes, and the Admi
 | `POST /api/fleet/sessions/:id/drop` | Remove a heartbeat-lost session from the live view now: the same exit as the automatic drop ([7.5](07-05-lifecycle-timers.md)). No token. 404 if the session is not live, 409 if it is not `stale`. |
 | `DELETE /api/fleet/sessions/:id` | Remove a session and its rows (for stuck test data). Requires the token if one is configured; a person's token works only on that person's own sessions (`403` otherwise). |
 | `GET /api/health` | `{ status: "ok" }`. Any other path under `/api` that no route answers gets the JSON `404 { error: "Not found" }`, except under `/api/fleet`, where it is `404 { ok: false, error: "not found", path: "$" }`. |
-| `GET /api/fleet/health` | `{ ok, dbPath, dbKind, liveSessions, uptimeSec, reporterVersionsSeen, serverVersion, serverBuild, reporterSupport, sseClients, maxClockSkewMs }`. |
-| `POST /api/fleet/hook` | Phase 5: classic settings-hook payloads. |
+| `GET /api/fleet/health` | `{ ok, dbPath, dbKind, liveSessions, uptimeSec, reporterVersionsSeen, serverVersion, serverBuild, serverNightly, reporterSupport, sseClients, maxClockSkewMs }`. |
+| `POST /api/fleet/hook` | Phase 5: classic settings-hook payloads. A reporter route: from 1.8 it is answered on the reporter port to a valid client certificate and the person is the one in the certificate, never one named in the payload. It takes no token and the HTTP port refuses it ([DECISIONS 85](../../decisions/85-settings-hook-ingest-uses-the-reporter-port-with-a-certificate-and-a-command-that-renews-it.md)). |
 | `GET /api/fleet/peers/traffic?range=` | Which orchestrators message which, for Traffic (#347): `{ enabled, conversations, retainDays, serverTime }`. Counts and states, never the text. No token, like the other reads. A conversation with a person at either end is that person's Chat and is left out. Details under the messaging routes below. |
 
 **`GET /api/fleet/state`**
-- Body: `{ serverTime, config, sessions: SessionView[], kpis, clearedToday, events: ActivityView[], server: { version, build, reporterSupport }, wall, features }`.
+- Body: `{ serverTime, config, sessions: SessionView[], kpis, clearedToday, events: ActivityView[], server: { version, build, nightly, reporterSupport }, wall, features }`.
 - Gzipped (`Content-Encoding: gzip`, `Vary: Accept-Encoding`) when the request sends `Accept-Encoding: gzip`, the body is at least 1 KB and `PODIUM_COMPRESSION` is not `off`; plain JSON otherwise, so a client that sends no `Accept-Encoding` (the health check, `podiumctl`, the scripts) is unaffected (#745).
 - `wall` is the wall's notice and background-sessions settings ([8.1](../08-ui/08-01-what-the-ui-must-do.md)).
 - `features` maps each Admin feature flag's id to whether it is on ([8.1](../08-ui/08-01-what-the-ui-must-do.md)). It also carries one
@@ -44,7 +45,7 @@ mod), the mod's responding routes, the browser's responding routes, and the Admi
 
 **`GET /api/fleet/sessions/:id/agents/:agentId/text`**
 - Body: `{ prompt: string | null, answer: string | null }`.
-- 404 if the server holds neither. Needs a sign-in as the session's owner or an Admin (#1082): 401 with no sign-in, 403 for anyone else, so the text is never sent to them, and it is refused the same on a server where no feature offers a sign-in. An Admin who reads another person's agent is recorded before the text is sent (a failure stops the read), the owner is told in the console and in `podium-reporter`, and the Admin log keeps `text_admin_read` (who, whose and when, never the text). The owner's own read, and a session nobody owns, tell no one.
+- 404 if the server holds neither. Needs a sign-in as the session's owner or an Admin (#1082): 401 with no sign-in, 403 for anyone else, so the text is never sent to them, and with no token configured nobody can sign in (403 `authentication is off`), so the route is refused there too. An Admin who reads another person's agent is recorded before the text is sent (a failure stops the read), the owner is told in the console and in `podium-reporter`, and the Admin log keeps `text_admin_read` (who, whose and when, never the text). The owner's own read, and a session nobody owns, tell no one.
 
 **`GET /api/fleet/sessions/:id/agents/:agentId/activity?every=`**
 - Body: `{ entries: (ActivityEntry & { seq })[], since, live, enabled, serverTime }`. `@orchestrator` is the main
@@ -73,8 +74,8 @@ mod), the mod's responding routes, the browser's responding routes, and the Admi
 - It needs a signed-in respond session that is the session's owner or an Admin: 401 without a sign-in, 404 for a
   session the database does not hold, 404 while the policy is *Not stored*, 403 (with `owner`) for anyone else, then
   404 for an unknown loop and 400 for a bad `before` or `limit`. It works for a session that has ended and does not
-  need the `respond` flag: sign-in is open to the owner and an Admin whenever a keep policy is on and a token is
-  set. `Cache-Control: no-store`. The text is never logged.
+  need the `respond` flag: sign-in is open to the owner and an Admin whenever a token is
+  set, and the keep policy being on is what lets the read through. `Cache-Control: no-store`. The text is never logged.
 - An Admin's read of another person's stored Activity is never quiet (#1074). Once the request has passed every check
   above, and before a page is sent, the read is recorded per session and loop (`activity:<session>:<loop>`, one
   record per Admin per reading session), the Admin log gets one `activity_admin_read` line per reading session
@@ -118,7 +119,7 @@ mod), the mod's responding routes, the browser's responding routes, and the Admi
 
 ## Mod routes for responding
 
-Issue #206 ([5.3](../05-mod-api/05-03-events-the-reporter-hooks.md#responding-from-podium)). All need `X-Podium-Token` from the session's owner ([7.7](07-07-hardening.md)).
+Issue #206 ([5.3](../05-mod-api/05-03-events-the-reporter-hooks.md#responding-from-podium)). All are answered on the reporter port to the client certificate of the session's owner ([7.7](07-07-hardening.md)); no token is a reporter credential (#683).
 
 **`PUT /api/fleet/sessions/:id/diffs/:requestId`**: the mod's answer to a request in `diffs` (#319).
 - Body: `{ path, status, text?, truncated, shownLines, totalLines, redactions, base }` as in the browser route's reply.
@@ -163,7 +164,7 @@ Issue #206 ([5.3](../05-mod-api/05-03-events-the-reporter-hooks.md#responding-fr
 - Body: `{ result: "took" | "queued" | "not-taken" | "refused" | "closed", at }`:
   - `took`: the session took it (for an answer this closes the ask as `podium`).
   - `queued`: a message waits for the session to be idle (a later `took` follows).
-  - `not-taken`: Claude Code didn't take a plan approval. The ask stays open, and no further answer from Podium
+  - `not-taken`: the session's harness didn't take a plan approval. The ask stays open, and no further answer from Podium
     is accepted for it.
   - `refused`: the mod refused it ([5.3](../05-mod-api/05-03-events-the-reporter-hooks.md#responding-from-podium)).
   - `closed`: its ask had closed first.
@@ -180,8 +181,9 @@ Every route except `GET /respond/me` needs the browser's respond session ([7.7](
 
 **`GET /api/fleet/respond/me`**
 - Body: `{ enabled, signedIn, name, id, admin, myUsage }`.
-- `enabled`: whether a browser can sign in on this server (authentication on, and the `respond` flag, the file-diff, recording or Activity history setting, or the `my-usage` flag on,
-  [7.7](07-07-hardening.md)).
+- `enabled`: whether a browser can sign in on this server: true whenever authentication is on (a token is configured), whatever feature is on or off
+  (DECISIONS 86, #684, [7.7](07-07-hardening.md)). It was tied to the optional features before. `POST /respond/sign-in` answers `403 { error: "authentication is off" }`
+  only when there is no token configured.
 - `myUsage`: whether the `my-usage` flag is on (authentication on and the flag on), so the top bar offers My usage (#726).
 - `name` is a person's name or `Admin`. `id` is the person's `people.id`, or null for the admin secret and when nobody is signed in (#1284): the console decides which sessions are the viewer's by comparing it with a session's `ownerId`, never by name. `admin` is true for the admin secret or a person in Administrators.
 - No credential needed.
@@ -193,7 +195,35 @@ Every route except `GET /respond/me` needs the browser's respond session ([7.7](
 - `401 { ok: false, error: "wrong name or token" }`, which never says which of the two was wrong.
 - `400` when either is empty.
 - `429 { ok: false, error: "too many wrong tries", retryAfterSec }`.
-- `403` while responding is off.
+- `403 { error: "authentication is off" }` when no token is configured.
+
+**`GET /api/fleet/respond/group-notices`** (#1488)
+- The notices of changes to a group's channel that the signed-in person is owed and has not acknowledged: a person added to or removed from a group they are in, a person revoked or restored, a group archived or unarchived, and, for the person removed or revoked, the removal itself ([7.7](07-07-hardening.md), DECISIONS 88 rule 9). An Admin is also told of the permanent delete of an archived channel (#1496, below). The Admin who made the change is not told.
+- `200 { ok: true, serverTime, total, notices: [{ id, groupId, group, action, personName, byName, byAdmin, at, kind, severity, closeOnly, detail?, link? }] }`, oldest first, the newest 100 at most; `total` is how many are owed.
+- `action` is `added`, `removed`, `revoked`, `restored`, `archived`, `unarchived`, `delete_requested`, `delete_approved`, `delete_refused`, `delete_expired` or `deleted`. The five delete actions go to Admins only, never to a member of the channel (see `archived-channels` below); `detail` is present on them and holds counts and the lapse time (`approved`, `of`, `admins`, `expiresAt`), never a name or text, and `link` (`Admin > Archived channels`) is on a `delete_requested` notice, to say where to answer it. `personName` is the person added, removed, revoked or restored (null for an archive and an unarchive). `group` is the group's name when the change was made. `byAdmin` is true when an Admin made the change (the admin secret or a named Admin) and false for a change the server made.
+- `kind` is `member` (a current member), `removed` (the person removed or revoked) or `admin` (an Admin who is not a member, told of an archive or unarchive). `severity` is `info` (added, restored), `warning` (someone else removed or revoked, archive, unarchive) or `critical` (you were removed). `closeOnly` is true for `removed`: the person only closes it, with no Acknowledge, and no acknowledgement is counted for them.
+- A notice names a group, a person and who did it, never a message. The same notices go to the person's reporter sessions as callouts (`adminNotices` of a report's reply, to the person only and never to the model), for the person removed always, for an archive and an unarchive always, and for the other changes when an Admin made them. The stream's `group-notices` event ([7.6](07-06-sse-stream.md)) tells a console to read again.
+- `401 { ok: false, error, code: "sign-in-required" }`; `403 { ok: false, error, code: "admin-secret-has-no-person" }` for the admin secret, which has no person.
+
+**`POST /api/fleet/respond/group-notices/:id/acknowledge`** (#1488)
+- Acknowledges one notice by its `id`, or closes it for the person removed. `200 { ok: true }`. The Admin log records `group_notice_acknowledged` with the person and no text.
+- `404 { ok: false, error, code: "not-found" }` for a notice that is not owed to the signed-in person or was acknowledged before; `400 { ok: false, error, code: "bad-id" }`; `401` and `403` as above.
+
+**`GET /api/fleet/respond/access-notices`** (#1433)
+- The notices of changes to who can read a project, and the join, read and leave alerts, that the signed-in person is owed, newest first ([13.13](../13-the-brain/13-13-the-record.md), DECISIONS 83). The console reads it again each time the stream's `access-notices` event ([7.6](07-06-sse-stream.md)) moves, and hides a notice by its `id` in that browser: there is no acknowledgement.
+- `200 { ok: true, serverTime, notices: [{ id, ids, at, action, kind, severity, projectId, project, groupId, group, person, by, byAdmin, affected, kept, keepsName, text, acknowledge }], alerts: [{ id, at, kind, severity, project, projectId, person, by, via, group, gainedAt, reads, memories, head, rest, text, stays, dismissible, until }] }`.
+- `action` is `person-added`, `person-removed`, `person-created`, `person-revoked`, `person-restored`, `person-deleted`, `group-assigned`, `group-removed`, `maintainer-appointed` or `maintainer-removed`. `kind` is `person` (the person's own access changed: worded to them, once, and told when they keep access another way), `maintainer`, or `member` or `admin` for a project with no maintainer. `severity` is `info` when access is given or kept, `warning` when it is taken from others, `critical` for the person's own loss. `text` is the notice in words, with no time (the console draws it from `at`), and names the person and who did it as every notice does ("Dana (an Admin)"). The Admin who made the change is not told, and a deleted person has no notice.
+- A removal from a group that has a channel is one notice: `kind` `person`, `critical`, with the channel sentence and the access sentence together, `ids` listing every access notice it stands for (a group may give several projects) and `acknowledge` the id of the group notice (see `group-notices` above) to close with it. That group notice is then left out of `GET /group-notices`.
+- An alert is `critical`, with `stays` ("Stays for 30 days. It cannot be dismissed.") and `dismissible: false`; `until` is 30 days after `at`, when it leaves this list and its line stays in the project's record. `via` is `self`, `group`, `assign`, `create` or `unarchive`. Told to the project's appointed maintainers, then every other Admin, then, when it has no maintainer, its members; never to the Admin it is about or the one who gave the access. The same words go to the person's reporter sessions as callouts (`adminNotices`, to the person only and never to the model); only information lines fold into a count, past three ([7.7](07-07-hardening.md#chat-1034)).
+- The response also carries `projectReads: { live: [...], ended: [...] }`, the Admin reads of a project that the person is told of as a maintainer (with none, as a member or another Admin): an Admin who is not a member of the project read its log or one of its memories' logs, or a session that was shown its memories (#1433, [13.13](../13-the-brain/13-13-the-record.md)). A `live` item is `{ thread, projectId, project, admin, startedAt, until, endedAt, severity: "critical", text }` (`until` is 30 seconds after the Admin's last read) and an `ended` item the same with `severity: "info"` and past tense, kept until the person closes it with `POST /api/fleet/respond/project-reads/seen` (body `{ thread, admin, startedAt }`, `200`, `404` `not-found`, `400` `bad-read`). `text` reads "Dana (an Admin, not a member) is reading podium’s memory log." and names no memory.
+- `401` and `403` as for `group-notices`.
+
+**`GET /api/fleet/respond/group-channel-reads`** and **`POST /api/fleet/respond/group-channel-reads/seen`** (#1433)
+- An Admin's reads of the group channels the signed-in person is a member of. `200 { ok: true, serverTime, live: [{ groupId, group, admin, since, until, severity: "critical", text }], ended: [{ groupId, group, admin, startedAt, endedAt, severity: "info", text }] }`. A read is live until `until`, 30 seconds after the Admin's last read; then it is an `ended` notice the person has not seen. Opening the channel sees it. The `POST` closes one `ended` notice: body `{ groupId, admin, startedAt }`, `200 { ok: true }`, `404` `not-found` when it is not the person's or was closed, `400` `bad-read`. The channel's row in the Chat list says `adminReading` while it is live.
+- `401` and `403` as for `group-notices`.
+
+**`GET /api/fleet/respond/brain/projects/:id/record`** (#1433)
+- The record of one project for its maintainers, as [13.11](../13-the-brain/13-11-interfaces.md) says. `200 { ok: true, serverTime, project, total, page, pageSize, rows }`; `403` `not-a-maintainer` for anyone who is not one, `400` for a bad id, `401`. Never a memory's text.
 
 **`POST /api/fleet/respond/sign-out`**
 - Ends this browser's respond session. `200 { ok: true }`.
@@ -265,7 +295,7 @@ Every route except `GET /respond/me` needs the browser's respond session ([7.7](
 ## Mod routes for orchestrator messaging
 
 Issue #347 ([5.3](../05-mod-api/05-03-events-the-reporter-hooks.md#orchestrator-messaging-from-the-reporter-347), [7.7](07-07-hardening.md#orchestrator-messaging-347)). Each needs
-`X-Podium-Token` with a person's token that owns the session, the session live, its last report's `peers` true, and
+the client certificate of the person who owns the session (on the reporter port; a token is refused), the session live, its last report's `peers` true, and
 messaging on (authentication and the Admin's flag). Otherwise: `401` for a wrong credential, `404` for a session that
 is not live, `403` with the reason for the rest (`orchestrator messaging is off`, `a reporter on the admin secret cannot
 take part`, `not your session`, `messaging is off on this machine: turn on the reporter's peers option there`). Every
@@ -311,6 +341,9 @@ refusal is `{ ok: false, error }`, the error in words the mod can show the model
 - Body `{ to, right: "see" | "send", reason }`. `to` is one of the owner's machines, or `name@machine`.
 - By the owner's default: `202 { ok: true, state: "asked", requestId, to }`, `200 { ok: true, state: "allowed", level, to
   }` or `200 { ok: true, state: "declined", to }`. An asked request's answer reaches this orchestrator as a notice.
+- **The server scrubs the reason (#1336).** The reason is cleaned and scrubbed as a message's text is (#1329): the admin secret, a person's token and the
+  common secret shapes become `[redacted]`, before the length is judged and before the reason is stored, shown in the console or put in a toast, whichever
+  reporter sent it. A clean reason is stored as it was.
 - `400` for a bad right or a reason over 1,000 characters, `404` for a machine the owner has no reporter on, `409` for
   two.
 
@@ -341,9 +374,14 @@ refusal is `{ ok: false, error }`, the error in words the mod can show the model
 ## Browser routes for orchestrator messaging
 
 On responding's `/respond` router, so they need its sign-in, `X-Podium-Respond: 1` on a change, and send
-`Cache-Control: no-store`. A browser can sign in while messaging is on even with responding off. Each acts on the
-signed-in person's own reporters: the admin secret has none (`403`). `403` too while messaging is off.
+`Cache-Control: no-store`. A browser can sign in with responding off, since the sign-in is open whenever authentication is on. Each acts on the
+signed-in person's own reporters: the admin secret has none (`403`). `403` too while messaging is off, except the refused-reporters read below.
 
+- `GET /api/fleet/respond/peers/refused` (#684, DECISIONS 86): `{ refused, retainDays, serverTime }`, the signed-in person's own token reporters that the HTTP port refused
+  because a reporter has no token path (#683). Each row has the source address, the machine name when a reporter of that person has reported from that address, the
+  count, and the first and last time. It does not depend on messaging being on, and the admin secret has none (`403`). A row goes when the person's reporter
+  next reports with a certificate from that address or machine, and `retainDays` (30) after its last refusal. It is the person's own record: there is no Admin read
+  of it, so it carries no Admin-read notice ([13.8](../13-the-brain/13-08-the-console.md)).
 - `GET /api/fleet/respond/peers`: My reporters in one read. `{ enabled, owner, serverTime, serverStartedAt, reporters,
   rights, defaults, limits: { server, effective }, requests }`. `reporters` are the person's mod reporters (`key`,
   `machine`, `os`, `peers`, `version`, `state`, `lastSeenAt` and `compat` as Admin > Reporters works them out,
@@ -360,7 +398,7 @@ signed-in person's own reporters: the admin secret has none (`403`). `403` too w
 - `PUT /api/fleet/respond/peers/reporters/:key/admin-respond`: `{ allow: boolean }`, the owner gives or takes back an Admin's
   say to send to and answer their sessions on one of their reporters (#1251). Off by default. `200 { ok: true, adminRespond }`.
   `400` for a body that is not a boolean, `404` for a reporter that is not the caller's, `403` for the admin secret (it has
-  no reporters). Taking back what was never given is `200`. It is the owner's alone: an Admin cannot call it for someone else.
+  no reporters). Taking back what was never given is `200`. It is the owner's alone: an Admin cannot call it for someone else. Turning it on for a reporter the server refuses is `403` `reporter-refused` (#1693); turning it off is not refused.
 - `PUT /api/fleet/respond/peers/defaults`: any of `{ trust, onRequest: "ask" | "allow" | "decline", newSend: "ask" |
   "send", limits: { roundTrips?, perMinute?, maxChars? } }`. A limit above the Admin's is a `400`; `null` removes one.
 - `POST /api/fleet/respond/peers/requests/:requestId`: `{ answer }`, as the mod's route, except that the reply is `{ ok: true, outcome }` and never carries `level` or `paused`: those name the right and the link for `/podium allow` and `/podium deliver` in a session, and the page already shows both.
@@ -369,6 +407,8 @@ signed-in person's own reporters: the admin secret has none (`403`). `403` too w
   owner or an Admin (the admin secret or an Administrator). Each is `{ id, from, to, owner, text, sentAt, state,
   stateAt, why, approved }`. `403` for anyone else, `404` when there is none. An Admin who is not its owner is recorded
   before the text is answered, and the owner is told in the console and in every live `podium-reporter` session (#1072).
+  For its owner the answer also holds `requestReads`: the records of an Admin reading a held message of this
+  conversation (below, #1389).
 
 ## Routes for Chat (#1034)
 
@@ -382,11 +422,11 @@ A route answers `{ ok: false, error }` for a refusal, with words a person can re
 [7.7](07-07-hardening.md#chat-1034).
 
 Each route is on one of three sides, kept in separate code so that a missed filter cannot send one audience's text to another:
-the channels, the direct messages, and what an agent may do with its reporter's token. No channel route returns a
+the channels, the direct messages, and what an agent may do with its reporter's certificate. No channel route returns a
 `peer_messages` row, and no direct-message route returns a channel message. A public channel's messages are in the public audience's table
 beside General's, keyed by the channel, so no route of a public channel can return a group's or a Direct Message's text (DECISIONS 69).
 
-- `GET /api/fleet/respond/chat`: what the page opens with, counts and names and never a message's text. `{ enabled: true,
+- **Group channels (#1391, [DECISIONS 88](../../decisions/88-an-admin-group-has-a-private-channel-that-an-admin-reads-only-by-name-and-with-every-member-told.md)).** Each Admin group of two or more has a private channel kept in its own tables and routes, a fifth side beside the three above, and no route of it returns a channel, `peer_messages` or conversation row. It is addressed by its own id, never by its name, since a rename or a reused name must not move it, and its link to the group is null once the group is deleted. A member reads and posts; anyone else, an Admin who is not a member included, gets `404` until the Admin's warned read, which needs a named Admin (the admin secret is refused) and tells every current member ([7.7](07-07-hardening.md#chat-1034)).- `GET /api/fleet/respond/chat`: what the page opens with, counts and names and never a message's text. `{ enabled: true,
   serverTime, me: { id, name, actor, admin, person }, settings: { maxChars, perMinute, retainDays, graceHours, everyone },
   channels, directs, agents, people, approvals }`. `channels` has General, then every public channel by name, then My group for a person: each `{ id: "general" |
   "group" | <a public channel's name>, kind: "public" | "group", name, description, link, openedBy, thread, unread, mentions, messages, paused, pausedByAdmin, pausedForEveryone, disconnected,
@@ -410,7 +450,7 @@ beside General's, keyed by the channel, so no route of a public channel can retu
 - `POST /api/fleet/respond/chat/channels`: `{ name, description?, link? }`. A signed-in person or an Admin opens a public channel (#1035). The name is folded to lowercase and must match `^[a-z0-9][a-z0-9-]{0,39}$`;
   `general` and `group` are reserved. The description is at most 280 characters, cleaned and redacted like a message. `link` is null or `{ kind, ref }` with `kind` one of `issue`, `milestone` or `project` and `ref` at most 100 characters;
   there is at most one channel for a link, and an issue's `#12` and `12` are one link. At most 50 channels are kept beside General. `201 { ok: true, channel }` with the channel as the overview lists it.
-  A refusal is `{ ok: false, error, reason }` with words a person can read and `reason` one of `name-taken` and `link-taken` (`409`, the error names the channel that has it), `limit-reached` (`409`), `invalid` or `reserved` (`422`), and `400` for a body of the wrong shape.
+  A refusal is `{ ok: false, error, code }` with words a person can read and `code` one of `name-taken` and `link-taken` (`409`, the error names the channel that has it), `limit-reached` (`409`), `invalid` or `reserved` (`422`), and `400` for a body of the wrong shape.
   An Admin, including the admin secret, may open one; its opener is then the Admin's name. Logged as `channel_opened`.
 - `PATCH /api/fleet/respond/chat/channels/:channel`: `{ description }`. The channel's opener or an Admin changes the description (`403` for anyone else, and for General and My group, which are built in). `200 { ok: true, channel }`. Logged as `channel_edited`.
   When an Admin who is not the opener does it, the opener is told, in words and with the Admin's name: the act is kept owed to them (#1328) and every reporter session of theirs shows it, once, until they have seen it in the console (7.7). The Admin log row names the opener and how many sessions were told.
@@ -422,10 +462,19 @@ beside General's, keyed by the channel, so no route of a public channel can retu
   messages, older, total, adminReads }`. `adminReads` is the channel's record: each `{ admin, startedAt, lastSeenAt, kind }`, oldest first, where
   `kind` is `read`, `cleared`, `paused` or `resumed`. An Admin's read of a person's group is recorded and the person is told before this answers
   (7.7); General and a public channel are never read-recorded (DECISIONS 69), so their `adminReads` hold only an Admin's stops.
+  **Threads (#1608).** A reply to a message, the root, is a message that carries `threadOf`, the id of its root; it is shown in the thread and never in this page, and `total` counts the messages of the main chat only. Every message of
+  every Chat audience carries `threadOf` (null for a message of the main chat), and a message that is a root carries `replyCount` and `lastReplyAt` (0 and null when it has none), read for the whole page in one grouped read.
+  `replyTo`, which quotes a message, is a different thing and a message may carry both. A thread has one level: a reply is not a root.
+- `GET /api/fleet/respond/chat/channels/:channel/messages/:id/thread?limit=&before=&owner=` (#1608): the replies of the message `:id`, paged as the messages route is (`limit` 1 to 100, `before` the `older` of the page after it, `400`
+  for a cursor that is not one), the newest page first and each page oldest first. `200 { ok: true, channel, root, messages, older, total, adminReads }`: `root` is the message as a page shows it, with its `replyCount`, and `total` is every reply.
+  It is exactly as visible as the messages route of the same channel, through the same scope and the same record: a thread of a person's group is read by that person, and by an Admin who names them, recorded and told before it answers (7.7),
+  and a thread in General or a public channel is public and tells no one. `404` with the `code` `thread-not-found` when `:id` is not a message of this channel, and `400` `thread-of-reply` when it is itself a reply.
 - `POST /api/fleet/respond/chat/channels/group/reading`: `{ owner }`. An Admin's open group says it is still being read, which the page sends every
   15 seconds. `200 { ok: true }`, content-free; `403` for anyone who is not an Admin, `400` for General and a public channel (public, never recorded) and for the Admin's own group.
-- `POST /api/fleet/respond/chat/channels/:channel/messages`: `{ text, replyTo?, issue?, project?, milestone? }`. `201 { ok:
-  true, message, warnings }`. The text is cleaned and secrets are replaced by `[redacted]` before it is stored. A message over
+- `POST /api/fleet/respond/chat/channels/:channel/messages`: `{ text, replyTo?, threadOf?, issue?, project?, milestone? }`. `201 { ok:
+  true, message, warnings }`. `threadOf` (#1608) makes the message a reply in the thread of that message, which must be a message of the main chat of the same channel (and of the same group); otherwise `404` with the `code`
+  `thread-not-found` (another place's id, an id nothing holds, a message purged), `400` `thread-of-reply` (a reply to a reply) or `400` `invalid-thread` (not an id). A reply has the screening, the limits and the mentions of any message: it makes the place unread for those a main message would, and a mention only
+  when it names someone; an `@agent` in it is handed to the agent as in the main chat, with the words "in a thread on <the root's author>'s message" and the root's text, cut to 280 characters. The text is cleaned and secrets are replaced by `[redacted]` before it is stored. A message over
   `maxChars` is a `422`, over `perMinute` an author's posts a `429` with the seconds to wait, and an empty one a `400`; none is cut.
   Each `@` in the text is worked out as in "Addressing" below, and `warnings` names a mention that could not be delivered.
   `owner` may name a group, but only to be refused: an Admin reads and stops a person's group and never writes in it, so a message into a group that is not the sender's own is a `403`.
@@ -439,8 +488,17 @@ beside General's, keyed by the channel, so no route of a public channel can retu
 - `PATCH /api/fleet/respond/chat/channels/:channel/messages/:id` and `DELETE` the same path (#1269): the person who wrote a message edits or deletes it, in My group, General or a public channel. The body of `PATCH` is `{ text }`, and `owner` may name a group but only the sender's own works. `200 { ok: true, message }`, the message as a read returns it. An edit sends nothing again and may not add or remove an `@`
   (`422`, "To change who is mentioned, delete this message and send a new one."); it is held to the same `maxChars` (`422`), `perMinute` (`429`) and redaction as a new message, and an empty text is a `400`. A delete leaves a tombstone: the row keeps its place and author, its text is gone and `deletedAt` is set.
   Refused with `403` for a message that is not the caller's (the author is the person's id, never the name) and for the admin secret, which has no messages of its own, and an Admin has no way to change another person's message; `404` for no such message in that channel; and `409` with `reason`
-  `locked` (Podium has already sent it to an agent: a mention of an agent that is `waiting`, `working` or `done`), `deleted` (already deleted) or `approval` (it waits for another person's approval and no copy of it was kept, as for a message stored before copies were kept). A message that waits for another person's approval with its copy kept is changed together
+  `locked` (Podium has already sent it to an agent: a mention of an agent that is `waiting`, `working` or `done`), `message-deleted` (already deleted) or `approval` (it waits for another person's approval and no copy of it was kept, as for a message stored before copies were kept). A message that waits for another person's approval with its copy kept is changed together
   with the copy, which closes that approval request on a delete. A mention of a person never locks. Logged as `group_message_edited`, `group_message_deleted`, and the same with `general_` and `channel_` (7.7).
+- **Group channels (#1489, DECISIONS 88).** The private channel of an Admin group of two or more people is reached by its id, `gch:<id>` (the id of its group), under `/api/fleet/respond/chat/group-channels` and never by a name, so a name can not reach it. Only a current member uses these routes; a stranger, a revoked person, a person who left, an archived or unknown channel, and an Admin who is not a member all get `404` "There is no such conversation." An Admin's power over a group channel is to stop it, never to read it.
+  - `GET /api/fleet/respond/chat/group-channels`: `{ ok: true, channels }`, the channels the viewer is a member of, each `{ id, groupId, name, thread, unread, mentions, paused, pausedByAdmin, pausedForEveryone, disconnected, disconnectedForEveryone, agents, people, can }`. `thread` is the key of its read counts (`gch:<id>`). `people` is the group's current members, `{ name, you }` each, which Chat's members panel lists beside `agents` (#1492).
+  - `GET .../group-channels/:id/messages?limit=&before=`: a page, newest page first, its messages merged by time with the membership and archive lines. `limit` and `before` work as for a public channel (`400` for a cursor that is not one).
+  - `GET .../group-channels/:id/messages/:messageId/thread?limit=&before=` (#1608): the replies of one message of the channel, `200 { ok, channel, root, messages, older, total, adminReads }` as for a public channel (no membership lines); members only, and anyone else is `404` "There is no such conversation." `POST .../group-channels/:id/messages/:messageId/thread/read` with `{ confirm: true }` is an Admin's read of a thread: the same act as `.../read`, through the same warning, record, Admin log and notice to every member in the console and in `podium-reporter` (and the same refusals), answering the thread with `read`. A message that is no message of this channel is `404` `thread-not-found`.
+  - `POST .../group-channels/:id/messages`: `{ text, replyTo?, threadOf? }` (a reply in a thread, as for a public channel), `201 { ok: true, message, warnings }`, cleaned, redacted and limited as in a public channel. Each mention keeps its state with the message, as in a public channel (#1525): the author's own agent is `held` while the channel is paused for them and `not-delivered` while it is disconnected; another member's agent is `approval` until its owner answers, then `waiting` or `dropped`; a delivery moves to `working` when the agent takes it, and to `not-delivered` with the reason when it is refused or discarded at delivery. An agent is called in by a mention of it that moved to `waiting` or `working` in the last hour, read from the store, so a restart keeps it. Unlike a public channel, an agent's reply does not move its mention to `done`: that would set the mention's time again and keep the agent called in past the hour (DECISIONS 69). `PATCH` and `DELETE .../messages/:messageId`: the author edits (`{ text }`) or deletes their own message, as in a public channel; a message that waits for another member's approval changes the copy with that member too, and a delete closes the request (`409` with the `code` `approval` only when the copy cannot be reached).
+  - `POST .../group-channels/:id/agents` with `{ sessionId }`: a member joins one of their own running agents (`201`, or `200` when it was in already). `DELETE .../agents/:sessionId` takes it out.
+  - `GET .../group-channels` also answers `others`, for an Admin only: the group channels the Admin is not in, each `{ id, groupId, name, members, adminReading }`, with no text and no people. Archived channels are not listed.
+  - `POST .../group-channels/:id/read?before=&limit=` with `{ confirm: true }` (#1490): an Admin who is not a member reads the channel. It answers the page as `GET .../messages` does, with `adminReads` and `read: { channel, told, empty, unreachable, sole }` (`sole`: the Admin is the only Admin, so no other Admin could be told, with members or without; `unreachable`: that and no members). The read is recorded and every current member is told before the page is answered, and a read that cannot be recorded is `503` with the `code` `not-recorded`, with nothing read. Without `confirm: true` it is `409` with the `code` `confirm`; the admin secret is `403` with the `code` `needs-named-admin`; a person who is not an Admin and an archived or missing channel are `404`. An Admin who is a member reads as a member, with no record. `POST .../:id/reading` keeps a read live (a ping every 15 seconds while the tab shows). It only refreshes a read this Admin already has live on the channel; with none (the read ran out, or an Admin who was a member was removed while the page was open) it is `409` with the `code` `confirm`, and nothing is recorded or told. The console then returns to the warning. And `GET .../:id/reads` answers the records of reads (who and when, never text) to an Admin.
+  - `PUT .../group-channels/:id/pause` with `{ paused, everyone? }` and `PUT .../disconnect` with `{ disconnected, everyone? }`: a member stops or reconnects the channel for their own agents; an Admin may also set `everyone: true`, and then the members are told in the console and in `podium-reporter` and the Admin log is written first (`403` for a member who is not an Admin). A flag that is not `true` or `false` is `400` with the `code` `invalid`. There is no clear. A resume of a pause answers `delivered` too, how many held messages it handed over, in order, to the agents it resumed (everyone's for an Admin's, the member's own for a member's); a held message for an agent that was taken out is `not-delivered`, and one for an agent that ended is `dropped`. An agent that ends has its held messages dropped at once only in the channels its person is a member of then: while its person has left the group, or the channel is archived, its held message stays `held` until a resume of that channel drops it.
 - `GET /api/fleet/respond/chat/addresses?channel=&q=`: what a typed `@` can mean in a channel, narrowed by `q` (the start of
   `name@location`). `200 { ok: true, addresses }`.
 - `GET /api/fleet/respond/chat/concluded` and `DELETE /api/fleet/respond/chat/concluded/:id` (#1283): the Direct Messages that were concluded because an agent in them ended, for the signed-in person only
@@ -454,16 +512,19 @@ beside General's, keyed by the channel, so no route of a public channel can retu
   - `GET /api/fleet/respond/chat/people?q=`: who the viewer can message: every person who can sign in, running or not, narrowed by `q`. `200 { ok: true, people }`, each `{ name, conversation }` with `conversation` the id of the existing conversation with exactly that person and the viewer, or null. Names only.
   - `POST /api/fleet/respond/chat/conversations`: `{ members, text? }`, each member `{ kind: "person", name }` or `{ kind: "agent", sessionId }`. It opens the conversation of exactly those members and the viewer, or answers the one that already exists, and is never refused because a person has no orchestrator running or none at all. An agent must be a live orchestrator of the viewer's own (`409` when it is not running, `403` for another person's, which is not available yet). `201 { ok: true, created, conversation, message?, skipped }` for a new one and `200` for an existing one. `400` for no member, the viewer's own name or more than 50, and `404` for a name that is no one's.
   - `GET /api/fleet/respond/chat/conversations/:id/messages?limit=&before=`: one page, as a channel pages. A member reads it; anyone else, an Admin included, gets `404`, so its existence is not told. While no agent is a member an Admin has no read at all. The `chat` signal of the stream moves for a member only, with counts and never text.
-  - `POST /api/fleet/respond/chat/conversations/:id/messages`: `{ text, replyTo? }`, a member's post, with a channel message's limits, redaction, `201 { ok: true, message, skipped }`. An `@name@location` in `text` addresses a member of this conversation and nobody else (#1282): a message with no `@` is handed to every agent in it; one that names members is handed to those agents only, and a person it names is told by the unread count and a mention, with no agent handed anything. A name that is not a member (an `@name@location` that names no one in it, `@group` or `@everyone`) is refused with `422` and words, and nothing is stored or handed over. An `@` of the writer, a plain `@word` that names no member, and an `@` inside a code span or block are only text. `message.deliveries` lists each member the message went to or named, `{ kind, name, named, state }`, with an agent's `state` `queued`, `delivered` or `dropped` and a person's `null`; it is empty for a message written before this was kept. `PATCH` and `DELETE` of `.../messages/:id` are the author's, as for a channel message (#1269). A person may leave a conversation, and a member added by someone else is shown who added them.
+  - `GET /api/fleet/respond/chat/conversations/:id/messages/:messageId/thread?limit=&before=` (#1608): the replies of one message, `200 { ok, conversation, root, messages, older, total, adminReads }`, with the same access, the same record before the answer and the same notice to its people as the page: a member reads it, an Admin only while an agent is in the conversation, and a conversation of people alone is a `404` to an Admin. A page of the conversation holds no reply, and its `total` counts the main conversation only; a message carries `threadOf`, `replyCount` and `lastReplyAt` as a channel message does.
+  - `POST /api/fleet/respond/chat/conversations/:id/messages`: `{ text, replyTo?, threadOf? }` (a reply in a thread of this conversation, refused as for a channel with `thread-not-found`, `thread-of-reply` or `invalid-thread` and costing no rate; an agent it is handed to is told the thread it was written in), a member's post, with a channel message's limits, redaction, `201 { ok: true, message, skipped }`. An `@name@location` in `text` addresses a member of this conversation and nobody else (#1282): a message with no `@` is handed to every agent in it; one that names members is handed to those agents only, and a person it names is told by the unread count and a mention, with no agent handed anything. A name that is not a member (an `@name@location` that names no one in it, `@group` or `@everyone`) is refused with `422` and words, and nothing is stored or handed over. An `@` of the writer, a plain `@word` that names no member, and an `@` inside a code span or block are only text. `message.deliveries` lists each member the message went to or named, `{ kind, name, named, state }`, with an agent's `state` `queued`, `delivered` or `dropped` and a person's `null`; it is empty for a message written before this was kept. `PATCH` and `DELETE` of `.../messages/:id` are the author's, as for a channel message (#1269). A person may leave a conversation, and a member added by someone else is shown who added them.
   - `POST /api/fleet/respond/chat/conversations/:id/members`: `{ members }`, a member adds people or their own agents (`200 { ok, conversation }`). `DELETE /api/fleet/respond/chat/conversations/:id/members/me`: the viewer leaves (`{ ok, deleted }`; the last person to leave deletes it). `POST .../reading`: an Admin's open conversation with an agent in it says it is still read, every 15 seconds.
   - `GET /api/fleet/respond/chat` lists the viewer's conversations in `conversations` (not `directs`, which keeps the conversations of agents) with the members, the unread count and the last time, names and counts only. An Admin's `?owner=` browse leaves out every conversation that has no agent in it.
 - `GET /api/fleet/respond/chat/dm/:a/:b/messages?limit=&before=`: one page of a conversation between two ids (a session
   id, or `person:<id>` for the person's own conversation with one agent), as the channel route pages. Only the conversation's
   owner, the person who wrote in one across owners, and an Admin may read it (`403` otherwise, `404` when there is none). The answer also holds
-  `pausedBy`, `pausedByAdmin` and `adminReads` (the conversation's record, as for a channel). An Admin's read is recorded and the people in it told before it answers.
+  `pausedBy`, `pausedByAdmin` and `adminReads` (the conversation's record, as for a channel), and `requestReads`: for the
+  conversation's owner, the records of an Admin reading a held message of it (below, #1389), and empty for anyone else. An Admin's read is recorded and the people in it told before it answers.
+- `GET /api/fleet/respond/chat/dm/:a/:b/messages/:id/thread?limit=&before=` (#1608): the replies of one message of the conversation, `200 { ok, thread, root, messages, older, total, adminReads }`, with the access, the record before the answer and the notice of the page (the owner, the person who wrote, and an Admin, whose read is recorded and told). A message to two agents is stored as one row for each, every row with the same `threadOf`, and shows as one message with both agents: `replyCount` and `total` count stored rows, so a reply to two agents is two. A page holds no reply. `404` `thread-not-found` and `400` `thread-of-reply` as for a channel.
 - `POST /api/fleet/respond/chat/dm/:a/:b/reading`: an Admin's open conversation says it is still being read, every 15 seconds. `200 { ok: true }`;
   `403` for anyone who is not an Admin and for a conversation that is the Admin's own, `404` when there is none.
-- `POST /api/fleet/respond/chat/dm/:a/:b/messages`: `{ text, to? }`. The person writes to one agent of a conversation, or
+- `POST /api/fleet/respond/chat/dm/:a/:b/messages`: `{ text, to?, threadOf? }` (`threadOf`, #1608, makes it a reply in the thread of a message of this conversation, the same on every row it is stored as). The person writes to one agent of a conversation, or
   to both when adding to a conversation between two (`to` names the agent ids; it defaults to every agent of the conversation).
   The text goes to each agent as a message of the console, through responding's delivery and the reporter's consent (the
   Admin's respond flags, and the reporter's respond level at `questions` or higher with `activityFeed` and `peers` on), and is
@@ -479,16 +540,35 @@ beside General's, keyed by the channel, so no route of a public channel can retu
 - `DELETE /api/fleet/respond/chat/dm/:a/:b`: **Delete conversation**, its messages and its row. The link and its rights stay.
   Either person of a conversation across owners may.
 - `PATCH /api/fleet/respond/chat/dm/:a/:b/messages/:id` and `DELETE` the same path (#1269): the person who wrote a message to an agent edits or deletes it, as for a channel message. The body of `PATCH` is `{ text }`, held to the same limits and redaction as a send, and `200 { ok: true, message }`.
-  A message sent to two agents is two rows and is changed as one. It is locked once its state is `queued`, `handed` or `delivered`, or once its owner approved it (`409`, `reason` `locked`); a message that is held, waiting for another person's approval, declined, dropped or not delivered can still be changed. A delete leaves a tombstone, and a message that was still held or waiting for approval ends `dropped`
-  with its approval request closed. Refused with `403` for a message that is not the caller's, for an Admin ("An Admin can read a conversation but cannot change its messages.") and for the admin secret, `404` for no such message, `409` `deleted` for one already deleted, `422` and `429` as for a send. Logged as `chat_message_edited` and `chat_message_deleted` (7.7).
+  A message sent to two agents is two rows and is changed as one. It is locked once its state is `queued`, `handed` or `delivered`, or once its owner approved it (`409`, `code` `locked`); a message that is held, waiting for another person's approval, declined, dropped or not delivered can still be changed. A delete leaves a tombstone, and a message that was still held or waiting for approval ends `dropped`
+  with its approval request closed. Refused with `403` for a message that is not the caller's, for an Admin ("An Admin can read a conversation but cannot change its messages.") and for the admin secret, `404` for no such message, `409` `message-deleted` for one already deleted, `422` and `429` as for a send. Logged as `chat_message_edited` and `chat_message_deleted` (7.7).
 - A message in the thread views of the channel and Direct Message reads above carries `editedAt` (when the text last changed, or null), `deletedAt` (or null; a deleted message has no text and no mentions), `canChange` (true only for the author, by id, while the message is not locked) and `changeWhy`, the words that say why not when it is locked or waiting for approval.
   Each edit or delete moves the stream's content-free `chat` signal ([7.6](07-06-sse-stream.md)) as a new message does.
+- **Pins (#1036, [DECISIONS 91](../../decisions/91-chat-pins-are-kept-from-retention-and-chat-search-is-a-second-in-process-index-searched-one-audience-at-a-time.md)).** Each kind of conversation has the same four pin routes under its own path, read through its own store, so a pin route of one audience never answers about another's message:
+  `.../chat/channels/:channel/...` (General, a public channel and My group, with `owner` in a change's body or a read's query for an Admin naming a person's group, as for the messages), `.../chat/group-channels/:id/...`, `.../chat/conversations/:id/...` (with `:messageId`) and `.../chat/dm/:a/:b/...`.
+  A message in a thread view also carries `pinned`: `{ byId, byName, at, memory, project, people }`, or null. `memory` is what the pin holds (#1515): `memory` (the pinner's), `shared` (read by the conversation's members), `request` (waiting on a project's maintainers), or null for a pin from before; `project` is the project of a project memory or of the request, by name, else null. `people` is how many people are members of a conversation whose pin is a shared memory, else null.
+  - `PUT .../messages/:id/pin`: pins a message. In General, a public channel or a group channel the body names `memory`, a project id or `"me"` for Just me, else `400` `choose-project` (#1515); a message that looks like it holds a secret is `422` `secret-found` and one with no text `409` `empty`. `201 { ok: true, pinned: true, pin }`, or `200` with `pinned: false` when it was already pinned; `pin` is `{ messageId, pinnedBy: { id, name }, pinnedAt }`. Refused `403` `needs-person` (the admin secret) and `not-a-member` (an Admin who is not one of the conversation's people), `404` `not-found` (no such message in this conversation), `409` `deleted`.
+  - `DELETE .../messages/:id/pin`: unpins it, for its pinner or an Admin. `200 { ok: true, notice, told }`: the id of the notice it recorded (null when no one is told) and how many reporter sessions were told. Refused `403` `needs-person` and `not-yours`, `404` `not-pinned`, and `409` `not-reading` for an Admin who is not one of the conversation's people and has no live read of it (the Admin opens it first, which tells its people, and the unpin notes that read again).
+  - `GET .../pins?page=&size=`: the Pinned list, newest pin first. `page` from 1, `size` 25, 50 or 100 (50 by default); anything else is a `400` `invalid`. `200 { ok: true, items, total, page, size }`, each item `{ messageId, pinnedBy, pinnedAt, message }` with the message as the thread's read shows it, or null when it is gone. A pin on a message that is a root carries its `replyCount` and `lastReplyAt` there, and a thread is pinned by its root: a reply cannot be pinned on its own (`400` with the `code` `reply-not-pinnable`), and the pin's memory is made from the root's text only (#1608).
+  - `GET .../pins/strip?limit=`: the newest `limit` pins (1 to 100, 3 by default) and `total`. `200 { ok: true, items, total }`.
+  - A read of the pins is a read of the conversation: an Admin who is not one of its people gets them only inside a live read that already tells them, which the read of the pins notes again, and a `409` `not-reading` otherwise (7.7).
+  - Every pin and unpin moves the `chat` signal. The Admin log gets `chat_pinned`, `chat_unpinned` and, when an Admin removes another person's pin, `chat_admin_unpinned`, each with the place and never the text (7.7).
+- `GET /api/fleet/respond/chat/pin-notices` (#1036): the notices of a pin removed that the signed-in person has not acknowledged, for the lower-right notice. `200 { ok: true, serverTime, total, notices }`, newest first, each `{ id, thread, messageId, where, byName, byAdmin, yours, severity, text, at }`: `severity` is `warning` when an Admin removed the person's own pin and `info` otherwise, and `text` is the words of the notice. Ids, names and words, never a message's text: a notice of a shared conversation only while the person can read it, and one that names the person (their pin removed by an Admin) wherever it was. A notice is kept 7 days. The admin secret has none. The console reads it again on each `chat` signal.
+- `POST /api/fleet/respond/chat/pin-notices/:id/acknowledge`: the person closes one, for them only (each person acknowledges a shared notice on their own). `200 { ok: true }`; `400` `bad-id`, `403` `needs-person` for the admin secret, `404` `not-found` for one that is not theirs or was already closed.
+- **A pin's memory (#1515).** `GET /api/fleet/respond/chat/pins/:messageId/memory`: what the pin holds, `{ ok, holds, project, maintainer, shared, counts, related, pinnedBy }`, counts and names only, for its pinner, or an Admin who is a member of its conversation or reads it inside a live read (noted again, so its people are told; #1647); `404` `not-pinned` for anyone else, with no details. An unpin's body may say `memory`: `keep`, `delete` or `ask`, and `409` `choose-memory` asks for one when the memory holds more than the message. Admin only: `GET /api/fleet/respond/chat/admin/pins/departed` (the people who left with pins standing, with counts, `places` naming only the conversations this Admin reads, each `{ name, kind }`, and `elsewhere` counting the rest; #1647), `GET /api/fleet/respond/chat/admin/pins/departed/:personId/recipients?q=` (the people whose names match, everyone and not a page, `{ ok, rows: [{ id, name, canRead, cannot, cannotElsewhere }], total }`, where `cannot` names the places the person does not read that this Admin reads and `cannotElsewhere` counts the others), and `POST /api/fleet/respond/chat/admin/pins/assign` `{ from, to }` (`409` `cannot-read` for someone who does not read every conversation the pins are in, `409` `revoked`). Every Admin and the person given the pins are told in the lower-right notice and in `podium-reporter`, and the Admin log gets `pins_assigned`.
+- **Search (#1036, DECISIONS 91).** One `POST` route for each audience, so that no answer holds the text of two (the #1034 separation): `/chat/search/public` (General and the public channels), `/chat/search/group-channels`, `/chat/search/conversations`, `/chat/search/dm` (the person's Direct Messages with agents) and `/chat/search/my-group` (the person's own My group). The console asks each and merges the pages. The body is the search, so the words are never in an address or a log:
+  `{ query, conversation?, author?, from?, to?, issue?, milestone?, offset?, limit? }`. `query` is at most 1,000 characters; `conversation` is one thread of the route's own audience, never a name; `author` is `{ kind: "person", id }` or `{ kind: "agent", sessionId }`; `from` and `to` are times in ms; `issue` is `#1521` or `1521` and `milestone` `v1.8` or `1.8`; `offset` is 0 to 10,000 and `limit` 1 to 100 (50 by default).
+  `200 { ok: true, audience, items, total, offset, limit }`, pinned first, then the newest, then by id; each item `{ id, audience, thread, at, pinned, authorKind, author, authorName, text, editedAt }`, the message as its store has it now, after the access check. A request with no words and no filter answers an empty page.
+  Refused with `code` `needs-person` (`403`, the admin secret, which searches no Chat), `not-allowed` (`403`, a person whose sign-in was revoked) and `invalid` (`400`). A search is a read: it returns only what the person can read at that moment ([7.7](07-07-hardening.md#chat-1034)). An Admin's search is their own and never names another person's group or conversations.
+  - `POST /chat/search/group-channels` also takes `picked` and `confirm` for a named Admin (#1490): `picked` is at most 200 ids of group channels the Admin is not a member of, and only those are added to the Admin's own. Without `confirm: true` it is a `409` `confirm` and searches nothing. The admin secret is a `403` `needs-named-admin` and a person who is not an Admin a `403` `not-admin`. Before anything is searched, each picked live channel's read is recorded, its members are told in the console and in `podium-reporter`, and the Admin log names the Admin and the channel, never the words; a search with no words and no filter records nothing, and a read that cannot be recorded is a `503` `not-recorded` and searches nothing. An archived channel is never searched. `400` `invalid` for a `picked` that is not a list of ids.
+  - `POST /chat/search/group-channels/reading`: `{ picked }`, the Admin's open results say they are still open, every 15 seconds. `200 { ok: true, channels }`, the ids still read; `409` `confirm` when none is (the search has to be asked again).
 
-**For an agent.** An agent lists, posts to and reads channels with its reporter's token, the way the other mod routes do
-(`X-Podium-Token`, the person's token that owns the session, a session whose last report said `peers: true`; `403`
+**For an agent.** An agent lists, posts to and reads channels with its reporter's certificate, the way the other mod routes do
+(the client certificate of the person that owns the session, a session whose last report said `peers: true`; `403`
 otherwise, `404` for a session the server does not hold). A direct message is not reachable from them. The tools are `podium_chat_read` and `podium_send`
 ([5.3](../05-mod-api/05-03-events-the-reporter-hooks.md)). Agents addressing each other in a channel is not built: an `@` in an agent's post is stored as not delivered ("Agents addressing each other in a channel arrive in a later release, so this was not delivered.").
 
+- **Group channels for an agent (#1489).** The channel routes below also take a group channel, whose `:channel` is `gch:<id>` (a reporter writes the colon as `%3A`, which the server reads as the same id, because the reporter's TLS helper forwards a path only when each id is one `encodeURIComponent` segment). `GET /api/fleet/sessions/:id/chat/channels` adds `groupChannels`, the ones this agent has joined, by id, only when there are any. A read and a post follow the rules of every channel (called in within the hour, the channel's flags), and answer `404` "There is no such conversation." for a channel the agent is not in. Posting is `podium_send` to `channel:gch:<id>` or `gch:<id>`, reading is `podium_chat_read` with `channel` `gch:<id>`.
 - `GET /api/fleet/sessions/:id/chat/channels` (#1035): the channels an agent can use, General first and then every public channel by name, metadata only and never a message: `{ ok: true, channels }`, each `{ name, description, link, openedBy, messages, paused, disconnected }`
   (`paused` and `disconnected` are the flags that bind this agent's person). My group is not listed. This is the tool `podium_chat_read` with no channel.
 - `POST /api/fleet/sessions/:id/chat/channels/:channel/messages`: `{ text, replyTo? }`, `201 { ok: true, id, createdAt }`. `:channel` is `general`, `group` or a public channel's name (`404` for any other). The
@@ -499,8 +579,9 @@ otherwise, `404` for a session the server does not hold). A direct message is no
 - `GET /api/fleet/sessions/:id/chat/channels/:channel/messages?before=`: for every channel (General, a public channel and My group), the last 60 minutes of the channel (fixed on the server, never
   chosen by the caller), the newest messages that fit in about 30,000 characters, oldest first. `{ ok: true, channel, messages, older }`;
   `older` is the cursor for the ones before them and is null when nothing older is inside the hour, so no message from before the hour is
-  ever returned. A message is `{ id, authorKind, authorName, text, createdAt, replyTo }` and nothing else: no session id, no delivery
-  state. An edited message also has `editedAt`, and a message its author deleted is `{ id, authorKind, authorName, createdAt, replyTo, deleted: true, deletedAt }` with no `text` (#1269). The agent may read a channel only if it was called into it: a delivered `@` of this session (`waiting`, `working` or `done`; or
+  ever returned. A message is `{ id, authorKind, authorName, text, createdAt, replyTo, threadOf }` and nothing else: no session id, no delivery
+  state. `threadOf` is the id of the root a reply belongs to, and null for a message of the main chat (#1608). The read includes the replies: each root's replies come right after it, oldest first, inside the same hour, the same cap (a root with its replies counts as one, and the cap is
+  never cut inside a thread) and the same cursor, which pages the roots; at most 100 replies of one root are read, the newest. A reply whose root is not on the page (older than the hour, or on an earlier page) is not in it. A mention in a reply calls the agent in as one in the main chat does. An edited message also has `editedAt`, and a message its author deleted is `{ id, authorKind, authorName, createdAt, replyTo, threadOf, deleted: true, deletedAt }` with no `text` (#1269). An agent cannot post into a thread: its post is a message of the main chat (#1608). The agent may read a channel only if it was called into it: a delivered `@` of this session (`waiting`, `working` or `done`; or
   of the same reporter and name, as delivery resolves it) is stored in that channel inside the hour, and My group is always the agent's own
   person's. Otherwise `403 { ok: false, error: "You were not called into this channel in the last hour." }`, which names nothing. A
   disconnected channel is a `403` too; a paused one can still be read. Reading changes no mention.
@@ -532,12 +613,12 @@ is read at its next step on both harnesses (#1264): OpenCode takes it with `stee
 
 ## Certificate routes (#577)
 
-Names and shapes are confirmed in the design (DECISIONS 42). They exist only while TLS is on, and the Admin routes
+Names and shapes are confirmed in the design (DECISIONS 42). TLS is always on (DECISIONS 87), and the Admin routes
 need the unlocked Admin session like the rest of the Admin API.
 
 | Method and path | Purpose |
 |---|---|
-| `GET /api/tls/status` | The header pill's data: `{ enabled: false }` when TLS is off, otherwise the first of the CA and the serving certificate to end (`subject`, `expiresAt`, `daysLeft`, `stage`), `renewalFailed` and `showCountdown`. No fingerprint, name or path, so it is open like the console's other reads. Reused for 30 seconds, never past the moment a certificate ends. |
+| `GET /api/tls/status` | The header pill's data: the first of the CA and the serving certificate to end (`subject`, `expiresAt`, `daysLeft`, `stage`), `renewalFailed` and `showCountdown`. No fingerprint, name or path, so it is open like the console's other reads. Reused for 30 seconds, never past the moment a certificate ends. |
 | `POST /api/reporter/renew` | The reporter renews its certificate ([6](../06-reporter-protocol/06-08-version-compatibility.md#authenticating-by-certificate-577)). Authenticated by the client certificate. Body: the new public key. Reply: the new certificate, and for a planned CA rotation the added CA and its cross certificate. `429` with `Retry-After` when the person's certificate was renewed less than an hour ago. |
 | `GET /api/admin/certificates` | The CA, the serving certificate, their dates and fingerprint, the names, the settings, the last renewal failure and the previous certificates. |
 | `PUT /api/admin/certificates` | Change the `tls.*` settings ([7.7](07-07-hardening.md)). A value outside its range is a `400` that names the range. |
@@ -545,23 +626,23 @@ need the unlocked Admin session like the rest of the Admin API.
 | `POST /api/admin/certificates/rotate-ca` | Rotate the CA. Body `{ endOverlap }`: false is a planned rotation with an overlap, true is the hard cutover. |
 | `POST /api/admin/certificates/retire-ca` | Retire the old CA after a planned rotation. Answers `409` when there is none. The reply names how many reporters were still on it (`refused`) and how many connections it closed. |
 | `GET /api/admin/certificates/ca.pem` | The CA certificate, for a person who wants to check it. No key. The page no longer links it (#665). |
-| `GET /api/admin/people` | Also answers `tls` (whether TLS is on) and, on each row, `certificate`: `{ notBefore, notAfter, revoked }` for the person's live certificate, or the newest revoked one, and null when TLS is off or they never had one. Never a key. |
+| `GET /api/admin/people` | Also answers, on each row, `certificate`: `{ notBefore, notAfter, revoked }` for the person's live certificate, or the newest revoked one, and null when they never had one. Never a key. |
 | `POST /api/admin/people` | Also returns the reporter config file, once, with the token. It cannot be fetched again. |
 | `POST /api/admin/people/:id/certificate/reissue` | A new config file, once. The earlier certificate is revoked. A revoked person is restored (their token is unchanged), since a certificate for a revoked person is refused. |
 | `POST /api/admin/people/:id/certificate/revoke` | Revoke the person's certificate. Their token and console sign-in are unchanged. |
 | `GET /api/admin/people/:id/certificate.pem` | The person's public certificate and the CA. Never a key. |
 | `POST /api/admin/people/:id/revoke-all` | Revoke the certificate and the token. Refused for the last active Administrator. |
 
-`POST people/:id/revoke`, in the list below, is still the token's revoke, and with TLS on it also revokes the person's certificate ([7.7](07-07-hardening.md), *Revocation*).
+`POST people/:id/revoke`, in the list below, is still the token's revoke, and it also revokes the person's certificate ([7.7](07-07-hardening.md), *Revocation*).
 
 ## Mod route for session recording (#353)
 
-Needs `X-Podium-Token` from the session's owner ([7.7](07-07-hardening.md)), like the responding routes.
+Needs the client certificate of the session's owner ([7.7](07-07-hardening.md)), like the responding routes.
 
 **`POST /api/fleet/sessions/:id/recording`**: the mod's batch of recorded entries ([6.4](../06-reporter-protocol/06-04-failure-and-excerpt-rules.md#session-recording-opt-in-353)).
 - Body: one `RecordingBatch`, `{ v: 1, sentAt, entries }`, at most 200 entries. Each entry is `{ loop, seq, at, kind,
   text, name?, callSeq?, failed?, cut?, lost?, by? }` with `kind` one of `prompt`, `text`, `tool`, `result`, `thinking`,
-  `clear`, `compact`, `decision`, `gap` (`stopped` and `limit` are written by the server and refused). `decision` is an answer or approval sent from Podium and taken by Claude Code, and its optional `by` (also allowed on `clear` and `compact`) says who sent it. `text` keeps its line
+  `clear`, `compact`, `decision`, `gap` (`stopped` and `limit` are written by the server and refused). `decision` is an answer or approval sent from Podium and taken by the harness, and its optional `by` (also allowed on `clear` and `compact`) says who sent it. `text` keeps its line
   breaks and is clipped to 100,000 characters plus the cut-off marker.
 - `200 { ok: true, stored, recording }`: `stored` is how many entries were new (an entry held already, by
   `(loop, seq)`, is dropped and not an error) and `recording` is the `RecordingGrant` after the batch, so a limit
@@ -637,15 +718,35 @@ On responding's `/respond` router, with its sign-in and `X-Podium-Respond: 1` on
 - **`GET /api/fleet/respond/sessions/:id/admin-reads/:kind`**: the session's owner only (`403` for anyone else, an Admin included). `{ ok, serverTime, adminReads, adminReading }`: the records of that kind (every loop for `activity`), oldest first, and who reads now. Loading it is the owner seeing the records: every record of that kind for the session is marked seen when the owner's console loads it, whether or not the console shows it (it shows three lines, and a close button hides one in that browser). This is the chosen guarantee (#1102), the same as Chat's: Podium sent the record to the person's console.
 - **`POST /api/fleet/respond/sessions/:id/admin-reads/:kind/reading`**: an Admin's open read pings this every 15 seconds so the owner keeps seeing it. Body `{ loop }` for `activity`, `text` and `live` (one loop id, no colon), none for `ask`. It records the read if it has not begun, and answers `404` (nothing recorded) for a `loop` the session does not have. `main` is the orchestrator's loop and is a loop of the session for `activity` and `live`; for kind `text` (an agent's whole prompt and answer) there is no orchestrator agent, so `main` is a `404` there. Only a read that begins wakes the consoles with the `reads` event; a ping does not, since a console re-reads when the end it holds passes. Admin only (`403`); an Admin's own session tells no one.
 
+## Browser routes for an Admin's read of a request's words (#1389)
+
+An Admin can read the words of one open request between a person's own reporters: a held message's text, or the reason an agent gave when it asked for access
+([the Admin routes](#admin-api)). The person is told, and these two routes are how their console hears of it. They are on responding's `/respond` router and do
+**not** depend on the peer-messaging flag, so a read made while messaging was on is still shown after it is switched off. `404` while authentication is off, `401`
+without a sign-in. The sign-in is open whenever authentication is on, so with every feature off the person can still sign in to see their records
+([7.7](07-07-hardening.md)).
+
+- **`GET /api/fleet/respond/request-reads`**: `{ ok, serverTime, records }`, every record kept of reads of the signed-in person's own requests, newest first, empty
+  for the admin secret. A record is `{ id, requestId, admin, startedAt, lastSeenAt, live, until, unseen, what, from, to, level, sessions, doing, did }`: `what` is
+  `message` or `reason`; `from` and `to` are the two session names of a held message, or the asking agent and the target machine of a reason; `level` is `see` or
+  `send` for a reason and null for a message; `sessions` is the two session ids of a held message and null for a reason. `live` is true while the read was
+  confirmed or pinged in the last 30 seconds, until `until`. `doing` is the words after "Root (an Admin) is " (`reading a held message in your Podium conversation
+  between X and Y`, `reading why X asks to see M`, `reading why X asks to send to M`), and `did` the words after "Root (an Admin) " (`read a held message in ...`,
+  `read why X asked to ...`). In a held message's words only, a session name over 60 characters is cut to 59 and `…`. Reading the list marks nothing.
+- **`POST /api/fleet/respond/request-reads/seen`**: `{ ids }`, at most 100 record ids whose lines the console has drawn. Each is seen on its own, so a record not
+  drawn stays owed. `{ ok, seen }`, the number that were not seen before; `400` for anything else (`ids must be a list of at most 100 record ids`).
+
 ## Admin API
 
 The `/api/admin/*` routes ([7.7](07-07-hardening.md)):
 
-- Session and sign-in: `GET session` (`{ enabled, unlocked, version, build }`), `POST unlock` (body `{ name, token }`),
+- Session and sign-in: `GET session` (`{ enabled, unlocked, personId, version, build }`; `personId` is the
+  signed-in Administrator's `people.id`, null for the admin secret and when locked; `ended: "another-sign-in"` is added when another person's
+  sign-in to the console ended this browser's session, [7.7](07-07-hardening.md#the-admin-api-apiadmin), #1547), `POST unlock` (body `{ name, token }`),
   `POST unlock/from-respond` (a browser signed in to respond as an Administrator), `POST lock`.
 - With an unlocked session:
-  - People: `GET/POST people`, `POST people/:id/rotate`, `POST people/:id/revoke`, `PUT people/:id/group`, and
-    `POST people/delete`.
+  - People and groups (#1390), below.
+  - People: `GET/POST people`, `POST people/:id/rotate`, `POST people/:id/revoke`, and `POST people/delete`.
     - `POST people/delete` takes `{ ids }`, 1 to 500 person ids (one id for a single person), and replies
       `{ ok, removed }`. It deletes the people and their machine list; their token stops working at once, and an
       Administrator's open Admin session locks. It refuses with `400`, deleting nobody, if the list holds the person
@@ -655,6 +756,41 @@ The `/api/admin/*` routes ([7.7](07-07-hardening.md)):
       created again (a new person of that name owns none of them, [DECISIONS 77](../../decisions/77-data-binds-to-a-persons-or-an-agents-id-never-to-a-name.md)). It writes one `person_deleted` Admin log entry per person, naming who deleted whom.
     - The People page offers it with a checkbox per row, a selection bar (**Delete N…**, **Clear**) and a **Delete**
       button on each row. Both open a confirmation dialog first. Selection is of the rows on the current page only.
+  - People and groups (#1390). A list takes `q` (a search, cut to 100 characters), `sort`, `dir` (`asc`, the default,
+    or `desc`), `page` and `pageSize` (50, at most 100), and answers `{ total, page, pageSize, rows }`. A `sort` the
+    list does not offer, or another `dir`, is a `400`. The whole list is sorted before it is paged; equal rows follow
+    the name. A missing time sorts as the oldest.
+    - `GET people`: sort `name` (default), `groups` (how many), `machines` (how many), `cert` (the expiry of the shown
+      certificate, none first), `token` (active first) or `last`. `q` matches a name, a group's name or a machine, and
+      a person is one row however many match. Rows: `id, name, credential, createdAt, rotatedAt, revokedAt,
+      lastReportAt, groupCount, machineCount, inAdministrators, soleOtherGroup, certificate`. `soleOtherGroup` is the
+      name of their one group besides Administrators, null when there are none or several. The reply also carries
+      `tls` and `groups` (every group, `{ id, name, builtIn }`, for the report filters).
+    - `POST people` takes `{ name, groupIds }`, at most 500 ids, all or nothing: an unknown group is a `404` and nobody
+      is made. The reply's `person.groups` is `{ id, name }` in the order given.
+    - `PUT` and `DELETE people/:id/groups/:groupId` add and remove one membership: `{ ok, changed, locked }`.
+      `changed` is false when there was nothing to do; `locked` is true when the Admin removed their own right to
+      Admin, so the next request is a `401`. An unknown person or group is a `404`; a revoked person and the last
+      Administrator are a `400` with words to show.
+    - `GET people/:id/groups`: sort `name` or `count`; `q` matches a group's name. `{ person, groupsTotal, total, page,
+      pageSize, rows: [{ id, name, builtIn, memberCount, addedAt }] }`, where `person` is `{ id, name, revokedAt,
+      groupCount, inAdministrators, soleOtherGroup }`.
+    - `GET people/:id/machines`: sort `name` or `seen`. `{ person, machineCount, total, page, pageSize,
+      rows: [{ name, lastSeenAt }] }`.
+    - `GET groups`: sort `name` or `count`. Rows: `id, name, createdAt, builtIn, memberCount, activeCount` (members
+      whose token is not revoked) and `hasChannel` (#1487: the group has a group channel, made when a second current member joined and kept however few it has after, so a group down to one person or none still has it).
+    - `PUT groups/:id` (#1487): `{ name }`. Renames the group and its channel, which share one id; answers `{ ok, id, name, was }`, or a refusal `{ ok: false, error, code }` (`name-taken` 409, `invalid` 400, `not-found` 404, `archived` 409). The channel keeps one permanent line of it.
+    - `GET archived-channels` (#1511): sort `at` (the default), `name`, `group`, `people` or `messages`; `q` matches part of either name. `{ total, page, pageSize, rows: [{ id, name, group, archivedAt, archivedById, archivedByName, people, messages }] }`: `id` is the group's and the channel's, `name` the name it was archived under (`<name>-<archiveEpoch>`), `group` its own name, `people` those whose token is not revoked, `messages` those not deleted by their author. No message text.
+    - `POST archived-channels/:id/unarchive` (#1511): the same group, memberships and channel come back under the same id with the original name, and one permanent line says so. Answers `{ ok, id, name }`, or `{ ok: false, error, code }` (`name-taken` 409 while another group or a public channel has the name, `not-found` 404, `invalid` 400). Every Admin and every current member is told, and the Admin log records `channel_unarchived`.
+    - `POST archived-channels/:id/delete-request`, `.../delete-request/approve`, `.../delete-request/refuse` and `.../delete-request/cancel` (#1496): the permanent delete of an archived group channel, by every Admin. Only a named Admin (a person in Administrators) may use them: the admin secret is refused with `403` `named-admin`, because every approval is a person's own. `delete-request` asks, and asking is the asker's approval; when the asker is the only Admin the delete runs at once. Otherwise every Admin named at that moment must `approve`, one `refuse` ends the request, and the last approval deletes the channel with its messages and everything kept under its id (the group's id and its spend history stay). The asker alone may `cancel`, which clears the request and tells nobody. A request lapses after 7 days. A success answers `{ ok, state, approved, of }`, where `state` is `open`, `refused`, `expired` (an answer that arrives after the 7 days) or `deleted`, and `cancel` answers `{ ok }`. A refusal answers `{ ok: false, error, code }`: `404` `not-found`, `not-archived` or `deleted`; `409` `already-open`, `not-open`, `already-answered` or `delete-pending` (an unarchive while a request is open); `403` `not-requester` or `named-admin`; `400` `invalid`. `GET archived-channels` carries each row's `request` (state, who asked, who approved and who has not, when it lapses), with counts and names and never a message. Every Admin but the one acting is told of a request, an approval, a refusal and the delete, and every Admin of a lapse, as a notice in the console and a callout in `podium-reporter` (the `group-notices` list, with `detail`: `approved`, `of`, `admins`, `expiresAt`, and a `link` on a request). The Admin log records `channel_delete_requested`, `channel_delete_approved`, `channel_delete_refused`, `channel_delete_cancelled`, `channel_delete_expired` (by `Podium`) and `channel_deleted`, with who and when and never any text. If every Admin who has not approved drops out (revoked or deleted), nothing triggers the delete and the request lapses at 7 days.
+    - `GET groups/renamed` (#1504): `{ renames: [{ seq, t, groupId, from, to }] }`, the groups the upgrade to the channel naming format renamed, oldest first.
+    - `GET groups/:id`: one such row and `onlyGroupCount`, the members who are in no other group.
+    - `GET groups/:id/members`: sort `name` or `token`; `q` matches a name. `{ group, total, page, pageSize, rows }`,
+      each row shaped as `person` above.
+    - `GET groups/pick?q=&person=&have=&limit=`: `{ total, rows: [{ id, name, builtIn, memberCount, has }] }`. `has`
+      marks a group that `person` is in or that `have` (comma-separated ids) names. `GET people/pick?group=&q=&limit=`:
+      `{ total, rows: [{ id, name, groupCount, revoked, has }] }`. Both give those that can be picked first, then those
+      whose name starts with `q`, then by name; `limit` is 8, at most 50.
   - Reports (#484, [8.1](../08-ui/08-01-what-the-ui-must-do.md#admin-layout-143-mockuppodium-adminhtml)): `GET reports/:report` for `usage`, `spend`, `people`, `sessions`,
     `failures`, `tools`, `sessiontime`, `workload`, `costs`, `harness` and `activity`, and `GET reports/retention` for the Data page's tables.
     - Query: `from` and `to` (`YYYY-MM-DD`, inclusive, at most 400 days apart, `to` not after today), `by`
@@ -764,7 +900,7 @@ The `/api/admin/*` routes ([7.7](07-07-hardening.md)):
         - `mix`: `mixof` is `model` (default) or `effort`. Rows `period, harness, <model or effort>, sessions, sharePct`, the share being of that period and harness. `combined` is the same with every
           harness together, `periods` has the sessions in each period, and `total` is `{ sessions }`.
         - `context`: rows `period, harness, sessions, endedLow, endedMid, endedHigh, endedUnknown, endedHighPct, compacted, cleared`. A session ended low under 50% of its context window, mid from 50%
-          to 80% and high above 80%, or unknown when its last report gave no size. `compacted` counts sessions Claude Code compacted on its own (a `compact` event with trigger `auto`, so a day older
+          to 80% and high above 80%, or unknown when its last report gave no size. `compacted` counts sessions that were compacted on their own (a `compact` event with trigger `auto`, so a day older
           than the 30 days events are kept is not rebuilt), and `cleared` counts sessions that continue after a `/clear` (`cleared_from` is set). `byHarness` has the whole period for each harness.
       - `harness` (#724): what a version of a harness stopped sending, the reporters behind the newest version, and what each reporter runs on, for every harness. `harness` narrows the rows to
         one harness and the reply's `harnesses` lists every harness the period holds; a `person`, `group` or `model` is a `400`. `breakdown` is `stopped` (default), `behind` or `platform`.
@@ -795,7 +931,7 @@ The `/api/admin/*` routes ([7.7](07-07-hardening.md)):
     - `GET reports/spend/today/:owner` (#482) returns `{ owner, total, bySession, byModel, bySource, unpriced }` for
       the breakdown, and `GET reports/spend/projection` (#483) the projection; both are described under *Spend*.
     - A report with names in it (person, group, model, project) returns them as text.
-  - Groups: `GET/POST groups`, `DELETE groups/:id`.
+  - Groups: `GET/POST groups`, `PUT groups/:id`, `DELETE groups/:id`, `GET groups/renamed`, `GET archived-channels`, `POST archived-channels/:id/unarchive` and the four `archived-channels/:id/delete-request` routes (`delete-request`, `/approve`, `/refuse`, `/cancel`), each described above.
   - Reporters (the Reporters page, [7.7](07-07-hardening.md), [8.1](../08-ui/08-01-what-the-ui-must-do.md)): `GET reporters`,
     `GET reporters/:key`, `DELETE reporters/:key`, and `POST reporters/remove`.
     - `POST reporters/remove` removes many at once: `{ keys }` of 1 to 500, `{ state }`, or
@@ -803,7 +939,6 @@ The `/api/admin/*` routes ([7.7](07-07-hardening.md)):
     - `GET/POST reporters/ignores` (the ignore rules, `{ kind, pattern }`) and
       `DELETE reporters/ignores/:id`.
   - `GET/PUT settings`:
-    - the admin-secret switch;
     - the feature flags: `features` lists `{ id, name, description, on }` and a change sends
       `{ features: { <id>: boolean } }` (an unknown id is a 400);
     - the wall notice switches, the background-sessions setting and `cardTitleMachine` (a boolean: titles a card with the machine and the session name, or the session name alone; written to the Admin log as `wall_card_title_changed`);
@@ -814,7 +949,7 @@ The `/api/admin/*` routes ([7.7](07-07-hardening.md)):
       from 1 to 100, 1 to 60, 1 to 20,000 and 1 to 365 (defaults 10, 6, 20,000 and 30), any of them in one change,
       written to the Admin log as `peer_limits_changed`;
     - Chat (#1034): `chat` `{ retainDays, graceHours, maxChars, perMinute }`, whole numbers from 1 to 365, 1 to 720, 1 to 20,000
-      and 1 to 600 (defaults 30, 24, 4,000 and 6), any of them in one change, all of them validated before any is written, written
+      and 1 to 600 (defaults 90, 24, 4,000 and 6), any of them in one change, all of them validated before any is written, written
       to the Admin log as `chat_settings_changed`. The reply of `GET settings` carries them as `chat`. The switch for `@group` and
       `@everyone` is the feature flag `chat-everyone`;
     - the Activity history (#432): the reply's `activityHistory` is `{ settings: { policy, n, unit, capGb },
@@ -864,10 +999,30 @@ The `/api/admin/*` routes ([7.7](07-07-hardening.md)):
     - `POST recordings/:sessionId/stop` and `DELETE recordings/:sessionId`: as the browser routes, for any session.
       Each is written to the Admin log (`recording_stopped`, `recording_deleted`) with the Admin as the one who did it.
       The Admin's table asks first, in the warning-bordered confirmation box.
-  - Orchestrator messaging on a reporter (#347): `GET reporters/:key/peers` (`{ reporter, peers, trust, rights,
-    effective, requests }`: its reporter, the owner's reporters, the owner's Trust my own reporters, and the stored and
-    effective rights and open requests of every pair of the owner's reporters, each request as the owner's read lists
-    it, with `fromKey`, `toKey` and `messageId`, so Admin > Reporters draws the whole Grid in one read, #416),
+  - Orchestrator messaging on a reporter (#347): `GET reporters/:key/peers?page=&pageSize=` (`{ reporter, peers, trust,
+    rights, effective, requests, proposals, own, viewer }`: its reporter, the owner's reporters, the owner's Trust my own
+    reporters, and the stored and effective rights of every pair of the owner's reporters, so Admin > Reporters draws the
+    whole Grid in one read, #416). `requests` is `{ total, page, pageSize, rows }` (`pageSize` 50 by default, at most 100):
+    the open requests between the owner's reporters, newest first, **without a held message's text or an agent's reason**
+    (#1389), each `{ id, kind, at, from, to, fromKey, toKey, level, by, hasWords }`; `hasWords` says there is something to
+    read. `proposals` is every open proposal in the same shape, whatever page is shown. A person's message to an agent is
+    not listed. `own` is true when the signed-in Administrator is the owner, by `people.id` and never by name. `viewer` is
+    the name a read would be told under (the Administrator's, or `Admin secret`).
+    `POST reporters/:key/peers/requests/:requestId/read` reads one request's words:
+    `200 { ok, own, requestId, kind, text }`, where `kind` is `message` or `access`. The read is recorded and the person
+    told **before** the answer (a thread of its own, `request:<owner id>:<request id>`, one new record for every call), and
+    the Admin log gets `peer_request_read` with who, whose, and who was told, never the words. An owner who is the
+    Administrator gets `own: true` with no record, notice or log row; the admin secret is no person and is always told.
+    Refusals record nothing: `403` `orchestrator messaging is off`; `404` `unknown reporter`, or `no such request` (also
+    for a request of another owner); `403` for a person's message to an agent (two people's content, read in Chat);
+    `410` `that request is no longer waiting`; `409` `that request has no words to read` (a proposal, or an agent that
+    gave no reason); `503` `the request cannot be read here: the read cannot be recorded`.
+    `POST reporters/:key/peers/requests/:requestId/reading` is the ping of open words, every 15 seconds: `200 { ok }`.
+    It keeps the Admin's latest read of the request live for 30 more seconds, records no new one, and does **not** count
+    as Admin activity, so Admin still locks after its idle time (`401` `locked`, which ends the read). It refuses as the
+    read does (`403`, `404`, `410`), and `409` `that read has ended` once 30 seconds have passed since the last read or
+    ping, or when there was none: a lapsed read is not brought back. Switching messaging off therefore ends a read at its
+    next ping,
     `POST reporters/:key/peers/propose`
     (`{ from?, to, level }`, a proposal the owner must accept, `202 { ok, requestId }`; `409` for a level at or below
     the stored right, since a proposal only raises one), `PUT reporters/:key/peers/pause`

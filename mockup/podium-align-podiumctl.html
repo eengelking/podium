@@ -1,0 +1,1188 @@
+<!doctype html>
+<html lang="en" data-theme-name="podium" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>Podium: podiumctl alignment board</title>
+<meta name="claude:search" content="An alignment board for podiumctl, the command that runs a Podium server, on issue 1624: how it would run PostgreSQL 17 or MariaDB 11.4 in a container beside Podium, keep its password, tune it with durability on, and back it up and restore it. In round 2 the maintainer's answers to all thirteen questions are applied: one PR in work packages, the server reads its database password from a file, the database starts first and the server checks it before it starts, password files are 0640 in a 0700 folder (changed from a first answer of 0600), and the DECISIONS and spec text are written first in that same PR. Fourteen sections with flow diagrams, tables and sample terminal output, and a register of decisions, assumptions and things to prove first. It has since been built and measured: three capabilities (DAC_OVERRIDE, SETUID, SETGID), and the PostgreSQL role made at every start by SQL sent to psql. Every name, version and address is made up.">
+
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,300..800&family=Hanken+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Schibsted+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<!-- The app's own look, used only inside .al-app frames. Add the stylesheet of the element you draw (chat.css, myMemories.css, ...). -->
+<link rel="stylesheet" href="../frontend/src/fleet/tokens.css">
+<link rel="stylesheet" href="../frontend/src/fleet/fleet.css">
+<link rel="stylesheet" href="../frontend/src/fleet/admin/admin.css">
+<style>
+/*TEMPLATE-CSS-START: scripts/mockup-board-template.test.ts keeps this block identical in every board built from the template. Put a board's own rules after TEMPLATE-CSS-END.*/
+/* ALIGNMENT BOARD TEMPLATE (.claude/skills/podium-mockup). Fill in the marked placeholders, the sample sections and the BOARD data. Keep the CSS and the script.
+   Two looks live on this page and never mix: the SHELL (nav, hero, register, bar) uses the demo palette below, as --al-* variables on .al-shell, and the
+   APP (everything inside a .al-app frame) uses tokens.css and the app's own classes. No block of its own on the root element. No color outside the --al-* block. No scrollbar except the page's. */
+.al-shell {
+  --al-bg: #F3F5F9; --al-surface: #FFFFFF; --al-sunk: #E9EDF4; --al-ink: #0D1424; --al-ink2: #46506A; --al-mute: #6B7690; --al-line: #D8DEEA; --al-line2: #9AA5BD;
+  --al-accent: #2F4BFF; --al-accent-ink: #FFFFFF; --al-hot: #D61F69; --al-hot-ink: #FFFFFF; --al-shadow: 0 -8px 24px -12px rgba(13,20,36,.25); --al-ok: #14804A; --al-bad: #C0262D; --al-warn: #9A5B00;
+  --al-band: color-mix(in srgb, var(--al-accent) 10%, var(--al-surface));
+  --al-display: "Bricolage Grotesque", "Helvetica Neue", Arial, sans-serif; --al-sans: "Hanken Grotesk", system-ui, sans-serif; --al-mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+}
+html[data-theme="dark"] .al-shell {
+  --al-bg: #090E1B; --al-surface: #121A2E; --al-sunk: #0E1526; --al-ink: #E8ECF6; --al-ink2: #A5AFC6; --al-mute: #8791AB; --al-line: #25304A; --al-line2: #4A5878;
+  --al-accent: #8CA0FF; --al-accent-ink: #0A1030; --al-hot: #FF5C9A; --al-hot-ink: #2A0716; --al-shadow: 0 -8px 24px -12px rgba(0,0,0,.6); --al-ok: #4CC38A; --al-bad: #FF7A80; --al-warn: #E8B64A;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+.al-shell { background: var(--al-bg); color: var(--al-ink); font: 15px/1.5 var(--al-sans); min-height: 100vh; -webkit-font-smoothing: antialiased; padding-bottom: 96px; }
+/* The shell's element styles stop at the frame: nothing inside .al-app (the app) takes the board's link, code, button or textarea look. */
+.al-shell button:not(.al-app *) { font: inherit; color: inherit; cursor: pointer; }
+.al-shell :focus-visible:not(.al-app *) { outline: 2px solid var(--al-accent); outline-offset: 2px; }
+.al-shell a:not(.al-app *) { color: var(--al-accent); text-underline-offset: 3px; }
+.al-shell code:not(.al-app *) { font: 12.5px var(--al-mono); background: var(--al-sunk); border: 1px solid var(--al-line); border-radius: 4px; padding: 0 5px; overflow-wrap: anywhere; }
+.al-shell textarea:not(.al-app *) { overflow: hidden; resize: none; }
+
+/* layout: the nav on the left, the page on the right. The page is the only thing that scrolls. */
+.al-layout { display: grid; grid-template-columns: 224px minmax(0, 1fr); gap: 40px; max-width: 1560px; margin: 0 auto; padding: 0 28px; }
+.al-nav { position: sticky; top: 0; align-self: start; padding: 28px 0; font-size: 14px; }
+.al-brand { font: 700 19px var(--al-display); letter-spacing: -.01em; margin: 0 0 18px; }
+.al-nav ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.al-nav a { display: flex; justify-content: space-between; gap: 8px; padding: 6px 10px; border-radius: 8px; color: var(--al-ink2); text-decoration: none; border: 1px solid transparent; }
+.al-nav a:hover { background: var(--al-sunk); color: var(--al-ink); }
+.al-nav a[aria-current="true"] { background: var(--al-band); color: var(--al-ink); border-color: var(--al-line); font-weight: 600; }
+.al-nav .n { font: 600 11.5px var(--al-mono); color: var(--al-mute); white-space: nowrap; }
+.al-nav .n.open { color: var(--al-hot); }
+.al-nav hr { border: 0; border-top: 1px solid var(--al-line); margin: 10px 0; }
+@media (max-height: 640px), (max-width: 980px) { .al-nav { position: static; padding-bottom: 8px; } }
+@media (max-width: 980px) { .al-layout { grid-template-columns: minmax(0, 1fr); gap: 0; padding: 0 14px; } .al-nav ol { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); } }
+.al-main { min-width: 0; padding: 28px 0 40px; }
+
+/* hero */
+.al-hero { display: grid; gap: 14px; padding-bottom: 8px; }
+.al-hero h1 { margin: 0; font: 700 clamp(30px, 4vw, 52px)/1.02 var(--al-display); font-stretch: 85%; letter-spacing: -.025em; text-wrap: balance; }
+.al-lede { margin: 0; max-width: 78ch; color: var(--al-ink2); font-size: 16px; }
+.al-tallies { display: flex; flex-wrap: wrap; gap: 8px; }
+.al-tally { display: inline-flex; align-items: baseline; gap: 8px; padding: 8px 14px; background: var(--al-surface); border: 1px solid var(--al-line); border-radius: 10px; }
+.al-tally b { font: 700 22px var(--al-display); font-variant-numeric: tabular-nums; }
+.al-tally:hover { border-color: var(--al-line2); }
+.al-ctl { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; color: var(--al-ink2); font-size: 13px; }
+.al-seg { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--al-line); border-radius: 16px; background: var(--al-surface); }
+.al-seg button { border: 0; border-radius: 16px; background: none; padding: 5px 13px; font-size: 13px; font-weight: 600; color: var(--al-ink2); }
+.al-seg button[aria-pressed="true"] { background: var(--al-accent); color: var(--al-accent-ink); }
+
+/* pills: a glyph, a word and a color, so the status never rests on color alone */
+.al-pill { display: inline-flex; align-items: center; gap: 5px; padding: 1px 9px; border-radius: 999px; border: 1px solid currentColor; font: 600 12px/1.6 var(--al-sans); white-space: nowrap; background: var(--al-surface); }
+.al-pill.decided { color: var(--al-ok); } .al-pill.open { color: var(--al-hot); } .al-pill.assumed { color: var(--al-accent); }
+.al-pill.changed { color: var(--al-warn); } .al-pill.prove { color: var(--al-bad); } .al-pill.gap { color: var(--al-mute); }
+.al-pill.flagged { color: var(--al-hot); background: color-mix(in srgb, var(--al-hot) 12%, var(--al-surface)); } .al-pill.rec { color: var(--al-ok); }
+
+/* sections: a lot of air between them, one idea each */
+.al-sec { margin-top: 88px; padding-top: 28px; border-top: 2px solid var(--al-line); scroll-margin-top: 12px; }
+.al-sec > header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; }
+.al-sec > header h2 { margin: 0; font: 700 28px/1.15 var(--al-display); letter-spacing: -.015em; }
+.al-sec > header .num { font: 700 28px/1.15 var(--al-display); letter-spacing: -.015em; color: var(--al-accent); }
+.al-sec > header .grow { flex: 1; }
+.al-look { margin: 10px 0 20px; max-width: 86ch; color: var(--al-ink2); }
+.al-look b { color: var(--al-ink); }
+.al-sub { margin: 36px 0 10px; font: 700 15px var(--al-sans); color: var(--al-ink); }
+.al-btn { background: var(--al-surface); border: 1px solid var(--al-line2); border-radius: 999px; padding: 6px 15px; font-weight: 600; font-size: 13px; }
+.al-btn:hover { background: var(--al-sunk); } .al-btn.pri { background: var(--al-accent); color: var(--al-accent-ink); border-color: var(--al-accent); }
+.al-btn.sm { padding: 2px 11px; font-size: 12px; } .al-btn[aria-pressed="true"] { border-color: var(--al-hot); color: var(--al-hot); }
+.al-flagpanel { margin: 12px 0 0; padding: 12px 14px; border: 1px solid var(--al-hot); border-radius: 10px; background: color-mix(in srgb, var(--al-hot) 6%, var(--al-surface)); }
+.al-flagpanel label { display: block; font-weight: 600; margin-bottom: 4px; }
+.al-flagpanel textarea, .al-note textarea { width: 100%; min-height: 44px; padding: 8px 10px; border: 1px solid var(--al-line2); border-radius: 8px; background: var(--al-surface); color: var(--al-ink); font: 14px/1.45 var(--al-sans); }
+.al-flagpanel[hidden] { display: none; }
+
+/* the APP, in its own dotted frame. Everything inside .al-app is the app: its tokens, its classes, its words. */
+.al-frame { position: relative; border: 2px dotted var(--al-line2); border-radius: 14px; padding: 30px 14px 14px; background: var(--al-sunk); margin: 0 0 18px; }
+.al-frame > .tag { position: absolute; top: 6px; left: 14px; font: 600 11.5px var(--al-mono); color: var(--al-mute); }
+.al-app.podium { height: auto; min-height: 0; overflow: visible; border-radius: 8px; padding: 16px; display: block; }
+.al-app .adminv { display: block; height: auto; overflow: visible; }
+/* the app's narrow Admin menu is a strip that scrolls sideways; on a board nothing scrolls, so it wraps instead (found in the Backups eval run) */
+.al-app .adminv .nav { overflow: visible; } .al-app .adminv .navin, .al-app .adminv .ngroup { flex-wrap: wrap; }
+.al-narrow .al-frame { max-width: 400px; } .al-narrow .al-two { grid-template-columns: minmax(0, 1fr); }
+.al-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; align-items: start; }
+@media (max-width: 1180px) { .al-two { grid-template-columns: minmax(0, 1fr); } }
+.al-cap { margin: 0 0 8px; font-weight: 600; } .al-cap .al-pill { margin-left: 6px; }
+/* a callout points at what is proposed: a dotted ring in the hot color with a label. A whole new section takes the ring on its frame. */
+.al-mark { position: relative; outline: 2px dashed var(--al-hot); outline-offset: 5px; border-radius: 6px; margin-top: 18px; }
+.al-mark::before { content: attr(data-label); position: absolute; top: -29px; left: 0; padding: 0 9px; border-radius: 999px; background: var(--al-hot); color: var(--al-hot-ink); font: 600 11.5px/1.7 var(--al-sans); white-space: nowrap; }
+.al-frame.al-new { border-color: var(--al-hot); } .al-frame.al-new > .tag { color: var(--al-hot); }
+/* variants never pile up: one frame, one switcher, at most five states, and a line saying what changed in each */
+.al-states > .al-seg { margin: 0 0 8px; } .al-states .al-state[hidden] { display: none; }
+.al-states .chg { margin: 0 0 10px; color: var(--al-ink2); } .al-states .chg b { color: var(--al-ink); }
+
+/* diagrams */
+.al-dg { margin: 0 0 18px; padding: 14px; background: var(--al-surface); border: 1px solid var(--al-line); border-radius: 12px; }
+.al-dg svg { width: 100%; height: auto; display: block; }
+.al-dg .dg-n { display: none; }
+@media (max-width: 700px) { .al-dg .dg-w { display: none; } .al-dg .dg-n { display: block; } }
+.al-dg figcaption { margin-top: 8px; color: var(--al-ink2); font-size: 14px; max-width: 90ch; }
+.al-dg text { fill: var(--al-ink); font: 12.5px var(--al-sans); } .al-dg .hd { font-weight: 700; } .al-dg .sm { font-size: 11.5px; fill: var(--al-mute); }
+.al-dg .nd { fill: var(--al-surface); stroke: var(--al-line2); stroke-width: 1.4; } .al-dg .nd.hi { fill: var(--al-band); stroke: var(--al-accent); }
+.al-dg .nd.good { stroke: var(--al-ok); } .al-dg .nd.bad { stroke: var(--al-bad); } .al-dg .nd.zone { fill: var(--al-sunk); stroke: var(--al-line); stroke-dasharray: 5 4; } .al-dg .nd.new { stroke: var(--al-hot); stroke-dasharray: 5 4; }
+.al-dg .ed { fill: none; stroke: var(--al-ink2); stroke-width: 1.5; } .al-dg .ed.dash { stroke-dasharray: 5 4; } .al-dg .ed.acc { stroke: var(--al-accent); } .al-dg marker path { fill: var(--al-ink2); }
+
+/* question cards, inside their section */
+.al-q { margin: 18px 0 0; padding: 18px 20px; background: var(--al-surface); border: 1px solid var(--al-line); border-left: 4px solid var(--al-hot); border-radius: 12px; scroll-margin-top: 12px; }
+.al-q.dec { border-left-color: var(--al-ok); padding: 12px 20px; }
+.al-q h3 { margin: 0 0 6px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; font-size: 16px; }
+.al-q h3 .id { font: 600 12.5px var(--al-mono); color: var(--al-accent); }
+.al-q p { margin: 0 0 8px; max-width: 84ch; } .al-q .why { color: var(--al-ink2); }
+.al-q fieldset { margin: 10px 0; padding: 0; border: 0; display: grid; gap: 8px; min-width: 0; } .al-q legend { font-weight: 600; margin-bottom: 6px; padding: 0; }
+.al-opt { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; padding: 9px 12px; border: 1px solid var(--al-line); border-radius: 10px; background: var(--al-bg); }
+.al-opt:has(input:checked) { border-color: var(--al-accent); background: var(--al-band); }
+.al-opt label { font-weight: 600; cursor: pointer; display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; } .al-opt .d { grid-column: 2; color: var(--al-ink2); font-size: 14px; }
+.al-dep { color: var(--al-warn); } .al-q p.al-dep { margin: 0 0 8px; }
+.al-q .recline { color: var(--al-ink2); } .al-q .recline b { color: var(--al-ok); }
+.al-q .al-note label { display: block; font-weight: 600; margin-bottom: 4px; }
+.al-q .foot { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-top: 10px; }
+
+/* the register: a dedicated status column, a lot of air between sections, every row takes you back to its section */
+.al-reg h3 { margin: 56px 0 0; padding: 0 0 8px; border-bottom: 2px solid var(--al-line2); font: 700 17px var(--al-display); }
+.al-reg h3 a { color: var(--al-ink); text-decoration: none; } .al-reg h3 a:hover { color: var(--al-accent); text-decoration: underline; }
+.al-row { display: grid; grid-template-columns: 52px minmax(0, 1.4fr) 128px minmax(0, 1fr) 64px; gap: 4px 16px; padding: 12px 6px; border-bottom: 1px solid var(--al-line); align-items: start; cursor: pointer; }
+.al-row:hover { background: var(--al-band); }
+.al-row .id { font: 600 12.5px var(--al-mono); color: var(--al-accent); } .al-row .t b { display: block; } .al-row .t span, .al-row .ans { color: var(--al-ink2); font-size: 14px; overflow-wrap: anywhere; }
+.al-row.head { cursor: default; font: 600 12px var(--al-mono); color: var(--al-mute); border-bottom: 1px solid var(--al-line2); padding-top: 8px; } .al-row.head:hover { background: none; }
+.al-rowflag { grid-column: 2 / -1; } .al-row[hidden], .al-reg h3[hidden] { display: none; }
+@media (max-width: 760px) { .al-row { grid-template-columns: 44px minmax(0, 1fr); } .al-row.head { display: none; } .al-row > :nth-child(n+3) { grid-column: 2; } }
+.al-find { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; margin: 16px 0 0; }
+.al-find input { min-width: 240px; padding: 6px 12px; border: 1px solid var(--al-line2); border-radius: 999px; background: var(--al-surface); color: var(--al-ink); font: inherit; }
+
+/* the bar: the count, Copy, Read, Clear. One row, so it never covers much. Read scrolls to the answers, which are a section of the page. */
+.al-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 50; background: var(--al-surface); border-top: 2px solid var(--al-line2); box-shadow: var(--al-shadow); }
+.al-bar .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 24px; max-width: 1560px; margin: 0 auto; }
+.al-bar .cnt { font-weight: 600; margin-right: auto; font-variant-numeric: tabular-nums; }
+.al-paste { width: 100%; min-height: 140px; padding: 12px 14px; border: 1px solid var(--al-line2); border-radius: 10px; background: var(--al-surface); color: var(--al-ink); font: 12.5px/1.55 var(--al-mono); }
+@media (max-width: 600px) { .al-frame { padding-top: 44px; } }
+.al-list-plain { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.al-howto { margin-top: 88px; } .al-howto ol { max-width: 84ch; padding-left: 20px; } .al-howto li { margin-bottom: 6px; }
+@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+/*TEMPLATE-CSS-END*/
+/* This board's own rules, prefixed al-. podiumctl is a command, not a console screen, so the board draws no .al-app frame: its parts are tables,
+   terminal output and diagrams, all in the shell palette above. */
+/* a table that wraps and never scrolls: a grid of rows; under 760 px each row becomes a card and each cell names its column */
+.al-tb { margin: 14px 0 18px; border: 1px solid var(--al-line); border-radius: 12px; background: var(--al-surface); }
+.al-tr { display: grid; grid-template-columns: var(--cols, repeat(3, minmax(0, 1fr))); gap: 6px 18px; padding: 11px 16px; border-top: 1px solid var(--al-line); align-items: start; }
+.al-tr:first-child { border-top: 0; }
+.al-tr.al-th { font: 600 12px var(--al-mono); color: var(--al-mute); background: var(--al-sunk); border-radius: 12px 12px 0 0; }
+.al-td { min-width: 0; overflow-wrap: anywhere; font-size: 14px; }
+.al-tr:not(.al-th) .al-td:first-child { font-weight: 600; }
+.al-td .al-dim { color: var(--al-ink2); }
+.al-tr.al-newrow { box-shadow: inset 4px 0 0 var(--al-hot); }
+.al-newtag { display: inline-block; margin-left: 6px; padding: 0 7px; border-radius: 999px; background: var(--al-hot); color: var(--al-hot-ink); font: 600 10.5px/1.6 var(--al-sans); white-space: nowrap; vertical-align: 1px; }
+@media (max-width: 760px) {
+  .al-tr { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .al-tr.al-th { display: none; } .al-tr.al-th + .al-tr { border-top: 0; }
+  .al-tr:not(.al-th) .al-td:not(:first-child)::before { content: attr(data-h) ": "; font-weight: 600; color: var(--al-ink2); }
+}
+/* terminal output: podiumctl's own words, a sketch. It wraps instead of scrolling. New lines carry a dashed ring and the word New. */
+/* the mono face joins pairs such as ">-" into one glyph, which made "<patch>-alpine" read as an em dash: a command is shown letter for letter */
+.al-shell code:not(.al-app *), .al-shell .al-term { font-variant-ligatures: none; font-feature-settings: "calt" 0, "liga" 0; }
+.al-term { margin: 0; padding: 12px 14px; background: var(--al-surface); border: 1px solid var(--al-line); border-radius: 8px; font: 12.5px/1.65 var(--al-mono); color: var(--al-ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+.al-term .al-cmd { color: var(--al-accent); font-weight: 600; }
+.al-term .al-no { color: var(--al-bad); }
+.al-term .al-quiet { color: var(--al-mute); }
+.al-term .al-nl { outline: 2px dashed var(--al-hot); outline-offset: 1px; border-radius: 3px; }
+.al-term .al-nl::after { content: "New"; margin-left: 8px; padding: 0 7px; border-radius: 999px; background: var(--al-hot); color: var(--al-hot-ink); font: 600 10.5px/1.6 var(--al-sans); white-space: nowrap; }
+/* a finding that sets expectations, in a quiet box with a warning edge and a heading that says what it is */
+.al-callout { margin: 8px 0 18px; padding: 14px 18px; background: var(--al-surface); border: 1px solid var(--al-line); border-left: 4px solid var(--al-warn); border-radius: 10px; max-width: 92ch; }
+.al-callout h3 { margin: 0 0 6px; font: 700 16px var(--al-sans); }
+.al-callout p, .al-callout ul { margin: 0 0 8px; } .al-callout ul { padding-left: 20px; } .al-callout li { margin-bottom: 4px; }
+/* a ringed block in running text needs room above it for its label, or the label sits on the line before */
+.al-prose.al-mark, .al-prose li.al-mark, .al-tb.al-mark, .al-look.al-mark { margin-top: 40px; }
+.al-prose { max-width: 86ch; } .al-prose p { margin: 0 0 10px; } .al-prose ul, .al-prose ol { margin: 0 0 12px; padding-left: 22px; } .al-prose li { margin-bottom: 6px; }
+</style>
+</head>
+<body>
+<div class="al-shell" id="shell">
+<div class="al-layout">
+
+<nav class="al-nav" aria-label="Sections">
+  <p class="al-brand">Podium</p>
+  <ol id="nav"></ol>
+</nav>
+
+<main class="al-main">
+<header class="al-hero" id="top">
+  <h1>podiumctl runs the database you choose</h1>
+  <p class="al-lede">For issue #1624, part of the epic #1472 (DECISIONS 8, 9, 10, 48 and 53; spec 4.4, 7.2 and 13.9). Today podiumctl passes <code>PODIUM_DB</code> through and never touches a database. This board proposes that it can also run PostgreSQL 17 or MariaDB 11.4 in a container beside Podium, with a generated password, settings that keep durability on, and backup and restore done with the database's own tools. It is drawn from the design draft for #1624. podiumctl is a command, so there is no console screen here: the drawings are flows, tables and sample terminal output. This is round 2: your answers to all thirteen questions are applied, and "What changed in this round" says what moved. This page is not the spec. It has since been built and measured, and "What changed in this round" lists the statements corrected to match. Names, versions, times and addresses are made up.</p>
+  <div class="al-tallies" id="tallies" aria-label="Where this board stands"></div>
+  <div class="al-ctl">
+    <span>Theme <span class="al-seg" id="c-theme" role="group" aria-label="Theme"><button type="button" data-v="dark" aria-pressed="true">Dark</button><button type="button" data-v="light" aria-pressed="false">Light</button></span></span>
+    <span>App width <span class="al-seg" id="c-width" role="group" aria-label="App width"><button type="button" data-v="full" aria-pressed="true">Full</button><button type="button" data-v="narrow" aria-pressed="false">400 px</button></span></span>
+  </div>
+</header>
+
+<!-- ============ SECTIONS. One idea each, in this order: What you are looking at, the drawing, then the questions about it. ============ -->
+
+<section class="al-sec" id="r2" data-sec="r2" data-title="What changed in this round">
+  <header><h2>What changed in this round</h2><span class="grow"></span><button type="button" class="al-btn sm" data-flag="r2" aria-pressed="false">Flag this section</button></header>
+  <div class="al-flagpanel" data-flagpanel="r2" hidden><label for="fl-r2">What is wrong or missing here?</label><textarea id="fl-r2" rows="2"></textarea></div>
+  <p class="al-look"><b>Round 2.</b> You answered all thirteen questions, and each is now Decided with its Q id kept. Nine took the recommended option with no change to the design: Q1, Q2, Q3, Q5, Q6, Q8 and Q10 as drawn, Q7 with #1635 filed for v1.11 as the follow-up, and Q11 with "child 1" now meaning work package 1. Four changed the board, each marked Changed:</p>
+  <div class="al-prose">
+    <ul>
+      <li><b>Q9, one PR.</b> Section 12 is now "One PR, four work packages". The same four parts are work packages, not child issues; each is done by its own sub-agent, and the orchestrator decides the order (C1). Every "child" on the board now says work package. Section 11 had left open whether the DECISIONS and spec text went first in a PR of their own (G3). That is settled: there is no separate docs-only PR. The text is written first on the same branch, then the code, all in the one PR (G3, now Decided).</li>
+      <li><b>Q4, a password file for the server</b> (not the recommendation). The server gets the URL with no password in it, and the path of a password file it reads at start. Sections 3 and 4 and the diagram of how the server reaches the database change (C2). The variable's name is for the implementation to pick, and the read is proved first (P5).</li>
+      <li><b>Q12, the database starts first.</b> podiumctl starts the database before the server, and the server checks its database answers before it starts, for a database podiumctl runs and for one you run (C3). The start-order diagram, the container table and the reboot text change. Under Podman, <code>--requires</code> orders the two containers; Docker has no such flag, so there the server's own check waits (P6, A27).</li>
+      <li><b>Q13, 0640 inside a 0700 folder</b> (changed later on 2026-12-15). Your first answer was 0600 inside a 0700 folder. When it was found to conflict with Q4, you changed it to 0640 (C4, C6): the server's container runs as <code>node</code> with every capability dropped and may not read a 0600 file you own, while a 0640 file can be read through its group and the 0700 folder still keeps other people on the machine out. 0640 helps only if each container's user is in the file's group, so how the images, the server and the backup client get read access is proved under both engines first (P2, P4, P5). If no way works, the work stops and you are asked; the mode is never loosened to 0644.</li>
+      <li><b>Since round 2, as built.</b> A few statements were corrected to match the build, with no new question. The backup dumps PostgreSQL as <code>postgres</code> on the container's socket, and the superuser passwords are for the images alone (section 4 and section 7). Q11, amended on 2026-12-15: the measurement found three capabilities enough on both images, and you chose <code>DAC_OVERRIDE</code>, <code>SETUID</code> and <code>SETGID</code>, not five (P1). The PostgreSQL role <code>podium</code> is made at every start by SQL that podiumctl sends to <code>psql</code> on its standard input, as <code>postgres</code> on the container's own socket, not by an init script, which the image runs only on a first start and as a user who cannot read the 0640 file (A10).</li>
+    </ul>
+  </div>
+  <div data-items="r2"></div>
+</section>
+
+<section class="al-sec" id="s1" data-sec="s1" data-title="What stays as it is">
+  <header><span class="num">1</span><h2>What stays as it is</h2><span class="grow"></span><button type="button" class="al-btn sm" data-flag="s1" aria-pressed="false">Flag this section</button></header>
+  <div class="al-flagpanel" data-flagpanel="s1" hidden><label for="fl-s1">What is wrong or missing in section 1?</label><textarea id="fl-s1" rows="2"></textarea></div>
+  <p class="al-look"><b>What you are looking at.</b> The two installs that see no change at all, in either mode, and the rules podiumctl keeps. The frame is today's <code>status</code> for a database the person runs, which reads the same after this change.</p>
+  <div class="al-prose">
+    <ul>
+      <li><b>SQLite, the default.</b> No new setting is read, no network or second container is made, and the <code>run</code> arguments are the ones podiumctl passes today.</li>
+      <li><b>A <code>PODIUM_DB</code> URL that names a server the person runs</b> (<code>postgres://...</code>, <code>mariadb://...</code>). podiumctl passes it through as now, never starts a database for it, and <code>backup</code> still takes a <code>--dump</code> file.</li>
+      <li>A test holds the container's <code>run</code> arguments and the standalone server's environment for both installs equal to what they are now.</li>
+      <li>podiumctl keeps DECISIONS 9 and 10: no dependencies, and no secret on a command line. It still never opens a database connection of its own. What it does to a database it runs, it does with that database's own tools inside the database's container (<code>pg_dump</code>, <code>pg_restore</code>, <code>psql</code>, <code>mariadb-dump</code>, <code>mariadb</code>), through <code>podman exec</code> or <code>docker exec</code>.</li>
+    </ul>
+  </div>
+  <p class="al-cap">Today, and the same after this change: a PostgreSQL server the person runs</p>
+  <div class="al-frame"><span class="tag">Terminal: podiumctl output, made up</span>
+<pre class="al-term"><span class="al-cmd">$ podiumctl status</span>
+mode:     container
+engine:   podman
+state:    container running healthy
+health:   answering
+url:      http://127.0.0.1:4317
+database: 192.0.2.10:5432/podium
+tls:      on (reporter port 4318, mutual TLS, always on)
+token:    set (podiumctl token)
+on boot:  enabled
+config:   ~/.podium/config.env</pre></div>
+  <div data-items="s1"></div>
+  <div data-slot="s1"></div>
+</section>
+
+<section class="al-sec" id="s2" data-sec="s2" data-title="Choosing the database">
+  <header><span class="num">2</span><h2>Choosing the database</h2><span class="grow"></span><button type="button" class="al-btn sm" data-flag="s2" aria-pressed="false">Flag this section</button></header>
+  <div class="al-flagpanel" data-flagpanel="s2" hidden><label for="fl-s2">What is wrong or missing in section 2?</label><textarea id="fl-s2" rows="2"></textarea></div>
+  <p class="al-look"><b>What you are looking at.</b> One new saved setting, <code>PODIUMCTL_DB</code>, with the values <code>sqlite</code>, <code>postgres</code> and <code>mariadb</code>, set by a flag on the first start or with <code>config set</code>. <code>--db</code> is saved like <code>--mode</code> and <code>--port</code>. With no <code>PODIUMCTL_DB</code>, an install is SQLite, as now. The table is every combination with <code>PODIUM_DB</code>; the rows marked New are new. Below it, the refusal a person sees when both are set.</p>
+  <div class="al-frame al-new"><span class="tag">Terminal: the two ways to choose, made up</span>
+<pre class="al-term"><span class="al-cmd">$ podiumctl start --db postgres</span>
+<span class="al-cmd">$ podiumctl config set PODIUMCTL_DB=mariadb</span>   <span class="al-quiet"># then podiumctl restart</span></pre></div>
+  <div class="al-tb" data-tb="outcomes"></div>
+  <p class="al-cap">Refused: both settings are set</p>
+  <div class="al-frame al-new"><span class="tag">Terminal: podiumctl output, made up</span>
+<pre class="al-term"><span class="al-cmd">$ podiumctl start</span>
+<span class="al-no">podiumctl: PODIUMCTL_DB is postgres, and PODIUM_DB names a database too (192.0.2.10:5432/podium). Either podiumctl runs the database or you do, not both. Unset one of them:</span>
+  podiumctl config unset PODIUM_DB      <span class="al-quiet"># podiumctl runs PostgreSQL</span>
+  podiumctl config unset PODIUMCTL_DB   <span class="al-quiet"># you keep running 192.0.2.10:5432/podium</span></pre></div>
+  <div data-items="s2"></div>
+  <div data-slot="s2"></div>
+</section>
+
+<section class="al-sec" id="s3" data-sec="s3" data-title="What it starts, how the server reaches it">
+  <header><span class="num">3</span><h2>What podiumctl starts, and how the server reaches it</h2><span class="grow"></span><button type="button" class="al-btn sm" data-flag="s3" aria-pressed="false">Flag this section</button></header>
+  <div class="al-flagpanel" data-flagpanel="s3" hidden><label for="fl-s3">What is wrong or missing in section 3?</label><textarea id="fl-s3" rows="2"></textarea></div>
+  <p class="al-look"><b>What you are looking at.</b> The one database container per install, beside the Podium server: its image, name, data and user. Then a diagram of how the server reaches it in each mode, a diagram of the start order with where it can fail, and a frame with a switcher for what <code>start</code> prints in five cases.</p>
+  <div class="al-tb" data-tb="container"></div>
+  <div class="al-prose">
+    <p><b>The pinned version.</b> podiumctl may be copied on its own and cannot import <code>scripts/db-adapters.mjs</code>, so it carries its own image constants, as it carries its own <code>versionLabel</code>. A test in <code>scripts/podiumctl.test.ts</code> fails when podiumctl's images name a different major and minor than the tested ones (PostgreSQL 17, MariaDB 11.4), and when MariaDB's patch differs from the e2e image's. A patch bump is a normal PR in the release cycle's dependency update, and reaches an install at its next <code>start</code>, which recreates the container on the same volume.</p>
+    <p><b>Named volumes, not a folder in <code>~/.podium</code>.</b> Both images run as their own user (uid 999 inside), and a bind-mounted host folder then needs its ownership fixed by hand under rootless Podman and under Docker. A named volume is owned correctly by the engine. The cost: under Podman on a Mac the volume lives inside the Podman VM, so <code>podman machine rm</code> deletes the database with it, as it already deletes <code>podium-data</code>. The user guide says so, and a gotcha page covers it. The data is never on a tmpfs: the tmpfs from #1621 is for test containers only.</p>
+  </div>
+  <h3 class="al-sub">How the server reaches it</h3>
+  <figure class="al-dg" id="fig-reach"></figure>
+  <div class="al-prose">
+    <ul>
+      <li><b>Container mode.</b> podiumctl makes a network, <code>podium-net</code>, and starts both containers on it. The database publishes no port; the server reaches it by name, <code>podium-postgres:5432</code> or <code>podium-mariadb:3306</code>. A Podman pod would also work, but Docker has no pods, and podiumctl runs the same arguments under both engines (DECISIONS 8), so it is a network.</li>
+      <li><b>Standalone mode.</b> The server is a Node process on the host. The database container publishes its port on <code>127.0.0.1</code> only, on a port saved as <code>PODIUMCTL_DB_PORT</code>: the kind's usual port (5432 or 3306) when it is free at the first start, or a free one the system chooses. It is saved, not chosen again at each start, because the server records the database's <code>host:port/dbname</code> in <code>server-version.json</code>, and a backup refuses when that label differs from the configured one.</li>
+      <li class="al-mark" data-label="Changed: Q4, a password file">In both modes podiumctl builds the URL at each start from the kind, host and port, with <b>no password in it</b>, and passes it to the server as <code>PODIUM_DB</code>. Beside it the server gets the path of the password file, and reads the password from that file at start: in container mode the file is mounted read-only into the server container, in standalone mode the server reads it on the host. So no environment holds the password, and <code>podman inspect podium</code> does not show it. The name of the new variable is for the implementation to pick (P5). The URL is never written to <code>config.env</code>. Everything podiumctl prints names the database as <code>host:port/podium</code>, never with the user or the password.</li>
+    </ul>
+  </div>
+  <h3 class="al-sub">Start order</h3>
+  <div class="al-prose al-mark" data-label="Changed: Q12, the database starts first">
+    <p><b>The database starts first, and the server checks it before it starts.</b> For a database podiumctl runs, <code>start</code> brings up the database, waits until it is ready, and only then starts the server. Under Podman the server container also carries <code>--requires podium-postgres</code> (or <code>podium-mariadb</code>), so the engine itself starts the database first, after a reboot too (P6). Docker has no flag on <code>run</code> that orders two containers (its <code>depends_on</code> belongs to Compose, which podiumctl does not use), so under Docker the server's own check is what waits.</p>
+    <p>The server checks that its database answers before it starts serving, whoever runs the database: one podiumctl runs, or one you run and name in <code>PODIUM_DB</code>. It retries for a while, and if the database still does not answer it exits and says which database, as <code>host:port/podium</code> (A27). Its restart policy then starts it again. This is a change to the server, in this issue.</p>
+  </div>
+  <figure class="al-dg" id="fig-start"></figure>
+  <div class="al-states" data-states>
+    <div class="al-seg" role="group" aria-label="What start prints"></div>
+    <div class="al-state" data-name="First start" data-chg="A first start with --db postgres in container mode. Each new line is ringed.">
+      <div class="al-frame al-new"><span class="tag">Terminal: podiumctl output, made up</span>
+<pre class="al-term"><span class="al-cmd">$ podiumctl start --db postgres</span>
+<span class="al-nl">Saved PODIUMCTL_DB=postgres</span>
+<span class="al-nl">Made the database password: ~/.podium/db/postgres.password</span>
+<span class="al-nl">Made the network podium-net</span>
+<span class="al-nl">Started podium-postgres (postgres:17.7-alpine) on the volume podium-postgres-data</span>
+<span class="al-nl">Waiting for PostgreSQL to be ready (up to 60 s)... ready after 11 s</span>
+Podium is up at http://127.0.0.1:4317  (container mode, podman)
+TLS is always on: reporters connect on port 4318 with their certificate (mutual TLS only); ...</pre></div></div>
+    <div class="al-state" data-name="Standalone first start" data-chg="The same in standalone mode, with MariaDB: the database's port is published on 127.0.0.1 and saved.">
+      <div class="al-frame al-new"><span class="tag">Terminal: podiumctl output, made up</span>
+<pre class="al-term"><span class="al-cmd">$ podiumctl start --mode standalone --db mariadb</span>
+<span class="al-nl">Saved PODIUMCTL_DB=mariadb</span>
+<span class="al-nl">Saved PODIUMCTL_DB_PORT=3306 (it was free; kept from now on)</span>
+<span class="al-nl">Made the database password: ~/.podium/db/mariadb.password</span>
+<span class="al-nl">Started podium-mariadb (mariadb:11.4.13) on 127.0.0.1:3306, volume podium-mariadb-data</span>
+<span class="al-nl">Waiting for MariaDB to be ready (up to 60 s)... ready after 7 s</span>
+Podium is up at http://127.0.0.1:4317  (standalone mode)</pre></div></div>
+    <div class="al-state" data-name="Database not ready" data-chg="The database did not answer within 60 s: start stops with the last lines of the database's own log, and the server is not started.">
+      <div class="al-frame al-new"><span class="tag">Terminal: podiumctl output, made up</span>
+<pre class="al-term"><span class="al-cmd">$ podiumctl start</span>
+Started podium-postgres (postgres:17.7-alpine) on the volume podium-postgres-data
+Waiting for PostgreSQL to be ready (up to 60 s)...
+<span class="al-no">podiumctl: PostgreSQL was not ready after 60 s, so the server was not started. Last lines of its log:</span>
+  2026-12-15 10:42:07.311 UTC [1] FATAL:  data directory "/var/lib/postgresql/data" has invalid permissions
+  2026-12-15 10:42:07.311 UTC [1] DETAIL:  Permissions should be u=rwx (0700) or u=rwx,g=rx (0750).
+The whole log: podiumctl logs --db</pre></div></div>
+    <div class="al-state" data-name="Name taken" data-chg="A container named podium-postgres exists without podiumctl's label (the person's own): start stops and leaves it alone.">
+      <div class="al-frame al-new"><span class="tag">Terminal: podiumctl output, made up</span>
+<pre class="al-term"><span class="al-cmd">$ podiumctl start --db postgres</span>
+<span class="al-no">podiumctl: a container named podium-postgres already exists, and podiumctl did not make it (it has no dev.podium.podiumctl label). It was left alone. Rename or remove it, or keep running it yourself: set PODIUM_DB to its URL and leave PODIUMCTL_DB unset.</span></pre></div></div>
+    <div class="al-state" data-name="No engine" data-chg="Standalone mode with neither Podman nor Docker installed: a managed database needs an engine in both modes.">
+      <div class="al-frame al-new"><span class="tag">Terminal: podiumctl output, made up</span>
+<pre class="al-term"><span class="al-cmd">$ podiumctl start --mode standalone --db mariadb</span>
+<span class="al-no">podiumctl: a database that podiumctl runs needs Podman or Docker, and neither is installed. Install one of them, or run MariaDB yourself and set PODIUM_DB to its URL.</span></pre></div></div>
+  </div>
+  <div data-items="s3"></div>
+  <div data-slot="s3"></div>
+</section>
+
+<section class="al-sec" id="s4" data-sec="s4" data-title="The password">
+  <header><span class="num">4</span><h2>The password</h2><span class="grow"></span><button type="button" class="al-btn sm" data-flag="s4" aria-pressed="false">Flag this section</button></header>
+  <div class="al-flagpanel" data-flagpanel="s4" hidden><label for="fl-s4">What is wrong or missing in section 4?</label><textarea id="fl-s4" rows="2"></textarea></div>
+  <p class="al-look"><b>What you are looking at.</b> Where the database password is made, kept and given, so it is never on a command line, in a log or in an environment. The diagram in section 3 shows the file mounted into the database and read by the server. The frame is what <code>config</code> shows.</p>
+  <div class="al-prose">
+    <ul>
+      <li><b>Made once.</b> The first start of a managed database makes it the way the admin secret is made, <code>randomBytes(24).toString('hex')</code>. Hex needs no percent-encoding in a URL, so the label never has to fall back to <code>(hidden)</code>.</li>
+      <li class="al-mark" data-label="Changed: Q13, now 0640 inside 0700"><b>Kept in a file, not in <code>config.env</code>.</b> <code>~/.podium/db/&lt;kind&gt;.password</code>, mode 0640, in a folder of mode 0700 that only the person can open. Each file reaches a container through a read-only bind mount, and its group lets a reader in that group open it. There are three readers: the images' entrypoints, which start as root and read the <code>*_PASSWORD_FILE</code> files before they drop to the database's own user (DAC_OVERRIDE is one of the three capabilities added back, Q11); the server, which runs as <code>node</code> with every capability dropped; and the user the backup client runs as under <code>exec</code>. 0640 helps only if that user is in the file's group, so how each gets read access (the file's group, or <code>--group-add</code>) is proved under rootless Podman and under Docker before it is built (P2, P4, P5). If no way works, the work stops and you are asked; the mode is never loosened to 0644. Your first answer was 0600, changed to 0640 because the server as <code>node</code> may not read a 0600 file you own (C6). The database's superuser (<code>postgres</code>, or MariaDB's <code>root</code>) gets a password made the same way, in <code>&lt;kind&gt;-superuser.password</code>; the image needs it, and neither Podium nor <code>backup</code> and <code>restore</code> use it (they reach PostgreSQL as <code>postgres</code> on its socket and MariaDB as <code>podium</code>).</li>
+      <li><b>Given to the database as a file.</b> The images read <code>POSTGRES_PASSWORD_FILE</code> (the superuser's), <code>MARIADB_PASSWORD_FILE</code> and <code>MARIADB_ROOT_PASSWORD_FILE</code>, mounted read-only at <code>/run/secrets/</code>, so the password is not in the container's environment and <code>podman inspect podium-postgres</code> does not show it.</li>
+      <li><b>The PostgreSQL role.</b> The image's <code>POSTGRES_USER</code> is a superuser, and a superuser can run programs inside the container (<code>COPY ... TO PROGRAM</code>). So the superuser stays <code>postgres</code>, reached only on the container's own socket. At every start, once the database is ready, podiumctl sends SQL to <code>psql</code> on its standard input, as <code>postgres</code> on that socket, that makes the role <code>podium</code> (no superuser, <code>CREATEDB</code> off) and the database it owns. The SQL holds the password's SCRAM-SHA-256 verifier, computed with <code>node:crypto</code>, never the password, so a failed statement logs the verifier only. It is not an init script: the image runs those only on a first start, and as <code>postgres</code>, who cannot read the 0640 file.</li>
+      <li class="al-mark" data-label="Changed: Q4, the server reads a file"><b>Given to the server as a file, not in its environment.</b> <code>PODIUM_DB</code> holds the URL with no password, and a second variable holds the path of the password file, which the server reads at start. In container mode the file is mounted read-only into the server container, which runs as the user <code>node</code> with every capability dropped, so that read is proved first under both engines, along with the variable's name, which the implementation picks (P5). <code>podman inspect podium</code> no longer shows the database password. The admin secret stays in the environment, with the cost DECISIONS 10 records, so the two secrets now differ (Q4).</li>
+      <li><b>Never on a command line or in a log.</b> No command puts it in an argument and nothing podiumctl prints holds it. A test runs every command against a stand-in engine and fails if the password, or a URL with it, appears in any argument, any output or the server's environment. <code>config --show-token</code> does not print it either; a person who needs it reads the file.</li>
+    </ul>
+  </div>
+  <p class="al-cap">What <code>config</code> shows for a managed database</p>
+  <div class="al-frame al-new"><span class="tag">Terminal: podiumctl output, made up</span>
+<pre class="al-term"><span class="al-cmd">$ podiumctl config</span>
+PODIUMCTL_MODE=container
+PODIUMCTL_ENGINE=podman
+PODIUMCTL_PORT=4317
+<span class="al-nl">PODIUMCTL_DB=postgres</span>
+<span class="al-nl">database password: in ~/.podium/db/postgres.password (not shown, also not with --show-token)</span>
+PODIUM_TOKEN=(hidden)</pre></div>
+  <div data-items="s4"></div>
+  <div data-slot="s4"></div>
+</section>
+
+<section class="al-sec" id="s5" data-sec="s5" data-title="The settings it applies">
+  <header><span class="num">5</span><h2>The settings it applies</h2><span class="grow"></span><button type="button" class="al-btn sm" data-flag="s5" aria-pressed="false">Flag this section</button></header>
+  <div class="al-flagpanel" data-flagpanel="s5" hidden><label for="fl-s5">What is wrong or missing in section 5?</label><textarea id="fl-s5" rows="2"></textarea></div>
+  <p class="al-look"><b>What you are looking at.</b> First the honest finding: what #1621 measured, and why little of it carries over to a database that keeps its data. Then the candidate settings for each database, none measured yet, and how they would be measured. There is no chart, because there are no numbers yet.</p>
+  <div class="al-callout">
+    <h3>What #1621 found, and what that means here</h3>
+    <p>#1621 timed the test containers with each candidate. Putting the data folder in memory (a tmpfs) was the one large gain. The durability settings on a volume gave PostgreSQL about 10% and MariaDB nothing outside the spread, and the bundle of smaller settings (<code>full_page_writes</code>, <code>autovacuum</code>, buffer sizes, <code>innodb_doublewrite</code>, <code>innodb-file-per-table=0</code>, the log file size) gave nothing on either. None of that carries over as a speedup for a deployed database:</p>
+    <ul>
+      <li>The tmpfs is out: a deployed database keeps its data.</li>
+      <li><code>fsync</code>, <code>synchronous_commit</code>, <code>full_page_writes</code>, <code>innodb_flush_log_at_trx_commit=1</code> and <code>innodb_doublewrite</code> stay on. The issue rules out turning off durability, and the last two guard against a torn page after a crash, which is losing data too.</li>
+      <li>The test workload is not Podium's: it creates, migrates and drops a database per case, with little data. A deployed server runs a steady stream of small transactions (every report is one), console reads and retention deletes, on a database that grows for months. The settings that did nothing on a small test database could matter on a large one. That is a reason to measure them, not a result.</li>
+    </ul>
+    <p><b>Two facts from the code limit any setting.</b> Each report waits for one log flush: with <code>synchronous_commit</code> on, a <code>COMMIT</code> waits for its log to reach the disk, and no safe setting removes that (well under a millisecond on a fast SSD; about 5.5 ms per synced write on the CI runner's disk, per #1621). And group commit cannot help: both adapters run their transactions one at a time through a gate (#1007), one per pool and two pools, so at most two commits are in flight, and <code>commit_delay</code> is not proposed.</p>
+    <p><b>The honest expectation</b> is a small gain at best, perhaps none, on the report path. Where a gain can show is the tail: fewer and smaller checkpoint flushes as the data grows, and caching once the data outgrows the default 128 MB of buffers.</p>
+  </div>
+  <div class="al-prose"><p>Each candidate is a server argument to the database container (<code>-c name=value</code> for PostgreSQL, <code>--name=value</code> for MariaDB), as <code>e2e.args</code> are now. None is a secret. Each stays only if its measured effect is outside the run-to-run spread; one that shows no gain is dropped and recorded with its numbers, unless the table gives a reason other than speed.</p></div>
+  <h3 class="al-sub">PostgreSQL 17</h3>
+  <div class="al-tb" data-tb="pg"></div>
+  <h3 class="al-sub">MariaDB 11.4</h3>
+  <div class="al-tb" data-tb="maria"></div>
+  <div class="al-prose"><p><b>Not proposed:</b> anything that turns off a flush or a doublewrite; <code>commit_delay</code> (see above); <code>innodb-file-per-table=0</code> (no gain in #1621, and the shared tablespace grows and never shrinks); <code>autovacuum</code> off (it is what gives PostgreSQL space back, DECISIONS 53); collation or <code>sql_mode</code> settings (the server sets those on each connection, and they are not about speed).</p></div>
+  <h3 class="al-sub">How it is measured</h3>
+  <div class="al-prose">
+    <ol>
+      <li>Two containers of the same pinned image on named volumes (never a tmpfs), one with the image's defaults and one with the candidates, made with throwaway names.</li>
+      <li><code>node scripts/podium-perf-storage.mjs --db &lt;url&gt; --reports 600 --serial 200 --states 20 --runs 3</code>, alternating defaults and tuned (A, B, A, B, A, B) so drift on the machine falls on both. Report p50, p95 and p99, reports a second one at a time and eight at a time, and the snapshot p50, with the load average of each run.</li>
+      <li>The same on a grown database, seeded first (<code>scripts/podium-soak.sh</code> or a longer simulator run) to the size Q6 names, with the database's size recorded.</li>
+      <li>On the Mac and, once, on the self-hosted Linux runner, whose slow disk is where flushes cost most.</li>
+    </ol>
+    <p>A setting is kept when its gain is outside the spread of the three runs on both sides. The tables are then filled in with the numbers, and the before and after go in #1624 and the PR. Only settings that measured a gain ship (plus <code>max_connections</code> and <code>--shm-size</code>), and the Done line is reworded to "measured against defaults, with the numbers in the issue" (Q5). The settings are one constant in <code>bin/podiumctl</code>; the operator settings list the same values, and a test fails when the two differ.</p>
+  </div>
+  <div data-items="s5"></div>
+  <div data-slot="s5"></div>
+</section>
+
+<section class="al-sec" id="s6" data-sec="s6" data-title="The commands">
+  <header><span class="num">6</span><h2>The commands</h2><span class="grow"></span><button type="button" class="al-btn sm" data-flag="s6" aria-pressed="false">Flag this section</button></header>
+  <div class="al-flagpanel" data-flagpanel="s6" hidden><label for="fl-s6">What is wrong or missing in section 6?</label><textarea id="fl-s6" rows="2"></textarea></div>
+  <p class="al-look"><b>What you are looking at.</b> What each command does with a managed database, in each mode. With SQLite or a <code>PODIUM_DB</code> URL every command is unchanged. The two frames are the new <code>database:</code> line of <code>status</code>.</p>
+  <div class="al-tb" data-tb="commands"></div>
+  <div class="al-prose"><p>podiumctl never removes a container or volume with a database name that it did not make. It labels everything it makes for a managed database with <code>dev.podium.podiumctl=&lt;kind&gt;</code> and checks that label before any <code>rm -f</code>.</p></div>
+  <div class="al-two">
+    <div>
+      <p class="al-cap">Container mode, running</p>
+      <div class="al-frame al-new"><span class="tag">Terminal: podiumctl output, made up</span>
+<pre class="al-term"><span class="al-cmd">$ podiumctl status</span>
+mode:     container
+engine:   podman
+state:    container running healthy
+health:   answering
+url:      http://127.0.0.1:4317
+<span class="al-nl">database: postgres 17 (managed; podium-postgres running, healthy; volume podium-postgres-data)</span>
+tls:      on (reporter port 4318, mutual TLS, always on)
+token:    set (podiumctl token)
+on boot:  enabled
+config:   ~/.podium/config.env</pre></div>
+    </div>
+    <div>
+      <p class="al-cap">Standalone mode, server stopped, database running</p>
+      <div class="al-frame al-new"><span class="tag">Terminal: podiumctl output, made up</span>
+<pre class="al-term"><span class="al-cmd">$ podiumctl status</span>
+mode:     standalone
+state:    stopped
+health:   -
+url:      http://127.0.0.1:4317
+<span class="al-nl">database: mariadb 11.4 (managed; podium-mariadb running, healthy; 127.0.0.1:3306; volume podium-mariadb-data)</span>
+<span class="al-nl">note:     server stopped, database running</span>
+tls:      on (reporter port 4318, mutual TLS, always on)
+token:    set (podiumctl token)
+on boot:  disabled
+config:   ~/.podium/config.env</pre></div>
+    </div>
+  </div>
+  <div data-items="s6"></div>
+  <div data-slot="s6"></div>
+</section>
+
+<section class="al-sec" id="s7" data-sec="s7" data-title="Backup and restore">
+  <header><span class="num">7</span><h2>Backup and restore</h2><span class="grow"></span><button type="button" class="al-btn sm" data-flag="s7" aria-pressed="false">Flag this section</button></header>
+  <div class="al-flagpanel" data-flagpanel="s7" hidden><label for="fl-s7">What is wrong or missing in section 7?</label><textarea id="fl-s7" rows="2"></textarea></div>
+  <p class="al-look"><b>What you are looking at.</b> This is where a managed database changes what podiumctl does today. For SQLite and a <code>PODIUM_DB</code> URL nothing changes. For a managed database podiumctl takes and loads the dump itself, so <code>--dump</code> is not needed and today's "cannot tell when or from what version" warning goes away. A diagram and a frame for each, then the question of whether podiumctl may do this at all.</p>
+  <h3 class="al-sub">Backup</h3>
+  <figure class="al-dg" id="fig-backup"></figure>
+  <div class="al-prose"><p>The dump goes over the <code>exec</code> call's standard output straight into the file, with no log driver involved. PostgreSQL: <code>pg_dump --format=custom --no-owner --no-privileges -U postgres podium</code>, as <code>postgres</code> on the container's own socket. MariaDB: <code>mariadb-dump --single-transaction --routines --triggers podium</code> as <code>podium</code>, with the user and password in a client option file mounted from <code>~/.podium/db/</code>, so neither is on the command line. The manifest's format goes to 2, with <code>managed: true</code> and the database server's version; a format 1 backup still restores.</p></div>
+  <div class="al-frame al-new"><span class="tag">Terminal: podiumctl output, made up</span>
+<pre class="al-term"><span class="al-cmd">$ podiumctl backup /backups/podium-2026-12-15</span>
+<span class="al-nl">Started podium-postgres to take the dump (it is stopped again after)</span>
+<span class="al-nl">Dumped PostgreSQL 17.7 into /backups/podium-2026-12-15/database.dump (48.2 MB)</span>
+Copied tls/
+<span class="al-nl">Wrote manifest.json (format 2, managed, PostgreSQL 17.7, Podium 1.8.0)</span>
+<span class="al-nl">Stopped podium-postgres</span></pre></div>
+  <h3 class="al-sub">Restore</h3>
+  <figure class="al-dg" id="fig-restore"></figure>
+  <div class="al-states" data-states>
+    <div class="al-seg" role="group" aria-label="How a restore ends"></div>
+    <div class="al-state" data-name="Restored" data-chg="Every check passes and the dump loads. The database that was there is kept as a pre-restore dump.">
+      <div class="al-frame al-new"><span class="tag">Terminal: podiumctl output, made up</span>
+<pre class="al-term"><span class="al-cmd">$ podiumctl restore /backups/podium-2026-12-15 --yes</span>
+Checked the manifest, the release and build, and the checksums
+<span class="al-nl">Checked the dump: a PostgreSQL custom-format dump</span>
+<span class="al-nl">Kept the database that was there: ~/.podium/pre-restore-2026-12-15T10-42-07/database.dump</span>
+<span class="al-nl">Dropped and made the database podium again</span>
+<span class="al-nl">Loaded the dump</span>
+Restored tls/
+The server can start: podiumctl start</pre></div></div>
+    <div class="al-state" data-name="Load failed, old data back" data-chg="The load fails: podiumctl drops the database again, loads the pre-restore dump back, and says so with the database's own error line.">
+      <div class="al-frame al-new"><span class="tag">Terminal: podiumctl output, made up</span>
+<pre class="al-term"><span class="al-cmd">$ podiumctl restore /backups/podium-2026-12-15 --yes</span>
+Checked the manifest, the release and build, and the checksums
+Checked the dump: a PostgreSQL custom-format dump
+Kept the database that was there: ~/.podium/pre-restore-2026-12-15T10-42-07/database.dump
+Dropped and made the database podium again
+<span class="al-no">podiumctl: the dump did not load, so the database that was there is back, from the pre-restore dump. tls/ was not changed. The database said:</span>
+  pg_restore: error: could not read from input file: end of file</pre></div></div>
+    <div class="al-state" data-name="Put-back failed too" data-chg="Loading the old dump back fails as well: podiumctl stops and names the folder that holds the old dump.">
+      <div class="al-frame al-new"><span class="tag">Terminal: podiumctl output, made up</span>
+<pre class="al-term"><span class="al-cmd">$ podiumctl restore /backups/podium-2026-12-15 --yes</span>
+...
+<span class="al-no">podiumctl: the dump did not load, and loading the database that was there back failed too. Stopped. The old database is in ~/.podium/pre-restore-2026-12-15T10-42-07/database.dump. The database said:</span>
+  pg_restore: error: could not connect to database "podium": FATAL:  the database system is shutting down</pre></div></div>
+  </div>
+  <div class="al-prose">
+    <p>A restore into a managed database also accepts a backup taken with <code>--dump</code> from a database the person ran themselves, of the same kind (<code>managed</code> absent in its manifest), as long as the dump passes step 2. That is the way in from a self-run database (section 9).</p>
+    <p><b>What is new for the rules.</b> SPEC 13.9 says podiumctl never connects to a database. That stays true in the sense that it opens no connection and runs no driver, but it now runs the database's own tools inside a container it runs. The PROJECT.md rule "no raw SQL outside an adapter" is about how Podium reads and writes its data; podiumctl would run administration statements (<code>CREATE ROLE</code>, <code>DROP DATABASE</code>, <code>CREATE DATABASE</code>) and dump tools, never a query on a Podium table, as <code>scripts/throwaway-db.mjs</code> and the e2e reset already do. You confirmed that reading (Q2).</p>
+  </div>
+  <div data-items="s7"></div>
+  <div data-slot="s7"></div>
+</section>
+
+<section class="al-sec" id="s8" data-sec="s8" data-title="Upgrades">
+  <header><span class="num">8</span><h2>Upgrades</h2><span class="grow"></span><button type="button" class="al-btn sm" data-flag="s8" aria-pressed="false">Flag this section</button></header>
+  <div class="al-flagpanel" data-flagpanel="s8" hidden><label for="fl-s8">What is wrong or missing in section 8?</label><textarea id="fl-s8" rows="2"></textarea></div>
+  <p class="al-look"><b>What you are looking at.</b> The three kinds of upgrade and what podiumctl does for each. The frame is the one new refusal: a PostgreSQL volume of another major.</p>
+  <div class="al-prose">
+    <ul>
+      <li><b>Upgrading Podium</b> (<code>podiumctl build</code>, then <code>restart</code>) touches the database container only to recreate it on the same image. The server migrates its schema at start, as today. The user guide's advice stays: back up first, since MariaDB cannot roll a schema step back.</li>
+      <li><b>A patch release of the database</b> (17.x to 17.y, 11.4.13 to 11.4.14) comes with a Podium release that bumps the pinned image. The next <code>start</code> recreates the container on the new image and the same volume; both databases read their data across a patch. MariaDB runs with <code>MARIADB_AUTO_UPGRADE=1</code>, so its image runs <code>mariadb-upgrade</code> on the first start of a new version, after its own backup of the system tables.</li>
+      <li><b>A major release</b> (PostgreSQL 18, MariaDB 11.8) is out of scope: the issue keeps the tested versions. A PostgreSQL major cannot read another major's data folder, so <code>start</code> reads <code>PG_VERSION</code> in the volume and refuses an image of another major, naming the volume and the version, instead of letting the container fail. The move itself would be a backup and a restore into a new volume, in its own issue.</li>
+    </ul>
+  </div>
+  <div class="al-frame al-new"><span class="tag">Terminal: podiumctl output, made up</span>
+<pre class="al-term"><span class="al-cmd">$ podiumctl start</span>
+<span class="al-no">podiumctl: the volume podium-postgres-data holds PostgreSQL 17 data, and the image is postgres:18.1-alpine. PostgreSQL cannot read the data of another major version, so the database was not started. Start it with a PostgreSQL 17 image.</span></pre></div>
+  <div data-items="s8"></div>
+  <div data-slot="s8"></div>
+</section>
+
+<section class="al-sec" id="s9" data-sec="s9" data-title="Moving between databases">
+  <header><span class="num">9</span><h2>Moving between databases</h2><span class="grow"></span><button type="button" class="al-btn sm" data-flag="s9" aria-pressed="false">Flag this section</button></header>
+  <div class="al-flagpanel" data-flagpanel="s9" hidden><label for="fl-s9">What is wrong or missing in section 9?</label><textarea id="fl-s9" rows="2"></textarea></div>
+  <p class="al-look"><b>What you are looking at.</b> Each move a person can make, and the steps. Moving between kinds has no tool, so the switcher shows the refusal and what <code>--new-database</code> says.</p>
+  <div class="al-tb" data-tb="moves"></div>
+  <div class="al-states" data-states>
+    <div class="al-seg" role="group" aria-label="Changing the kind of an install with data"></div>
+    <div class="al-state" data-name="Refused" data-chg="PODIUMCTL_DB changed on an install whose database holds data: start refuses and says what would be left behind.">
+      <div class="al-frame al-new"><span class="tag">Terminal: podiumctl output, made up</span>
+<pre class="al-term"><span class="al-cmd">$ podiumctl config set PODIUMCTL_DB=postgres</span>
+<span class="al-cmd">$ podiumctl stop</span>
+<span class="al-cmd">$ podiumctl start</span>
+<span class="al-no">podiumctl: this install's SQLite database holds data, and PODIUMCTL_DB now says postgres. Podium cannot move data from one kind to another, so PostgreSQL would start empty: the people, their reporter configs, conversations and memories would stay behind in SQLite. To keep them: podiumctl config unset PODIUMCTL_DB. To start empty anyway: podiumctl start --new-database.</span></pre></div></div>
+    <div class="al-state" data-name="--new-database" data-chg="The person starts empty on purpose: podiumctl says what is left behind, that it is kept, and how to get it back.">
+      <div class="al-frame al-new"><span class="tag">Terminal: podiumctl output, made up</span>
+<pre class="al-term"><span class="al-cmd">$ podiumctl start --new-database</span>
+<span class="al-nl">Starting on an empty PostgreSQL database. The SQLite data is kept in the volume podium-data, and comes back if you set PODIUMCTL_DB back to sqlite.</span>
+<span class="al-nl">Make the people again (podiumctl person add NAME) and give each a new reporter config. The CA is kept.</span>
+...
+Podium is up at http://127.0.0.1:4317  (container mode, podman)</pre></div></div>
+  </div>
+  <div data-items="s9"></div>
+  <div data-slot="s9"></div>
+</section>
+
+<section class="al-sec" id="s10" data-sec="s10" data-title="Names, and throwaway names">
+  <header><span class="num">10</span><h2>Names, and throwaway names</h2><span class="grow"></span><button type="button" class="al-btn sm" data-flag="s10" aria-pressed="false">Flag this section</button></header>
+  <div class="al-flagpanel" data-flagpanel="s10" hidden><label for="fl-s10">What is wrong or missing in section 10?</label><textarea id="fl-s10" rows="2"></textarea></div>
+  <p class="al-look"><b>What you are looking at.</b> The new fixed names, which share nothing with the live install (<code>podium</code>, <code>podium-data</code>, <code>localhost/podium:latest</code>) or the test scripts (<code>podium-test-</code>, <code>podium-e2e-</code>). Then <code>PODIUMCTL_INSTANCE</code>, a variable that is never saved and renames everything, so the real runs the issue asks for never act on the live install.</p>
+  <div class="al-tb" data-tb="names"></div>
+  <div class="al-prose"><p><code>scripts/podman-sweep.mjs</code> already leaves alone any object without its issue and worktree labels, and these never carry them. Its <code>PROTECTED</code> list grows to hold the five new names as well, so the rule does not rest on labels alone.</p></div>
+  <h3 class="al-sub">Throwaway names with <code>PODIUMCTL_INSTANCE</code></h3>
+  <div class="al-tb" data-tb="instance"></div>
+  <div class="al-prose">
+    <ul>
+      <li>An instance name is 1 to 20 lower-case letters and digits, and cannot be <code>data</code>, <code>net</code>, <code>postgres</code>, <code>mariadb</code>, <code>test</code> or <code>e2e</code>, so no instance name makes a live name or a test-script name.</li>
+      <li>With an instance, <code>enable</code> and <code>disable</code> refuse (the boot unit names are fixed), and the objects also carry the #1619 labels (issue, branch, worktree) from the environment the test scripts already set, so the sweep can clean up after a run.</li>
+      <li>The image is renamed on purpose: a throwaway <code>podiumctl build</code> must not replace the image the live container runs.</li>
+      <li>A test runs every command under an instance against a stand-in engine and fails if any engine call names <code>podium</code>, <code>podium-data</code>, <code>localhost/podium:latest</code> or any of the new fixed names. A real run then uses a temporary <code>PODIUMCTL_HOME</code>, a free <code>--port</code> and <code>PODIUM_TLS_PORT</code>, and an instance name, and removes its objects at the end.</li>
+    </ul>
+  </div>
+  <div class="al-frame al-new"><span class="tag">Terminal: podiumctl output, made up</span>
+<pre class="al-term"><span class="al-cmd">$ PODIUMCTL_INSTANCE=t1 podiumctl enable</span>
+<span class="al-no">podiumctl: enable is refused while PODIUMCTL_INSTANCE is set: the boot unit's name is fixed, so it would replace the one for the main install. Start a throwaway instance by hand.</span></pre></div>
+  <div data-items="s10"></div>
+  <div data-slot="s10"></div>
+</section>
+
+<section class="al-sec" id="s11" data-sec="s11" data-title="Where the text goes">
+  <header><span class="num">11</span><h2>Where the text goes</h2><span class="grow"></span><button type="button" class="al-btn sm" data-flag="s11" aria-pressed="false">Flag this section</button></header>
+  <div class="al-flagpanel" data-flagpanel="s11" hidden><label for="fl-s11">What is wrong or missing in section 11?</label><textarea id="fl-s11" rows="2"></textarea></div>
+  <p class="al-look al-mark" data-label="Changed: G3, docs first in the one PR"><b>What you are looking at.</b> Where the decision and the behavior are written. Q9 makes #1624 one PR, so there is no separate docs-only PR: the DECISIONS entry and the spec text are written first on the same branch, before any code, and the rest of the docs change with the implementation, all in that one PR (G3).</p>
+  <div class="al-tb" data-tb="docs"></div>
+  <div data-items="s11"></div>
+  <div data-slot="s11"></div>
+</section>
+
+<section class="al-sec" id="s12" data-sec="s12" data-title="One PR, work packages">
+  <header><span class="num">12</span><h2>One PR, four work packages</h2><span class="grow"></span><button type="button" class="al-btn sm" data-flag="s12" aria-pressed="false">Flag this section</button></header>
+  <div class="al-flagpanel" data-flagpanel="s12" hidden><label for="fl-s12">What is wrong or missing in section 12?</label><textarea id="fl-s12" rows="2"></textarea></div>
+  <p class="al-look"><b>What you are looking at.</b> #1624 is built in <b>one PR</b>. The work is split into four work packages, each with one Definition of Done, and none is a child issue. Each package is done by its own sub-agent, and the orchestrator manages them and decides the order in which they are built (Q9). The orchestrator also keeps the design, the DECISIONS and spec text of section 11, and the closing <code>documentation-sync</code> pass.</p>
+  <div class="al-tb al-mark" data-label="Changed: Q9, work packages in one PR" data-tb="children"></div>
+  <div data-items="s12"></div>
+  <div data-slot="s12"></div>
+</section>
+
+<section class="al-sec" id="s13" data-sec="s13" data-title="Not in this design">
+  <header><span class="num">13</span><h2>Not in this design</h2><span class="grow"></span><button type="button" class="al-btn sm" data-flag="s13" aria-pressed="false">Flag this section</button></header>
+  <div class="al-flagpanel" data-flagpanel="s13" hidden><label for="fl-s13">What is wrong or missing in section 13?</label><textarea id="fl-s13" rows="2"></textarea></div>
+  <p class="al-look"><b>What you are looking at.</b> What this design leaves out on purpose, so it is not read as forgotten.</p>
+  <div class="al-prose">
+    <ul>
+      <li><b>Rotating the database password.</b> A later issue if it is wanted. Until then, a person who must replace it can back up, <code>rm --purge</code>, start again and restore.</li>
+      <li><b>A memory limit on the database container.</b> None by default, as the server has none.</li>
+      <li class="al-mark" data-label="Changed: Q7, follow-up filed"><b>Moving data from one kind of database to another.</b> Not in #1624: <code>--new-database</code> starts empty and keeps the old data (Q7). A converter is the follow-up issue #1635, filed for v1.11.</li>
+      <li><b>Major-version moves, clusters, replicas, poolers and MySQL,</b> all out of scope by the issue, as are turning off durability and changing a schema, a query or the storage interface.</li>
+    </ul>
+  </div>
+  <div data-items="s13"></div>
+  <div data-slot="s13"></div>
+</section>
+
+<!-- ============ THE REGISTER ============ -->
+<section class="al-sec" id="register" data-sec="register" data-title="Register">
+  <header><h2>Register</h2></header>
+  <p class="al-look">Every decision, assumption, change, thing to prove first, gap and open question, with an id. Click any row to go back to its section. Flag a row to say what is wrong.</p>
+  <div class="al-find">
+    <span class="al-seg" id="f-st" role="group" aria-label="Filter by status"></span>
+    <input id="f-q" type="search" placeholder="A word or an id such as Q2" aria-label="Search the register">
+    <span id="f-count" role="status"></span>
+  </div>
+  <div class="al-reg" id="reg"><div class="al-row head" aria-hidden="true"><span>Id</span><span>Item</span><span>Status</span><span>Answer or note</span><span>Flag</span></div></div>
+  <p id="reg-empty" class="al-look" hidden><b>No item matches.</b> Clear the search or choose All.</p>
+</section>
+
+<!-- Old pages of this element, folded into this board or not yet. The first conversion of an element lists every old page here; each later change folds in the pages it touches. -->
+<section class="al-sec" id="folded" data-sec="folded" data-title="Pages folded in">
+  <header><h2>Pages folded in</h2></header>
+  <p class="al-look"><b>None.</b> This is the first mockup of podiumctl. The inventory (<code>node scripts/mockup-inventory.mjs --find</code> with podiumctl, database, deploy, install, storage, backup, container, db, adapter, postgres, mariadb, sqlite, setup, server and tuning, across the repo and its worktrees) found no earlier page of podiumctl or of a database deployment, so there is nothing to fold in and no old page waits for removal.</p>
+</section>
+
+<!-- The answers are a section at the end of the page, never a panel over it: a long text then grows the page, and the page is the only thing that scrolls. -->
+<section class="al-sec" id="answers" data-sec="answers" data-title="Your answers">
+  <header><h2>Your answers</h2></header>
+  <p class="al-look">This is the text Copy puts on the clipboard. Edit it here first if you like. Changing an answer builds it again, and an edit made here is replaced then.</p>
+  <textarea class="al-paste" id="paste" aria-label="Your answers, ready to paste"></textarea>
+</section>
+
+<section class="al-sec al-howto" id="howto" data-sec="howto" data-title="How to use this page">
+  <header><h2>How to use this page</h2></header>
+  <ol>
+    <li>Read a section: what you are looking at, the drawing, then its questions. A dotted ring marks what is new or proposed.</li>
+    <li>Answer a question by choosing one option. One is marked Recommended, with the reason. Nothing is chosen for you. Add a note, or choose Other and say what you want.</li>
+    <li>Press <b>Flag</b> on a section or a register row and say what is wrong. It goes into the text too.</li>
+    <li>Press <b>Copy</b> in the bar and paste into the chat. <b>Read</b> takes you to the same text, under "Your answers", so you can edit it first.</li>
+    <li>Your answers stay in this browser only. Nothing is sent anywhere.</li>
+  </ol>
+</section>
+</main>
+</div>
+
+<div class="al-bar" role="region" aria-label="Your answers">
+  <div class="row"><span class="cnt" id="bar-count"></span>
+    <button type="button" class="al-btn pri" id="copy">Copy</button><button type="button" class="al-btn" id="read">Read</button>
+    <button type="button" class="al-btn" id="clear">Clear</button><button type="button" class="al-btn" id="keep" hidden>Keep them</button></div>
+</div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  /* ======== BOARD DATA: the only part an author rewrites besides the sections above ======== */
+  var BOARD = { id: "podiumctl", file: "mockup/podium-align-podiumctl.html" };
+  /* st: decided | assumed | changed | prove | gap | open. A question (opts) is open until it has dec (an option index you already chose), then it is decided.
+     Keep a question's Q id when it is answered; set dec (and decNote if they added one). chg: true adds the Δ Changed pill to any item that moved this round.
+     Every item names its section. Every question has 2 to 4 options, exactly one rec, and recWhy. "Other, see note" is added for you. */
+  var ITEMS = [
+    /* 1. What stays as it is */
+    { id: "D1", st: "decided", sec: "s1", t: "SQLite installs see no change", x: "No new setting read, no network or second container, the same run arguments. From the issue's Requirements." },
+    { id: "D2", st: "decided", sec: "s1", t: "A PODIUM_DB URL install sees no change", x: "Passed through, no database started, backup still takes --dump. From the issue's Definition of Done." },
+    { id: "D3", st: "decided", sec: "s1", t: "No dependencies, and no secret on a command line", x: "DECISIONS 9 and 10 hold. podiumctl opens no database connection of its own." },
+    { id: "A1", st: "assumed", sec: "s1", t: "A test pins today's arguments", x: "The run arguments and the standalone environment for a SQLite and a URL install are held equal to today's." },
+    /* 2. Choosing the database */
+    { id: "Q1", sec: "s2", t: "How the database is chosen", q: "How does a person choose the database podiumctl runs?",
+      why: "It decides the setting every later command reads, and whether podiumctl ever has to guess who runs the database.",
+      opts: [["A saved PODIUMCTL_DB, refused with a PODIUM_DB URL", "--db on start, or config set, saves it like --mode and --port. Both settings set is refused, with the two unset commands. One more key in config.env."],
+        ["A kind word in PODIUM_DB", "PODIUM_DB=postgres (a bare word, no URL) means podiumctl runs it. No second key and nothing to refuse, but PODIUM_DB no longer always holds what the server reads, so podiumctl must rewrite it before passing it on."],
+        ["A flag on every start, never saved", "start --db postgres each time, and the boot unit carries it. Nothing saved to conflict, but a start without the flag comes up on an empty SQLite database."]],
+      rec: 0, recWhy: "The draft recommends it: the choice is saved the way --mode and --port are, PODIUM_DB keeps meaning exactly the URL the server gets, and who runs the database is an explicit choice, never a guess.", dec: 0 },
+    { id: "A2", st: "assumed", sec: "s2", t: "A managed database needs Podman or Docker, in both modes", x: "podiumctl never installs PostgreSQL or MariaDB on the host with a package manager. Standalone with no engine refuses." },
+    { id: "G1", st: "gap", sec: "s2", t: "PODIUMCTL_DB=sqlite with a postgres:// or mariadb:// URL", x: "The draft's table does not say what this pair does. I suggest the same refusal as the last row. Left for the spec text, which the orchestrator writes; flag it to decide here." },
+    /* 3. What it starts, how the server reaches it */
+    { id: "D4", st: "decided", sec: "s3", t: "Tested versions only: PostgreSQL 17 and MariaDB 11.4", x: "From the issue. Major-version moves are out of scope." },
+    { id: "D5", st: "decided", sec: "s3", t: "A deployed database never keeps its data on a tmpfs", x: "The #1621 tmpfs is for test containers only. From the issue: a deployed database keeps its data." },
+    { id: "A3", st: "assumed", sec: "s3", t: "A network, not a pod", x: "Docker has no pods, and podiumctl runs the same arguments under both engines (DECISIONS 8)." },
+    { id: "A4", st: "assumed", sec: "s3", t: "Named volumes, not a folder in ~/.podium", x: "The engine owns them correctly. Cost: on a Mac, podman machine rm deletes them, as it already deletes podium-data." },
+    { id: "A5", st: "assumed", sec: "s3", t: "Ready means the tests' own check, within 60 s", x: "pg_isready or healthcheck.sh, as scripts/db-adapters.mjs uses. A first start initializes the data and takes longer." },
+    { id: "A6", st: "assumed", chg: true, sec: "s3", t: "The URL is built at each start and never saved", x: "It goes to the server with no password in it; the server reads the password from its file (Q4). Everything printed names the database as host:port/podium only." },
+    { id: "A7", st: "assumed", sec: "s3", t: "podiumctl carries its own image constants", x: "A test holds them to the tested major and minor, and MariaDB's patch to the e2e image." },
+    { id: "A8", st: "assumed", chg: true, sec: "s3", t: "The terminal wording on this board is a sketch", x: "The work package that builds it writes the words to voice.html: what went wrong, and what to try." },
+    { id: "P1", st: "prove", chg: true, sec: "s3", t: "The capability set each image needs", x: "Measured on a real container of each kind under rootless Podman: both images need only DAC_OVERRIDE, SETUID and SETGID, and you chose those three (Q11, amended on 2026-12-15). Was: CHOWN, DAC_OVERRIDE, FOWNER, SETUID and SETGID, the draft's list. Docker was not tested." },
+    { id: "C3", st: "changed", sec: "s3", t: "The database starts first, and the server checks its database before it starts", x: "From Q12. podiumctl starts the database before the server; the server checks its database answers before it starts, for a database podiumctl runs and for one you run. Was: accept a noisy restart loop after a reboot under Docker." },
+    { id: "A27", st: "assumed", sec: "s3", t: "The server retries its database for a while, then exits naming it", x: "If the database does not answer, the server says which one (host:port/podium) and exits; its restart policy starts it again. How long it retries is the implementation's, about the 60 s podiumctl waits." },
+    { id: "P6", st: "prove", sec: "s3", t: "Podman's --requires starts the database first, after a reboot too", x: "--requires on the server container makes Podman start the database first. Prove it after a reboot, and that each start can still recreate the database container (Podman refuses to remove a container another one requires, so the server goes first). Docker has no flag on run for this: there the server's check waits." },
+    { id: "Q3", sec: "s3", t: "Which PostgreSQL image", q: "Which image family does podiumctl run for PostgreSQL 17?",
+      why: "The deployed database should be one a test suite exercises, and the two suites use different families today.",
+      opts: [["postgres:17.<patch>-alpine, pinned", "The family the e2e suite runs, pinned to a patch, so a patch reaches an install only with a Podium release."],
+        ["postgres:17.<patch> on Debian, pinned", "The family npm run test:db runs, pinned to a patch. A larger image."],
+        ["postgres:17, not pinned to a patch", "Takes a new patch at the next pull with no Podium release, so an install can run a patch no test ran."]],
+      rec: 0, recWhy: "The draft recommends it: it is the family the end-to-end suite runs against a whole Podium, and pinning keeps an untested patch away from an install.", dec: 0 },
+    { id: "Q10", sec: "s3", t: "The saved database port in standalone mode", q: "In standalone mode, which port does the database container publish on 127.0.0.1?",
+      why: "The draft decides this without asking. The port is saved because the server records host:port/podium and a backup refuses when it changes.",
+      opts: [["The usual port if free, else a free one, saved", "5432 or 3306 at the first start when it is free, otherwise one the system chooses. Saved as PODIUMCTL_DB_PORT and reused."],
+        ["Always a port the system chooses, saved", "Never 5432 or 3306, so it never holds a port a person's own database may want later. Harder to recognize."],
+        ["Always the usual port, refused if taken", "Predictable, but a machine that already runs PostgreSQL or MariaDB cannot run a managed one."]],
+      rec: 0, recWhy: "It is the draft's choice: the familiar port when nothing uses it, a working start when something does, and a saved value so backups keep matching.", dec: 0 },
+    { id: "Q11", sec: "s3", t: "Database container hardening", q: "How are the database container's privileges limited?",
+      why: "The draft decides this without asking. A list that is too short stops the image from setting up its data folder; one that is too long keeps privileges the database never uses.",
+      opts: [["Drop all, add back five, confirm in child 1", "no-new-privileges, --cap-drop ALL, then CHOWN, DAC_OVERRIDE, FOWNER, SETUID and SETGID back. 'Child 1' is now work package 1, the measurement (Q9): it confirms the set; anything more is asked first."],
+        ["The engine's default set, plus no-new-privileges", "What the images' docs assume, so nothing to confirm. Keeps capabilities the database never uses."],
+        ["Drop all, and run as the image's own user", "No add-back at all, but the volume's ownership must be set before the first start, which the image's entrypoint does today. To be proved on both engines."]],
+      rec: 0, recWhy: "It is the draft's choice: the fewest privileges that let the image's entrypoint work, with the exact list proved on a real container before it ships.", dec: 0, chg: true },
+    { id: "Q12", sec: "s3", t: "Start order after a reboot under Docker", q: "After a reboot under Docker the engine may start the server before the database is ready; the server exits and its restart policy brings it back until the database answers. Is that acceptable?",
+      why: "The draft accepts it without asking. It ends up running, but the log shows failed starts. Under Podman, and with podiumctl enable on either engine, start puts them in order.",
+      opts: [["Accept it, and say so in the user guide", "No new code. The log is noisy after a reboot under Docker without enable."],
+        ["The server waits for its database at start", "A server change: it retries the connection for a while before it exits. Quiet logs, but outside podiumctl and this issue."]],
+      rec: 0, recWhy: "The draft accepts it: it recovers by itself, enable avoids it, and a server change belongs in its own issue if the noise matters.", dec: 2, chg: true,
+      decNote: "Add a depends_on (or whatever the modern standard is) so that the DB has to start first before the Podium container, assuming the DB is a container. If external, the app should test to ensure the database is online before it starts." },
+    /* 4. The password */
+    { id: "A9", st: "assumed", sec: "s4", t: "A hex password, made once like the admin secret", x: "randomBytes(24) as hex, so the URL needs no percent-encoding." },
+    { id: "A10", st: "assumed", sec: "s4", t: "Podium's PostgreSQL role is not a superuser", x: "The superuser stays postgres, on the container's socket only. At every start podiumctl sends SQL to psql on its standard input, as postgres on that socket, holding a SCRAM-SHA-256 verifier, never the password. Was: an init script." },
+    { id: "A11", st: "assumed", chg: true, sec: "s4", t: "A test fails if the password reaches an argument, the output or the server's environment", x: "Every command runs against a stand-in engine, as the backup tests do now. The server's environment is new in the list, from Q4." },
+    { id: "C2", st: "changed", sec: "s4", t: "The server reads its database password from a file", x: "From Q4 (not the recommendation). PODIUM_DB holds the URL with no password; a second variable names the password file. Was: the URL with the password in the server's environment, as the admin secret is." },
+    { id: "C4", st: "changed", sec: "s4", t: "Password files are 0640 inside a 0700 folder", x: "From Q13, as you changed it later on 2026-12-15 (C6). Was: 0644 inside a 0700 folder in the draft, then 0600 in your first answer." },
+    { id: "C6", st: "changed", sec: "s4", t: "Q13 changed from 0600 to 0640", x: "Your later answer on 2026-12-15, when 0600 was found to conflict with Q4: the server's container runs as the user node with every capability dropped, so a 0600 file you own may be unreadable to it. A 0640 file can be read through its group, and the 0700 folder still keeps other people on the machine out. It helps only if each container's user is in the file's group, which work package 1 proves for each reader (P2, P4, P5); if no way works, the work stops and you are asked, and the mode is never loosened to 0644. Your first answer, '0600 inside a 0700 folder', is replaced on Q13 and kept here." },
+    { id: "P2", st: "prove", chg: true, sec: "s4", t: "The images read a 0640 password file, under rootless Podman and under Docker", x: "The entrypoints start as root and read *_PASSWORD_FILE before they drop to their own user, and DAC_OVERRIDE is among the three capabilities added back. Prove both images start with the 0640 file mounted read-only, on both engines, and how they get read access (the file's group or --group-add). Was: a 0600 file, and in the draft a 0644 file on rootless Podman only." },
+    { id: "P4", st: "prove", chg: true, sec: "s4", t: "The exec user can read the client option file backup and restore use", x: "mariadb-dump and mariadb read the password from a 0640 option file mounted from ~/.podium/db/. Prove the user that podman exec and docker exec run as can read it through the file's group (or --group-add), on both engines. Was: a 0600 file." },
+    { id: "P5", st: "prove", chg: true, sec: "s4", t: "The server reads its password file, and the variable's name", x: "The implementation picks the name of the variable that holds the file's path. Prove the server reads the 0640 file in both modes. In container mode it runs as the user node with every capability dropped, so it can read the file only through its group: prove how node gets that group (the file's group or --group-add) on both engines. If no way works, the work stops and you are asked. Was: a 0600 file." },
+    { id: "Q4", sec: "s4", t: "The server reads its database password from a file", q: "Should the server read its database password from a file, so podman inspect podium no longer shows it?",
+      why: "Today the URL with its password is in the server's environment: the same place, and the same cost, as the admin secret (DECISIONS 10).",
+      opts: [["Not in this issue; one follow-up for both secrets", "Keep it in the environment like the token, and file one follow-up that gives both secrets a file."],
+        ["Yes, for the database password, in this issue", "A password file the server reads for PODIUM_DB only. The admin secret keeps the cost, so the two secrets differ."],
+        ["Yes, for both secrets, in this issue", "The server and podiumctl change for the token too, which grows #1624 past the database."]],
+      rec: 0, recWhy: "The draft recommends it: the cost is the one DECISIONS 10 already accepts for the token, and fixing both secrets in one follow-up keeps them alike.", dec: 1, chg: true },
+    { id: "Q13", sec: "s4", t: "How the password file is kept", q: "How is the password file kept so that the database container can read it?",
+      why: "The draft decides 0644 inside a 0700 folder without asking: the database's own user inside the container must read the file through the bind mount.",
+      opts: [["0644 inside a 0700 folder", "The folder keeps other people on the machine out; the container's user can read the file. Rootless Podman's mapping is checked in child 1."],
+        ["An engine secret (podman secret, docker secret)", "The file is not left readable on disk, but docker secret needs swarm mode, so the two engines would get different arguments, against DECISIONS 8."],
+        ["0600, owned by the container's user", "chown to the container's uid, which maps differently under rootless Podman and Docker and needs its own step on each."]],
+      rec: 0, recWhy: "It is the draft's choice: the same arguments on both engines, the folder doing the protecting, and the one open point (rootless Podman) proved first.", dec: 3, chg: true, decNote: "Fall back to 0640 inside the 0700 folder now" },
+    /* 5. The settings it applies */
+    { id: "D6", st: "decided", sec: "s5", t: "Durability settings stay on", x: "fsync, synchronous_commit, full_page_writes, innodb_flush_log_at_trx_commit=1 and innodb_doublewrite. The issue rules out turning them off." },
+    { id: "P3", st: "prove", sec: "s5", t: "Every speed setting is measured before it ships", x: "Alternated runs of podium-perf-storage on named volumes and on a grown database, on the Mac and the Linux runner. Kept only when the gain is outside the spread." },
+    { id: "A12", st: "assumed", sec: "s5", t: "max_connections 40 and --shm-size 256MB are kept without a speed gain", x: "One saves memory, the other stops a parallel query failing for lack of shared memory." },
+    { id: "A13", st: "assumed", sec: "s5", t: "One settings list, held to the operator settings by a test", x: "A constant in bin/podiumctl; the operator settings list the same values, the way the versionLabel test holds two copies." },
+    { id: "Q5", sec: "s5", t: "If the tuned settings are not measurably faster", q: "What happens if the tuned settings are not measurably faster than the image's defaults?",
+      why: "The issue's Definition of Done says a tuned database is measurably faster. #1621 and the code suggest the gain may be small or none, and then that line cannot be met honestly.",
+      opts: [["Ship what measured a gain, and reword the Done line", "Keep only settings with a gain, plus max_connections and --shm-size. The line becomes 'measured against defaults, with the numbers in the issue'."],
+        ["Keep the Done line, and keep measuring", "#1624 stays open until a setting shows a gain, on a larger database or a slower disk. It may never close."],
+        ["Ship the whole candidate list anyway", "Settings with no measured gain ship as sensible defaults, each with no number behind it."]],
+      rec: 0, recWhy: "The draft recommends it: no setting that did nothing is kept, and the issue says honestly what was measured.", dec: 0 },
+    { id: "Q6", sec: "s5", t: "The size of database to measure on", q: "What size of database should the tuning be measured on?",
+      why: "Buffers and checkpoints only matter once there is data, so the grown run decides whether any setting shows a gain.",
+      opts: [["A week of the large fleet", "The size the large fleet of PERFORMANCE.md (50 sessions of 20 agents) reaches after a week of the default retention, estimated from a shorter soak and stated in #1624."],
+        ["A fixed size you name", "Say the size in the note. Simple to repeat, but tied to no workload."],
+        ["No grown database", "The #1621 workload only, on named volumes. Fastest, but the buffer and checkpoint settings would likely show nothing."]],
+      rec: 0, recWhy: "The draft recommends it: the size is tied to a workload Podium already names, so the number means something.", dec: 0 },
+    /* 6. The commands */
+    { id: "A14", st: "assumed", sec: "s6", t: "Everything podiumctl makes for a database carries dev.podium.podiumctl=<kind>", x: "Checked before any rm -f. A same-named object without it is left alone and stops start." },
+    { id: "A15", st: "assumed", sec: "s6", t: "Each start recreates the database container on its volume", x: "As for the server, so a setting or image change applies. stop waits up to 30 s so the database writes its checkpoint." },
+    { id: "A16", st: "assumed", sec: "s6", t: "rm keeps the volumes; rm --purge --yes deletes them", x: "--purge also deletes the network and ~/.podium/db/, and says so before it does." },
+    /* 7. Backup and restore */
+    { id: "D7", st: "decided", sec: "s7", t: "A restore never converts between kinds", x: "podiumctl refuses a backup of another kind today, and this design keeps that." },
+    { id: "A17", st: "assumed", sec: "s7", t: "Backup manifest format 2", x: "Adds managed: true and the database server's version. A format 1 backup still restores." },
+    { id: "A18", st: "assumed", sec: "s7", t: "A pre-restore dump before every restore", x: "In ~/.podium/pre-restore-<time>/, as a SQLite restore keeps the files it replaces." },
+    { id: "A19", st: "assumed", sec: "s7", t: "A self-run backup of the same kind restores into a managed database", x: "Taken with --dump, as long as its header passes the check." },
+    { id: "Q2", sec: "s7", t: "podiumctl runs the database's own tools", q: "May podiumctl run pg_dump, pg_restore, mariadb-dump and administration statements (CREATE ROLE, DROP DATABASE) inside the database container it runs?",
+      why: "It decides whether backup and restore of a managed database are podiumctl's job, and how SPEC 13.9 and the storage-adapter rule read. Either way it never runs a query on a Podium table.",
+      opts: [["Yes, read as administration", "Outside the storage-adapter rule. SPEC 13.9's 'never connects' becomes 'opens no connection of its own'. Backup and restore need no --dump."],
+        ["No: keep --dump for a managed database too", "podiumctl starts and stops the database but never runs its tools. Backup stays a manual dump with today's 'cannot tell when or from what version' warning."],
+        ["Through the server instead", "A dump and load path in the server, behind the storage layer, in every adapter. The server must run during a backup, against today's 'stop the server first', and it is much more code."]],
+      rec: 0, recWhy: "The draft recommends it: these are administration statements, not reads or writes of Podium's data; scripts/throwaway-db.mjs and the e2e reset already do the same, and it lets a backup record its version.", dec: 0 },
+    /* 8. Upgrades */
+    { id: "D8", st: "decided", sec: "s8", t: "Major-version moves are out of scope", x: "The issue keeps the tested versions. A move is a backup and restore into a new volume, in its own issue." },
+    { id: "A20", st: "assumed", sec: "s8", t: "MariaDB runs with MARIADB_AUTO_UPGRADE=1", x: "Its image runs mariadb-upgrade on a new patch's first start, after its own backup of the system tables." },
+    { id: "A21", st: "assumed", sec: "s8", t: "start refuses a PostgreSQL volume of another major", x: "It reads PG_VERSION in the volume and names the volume and both versions." },
+    /* 9. Moving between databases */
+    { id: "A22", st: "assumed", sec: "s9", t: "Changing kind on an install with data needs --new-database", x: "Without it start refuses. With it the old data is kept, and comes back if the setting is changed back." },
+    { id: "Q7", sec: "s9", t: "Moving data between kinds", q: "Should podiumctl move data from one kind of database to another?",
+      why: "Podium has no converter (DECISIONS 53 records the cost). Without one, changing kind on an install with data means starting empty.",
+      opts: [["Not in #1624; --new-database starts empty", "start refuses a change of kind with data unless --new-database. The old data is kept. A converter is its own issue if people ask for one."],
+        ["File a converter issue now, under #1472", "A tool that copies through the storage layer, filed now to follow this one."],
+        ["Refuse outright, with no --new-database", "The person removes the old data first. Simpler, and harder to do by mistake, but a deliberate fresh start takes more steps."]],
+      rec: 0, recWhy: "The draft recommends it: #1624 stays about deploying a database, and the old data stays safe while a person can still start empty on purpose.", dec: 0, chg: true,
+      decNote: "File an issue for milestone v1.11 with appropriate labels" },
+    { id: "C5", st: "changed", sec: "s9", t: "A converter between kinds is the follow-up #1635, for v1.11", x: "From Q7's note. Section 13 and the moves table name it. #1624 still adds no converter." },
+    /* 10. Names */
+    { id: "D9", st: "decided", sec: "s10", t: "New names never collide with the live install", x: "From the issue. podium, podium-data and localhost/podium:latest are never touched." },
+    { id: "A23", st: "assumed", sec: "s10", t: "PODIUMCTL_INSTANCE renames every object, the image too", x: "Never saved. enable and disable refuse under it, and the objects carry the #1619 labels." },
+    { id: "A24", st: "assumed", sec: "s10", t: "The sweep's PROTECTED list holds the five new names", x: "So the rule does not rest on labels alone." },
+    /* 11. Where the text goes */
+    { id: "A25", st: "assumed", sec: "s11", t: "DECISIONS 92 amends DECISIONS 8", x: "DECISIONS 8 is not rewritten; it gets a one-line pointer. Spec 4.4's 'There is no second service' becomes true of the default install only." },
+    { id: "Q8", sec: "s11", t: "Where the operator settings go", q: "Do the recommended settings for a database a person runs go on a new page, or in SERVER.md?",
+      why: "The issue asks for a short page, so a self-run server can match what podiumctl deploys.",
+      opts: [["A section in SERVER.md", "'Recommended settings' under 'Using PostgreSQL' and 'Using MariaDB', where an operator of either database already reads."],
+        ["A new short page in docs/", "As the issue words it. One more page to keep in line with podiumctl's constant."]],
+      rec: 0, recWhy: "The draft recommends it: SERVER.md already has a section per database, and CLAUDE.md asks for an existing doc over a new one.", dec: 0 },
+    { id: "G3", st: "decided", chg: true, sec: "s11", t: "The docs text goes first, inside the one PR", x: "Settled from Q9: there is no separate docs-only PR. DECISIONS 92 and the spec text (4.4, 7.2, 13.9) are written first on the branch for #1624, then the code, all in the one PR. Was: a gap, whether the docs text went first in a PR of its own." },
+    /* 12. One PR, work packages */
+    { id: "C1", st: "changed", sec: "s12", t: "One PR, four work packages, no child issues", x: "From Q9. Each package is done by its own sub-agent; the orchestrator manages them and decides the order. Was: four child issues in a fixed order." },
+    { id: "Q9", sec: "s12", t: "Split into four child issues", q: "Should #1624 be split into the four child issues, in this order?",
+      why: "Each child has one Definition of Done. The split decides what can run at once and what each PR proves.",
+      opts: [["Yes, four, in this order", "1 and 2 side by side, then 3, then 4. The parent keeps the design and the docs PR."],
+        ["Three: deploy, backup and restore together", "Children 3 and 4 as one issue, since backup and restore are the point of a managed database. One larger PR."],
+        ["Two: measure, then everything in podiumctl", "Child 1 alone, then 2, 3 and 4 as one issue. The throwaway names are not ready first for the other real runs."]],
+      rec: 0, recWhy: "The draft recommends it: the throwaway names come first so every later real run is safe, and each child keeps one Definition of Done.", dec: 3, chg: true,
+      decNote: "No, these should simply be handled by different subagents, managed by the orchestrator. The orchestrator decides on which order to implement. It's all part of the same PR." },
+    /* 13. Not in this design */
+    { id: "G2", st: "gap", sec: "s13", t: "Rotating the database password", x: "A later issue if it is wanted. Until then: back up, rm --purge, start again and restore." },
+    { id: "A26", st: "assumed", sec: "s13", t: "No memory limit on the database container", x: "None by default, as the server has none." }
+  ];
+  var ST_ORDER = ["open", "decided", "assumed", "changed", "prove", "gap"];
+  var ST_LABEL = { open: "○ Open", decided: "✓ Decided", assumed: "≈ Assumed", changed: "Δ Changed this round", prove: "▲ Prove first", gap: "◇ Gap left" };
+  var PILL = { open: "○ Open", decided: "✓ Decided", assumed: "≈ Assumed", changed: "Δ Changed", prove: "▲ Prove first", gap: "◇ Gap" };
+
+  /*TEMPLATE-JS1-START: the diagram helpers. Kept identical in every board by scripts/mockup-board-template.test.ts.*/
+  /* ======== DIAGRAMS: boxes and arrows, drawn as one SVG that shrinks to fit, so it never scrolls ======== */
+  var NS = "http://www.w3.org/2000/svg";
+  function el(p, n, a, t) { var e = document.createElementNS(NS, n); Object.keys(a || {}).forEach(function (k) { e.setAttribute(k, a[k]); }); if (t != null) e.textContent = t; p.appendChild(e); return e; }
+  function canvas(fig, id, w, h, label, cls) {
+    var s = el(fig, "svg", { viewBox: "0 0 " + w + " " + h, role: "img", "aria-label": label, "class": cls || "" }); s._id = id;
+    var d = el(s, "defs", {}), m = el(d, "marker", { id: id + "-a", viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto-start-reverse" }); el(m, "path", { d: "M0 0L10 5L0 10z" }); return s;
+  }
+  function lines(s, x, y, arr, cls) { arr.forEach(function (t, i) { el(s, "text", { x: x, y: y + (i - (arr.length - 1) / 2) * 15 + 4.5, "text-anchor": "middle", "class": cls || "" }, t); }); }
+  function box(s, x, y, w, h, arr, cls) { el(s, "rect", { x: x, y: y, width: w, height: h, rx: 8, "class": "nd " + (cls || "") }); lines(s, x + w / 2, y + h / 2, arr); }
+  function edge(s, pts, o) { o = o || {}; el(s, "path", { d: pts.map(function (p, i) { return (i ? "L" : "M") + p[0] + " " + p[1]; }).join(""), "class": "ed" + (o.dash ? " dash" : "") + (o.acc ? " acc" : ""), "marker-end": "url(#" + s._id + "-a)" }); if (o.label) el(s, "text", { x: o.lx, y: o.ly, "text-anchor": o.anchor || "middle", "class": "sm" }, o.label); }
+  function note(s, x, y, t, anchor, cls) { el(s, "text", { x: x, y: y, "text-anchor": anchor || "start", "class": cls || "sm" }, t); }
+  function caption(fig, t) { var c = document.createElement("figcaption"); c.textContent = t; fig.appendChild(c); }
+  /* A narrow screen cannot shrink a 1000-unit drawing and keep its text, so every diagram is drawn twice: wide (class dg-w) and a vertical stack for
+     narrow (class dg-n, 420 units wide, so its text stays near real size at 400 px). stack() draws a vertical chain of boxes with labelled arrows. */
+  function stack(s, items, o) {
+    o = o || {}; var x = o.x || 20, w = o.w || 380, h = o.h || 52, gap = o.gap || 36, y = o.y || 10;
+    items.forEach(function (it, i) {
+      box(s, x, y, w, h, it.t, it.cls || "");
+      if (i < items.length - 1) edge(s, [[x + w / 2, y + h], [x + w / 2, y + h + gap]], { label: it.next, lx: x + w / 2 + 10, ly: y + h + gap / 2 + 4, anchor: "start" });
+      y += h + gap;
+    });
+    return y - gap;
+  }
+  /*TEMPLATE-JS1-END*/
+  /* How the server reaches the database, in each mode */
+  (function () {
+    var fig = document.getElementById("fig-reach");
+    var n = canvas(fig, "reach-n", 420, 644, "How the server reaches the database, for a narrow screen. Container mode: browser and reporters reach the podium container on ports 4317 and 4318; the server reaches podium-postgres by name on port 5432 inside the network podium-net, and the database publishes no port. Standalone mode: the server is a Node process on the host and reaches podium-postgres on 127.0.0.1 at the saved port. In both, podiumctl gives the server PODIUM_DB with no password in it and the path of the password file; the file is mounted read-only into the database and read by the server.", "dg-n");
+    note(n, 20, 18, "Container mode: one network, podium-net", "start", "hd");
+    stack(n, [{ t: ["Browser and reporters"], next: "ports 4317 and 4318" }, { t: ["podium", "the server container"], cls: "hi", next: "by name, podium-postgres:5432" }, { t: ["podium-postgres", "publishes no port"], cls: "new" }], { y: 30 });
+    note(n, 20, 280, "The server gets PODIUM_DB with no password in it,");
+    note(n, 20, 296, "and the path of the password file, which it reads.");
+    note(n, 20, 312, "The file is mounted read-only into both containers.");
+    note(n, 20, 356, "Standalone mode: the server runs on the host", "start", "hd");
+    stack(n, [{ t: ["Browser and reporters"], next: "ports 4317 and 4318" }, { t: ["podium", "a Node process on the host"], cls: "hi", next: "127.0.0.1, the saved port" }, { t: ["podium-postgres", "published on 127.0.0.1 only"], cls: "new" }], { y: 368 });
+    note(n, 20, 618, "Same URL rule; the server reads the file on the host.");
+    var s = canvas(fig, "reach", 1000, 360, "How the server reaches the database. Left, container mode: inside the network podium-net, browser and reporters reach the podium container on ports 4317 and 4318, podium reaches podium-postgres by name on port 5432, and the database publishes no port. Right, standalone mode: podium is a Node process on the host and reaches podium-postgres on 127.0.0.1 at the saved port. In both, podiumctl builds PODIUM_DB at each start with no password in it, and the server reads the password from the file in ~/.podium/db, which is also mounted read-only into the database container.", "dg-w");
+    box(s, 10, 10, 485, 340, [], "zone"); note(s, 26, 34, "Container mode: one network, podium-net", "start", "hd");
+    box(s, 30, 56, 170, 56, ["Browser and reporters"], "");
+    box(s, 30, 170, 170, 64, ["podium", "the server container"], "hi");
+    box(s, 300, 170, 175, 64, ["podium-postgres", "publishes no port"], "new");
+    box(s, 30, 280, 170, 56, ["podiumctl", "builds the URL each start"], "");
+    box(s, 300, 280, 175, 56, ["~/.podium/db/", "password files, 0640"], "new");
+    edge(s, [[115, 112], [115, 170]], { label: "ports 4317 and 4318", lx: 124, ly: 146, anchor: "start" });
+    edge(s, [[200, 202], [300, 202]], { acc: true, label: "by name, :5432", lx: 250, ly: 194 });
+    edge(s, [[115, 280], [115, 234]], { label: "URL, no password", lx: 124, ly: 262, anchor: "start" });
+    edge(s, [[387, 280], [387, 234]], { dash: true, label: "read-only mount", lx: 395, ly: 262, anchor: "start" });
+    edge(s, [[300, 300], [250, 300], [250, 222], [200, 222]], { dash: true, acc: true, label: "password file", lx: 256, ly: 262, anchor: "start" });
+    box(s, 505, 10, 485, 340, [], "zone"); note(s, 521, 34, "Standalone mode: the server runs on the host", "start", "hd");
+    box(s, 525, 56, 170, 56, ["Browser and reporters"], "");
+    box(s, 525, 170, 170, 64, ["podium", "a Node process"], "hi");
+    box(s, 795, 170, 180, 64, ["podium-postgres", "on 127.0.0.1 only,", "port PODIUMCTL_DB_PORT"], "new");
+    box(s, 525, 280, 170, 56, ["podiumctl", "builds the URL each start"], "");
+    box(s, 795, 280, 180, 56, ["~/.podium/db/", "password files, 0640"], "new");
+    edge(s, [[610, 112], [610, 170]], { label: "ports 4317 and 4318", lx: 619, ly: 146, anchor: "start" });
+    edge(s, [[695, 202], [795, 202]], { acc: true, label: "127.0.0.1:5432", lx: 745, ly: 194 });
+    edge(s, [[610, 280], [610, 234]], { label: "URL, no password", lx: 619, ly: 262, anchor: "start" });
+    edge(s, [[885, 280], [885, 234]], { dash: true, label: "read-only mount", lx: 892, ly: 262, anchor: "start" });
+    edge(s, [[795, 300], [745, 300], [745, 222], [695, 222]], { dash: true, acc: true, label: "reads it", lx: 751, ly: 262, anchor: "start" });
+    caption(fig, "Notice that in container mode the database has no port on the machine at all, and in standalone mode only on 127.0.0.1. The password reaches the server and the database only as a file (Q4): it is in no environment and on no command line. Dotted pink boxes are new.");
+  })();
+  /* The start order, and where it stops */
+  (function () {
+    var fig = document.getElementById("fig-start");
+    var n = canvas(fig, "start-n", 420, 1030, "The start order, for a narrow screen. A database podiumctl runs: 1 check the engine, 2 make the network (container mode only), 3 start the database container on its volume, 4 wait until it is ready for up to 60 seconds, 5 start the server, under Podman with --requires on the database, 6 the server checks its database answers, then serves. Step 1 refuses when both settings are set, when there is no engine, or when a container of that name was not made by podiumctl. Step 4 stops when the database is not ready, prints its last log lines and does not start the server. Step 6, when the database does not answer: the server retries, then exits naming host:port/podium, and its restart policy starts it again. A database you run: podiumctl starts no database and skips steps 2 to 4, starts the server as today, and the server makes the same check at step 6.", "dg-n");
+    note(n, 20, 18, "A database podiumctl runs", "start", "hd");
+    stack(n, [{ t: ["1. Check the engine", "Podman or Docker"] }, { t: ["2. Make the network", "podium-net (container mode only)"], cls: "new" }, { t: ["3. Start the database", "podium-postgres on its volume"], cls: "new" }, { t: ["4. Wait until ready", "pg_isready or healthcheck.sh, 60 s"], cls: "new" }, { t: ["5. Start the server", "under Podman with --requires the database"], cls: "hi" }, { t: ["6. The server checks its database", "answers, then serves"], cls: "new" }], { y: 30 });
+    box(n, 20, 540, 380, 52, ["Refused at 1: both settings set, no engine,", "or a container podiumctl did not make"], "bad");
+    box(n, 20, 604, 380, 52, ["Not ready at 4: stops with the database's", "last log lines; the server is not started"], "bad");
+    box(n, 20, 668, 380, 52, ["No answer at 6: the server retries, then exits", "naming host:port/podium; it is restarted"], "bad");
+    note(n, 20, 752, "A database you run (PODIUM_DB is a URL)", "start", "hd");
+    stack(n, [{ t: ["podiumctl starts no database", "steps 2 to 4 do not happen"] }, { t: ["5. Start the server", "as today"], cls: "hi" }, { t: ["6. The server checks its database", "answers, then serves"], cls: "new" }], { y: 764 });
+    note(n, 20, 1014, "No answer at 6: the same as above.");
+    var s = canvas(fig, "start", 1020, 400, "The start order. Top row, a database podiumctl runs: 1 check the engine, 2 make the network podium-net in container mode, 3 start the database container on its volume, 4 wait until it is ready for up to 60 seconds, 5 start the server, under Podman with --requires on the database, 6 the server checks that its database answers, then serves. Dashed paths: from step 1 a refusal before anything starts (both settings set, no engine, or a container of that name that podiumctl did not make); from step 4 a stop when the database was not ready in 60 seconds, with its last log lines printed and the server not started; from step 6 the server retries, then exits naming host:port/podium, and its restart policy starts it again. Bottom row, a database you run: podiumctl starts no database and skips steps 2 to 4, starts the server as today, and the server makes the same check at step 6, with the same failure path.", "dg-w");
+    var xs = [10, 178, 346, 514, 682, 850], w = 150;
+    note(s, 10, 24, "A database podiumctl runs", "start", "hd");
+    box(s, xs[0], 36, w, 74, ["1. Check the engine", "Podman or Docker"], "");
+    box(s, xs[1], 36, w, 74, ["2. Make the network", "podium-net,", "container mode only"], "new");
+    box(s, xs[2], 36, w, 74, ["3. Start the database", "podium-postgres,", "on its volume"], "new");
+    box(s, xs[3], 36, w, 74, ["4. Wait until ready", "pg_isready or", "healthcheck.sh, 60 s"], "new");
+    box(s, xs[4], 36, w, 74, ["5. Start the server", "Podman: --requires", "on the database"], "hi");
+    box(s, xs[5], 36, w, 74, ["6. Server checks", "its database answers,", "then serves"], "new");
+    for (var i = 0; i < 5; i++) edge(s, [[xs[i] + w, 73], [xs[i + 1], 73]]);
+    edge(s, [[85, 110], [85, 190]], { dash: true, label: "refused", lx: 93, ly: 152, anchor: "start" });
+    box(s, 10, 190, 310, 70, ["Refused before anything starts: both", "settings set, no engine, or a container", "of that name podiumctl did not make"], "bad");
+    edge(s, [[589, 110], [589, 190]], { dash: true, label: "not ready in 60 s", lx: 597, ly: 152, anchor: "start" });
+    box(s, 340, 190, 330, 70, ["Stops and prints the last lines of the", "database's own log. The server is not", "started. The data is untouched."], "bad");
+    edge(s, [[925, 110], [925, 190]], { dash: true, label: "no answer", lx: 933, ly: 152, anchor: "start" });
+    box(s, 690, 190, 320, 70, ["The server retries for a while, then exits", "naming host:port/podium. Its restart", "policy starts it again (A27)"], "bad");
+    note(s, 10, 302, "A database you run (PODIUM_DB is a URL you set)", "start", "hd");
+    box(s, 10, 314, 640, 74, ["podiumctl starts no database: steps 2 to 4 do not happen.", "In container mode it still checks the engine (step 1)."], "zone");
+    edge(s, [[650, 351], [682, 351]]);
+    box(s, xs[4], 314, w, 74, ["5. Start the server", "as today"], "hi");
+    edge(s, [[xs[4] + w, 351], [xs[5], 351]]);
+    box(s, xs[5], 314, w, 74, ["6. Server checks", "its database answers,", "then serves"], "new");
+    edge(s, [[925, 314], [925, 260]], { dash: true, label: "no answer", lx: 933, ly: 292, anchor: "start" });
+    caption(fig, "Notice that the server starts only after the database answers, and then checks it again itself before it serves, whoever runs the database (Q12). Under Podman, --requires keeps that order after a reboot too; Docker has no such flag on run, so there the server's own check is what waits. Every way it can stop says why in words. Dotted pink boxes are new.");
+  })();
+  /* Backup of a managed database */
+  (function () {
+    var fig = document.getElementById("fig-backup");
+    var n = canvas(fig, "backup-n", 420, 650, "Backup, for a narrow screen: 1 refuse while the server runs; 2 start the database container if it is stopped; 3 check that server-version.json names this database; 4 dump it through the exec call's standard output into DIR/database.dump; 5 copy tls and write manifest.json format 2 with managed and the database version; 6 stop the database again if step 2 started it. Step 1 refuses when the server runs, step 3 when the record names another database.", "dg-n");
+    stack(n, [{ t: ["1. Server stopped?", "refuses while it runs"] }, { t: ["2. Database running?", "starts it if it is stopped"], cls: "new" }, { t: ["3. The same database?", "server-version.json, as today"] }, { t: ["4. Dump it into DIR/database.dump", "pg_dump or mariadb-dump, by exec"], cls: "new" }, { t: ["5. tls/ and manifest.json", "format 2: managed, database version"], cls: "new" }, { t: ["6. Stop the database", "only if step 2 started it"], cls: "new" }], { y: 10 });
+    box(n, 20, 526, 380, 52, ["Refused at 1: the server is running.", "Stop it first."], "bad");
+    box(n, 20, 592, 380, 52, ["Refused at 3: server-version.json names", "another database"], "bad");
+    var s = canvas(fig, "backup", 1036, 290, "Backup of a managed database, left to right: 1 refuse while the server runs; 2 start the database container if it is stopped; 3 check that server-version.json names this database; 4 dump it through the exec call's standard output into DIR/database.dump with pg_dump or mariadb-dump; 5 copy tls and write manifest.json format 2 with managed true and the database version; 6 stop the database again if step 2 started it. Dashed paths: from step 1 a refusal when the server is running, from step 3 a refusal when the record names another database. The result: DIR holds database.dump, tls and manifest.json.", "dg-w");
+    var xs = [10, 182, 354, 526, 698, 870], w = 156;
+    box(s, xs[0], 40, w, 70, ["1. Server stopped?", "refuses while", "it runs"], "");
+    box(s, xs[1], 40, w, 70, ["2. Database up?", "starts it if", "it is stopped"], "new");
+    box(s, xs[2], 40, w, 70, ["3. Same database?", "the record in", "server-version.json"], "");
+    box(s, xs[3], 40, w, 70, ["4. Dump it into", "DIR/database.dump", "(exec stdout)"], "new");
+    box(s, xs[4], 40, w, 70, ["5. tls/, manifest", "format 2: managed,", "database version"], "new");
+    box(s, xs[5], 40, w, 70, ["6. Stop the", "database, if step 2", "started it"], "new");
+    for (var i = 0; i < 5; i++) edge(s, [[xs[i] + w, 75], [xs[i + 1], 75]]);
+    edge(s, [[88, 110], [88, 196]], { dash: true, label: "running", lx: 96, ly: 158, anchor: "start" });
+    box(s, 10, 196, 300, 60, ["Refused: the server is running.", "Stop it first."], "bad");
+    edge(s, [[432, 110], [432, 196]], { dash: true, label: "another database", lx: 440, ly: 158, anchor: "start" });
+    box(s, 330, 196, 330, 60, ["Refused: server-version.json names", "another database"], "bad");
+    edge(s, [[948, 110], [948, 196]]);
+    box(s, 700, 196, 326, 60, ["DIR holds database.dump,", "tls/ and manifest.json"], "good");
+    caption(fig, "Notice that podiumctl takes the dump itself, through the container, so a managed backup records the database's version and needs no --dump. The database is left as it was found.");
+  })();
+  /* Restore into a managed database, with the put-back */
+  (function () {
+    var fig = document.getElementById("fig-restore");
+    var n = canvas(fig, "restore-n", 420, 744, "Restore, for a narrow screen: 1 today's checks of the manifest, kind, release, build and checksums; 2 check the dump's header; 3 keep the database that is there as a pre-restore dump; 4 drop and make the database podium again; 5 load the dump; 6 restore tls and say the server can start. If step 1 or 2 fails, it is refused before anything changes. If the load at step 5 fails, podiumctl drops the database again, loads the pre-restore dump back and says so with the database's error line. If that fails too, it stops and names the folder with the old dump.", "dg-n");
+    stack(n, [{ t: ["1. Today's checks", "manifest, kind, release, checksums"] }, { t: ["2. Check the dump", "PGDMP, or -- MariaDB dump"], cls: "new" }, { t: ["3. Keep what is there", "pre-restore-<time>/database.dump"], cls: "new" }, { t: ["4. Drop and make the database", "podium again"], cls: "new" }, { t: ["5. Load the dump", "pg_restore or mariadb"], cls: "new", next: "loaded" }, { t: ["6. Restore tls/", "and say the server can start"], cls: "good" }], { y: 10 });
+    box(n, 20, 526, 380, 52, ["1 or 2 fails: refused before", "anything changes"], "bad");
+    box(n, 20, 592, 380, 52, ["5 fails: drop it again, load the pre-restore", "dump back, say so with the error line"], "bad");
+    edge(n, [[210, 644], [210, 680]], { dash: true, label: "fails too", lx: 220, ly: 666, anchor: "start" });
+    box(n, 20, 680, 380, 52, ["Stop, and name the folder", "that holds the old dump"], "bad");
+    var s = canvas(fig, "restore", 1036, 390, "Restore into a managed database, left to right: 1 today's checks of the manifest, kind, release, build and checksums; 2 check the dump's header, PGDMP or the MariaDB dump header; 3 keep the database that is there as a pre-restore dump; 4 drop and make the database podium again; 5 load the dump; 6 restore tls and say the server can start. Dashed paths: steps 1 and 2 refuse before anything changes. If the load at step 5 fails, podiumctl drops the database again, loads the pre-restore dump back, and says so with the database's own error line. If that put-back fails too, it stops and names the folder that holds the old dump.", "dg-w");
+    var xs = [10, 182, 354, 526, 698, 870], w = 156;
+    box(s, xs[0], 40, w, 70, ["1. Today's checks", "manifest, kind,", "release, checksums"], "");
+    box(s, xs[1], 40, w, 70, ["2. Check the dump", "PGDMP, or", "-- MariaDB dump"], "new");
+    box(s, xs[2], 40, w, 70, ["3. Keep what", "is there: a", "pre-restore dump"], "new");
+    box(s, xs[3], 40, w, 70, ["4. Drop and make", "the database", "podium again"], "new");
+    box(s, xs[4], 40, w, 70, ["5. Load the dump", "pg_restore", "or mariadb"], "new");
+    box(s, xs[5], 40, w, 70, ["6. Restore tls/", "say the server", "can start"], "good");
+    for (var i = 0; i < 5; i++) edge(s, [[xs[i] + w, 75], [xs[i + 1], 75]]);
+    edge(s, [[88, 110], [88, 196]], { dash: true });
+    edge(s, [[260, 110], [260, 196]], { dash: true, label: "refused", lx: 268, ly: 158, anchor: "start" });
+    box(s, 10, 196, 330, 60, ["Refused before anything changes,", "as today"], "bad");
+    edge(s, [[776, 110], [776, 180]], { dash: true, label: "load fails", lx: 784, ly: 150, anchor: "start" });
+    box(s, 560, 180, 466, 70, ["Drop the database again, load the pre-restore", "dump back, and say so with the database's", "own error line. tls/ is not changed."], "bad");
+    edge(s, [[793, 250], [793, 304]], { dash: true, label: "fails too", lx: 801, ly: 282, anchor: "start" });
+    box(s, 560, 304, 466, 60, ["Stop, and name the folder that holds", "the old dump: ~/.podium/pre-restore-<time>/"], "bad");
+    caption(fig, "Notice that nothing changes until the dump has passed its checks and the database that is there has been kept, so a failed load always has something to put back, and the person is told which folder holds it.");
+  })();
+
+  /*TEMPLATE-JS2-START: the board logic (register, questions, flags, bar). Kept identical in every board by scripts/mockup-board-template.test.ts.*/
+  /* ======== the board itself ======== */
+  var $ = function (id) { return document.getElementById(id); }, qa = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  var SECS = qa("section[data-sec]").map(function (s) { return { id: s.dataset.sec, t: s.dataset.title, el: s }; });
+  var secOf = function (id) { return SECS.filter(function (s) { return s.id === id; })[0]; };
+  ITEMS.forEach(function (x) { if (x.opts) { x.opts = x.opts.concat([["Other, see note", "Say what you want in the note."]]); x.st = x.dec !== undefined ? "decided" : "open"; } });
+  var KEY = "podium-board-" + BOARD.id, S = { a: {}, n: {}, f: {} };
+  try { S = Object.assign(S, JSON.parse(localStorage.getItem(KEY) || "{}")); } catch (e) { /* storage refused: answers last until reload */ }
+  function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* ignore */ } }
+  function grow(t) { t.style.height = "auto"; t.style.height = t.scrollHeight + 2 + "px"; }
+  /* an answer is kept as the option's label, not its number, so a round that reorders or rewrites options never moves an old answer onto another option */
+  var isQ = function (x) { return !!x.opts; };
+  function idxOf(x) { for (var i = 0; i < x.opts.length; i++) if (x.opts[i][0] === S.a[x.id]) return i; return -1; }
+  var answered = function (x) { return isQ(x) && x.dec === undefined && idxOf(x) >= 0; };
+  var has = function (x, k) { return x.st === k || (k === "changed" && !!x.chg); }; /* chg: true puts the Δ pill beside any status, a decided question included */
+  var flagged = function (k) { return S.f[k] !== undefined; };
+
+  /* question cards go to their section's slot */
+  function card(x) {
+    if (x.dec !== undefined) { var c = x.opts[x.dec];
+      return '<div class="al-q dec" id="' + x.id + '"><h3><span class="id">' + x.id + "</span><span>" + esc(x.t) + '</span><span class="al-pill decided">' + PILL.decided + "</span></h3><p>" + esc(x.q) + "</p><p><b>Your answer:</b> " + esc(c[0]) + (x.decNote ? ". <b>Your note:</b> " + esc(x.decNote) : "") + '</p><p class="why">' + esc(c[1]) + '</p><p class="recline">' + (x.dec === x.rec ? "You chose the recommended option." : "<b>Changed from the recommendation.</b> Recommended was: " + esc(x.opts[x.rec][0])) + "</p>" + (x.dep ? '<p class="al-dep"><b>Departs from a standard, as you decided.</b> ' + esc(x.dep) + "</p>" : "") + "</div>"; }
+    var o = x.opts.map(function (v, i) { return '<div class="al-opt"><input type="radio" name="r-' + x.id + '" id="r-' + x.id + "-" + i + '" value="' + i + '"><label for="r-' + x.id + "-" + i + '">' + esc(v[0]) + (i === x.rec ? ' <span class="al-pill rec">✓ Recommended</span>' : "") + '</label><span class="d">' + esc(v[1]) + "</span></div>"; }).join("");
+    return '<div class="al-q" id="' + x.id + '"><h3><span class="id">' + x.id + "</span><span>" + esc(x.t) + '</span><span class="al-pill open">' + PILL.open + "</span></h3><p>" + esc(x.q) + '</p><p class="why">' + esc(x.why) + "</p><fieldset><legend>Your answer to " + x.id + "</legend>" + o + '</fieldset><p class="recline"><b>Recommended:</b> ' + esc(x.opts[x.rec][0]) + ". " + esc(x.recWhy) + '</p>' + (x.dep ? '<p class="al-dep"><b>Departs from a standard.</b> ' + esc(x.dep) + "</p>" : "") + '<div class="al-note"><label for="n-' + x.id + '">Your note for ' + x.id + ' (optional)</label><textarea id="n-' + x.id + '" rows="1"></textarea></div></div>';
+  }
+  /* a question goes to the slot named by its slot field (a [data-slot] element right beside the frame it asks about), else to its section's slot */
+  ITEMS.filter(isQ).forEach(function (x) { var slot = document.querySelector('[data-slot="' + (x.slot || x.sec) + '"]') || document.querySelector('[data-slot="' + x.sec + '"]'); if (slot) slot.insertAdjacentHTML("beforeend", card(x)); });
+  /* the other items (decided, assumed, changed, prove first, gap) are listed in their section too, where [data-items] is, so a section reads whole */
+  qa("[data-items]").forEach(function (c) { var own = ITEMS.filter(function (x) { return x.sec === c.dataset.items && !isQ(x); });
+    c.innerHTML = own.length ? '<ul class="al-list-plain">' + own.map(function (x) { return '<li><span class="al-pill ' + x.st + '">' + PILL[x.st] + '</span> <b>' + x.id + "</b> " + esc(x.t) + (x.dep ? ' <span class="al-dep">Departs from a standard: ' + esc(x.dep) + "</span>" : "") + "</li>"; }).join("") + "</ul>" : ""; });
+
+  /* the nav, the tallies and the register are built from the data, so the three never disagree */
+  var navEl = $("nav"), regEl = $("reg"), fSt = "all", needle = "";
+  navEl.innerHTML = SECS.map(function (s) { return '<li><a href="#' + s.id + '" data-nav="' + s.id + '"><span>' + esc(s.t) + '</span><span class="n" data-n="' + s.id + '"></span></a></li>'; }).join("");
+  regEl.insertAdjacentHTML("beforeend", SECS.filter(function (s) { return ITEMS.some(function (x) { return x.sec === s.id; }); }).map(function (s) {
+    return '<h3 data-g="' + s.id + '"><a href="#' + s.id + '">' + esc(s.t) + "</a></h3>" + ITEMS.filter(function (x) { return x.sec === s.id; }).map(function (x) {
+      return '<div class="al-row" data-id="' + x.id + '" data-sec="' + x.sec + '"><a class="id" href="#' + (isQ(x) ? x.id : x.sec) + '" aria-label="' + x.id + ', go to it">' + x.id + '</a><span class="t"><b>' + esc(x.t) + "</b><span>" + esc(x.x || x.q) + '</span></span><span data-stc></span><span class="ans" data-ans></span><span><button type="button" class="al-btn sm" data-flag="' + x.id + '" aria-pressed="false">Flag</button></span>' +
+        '<div class="al-flagpanel al-rowflag" data-flagpanel="' + x.id + '" hidden><label for="fl-' + x.id + '">What is wrong with ' + x.id + "?</label><textarea id=\"fl-" + x.id + '" rows="1"></textarea></div></div>';
+    }).join("");
+  }).join(""));
+  $("f-st").innerHTML = ["all"].concat(ST_ORDER).map(function (k) { return '<button type="button" data-v="' + k + '" aria-pressed="' + (k === "all") + '">' + (k === "all" ? "All" : ST_LABEL[k].replace(/^\S+ /, "")) + "</button>"; }).join("");
+
+  function secOpen(id) { return ITEMS.filter(function (x) { return x.sec === id && x.st === "open" && !answered(x); }).length; }
+  function tallies() {
+    var n = {}; ST_ORDER.forEach(function (k) { n[k] = ITEMS.filter(function (x) { return has(x, k); }).length; }); n.flagged = Object.keys(S.f).length;
+    $("tallies").innerHTML = ST_ORDER.concat(["flagged"]).map(function (k) { return '<button type="button" class="al-tally" data-t="' + k + '"><b>' + n[k] + '</b><span class="al-pill ' + k + '">' + (k === "flagged" ? "⚑ Flagged" : ST_LABEL[k]) + "</span></button>"; }).join("");
+  }
+  function build() {
+    var qs = ITEMS.filter(function (x) { return isQ(x) && x.dec === undefined; }), out = [], fl = [];
+    qs.forEach(function (x) { var note = (S.n[x.id] || "").replace(/\s+/g, " ").trim(), a = idxOf(x);
+      out.push(x.id + " | " + x.t + " | " + (a < 0 ? "UNANSWERED" : "Answer: " + x.opts[a][0] + " | " + (a === x.rec ? "recommended" : "NOT the recommendation")) + (note ? " | Note: " + note : "")); });
+    Object.keys(S.f).forEach(function (k) { var it = ITEMS.filter(function (x) { return x.id === k; })[0], sc = secOf(k), txt = (S.f[k] || "").replace(/\s+/g, " ").trim();
+      fl.push(k + " | " + (it ? it.t : sc ? sc.t : k) + " | FLAG: " + (txt || "(no text)")); });
+    return "Board: " + BOARD.file + " | " + qs.filter(answered).length + " of " + qs.length + " open questions answered | " + fl.length + " flagged\nANSWERS\n" + (out.join("\n") || "(no open questions)") + "\nFLAGS\n" + (fl.join("\n") || "(none)");
+  }
+  function refresh(rebuild) {
+    tallies();
+    SECS.forEach(function (s) { var n = secOpen(s.id), e = document.querySelector('[data-n="' + s.id + '"]'); e.textContent = n ? n + " open" : ""; e.classList.toggle("open", n > 0); });
+    ITEMS.forEach(function (x) {
+      var r = document.querySelector('.al-row[data-id="' + x.id + '"]'), st = x.st, a = isQ(x) ? idxOf(x) : -1;
+      r.querySelector("[data-stc]").innerHTML = '<span class="al-pill ' + st + '">' + PILL[st] + "</span>" + (x.chg && st !== "changed" ? ' <span class="al-pill changed">' + PILL.changed + "</span>" : "") + (flagged(x.id) ? ' <span class="al-pill flagged">⚑</span>' : "");
+      r.querySelector("[data-ans]").textContent = !isQ(x) ? "" : x.dec !== undefined ? x.opts[x.dec][0] + (x.decNote ? ": " + x.decNote : "") : a >= 0 ? "Answered: " + x.opts[a][0] : "Not answered";
+      var show = (fSt === "all" || (fSt === "flagged" ? flagged(x.id) : has(x, fSt))) && (!needle || (x.id + " " + x.t + " " + (x.x || x.q)).toLowerCase().indexOf(needle) >= 0);
+      r.hidden = !show;
+    });
+    qa("[data-g]").forEach(function (h) { var any = qa('.al-row[data-sec="' + h.dataset.g + '"]').some(function (r) { return !r.hidden; }); h.hidden = !any; });
+    $("reg-empty").hidden = qa(".al-row:not(.head):not([hidden])").length > 0;
+    var qs = ITEMS.filter(function (x) { return isQ(x) && x.dec === undefined; });
+    $("bar-count").textContent = qs.filter(answered).length + " of " + qs.length + " open questions answered, " + Object.keys(S.f).length + " flagged";
+    $("f-count").textContent = qa(".al-row:not(.head):not([hidden])").length + " shown";
+    qa("[data-flag]").forEach(function (b) { var on = flagged(b.dataset.flag); b.setAttribute("aria-pressed", on); b.textContent = (b.closest("header") ? "Flag this section" : "Flag") .replace(/^(Flag.*)$/, on ? "Unflag" : "$1"); });
+    qa("[data-flagpanel]").forEach(function (p) { p.hidden = !flagged(p.dataset.flagpanel); });
+    if (rebuild) { $("paste").value = build(); grow($("paste")); }
+    pad();
+  }
+  function load() {
+    ITEMS.filter(isQ).forEach(function (x) { if (x.dec !== undefined) return; var c = $(x.id); qa("input", c).forEach(function (r) { r.checked = idxOf(x) === +r.value; }); $("n-" + x.id).value = S.n[x.id] || ""; });
+    Object.keys(S.f).forEach(function (k) { var t = $("fl-" + k); if (t) t.value = S.f[k] || ""; });
+    qa("textarea").forEach(grow);
+  }
+  function pad() { $("shell").style.paddingBottom = document.querySelector(".al-bar").offsetHeight + 24 + "px"; }
+
+  document.addEventListener("change", function (e) { var r = e.target; if (r.matches('.al-q input[type="radio"]')) { var qid = r.closest(".al-q").id, qx = ITEMS.filter(function (i) { return i.id === qid; })[0]; S.a[qid] = qx.opts[+r.value][0]; save(); refresh(true); } });
+  document.addEventListener("input", function (e) {
+    var t = e.target; if (!t.matches || !t.matches("textarea, #f-q")) return; grow(t);
+    if (t.id === "paste") return; /* an edit here is only for Copy: the next change to an answer builds the text again */
+    if (t.id === "f-q") { needle = t.value.trim().toLowerCase(); refresh(false); return; }
+    if (t.id.indexOf("n-") === 0) S.n[t.id.slice(2)] = t.value; else if (t.id.indexOf("fl-") === 0) S.f[t.id.slice(3)] = t.value; save(); refresh(true);
+  });
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest("[data-flag]");
+    if (b) { var k = b.dataset.flag; if (flagged(k)) delete S.f[k]; else S.f[k] = ""; save(); refresh(true); if (flagged(k)) { var t = $("fl-" + k); t.hidden = false; grow(t); t.focus(); } return; }
+    var tl = e.target.closest("[data-t]"); if (tl) { fSt = tl.dataset.t; qa("#f-st button").forEach(function (x) { x.setAttribute("aria-pressed", x.dataset.v === fSt); }); refresh(false); $("register").scrollIntoView(); return; }
+    var row = e.target.closest(".al-row"); if (row && !row.classList.contains("head") && !e.target.closest("a, button, textarea, label")) {
+      var x = ITEMS.filter(function (i) { return i.id === row.dataset.id; })[0], target = isQ(x) ? $(x.id) : secOf(x.sec).el; target.scrollIntoView(); return; }
+  });
+  function seg(id, fn) { $(id).addEventListener("click", function (e) { var b = e.target.closest("button"); if (!b) return; qa("button", $(id)).forEach(function (x) { x.setAttribute("aria-pressed", x === b); }); fn(b.dataset.v); }); }
+  seg("f-st", function (v) { fSt = v; refresh(false); });
+  seg("c-theme", function (v) { document.documentElement.dataset.theme = v; });
+  seg("c-width", function (v) { $("shell").classList.toggle("al-narrow", v === "narrow"); });
+
+  /* state switchers: one frame at a time, a line saying what changed */
+  qa("[data-states]").forEach(function (g) {
+    var sts = qa(".al-state", g), bar = g.querySelector(".al-seg");
+    sts.forEach(function (s, i) { var ch = document.createElement("p"); ch.className = "chg"; ch.innerHTML = "<b>State " + (i + 1) + " of " + sts.length + ", " + esc(s.dataset.name) + ".</b> " + esc(s.dataset.chg); s.insertBefore(ch, s.firstChild);
+      var b = document.createElement("button"); b.type = "button"; b.textContent = s.dataset.name; bar.appendChild(b); b.addEventListener("click", function () { show(i); }); });
+    function show(i) { sts.forEach(function (s, j) { s.hidden = j !== i; }); qa("button", bar).forEach(function (b, j) { b.setAttribute("aria-pressed", j === i); }); }
+    show(0);
+  });
+
+  /* the bar: Copy, Read (goes to the answers section), Clear (asks twice) */
+  var paste = $("paste");
+  function toAnswers() { $("answers").scrollIntoView(); grow(paste); paste.focus(); }
+  $("read").addEventListener("click", toAnswers);
+  $("copy").addEventListener("click", function () {
+    var b = $("copy"), done = function () { b.textContent = "Copied"; setTimeout(function () { b.textContent = "Copy"; }, 1600); }, fail = function () { toAnswers(); paste.select(); };
+    try { paste.select(); if (document.execCommand("copy")) { paste.setSelectionRange(0, 0); done(); return; } } catch (err) { /* try the clipboard API */ }
+    var settled = false, wd = setTimeout(function () { if (!settled) { settled = true; fail(); } }, 1200);
+    try { navigator.clipboard.writeText(paste.value).then(function () { if (!settled) { settled = true; clearTimeout(wd); done(); } }, function () { if (!settled) { settled = true; clearTimeout(wd); fail(); } }); } catch (err2) { clearTimeout(wd); fail(); }
+  });
+  var armT = 0, clr = $("clear"), keep = $("keep");
+  function disarm() { clearTimeout(armT); clr.textContent = "Clear"; keep.hidden = true; clr.removeAttribute("data-armed"); }
+  clr.addEventListener("click", function () { if (!clr.getAttribute("data-armed")) { clr.setAttribute("data-armed", "1"); clr.textContent = "Clear all: press again"; keep.hidden = false; armT = setTimeout(disarm, 8000); return; } disarm(); S = { a: {}, n: {}, f: {} }; save(); qa("textarea").forEach(function (t) { t.value = ""; }); load(); refresh(true); });
+  keep.addEventListener("click", disarm);
+
+  /* the nav marks the section being read */
+  if ("IntersectionObserver" in window) { var io = new IntersectionObserver(function (es) { es.forEach(function (en) { if (en.isIntersecting) qa("[data-nav]").forEach(function (a) { a.setAttribute("aria-current", a.dataset.nav === en.target.dataset.sec); }); }); }, { rootMargin: "-10% 0px -80% 0px" }); SECS.forEach(function (s) { io.observe(s.el); }); }
+  /* a host may strip the html attributes (an Artifact page does): set the theme here, from the system, so the shell palette always applies */
+  var root = document.documentElement.dataset; if (!root.theme) root.theme = matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark"; if (!root.themeName) root.themeName = "podium";
+  qa("#c-theme button").forEach(function (b) { b.setAttribute("aria-pressed", b.dataset.v === root.theme); });
+  var q = new URLSearchParams(location.search); if (q.get("theme")) document.documentElement.dataset.theme = q.get("theme"); if (q.get("w") === "narrow") $("shell").classList.add("al-narrow");
+  window.addEventListener("resize", pad); load(); refresh(true);
+  /*TEMPLATE-JS2-END*/
+})();
+</script>
+<script>
+(function () {
+  "use strict";
+  /* This board's tables. Each is drawn as a grid with table roles that wraps its text and, under 760 px, stacks each row into a card whose cells
+     name their column, so no table ever scrolls. n lists the rows that are new in this proposal; they get a pink edge and the word New. */
+  var C = function (s) { return "<code>" + s + "</code>"; };
+  var T = {
+    outcomes: { label: "What podiumctl does for each pair of PODIUMCTL_DB and PODIUM_DB", cols: "minmax(0,.9fr) minmax(0,1.1fr) minmax(0,2.2fr)",
+      h: ["PODIUMCTL_DB", "PODIUM_DB", "What podiumctl does"], n: [2, 3],
+      r: [["not set, or " + C("sqlite"), "not set, or a SQLite path", "What it does today"],
+        ["not set", "a " + C("postgres://") + " or " + C("mariadb://") + " URL", "What it does today: passes the URL through and starts no database"],
+        [C("postgres") + " or " + C("mariadb"), "not set", "Runs that database in a container of its own and builds the URL the server gets (a managed database)"],
+        [C("postgres") + " or " + C("mariadb"), "anything", "Refuses to start, and says to unset one of the two. A person either runs the database or lets podiumctl run it, never both"]] },
+    container: { label: "The database container podiumctl runs, for each database", cols: "minmax(0,.7fr) minmax(0,1.6fr) minmax(0,1.6fr)",
+      h: ["Part", "PostgreSQL 17", "MariaDB 11.4"], n: [7],
+      r: [["Image", C("docker.io/library/postgres:17.&lt;patch&gt;-alpine") + ", pinned to a patch release", C("docker.io/library/mariadb:11.4.13") + ", pinned, the image the e2e suite runs"],
+        ["Container", C("podium-postgres"), C("podium-mariadb")],
+        ["Data", "the named volume " + C("podium-postgres-data") + " at " + C("/var/lib/postgresql/data"), "the named volume " + C("podium-mariadb-data") + " at " + C("/var/lib/mysql")],
+        ["Database and user", "database " + C("podium") + ", owned by the role " + C("podium") + ", which is not a superuser", "database " + C("podium") + " in " + C("utf8mb4") + ", user " + C("podium") + " with every privilege on that database only"],
+        ["Ready when", C("pg_isready -h 127.0.0.1 -U postgres") + " answers", C("healthcheck.sh --connect --innodb_initialized") + " passes"],
+        ["Hardening", C("--security-opt no-new-privileges") + ", " + C("--cap-drop ALL") + ", then back only what the entrypoint needs: DAC_OVERRIDE, SETUID, SETGID (Q11, amended)", "the same"],
+        ["Restart policy", C("--restart unless-stopped") + ", as the server has", "the same"],
+        ["Start order (Q12)", "Started and ready before the server. Under Podman the server container carries " + C("--requires podium-postgres") + ", so the engine starts the database first after a reboot too. Docker has no such flag on " + C("run") + ", so there the server's own check waits", "the same, with " + C("--requires podium-mariadb")]] },
+    pg: { label: "Candidate settings for PostgreSQL 17", cols: "minmax(0,1.3fr) minmax(0,.7fr) minmax(0,.8fr) minmax(0,2fr) minmax(0,1.5fr)",
+      h: ["Setting", "Default", "Proposed", "Why", "Measured effect"],
+      r: [[C("fsync") + ", " + C("synchronous_commit") + ", " + C("full_page_writes"), "on", "on, unchanged", "Durability (the issue's rule)", "Not a candidate"],
+        [C("shared_buffers"), "128MB", "256MB", "Keeps the hot tables (sessions, agents, samples) in memory once the data outgrows the default", "None on the #1621 test workload; to measure on a grown database"],
+        [C("max_wal_size") + ", " + C("checkpoint_timeout"), "1GB, 5min", "2GB, 15min", "Fewer checkpoints, so fewer full-page images in the log on a workload that writes on every report", "To measure: log bytes per hour (" + C("pg_stat_wal") + ") and report p99"],
+        [C("wal_compression"), "off", C("lz4"), "Smaller full-page images in the log, for some CPU", "To measure, with the line above"],
+        [C("jit"), "on", "off", "Podium's statements are short; compiling only costs when the planner's estimate crosses its threshold, which a large " + C("IN (...)") + " read of the console's snapshot could", "To measure: snapshot p95"],
+        [C("random_page_cost"), "4", "1.1", "Tells the planner the disk is an SSD, so it prefers an index as tables grow", "To measure: the plans of the top statements on a grown database, then report and snapshot p50"],
+        [C("max_connections"), "100", "40", "Podium needs 15 (pools of 10 and 4, and the lock); the rest leaves room for a backup and a shell. Saves memory, not time", "Kept for memory, not speed"],
+        [C("--shm-size") + " (container)", "64MB", "256MB", "Both engines give a container 64 MB of " + C("/dev/shm") + ", and a parallel query can fail for lack of it", "Kept for reliability, not speed"]] },
+    maria: { label: "Candidate settings for MariaDB 11.4", cols: "minmax(0,1.3fr) minmax(0,.7fr) minmax(0,.8fr) minmax(0,2fr) minmax(0,1.5fr)",
+      h: ["Setting", "Default", "Proposed", "Why", "Measured effect"],
+      r: [[C("innodb_flush_log_at_trx_commit") + ", " + C("innodb_doublewrite"), "1, ON", "unchanged", "Durability (the issue's rule)", "Not a candidate"],
+        ["binary log", "off", "off, unchanged", "Podium has no replica. " + C("skip-log-bin") + " and " + C("sync_binlog") + " are no-ops (#1621)", "Not a candidate"],
+        [C("innodb_buffer_pool_size"), "128M", "256M", "As " + C("shared_buffers"), "None on the #1621 test workload; to measure on a grown database"],
+        [C("innodb_log_file_size"), "96M", "512M", "Fewer checkpoint flushes on a write-heavy workload", "None on the #1621 test workload; to measure, report p99"],
+        [C("innodb_io_capacity"), "200", "1000", "Lets background flushing keep up on an SSD instead of in bursts", "To measure, report p99"],
+        [C("skip-name-resolve"), "off", "on", "No reverse lookup when the server connects; the user is " + C("podium@'%'") + ", so no grant needs a host name", "To measure: start time (connections are made at start, then the pools keep them)"],
+        [C("max_connections"), "151", "40", "As PostgreSQL", "Kept for memory, not speed"]] },
+    commands: { label: "What each command does with a managed database, in each mode", cols: "minmax(0,.7fr) minmax(0,2fr) minmax(0,1.5fr)",
+      h: ["Command", "Container mode", "Standalone mode"],
+      r: [[C("start"), "Network, then database, wait until ready, then server. Each start recreates the database container (" + C("rm -f") + ", then " + C("run") + " on the same volume), as it already does for the server, so settings and image changes apply", "Database container with its port on " + C("127.0.0.1") + ", wait, then the server process"],
+        [C("stop"), "Server first, then the database (" + C("stop -t 30") + ", so it shuts down cleanly and writes its checkpoint). The data is kept", "Server process, then the database container"],
+        [C("restart"), C("stop") + " then " + C("start"), "The same"],
+        [C("status"), "A " + C("database:") + " line: kind, version, container state and health, and the volume. A server that is stopped while its database runs says so", "The same, with the published port"],
+        [C("logs"), C("logs --db") + " shows the database container's log; " + C("-f") + " and " + C("--tail") + " work the same. Without " + C("--db") + ", the server's log as now", "The same"],
+        [C("health"), "Unchanged: whether the server answers", "The same"],
+        [C("shell"), C("shell --db") + " opens " + C("psql") + " or " + C("mariadb") + " inside the database container, as " + C("podium") + ", with the password read from its mounted file", "The same (the database is still a container)"],
+        [C("enable"), "The boot unit runs " + C("podiumctl start") + ", which starts the database first", "The unit runs " + C("podiumctl run") + ", which starts the database container first and leaves it running when the server stops"],
+        [C("rm"), "Removes the server and the database containers. The volumes are kept", "Removes the database container"],
+        [C("rm --purge --yes"), "Also deletes the database volume, the network and " + C("~/.podium/db/") + ", and says so before it does", "The same"]] },
+    moves: { label: "How a person moves between databases", cols: "minmax(0,1fr) minmax(0,2.4fr)",
+      h: ["Move", "Steps"], n: [1, 2, 3],
+      r: [["Keep a database you run yourself", "Leave " + C("PODIUM_DB") + " set and " + C("PODIUMCTL_DB") + " unset. Nothing changes; podiumctl never starts a database for that install"],
+        ["From one you run to one podiumctl runs, same kind", C("backup DIR --dump FILE") + " as today, " + C("config unset PODIUM_DB") + ", " + C("start --db &lt;kind&gt;") + " (an empty managed database), " + C("stop") + ", " + C("restore DIR --yes") + ", " + C("start")],
+        ["From a managed one to one you run, same kind", C("backup DIR") + ", load " + C("DIR/database.dump") + " into your server with its own tool, " + C("config set PODIUM_DB=&lt;url&gt;") + ", " + C("config unset PODIUMCTL_DB") + ", " + C("restart") + ". The managed volume is kept until " + C("rm --purge")],
+        ["Between kinds (SQLite to PostgreSQL, PostgreSQL to MariaDB, ...)", "No tool moves the data (DECISIONS 53), and this design adds none. Changing " + C("PODIUMCTL_DB") + " on an install with data is refused unless " + C("--new-database") + ", which starts empty and keeps the old data (Q7). A converter is the follow-up #1635, for v1.11"]] },
+    names: { label: "The names of the new objects", cols: "minmax(0,1fr) minmax(0,1.6fr)",
+      h: ["Object", "Name"],
+      r: [["PostgreSQL container", C("podium-postgres")], ["PostgreSQL volume", C("podium-postgres-data")], ["MariaDB container", C("podium-mariadb")], ["MariaDB volume", C("podium-mariadb-data")],
+        ["Network (container mode)", C("podium-net")], ["Password files", C("~/.podium/db/") + " (under " + C("PODIUMCTL_HOME") + " when it is set)"], ["Label on all of the above", C("dev.podium.podiumctl=&lt;kind&gt;")]] },
+    instance: { label: "Object names with and without PODIUMCTL_INSTANCE", cols: "minmax(0,1fr) minmax(0,1.3fr) minmax(0,1.3fr)",
+      h: ["Object", "Default", "With PODIUMCTL_INSTANCE=t1"],
+      r: [["Server container", C("podium"), C("podium-t1")], ["Server volume", C("podium-data"), C("podium-t1-data")], ["Image", C("localhost/podium:latest"), C("localhost/podium-t1:latest")],
+        ["Database container and volume", C("podium-postgres") + ", " + C("podium-postgres-data"), C("podium-t1-postgres") + ", " + C("podium-t1-postgres-data")], ["Network", C("podium-net"), C("podium-t1-net")]] },
+    docs: { label: "Where the decision and the behavior are written", cols: "minmax(0,1fr) minmax(0,2.4fr) minmax(0,.9fr)",
+      h: ["Where", "What it gets", "When"],
+      r: [["A new DECISIONS entry, 92", "'podiumctl can run the database a person chooses, in a container beside Podium, with durability kept on': the context, the decision, why, the alternatives (a pod, a host package, a bind-mounted folder, the image's superuser as Podium's user) and the cost (a second container to keep, the volume inside the VM on a Mac, the server reading a password file while the admin secret stays in its environment). It amends DECISIONS 8, which gets a one-line pointer", "First on the branch, before code, in the one PR (G3)"],
+        ["Spec 4.4, Packaging, running and distribution", "A new subsection, 'A database podiumctl runs': the setting and its refusals, the names, that the password is never on a command line or in output, the start order, and no change for SQLite and a " + C("PODIUM_DB") + " URL. 'There is no second service' becomes true of the default install only", "Before code"],
+        ["Spec 13.9, the backup bullet", "For a managed database podiumctl takes and loads the dump itself, records the database's version, and keeps a pre-restore dump", "Before code"],
+        ["Spec 7.2, The database", "One line each under PostgreSQL and MariaDB, pointing to the new subsection of 4.4", "Before code"],
+        ["SERVER.md (Q8)", "'Recommended settings' under 'Using PostgreSQL' and 'Using MariaDB', the same values as podiumctl's constant", "With work package 1"],
+        ["User guide, help, gotchas, atlas", "Back up and restore, Set it up and Everyday commands; " + C("podiumctl --help") + "; a gotcha for " + C("podman machine rm") + "; the atlas (a new container and network is a structural change); a changelog fragment for the change", "With the work package it describes"]] },
+    children: { label: "The four work packages of the one PR for #1624. The orchestrator decides their order", cols: "minmax(0,1fr) minmax(0,2.6fr)",
+      h: ["Work package", "Done when"],
+      r: [["1. Measure the database settings for a deployed database", "The tuned settings are timed against the image's defaults on named volumes, on both databases, as section 5 says, with the before and after table and run counts in #1624, and the kept list (which may hold no speed settings) is in the operator settings. The containers are started by hand with throwaway names. It also proves the capability set each image needs (P1) and the password-file reads (P2, P4)"],
+        ["2. Throwaway names for podiumctl", C("PODIUMCTL_INSTANCE") + " renames every object podiumctl makes, " + C("enable") + " refuses under it, the sweep's " + C("PROTECTED") + " list holds the new names, and a test shows no engine call under an instance names a live object. Nothing changes for an install without the variable"],
+        ["3. podiumctl runs the chosen database", C("start --db postgres") + " and " + C("--db mariadb") + " bring up the database first and then the server, in both modes, on a throwaway install, with work package 1's settings; the server reads its password from its file and checks its database answers before it starts, for a managed and a self-run database (P5, P6); the other commands behave as section 6 says; the password never appears in an argument, the output or the server's environment (test); a SQLite and a URL install get the same arguments as before (test)"],
+        ["4. Backup, restore and upgrade of a managed database", "On a throwaway install of each kind: a backup with no " + C("--dump") + " restores into the same version, a failed load puts the old data back, a backup from a self-run database of the same kind restores into a managed one, an image patch bump keeps the data across " + C("start") + ", and " + C("start") + " refuses a volume of another PostgreSQL major"]] }
+  };
+  Object.keys(T).forEach(function (k) {
+    var host = document.querySelector('[data-tb="' + k + '"]'), t = T[k]; if (!host) return;
+    host.setAttribute("role", "table"); host.setAttribute("aria-label", t.label); host.style.setProperty("--cols", t.cols);
+    var head = '<div class="al-tr al-th" role="row">' + t.h.map(function (c) { return '<span class="al-td" role="columnheader">' + c + "</span>"; }).join("") + "</div>";
+    host.innerHTML = head + t.r.map(function (row, i) {
+      var isNew = (t.n || []).indexOf(i) >= 0;
+      return '<div class="al-tr' + (isNew ? " al-newrow" : "") + '" role="row">' + row.map(function (c, j) {
+        return '<span class="al-td" role="' + (j ? "cell" : "rowheader") + '" data-h="' + t.h[j] + '">' + c + (j === 0 && isNew ? '<span class="al-newtag">New</span>' : "") + "</span>"; }).join("") + "</div>";
+    }).join("");
+  });
+})();
+</script>
+
+</body>
+</html>

@@ -1,6 +1,6 @@
 // The neutral vocabulary of the storage interfaces (#313): row shapes, errors, constants and pure helpers. App code imports them
 // from here (or `types.ts`), never from an adapter's folder, so no database adapter is named outside its own folder.
-import type { ReporterCompat, PeerLevel, PeerDelivery, PeerRequest, RecordingSettings, RecordingLimit, RecordingState } from '../fleet/protocol.js';
+import type { ReporterCompat, PeerLevel, PeerDelivery, PeerRequest, PeerRequestKind, RecordingSettings, RecordingLimit, RecordingState } from '../fleet/protocol.js';
 import type { OwnerDefaults, RightRow, SeenReporterRef, OwnerRequestView, EffectiveRight, ReporterRef } from '../fleet/peerTypes.js';
 import type { ActivityHistorySettings } from '../fleet/activityHistoryTypes.js';
 import type { PeerLimits } from './settings.js';
@@ -8,7 +8,11 @@ import { CLAUDE_REPORTER_NAME, canonicalReporterName } from '../fleet/reporterNa
 
 export { canonicalReporterName, storedReporterNames } from '../fleet/reporterNames.js';
 
-export type PeopleErrorCode = 'duplicate' | 'invalid' | 'not_found';
+/**
+ * `archived` and the codes after it are the permanent delete of an archived group channel (#1496): `not_archived` (a live group), `deleted` (already deleted), `no_named_admin` (the person is not a current Admin, or was not asked),
+ * `already_open` (a request is open), `not_open` (no open request), `already_answered` (the Admin has answered), `not_requester` (only the Admin who asked may cancel) and `delete_pending` (an open request blocks an unarchive).
+ */
+export type PeopleErrorCode = 'duplicate' | 'invalid' | 'not_found' | 'archived' | 'not_archived' | 'deleted' | 'no_named_admin' | 'already_open' | 'not_open' | 'already_answered' | 'not_requester' | 'delete_pending';
 
 export class PeopleError extends Error {
   constructor(readonly code: PeopleErrorCode, message: string) {
@@ -31,8 +35,20 @@ export const DEFAULT_PAGE_SIZE = 50;
 /** The owner of a session reported with the admin secret. */
 export const ADMIN_OWNER = 'Admin';
 
-/** The built-in group (issue #172) whose members can open Admin with their own token. It cannot be deleted. */
-export const ADMINISTRATORS_GROUP = 'Administrators';
+/** The built-in group's name in words (issue #172, #1504): its members can open Admin with their own token, and it cannot be deleted or renamed. The group is found by its stored flag, never by this name. */
+export const ADMINISTRATORS_GROUP = 'administrators';
+
+/** A group renamed when the server was upgraded to group names in the channel format (#1504). Kept for good, so every Admin can be told, whenever they next open Admin > Groups. */
+export interface GroupRenameRow {
+  /** The order the renames were made in. */
+  seq: number;
+  /** When, in ms. */
+  t: number;
+  /** The group's id. The group may be gone since. */
+  groupId: number;
+  from: string;
+  to: string;
+}
 
 /** The actor the Admin log records for a change made with the admin secret. */
 export const ADMIN_SECRET_ACTOR = 'Admin secret';
@@ -42,28 +58,255 @@ export interface PersonRow {
   name: string;
   keyId: string;
   tokenHash: string;
-  groupId: number | null;
   createdAt: number;
   rotatedAt: number | null;
   revokedAt: number | null;
   lastReportAt: number | null;
 }
 
-export interface PersonListRow extends Omit<PersonRow, 'tokenHash' | 'keyId'> {
+/** What Admin shows about a person's groups wherever it lists a person (#1390): no group names but one. */
+export interface PersonMembership {
+  id: number;
+  name: string;
+  revokedAt: number | null;
+  groupCount: number;
+  /** True when one of their groups is Administrators, revoked or not. */
+  inAdministrators: boolean;
+  /** The name of their group besides Administrators when there is exactly one such group; null otherwise. */
+  soleOtherGroup: string | null;
+}
+
+export interface PersonListRow extends Omit<PersonRow, 'tokenHash' | 'keyId'>, Pick<PersonMembership, 'groupCount' | 'inAdministrators' | 'soleOtherGroup'> {
   /** `pdm_<key id>`, the way Reporters names a token (#218). The key id only finds a person; it is not a secret. */
   credential: string;
-  groupName: string | null;
-  machines: string[];
+  machineCount: number;
 }
 
 export interface GroupListRow {
   id: number;
   name: string;
   createdAt: number;
-  members: string[];
-  /** True for Administrators: it cannot be deleted, and the admin secret is always a member. */
+  /** True for Administrators: it cannot be deleted, and the admin secret also opens Admin. */
   builtIn: boolean;
+  /** Everyone in it, revoked or not. */
+  memberCount: number;
+  /** The people in it whose token is not revoked. */
+  activeCount: number;
+  /** True when it has a group channel (#1487): made when a second current member joined, and kept however few it has after. The channel has its id and its name. */
+  hasChannel: boolean;
 }
+
+/** One archived group channel, as Admin > Archived channels lists it (#1511). It holds counts, names and times, never message text. */
+export interface ArchivedChannelRow {
+  /** The group's id, which is also the channel's, for life. Unarchive is a call on it. */
+  id: number;
+  /** The name it was archived under, `<name>-<archiveEpoch>`. */
+  name: string;
+  /** The group's own name, which the unarchive brings back. */
+  group: string;
+  archivedAt: number;
+  /** Who archived it, by person id (null for the admin secret or the server) and by name as it was written. */
+  archivedById: number | null;
+  archivedByName: string;
+  /** The people in it whose token is not revoked: those who get access again. */
+  people: number;
+  /** The messages in it that were not deleted by their author. */
+  messages: number;
+  /** The request to delete it for good, open or ended, or null when none has been made (#1496). */
+  request: ChannelDeleteRequest | null;
+}
+
+export interface GroupSummary extends GroupListRow {
+  /** How many of its members are in no other group, so deleting it leaves them in none. */
+  onlyGroupCount: number;
+}
+
+/** One of a person's groups, as their list shows it. */
+export interface PersonGroupRow {
+  id: number;
+  name: string;
+  builtIn: boolean;
+  memberCount: number;
+  addedAt: number;
+}
+
+export interface MachineRow {
+  name: string;
+  lastSeenAt: number;
+}
+
+/** A group offered by a search-to-pick field. `has` is true when it is already picked, or the person is already in it. */
+export interface GroupPick {
+  id: number;
+  name: string;
+  builtIn: boolean;
+  memberCount: number;
+  has: boolean;
+}
+
+/** A person offered by a search-to-pick field for one group. `has` is true when they are already in it. */
+export interface PersonPick {
+  id: number;
+  name: string;
+  groupCount: number;
+  revoked: boolean;
+  has: boolean;
+}
+
+export interface Picks<T> {
+  /** How many match the search; `rows` holds the first `limit` of them. */
+  total: number;
+  rows: T[];
+}
+
+/** Who changed someone's groups: the Admin's name as the server names them, and their `people.id` (null for the admin secret and for a change no Admin made). */
+export interface ChangeBy {
+  name: string;
+  id: number | null;
+}
+
+/** The default for a change no request made (a seed, a test). */
+export const SERVER_CHANGE: ChangeBy = { name: 'Podium', id: null };
+
+/** A group membership added or removed (#1390). It names the person and the group by id, with the group's name at the time, and outlives both. */
+export interface MembershipChangeRow {
+  id: number;
+  t: number;
+  personId: number;
+  groupId: number;
+  groupName: string;
+  action: 'added' | 'removed';
+  byId: number | null;
+  byName: string;
+}
+
+/**
+ * Why a person is told of a change to a group's channel: a current `member`, the person who was `removed` (or revoked), an appointed `maintainer` of a project the group is assigned to who is not a member, or an
+ * `admin` who is neither, told of an archive or unarchive (#1488, #1433). A person who is several is told once, in this order.
+ */
+export type NoticeKind = 'member' | 'removed' | 'maintainer' | 'admin';
+
+/** How loud a notice is: `info` for a person added or restored, `warning` for someone else removed or revoked and for an archive or unarchive, `critical` for the person removed. */
+export type NoticeSeverity = 'info' | 'warning' | 'critical';
+
+/** One notice a person is owed and has not acknowledged (#1488): a line of a group channel's `group_changes`, with the group's name as of the change and who is told, by id, never by name. */
+export interface GroupNotice {
+  /** The `group_changes` id; with the person's id it is the notice's key. */
+  changeId: number;
+  groupId: number;
+  /** The group's name when the change was made. */
+  groupName: string;
+  action: 'added' | 'removed' | 'revoked' | 'restored' | 'archived' | 'unarchived' | 'delete_requested' | 'delete_approved' | 'delete_refused' | 'delete_expired' | 'deleted';
+  /** The person added, removed, revoked or restored, by id; null for an archive and an unarchive. */
+  personId: number | null;
+  /** That person's name now; null when there is none (an archive) or the person was deleted. */
+  personName: string | null;
+  byId: number | null;
+  byName: string;
+  t: number;
+  kind: NoticeKind;
+  severity: NoticeSeverity;
+  /** Whether the group has a channel: a group of fewer than two people has none, and its notice does not speak of one (#1433). */
+  hasChannel: boolean;
+  /** Only on the notices of a permanent delete (#1496): counts and the lapse date, never a name or any text. */
+  detail?: ChannelDeleteDetail;
+}
+
+/** What a notice of a permanent delete carries: the Admins who had approved (`approved`) of those asked (`of`), how many Admins there were when it was asked (`admins`, 1 when the asker was the only one) and when it lapses (`expiresAt`). */
+export interface ChannelDeleteDetail {
+  approved: number;
+  of: number;
+  admins: number;
+  expiresAt: number;
+}
+
+/** The state of a request to permanently delete an archived group channel (#1496). An ended request (`refused`, `expired`) stays on its group until a new request replaces it; a cancelled or finished one leaves nothing. */
+export type ChannelDeleteState = 'open' | 'refused' | 'expired';
+
+/** An Admin asked to answer a request, by id and by name as it was when asked. */
+export interface ChannelDeleteAdmin {
+  id: number;
+  name: string;
+}
+
+/** A request to permanently delete an archived group channel, with who has answered. It holds ids, names, counts and times, never message text. */
+export interface ChannelDeleteRequest {
+  state: ChannelDeleteState;
+  requestedAt: number;
+  requestedById: number;
+  requestedByName: string;
+  /** When it lapses: seven days after it was asked. */
+  expiresAt: number;
+  endedAt: number | null;
+  /** Who ended it: the Admin who refused, or null (the server, for an expiry). */
+  endedById: number | null;
+  endedByName: string | null;
+  /** How many Admins were asked when it was made, the asker included. */
+  adminsAtStart: number;
+  /** Those asked who have approved, and those who have not. While it is open an Admin who is deleted, revoked or out of Administrators is in neither. */
+  approved: ChannelDeleteAdmin[];
+  pending: ChannelDeleteAdmin[];
+}
+
+/** What a request, an answer or a lapse did: `deleted` when the last approval ran the delete (or the only Admin asked), `open` while Admins have yet to answer, `refused` after a refusal and `expired` when the seven days had passed. */
+export interface ChannelDeleteResult {
+  state: ChannelDeleteState | 'deleted';
+  /** The Admins asked who have approved, and how many are asked, now. */
+  approved: number;
+  of: number;
+  /** The channel's name as it was before the step ran, for the Admin log (a delete renames the group to its placeholder). Admin-only: it never goes into a notice or a callout. */
+  name: string;
+}
+
+/** What adding or removing one membership did. `changed` is false when there was nothing to do. */
+export interface MembershipResult {
+  personName: string;
+  groupName: string;
+  changed: boolean;
+}
+
+type SortDir = 'asc' | 'desc';
+
+/** How the Admin lists of people and groups can be sorted (#1390); the first is the default. */
+export const PEOPLE_SORTS = ['name', 'groups', 'machines', 'cert', 'token', 'last'] as const;
+export const GROUP_SORTS = ['name', 'count'] as const;
+/** How Admin > Archived channels can be sorted (#1511): when it was archived (the default), the name it was archived under, its group's name, the people then and the messages. */
+export const ARCHIVED_CHANNEL_SORTS = ['at', 'name', 'group', 'people', 'messages'] as const;
+export const MACHINE_SORTS = ['name', 'seen'] as const;
+export const MEMBER_SORTS = ['name', 'token'] as const;
+
+export interface ListIn<S extends string> extends Partial<PageIn> {
+  q?: string;
+  sort?: S;
+  dir?: SortDir;
+}
+
+/** How many a search-to-pick answers when not told, and at most. */
+const PICK_LIMIT = 8;
+const MAX_PICK = 50;
+/** The most groups one person is created with in one call, and the most ids a search leaves out. */
+export const MAX_GROUP_IDS = 500;
+
+/** The sort asked for when the list offers it, else the list's default (its first). */
+export function sortOf<S extends string>(sorts: readonly S[], asked: string | undefined): S {
+  return sorts.find((s) => s === asked) ?? sorts[0]!;
+}
+
+/** A search as typed, trimmed and cut to what a name or a machine can hold. */
+export const searchOf = (q: string | undefined): string => (q ?? '').trim().slice(0, 100);
+
+export const pickLimit = (n: number | undefined): number => (Number.isSafeInteger(n) && n! >= 1 ? Math.min(n!, MAX_PICK) : PICK_LIMIT);
+
+/** The ids of `given`, each once, in the order given. It does not check them: an id no group has matches nothing where it is used. */
+export function groupIdList(given: number | readonly number[] | null | undefined): number[] {
+  if (given === null || given === undefined) return [];
+  return [...new Set(typeof given === 'number' ? [given] : given)];
+}
+
+/** Why a person cannot leave Administrators, or lose their sign-in, now (#583, #1390). */
+export const lastAdministratorWords = (name: string): string => `${name} is the last person in ${ADMINISTRATORS_GROUP} who can sign in. Add another person to it first.`;
+export const LAST_ADMINISTRATORS_DELETE_WORDS = `That would remove the last person in ${ADMINISTRATORS_GROUP}. Add another person to it first.`;
+export const REVOKED_GROUPS_WORDS = 'Their token is revoked. Issue a new token to change their groups.';
 
 export interface LogRow {
   id: number;
@@ -96,6 +339,16 @@ export const sourceAddress = (ip: string | undefined): string => (ip ?? 'unknown
 /** A reporter heard from within this long is "reporting". */
 export const REPORTING_MS = 2 * 60_000;
 
+/**
+ * The reporting threshold a store is opened with (`StorageOptions.reportingMs`, #1623): `REPORTING_MS` when none is given. Each adapter binds it as the
+ * `:reportingMs` parameter of its state SQL, so the SQL text is the same for every value. Anything but a whole number of milliseconds of at least 1 throws.
+ */
+export function reportingMsOf(given: number | undefined): number {
+  if (given === undefined) return REPORTING_MS;
+  if (!Number.isSafeInteger(given) || given < 1) throw new RangeError(`storage: the reporting threshold must be a whole number of milliseconds of at least 1, not ${given}`);
+  return given;
+}
+
 /** Up to this long since its last report it is "idle"; after that, "silent". */
 export const IDLE_MS = 60 * 60_000;
 
@@ -109,6 +362,29 @@ export type ReporterSort = 'state' | 'name' | 'who' | 'token' | 'ver' | 'last' |
 export const ADMIN_SECRET = 'admin secret';
 
 
+/** How a reporter proved who it is (#684): a reporter certificate (mutual TLS on the reporter port) or a token (`X-Podium-Token`). */
+export type CredentialKind = 'certificate' | 'token';
+
+/**
+ * A reporter that connected with a token and was refused because the Admin has turned reporters over HTTP off (#684, DECISIONS 83 and 86).
+ * It is the person's, known from the token's key id, and it never holds the token. One row per person and source address.
+ */
+export interface RefusedTokenReporter {
+  /** The address it came from. */
+  source: string;
+  /** The machine's name when a reporter of this person has reported from the same address before; null when the server never heard one. */
+  machineName: string | null;
+  /** One of the server's own fixed phrases. */
+  reason: string;
+  firstAt: number;
+  lastAt: number;
+  /** How many requests were refused since `firstAt`. */
+  count: number;
+}
+
+/** How long a refused-token record is kept after its last refusal: a reporter that stopped trying is not shown for ever (#684). */
+export const REFUSED_TOKEN_RETAIN_MS = 30 * 24 * 60 * 60_000;
+
 /** What one accepted report says about its sender. Never a token: `credential` is a key id or the words "admin secret". */
 export interface ReporterSeen {
   kind: 'mod' | 'hooks';
@@ -121,7 +397,12 @@ export interface ReporterSeen {
   /** The owner's `people.id`, which binds the row to the person (#1284); null for the admin secret, with no sign-in, and from a caller that has no id. */
   ownerId?: number | null;
   credential: string | null;
+  /** How the request proved who it is (#684). Absent or null from a caller that does not say; the stored value then becomes null. */
+  credentialKind?: CredentialKind | null;
   version: string;
+  /** The commit of a development or nightly build of the reporter, and the day of the nightly (#1394). Absent or null from a release and from a reporter that sends neither; a report sets both, so a reporter that moves to a release loses them. */
+  build?: string | null;
+  nightly?: string | null;
   engineVersion: string | null;
   sessionId: string;
   /** The machine's OS as the mod read it (#347); absent or null when not sent, and then the stored one is kept. */
@@ -143,7 +424,12 @@ export interface ReporterRow {
   credential: string | null;
   /** True when it reports with the admin secret instead of a token made for a person (issue #166). Always warned about. */
   adminSecret: boolean;
+  /** How it last proved who it is: a reporter certificate or a token (#684). Null for a row stored before it was recorded, until the reporter reports again, and with no authentication. */
+  credentialKind: CredentialKind | null;
   version: string;
+  /** The commit of a development or nightly build, and the day of the nightly (#1394): what the console needs, with `version`, to label it. Null for a release and for a reporter too old to send them. */
+  build: string | null;
+  nightly: string | null;
   /** Which reporter this row is: `podium-reporter` for the Claude Code one (#849). */
   reporterName: string;
   compat: ReporterCompat;
@@ -161,6 +447,9 @@ export interface ReporterRow {
 export interface ReporterVersionCount {
   reporterName: string;
   version: string;
+  /** The build and nightly day the reporters share (#1394); null for a release. */
+  build: string | null;
+  nightly: string | null;
   machines: number;
 }
 
@@ -260,6 +549,8 @@ export interface SessionRow {
   plan_kept_json?: string | null;
   reporter_version: string | null;
   reporter_build?: string | null;
+  /** The day of the nightly the reporter is (#1394); NULL for any other build and for a session stored before this. */
+  reporter_nightly?: string | null;
   engine_version: string | null;
   loop_json: string | null;
   files_json: string | null;
@@ -453,7 +744,45 @@ export interface AdminPeersView {
   trust: boolean;
   rights: RightRow[];
   effective: ({ from: string; to: string } & EffectiveRight)[];
-  requests: OwnerRequestView[];
+  /** One page of the open requests, newest first, without their words (#1389). */
+  requests: Paged<AdminRequestRow>;
+  /** Every open proposal, which holds no words, so the Grid and Board mark them whatever page is shown. */
+  proposals: AdminRequestRow[];
+}
+
+/** A request between a person's own reporters as an Admin lists it (#1389): who and what, never its words, only whether it has any. */
+export interface AdminRequestRow {
+  id: string;
+  kind: PeerRequestKind;
+  at: number;
+  from: { machine: string; name: string | null };
+  to: { machine: string; name: string | null };
+  fromKey: string;
+  toKey: string;
+  level: PeerLevel | null;
+  /** Who asked: `Admin` for a proposal, the orchestrator's name otherwise. */
+  by: string;
+  /** A held message's text, or an agent's reason, is there to be read through the read route. */
+  hasWords: boolean;
+}
+
+/** One request with its words (#1389), for the read an Admin asks for and the person is told of. */
+export interface PeerRequestWords {
+  id: string;
+  kind: PeerRequestKind;
+  ownerId: number | null;
+  owner: string;
+  closed: boolean;
+  /** A person's message to an agent: two people's content, which this read never serves. */
+  fromPerson: boolean;
+  from: { machine: string; name: string | null };
+  to: { machine: string; name: string | null };
+  level: PeerLevel | null;
+  /** The two sessions of a held message, which name its conversation; null for an access request. */
+  fromSessionId: string | null;
+  toSessionId: string | null;
+  /** A held message's text or an agent's reason; null when there are no words. */
+  text: string | null;
 }
 
 /** What the Stored activity table shows about a session. */

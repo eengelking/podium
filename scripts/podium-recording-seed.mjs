@@ -11,6 +11,7 @@
 // Prints the person's name and token so a browser can sign in. With --keep it reports every 8 seconds so the sessions stay live.
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { reporterClient } from './reporter-call.mjs';
 
 const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 
@@ -107,7 +108,7 @@ function report(s, status = s.status) {
     events: [],
   };
 }
-const reportAll = () => Promise.all(sessions.filter((s) => s !== old).map((s) => call('POST', '/api/fleet/report', { 'X-Podium-Token': person.token }, report(s))));
+const reportAll = () => Promise.all(sessions.filter((s) => s !== old).map((s) => reporter.call('POST', '/api/fleet/report', report(s))));
 
 must(await admin('POST', '/unlock', { name: 'Admin', token: SECRET }), 'unlock');
 must(await admin('PUT', '/settings', { features: { 'session-recording': true, respond: true, 'activity-feed': true } }), 'flags');
@@ -117,8 +118,11 @@ if (made.status >= 300) {
   made = must(await admin('POST', '/people', { name: person.name }), 'person');
 }
 person.token = made.body.token;
+// A reporter has no token path (#683): the person's reporter config, over mutual TLS on the reporter port, is how the reports go. The server must have TLS on.
+if (!made.body.config?.content) throw new Error(`the server made no reporter config (is TLS on?): ${JSON.stringify(made.body.configError ?? null)}`);
+const reporter = reporterClient(made.body.config.content);
 const storedName = made.body.person.name;
-for (const r of await Promise.all(sessions.map((s) => call('POST', '/api/fleet/report', { 'X-Podium-Token': person.token }, report(s))))) must(r, 'report');
+for (const r of await Promise.all(sessions.map((s) => reporter.call('POST', '/api/fleet/report', report(s))))) must(r, 'report');
 
 const jar = { v: '' };
 const browser = async (m, p, b) => {
@@ -169,7 +173,7 @@ function story(s, loops) {
 async function send(s, entries) {
   for (let i = 0; i < entries.length; i += 150) {
     const batch = { v: 1, sentAt: Date.now(), entries: entries.slice(i, i + 150) };
-    must(await call('POST', `/api/fleet/sessions/${s.id}/recording`, { 'X-Podium-Token': person.token }, batch), `batch ${s.name}`);
+    must(await reporter.call('POST', `/api/fleet/sessions/${s.id}/recording`, batch), `batch ${s.name}`);
   }
 }
 
@@ -184,7 +188,7 @@ await start(old, [MAIN]);
 seq = {};
 await send(old, story({ ...old, agents: [] }, 1));
 // The session ends: its recording stays, and History lists it.
-must(await call('POST', '/api/fleet/report', { 'X-Podium-Token': person.token }, report(old, 'done')), 'end old-run');
+must(await reporter.call('POST', '/api/fleet/report', report(old, 'done')), 'end old-run');
 void plain;
 
 const line = (v) => String(v).replaceAll(/[\r\n]+/g, ' ');

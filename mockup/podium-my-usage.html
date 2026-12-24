@@ -122,7 +122,7 @@ body { margin: 0; background: var(--bg); color: var(--ink); font: 13px/1.4 var(-
       '</div></div></div>';
   }
   var EXP = '<div class="exp-wrap"><div class="exp" role="group" aria-label="Export"><button type="button" class="btn" aria-label="Download CSV">CSV</button><button type="button" class="btn" aria-label="Download JSON">JSON</button><button type="button" class="btn" aria-label="Print this page">Print</button></div></div>';
-  function pager(n, m) { return '<div class="apager"><span class="hint" role="status">Showing 1 to ' + n + ' of ' + m + '</span><span class="row2"><button type="button" class="btn sm" disabled>Previous</button><span class="hint">Page 1 of 1</span><button type="button" class="btn sm" disabled>Next</button></span></div>'; }
+  function pager(n, m) { return m <= 25 ? '' : '<div class="apager"><span class="hint" role="status">Showing 1 to ' + n + ' of ' + m + '</span><span class="row2"><button type="button" class="btn sm" disabled>Back</button><span class="hint">Page 1 of 1</span><button type="button" class="btn sm" disabled>Next</button></span></div>'; }
 
   function filters() {
     return '<section class="asec" aria-labelledby="f-h"><div class="asec-h"><div><h2 id="f-h">Period and filters</h2></div></div><div class="panel"><div class="tool">' +

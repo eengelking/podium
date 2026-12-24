@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { openSqliteStorage, type SqliteStorage } from '../storage/sqlite/index.js';
 import { DEFAULT_CONFIG, Fleet, type FleetConfig } from './fleet.js';
-import { forgetReporters, startSweeper } from './sweeper.js';
+import { forgetReporters, retainStored, startSweeper, sweepBrainMemory } from './sweeper.js';
 import type { Report } from './protocol.js';
 import { fixtureReport } from './testing.js';
 
@@ -314,6 +314,36 @@ describe('forgetting reporters by age (issue #167)', () => {
     expect(lines).toHaveLength(1);
     await forgetReporters(storage, logger, LATER);
     expect((await people.listLog({ page: 1, pageSize: 10 })).total).toBe(1); // nothing removed, nothing logged
+  });
+});
+
+describe('sweepBrainMemory (#1397)', () => {
+  it('applies the memory retention and logs counts only, and stays silent when nothing went', async () => {
+    const storage = openSqliteStorage(':memory:', T0);
+    const ed = (await storage.people.createPerson('ed', [], T0)).person;
+    const m = await storage.brain.createMemory({ kind: 'personal', ownerId: ed.id, content: { type: 'feedback', name: 'secret name', description: '', body: 'secret body', tags: [], resources: [] }, author: { kind: 'agent', id: '1', name: 'w' } }, T0);
+    await storage.brain.trashMemory(m.id, { kind: 'person', id: '1', name: 'Root' }, T0);
+    const calls: { event: string; message: string; fields: unknown }[] = [];
+    const logger = { info: (event: string, message: string, fields: unknown) => calls.push({ event, message, fields }) } as never;
+    await sweepBrainMemory(storage, logger, T0 + 1000);
+    expect(calls).toEqual([]);
+    await sweepBrainMemory(storage, logger, T0 + 31 * 86_400_000);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({ event: 'brain.sweep', fields: { trashed: 1, more: false } });
+    expect(JSON.stringify(calls)).not.toContain('secret');
+  });
+});
+
+describe('retainStored (#1397)', () => {
+  it('runs both retention jobs and reports a failure of either after the other ran', async () => {
+    const storage = openSqliteStorage(':memory:', T0);
+    const logger = { info: () => {} } as never;
+    await retainStored(storage, logger, T0);
+    const sweep = vi.spyOn(storage.brain, 'sweepBrain').mockRejectedValue(new Error('disk'));
+    const forget = vi.spyOn(storage.reporters, 'forgetStale');
+    await expect(retainStored(storage, logger, T0)).rejects.toThrow('disk');
+    expect(sweep).toHaveBeenCalled();
+    expect(forget).toHaveBeenCalled();
   });
 });
 

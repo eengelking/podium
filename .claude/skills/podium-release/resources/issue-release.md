@@ -14,7 +14,7 @@ The last issue of milestone v<X.Y>. The pre-release prep issue is done and its `
 - Start only when the maintainer decides `development` is a release candidate. Do not start it unprompted.
 - Open a PR from `development` to `main`, merged by the maintainer with a regular merge commit, never squashed. Its body names <X.Y.0> and quotes the `CHANGELOG.md` section (its entry headlines when the section is too long for a PR body, with a link). It carries no `Closes #N`.
 - Before the PR is opened, the release check (`podium-release`, "The release check") passes, and `npm test` and `npm run build` pass when run by hand.
-- Every check on the PR passes, including `npm run plugin:dist:check`, `mod-version-check`, `Docs site`, and the `E2E` workflow on every database, with `E2E summary` showing none skipped.
+- Every check on the PR passes, including `npm run plugin:dist:check`, `mod-version-check`, `Docs site`, and the `E2E` workflow on every database, with `E2E summary` showing none skipped; a flaky spec on that run follows the gate in `/podium-release`. The latest nightly is green on `development`'s tip, checked as `/podium-release` says (compare its `headSha` with `origin/development`).
 - After the merge: check `dist/claudecode/.claude-plugin/plugin.json` on `main` has <X.Y.0>, the marketplace entry points at `dist/claudecode` (the maintainer moves it), the `Docs site` run on `main` is green and the new version is in the menu.
 - With the maintainer's approval, tag `v<X.Y.0>` and publish the GitHub Release with the CHANGELOG section as its notes. Check the `Release asset` run is green and `gh release view v<X.Y.0> --json assets` lists `podium-reporter-<X.Y.0>.zip` and `podium-opencode-<X.Y.0>.zip`.
 - Close the v<X.Y> milestone after checking every issue in it is closed.
@@ -28,7 +28,8 @@ The last issue of milestone v<X.Y>. The pre-release prep issue is done and its `
 
 ## Out of Scope
 
-- Version bumps, changelog assembly and the pre-release checks (the prep issue).
+- The version (set when the cycle started), changelog assembly and the pre-release checks (the prep issue).
+- Starting the next cycle, which is the first change of the next milestone.
 - A hotfix after the release, which is its own issue and PR.
 
 ## Validation

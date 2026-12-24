@@ -40,7 +40,7 @@ export const BRIDGE = {
     notice: {
       schema: {
         type: 'object',
-        properties: { title: { type: 'string' }, message: { type: 'string' }, variant: { type: 'string' }, duration: { type: 'number' }, id: { type: 'string' }, admin: { type: 'boolean' } },
+        properties: { title: { type: 'string' }, message: { type: 'string' }, variant: { type: 'string' }, duration: { type: 'number' }, id: { type: 'string' }, admin: { type: 'boolean' }, severity: { type: 'string' } },
         required: ['message'],
       },
     },
@@ -86,6 +86,8 @@ export interface NoticeEvent {
   /** For an Admin callout (#1051): its id, which the TUI part sends back through `shown` once it has shown it, and the mark that it must not be lost to another toast. */
   id?: string;
   admin?: boolean;
+  /** An Admin callout's severity (#1686): the board folds only `info` lines. */
+  severity?: string;
 }
 
 /** The connection's status line the TUI part shows in the prompt's footer. */

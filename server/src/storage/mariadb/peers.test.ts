@@ -326,7 +326,8 @@ describe.skipIf(!TEST_MARIADB)('mariadb peer store', () => {
       expect(view.requests[0]).toMatchObject({ kind: 'message', text: 'hello', from: { machine: 'box-a', name: 'alpha' }, to: { machine: 'box-b', name: 'beta' } });
       const admin = await w.peers.adminView(w.keys.a);
       expect(admin?.peers).toHaveLength(2);
-      expect(admin?.requests).toHaveLength(1);
+      expect(admin?.requests).toMatchObject({ total: 1, rows: [{ kind: 'message', hasWords: true }] });
+      expect(JSON.stringify(admin)).not.toContain('hello');
       expect(admin?.effective.map((e) => `${e.from}>${e.to}:${e.level}`)).toEqual(['a>a:none', 'a>b:ask', 'b>a:send']);
       expect(admin?.trust).toBe(false);
       expect(await w.peers.adminView('nope')).toBeNull();

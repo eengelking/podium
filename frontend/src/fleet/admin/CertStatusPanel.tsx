@@ -50,13 +50,15 @@ function failureText(f: NonNullable<CertsView["lastFailure"]>): string {
   return `The last ${manual ? "" : "automatic "}renewal failed on ${dateOf(f.at)}: ${f.reason}. ${manual ? "" : "Podium tries again every day. "}Fix the cause, then choose Renew now.`;
 }
 
-const RECOVERY = ["Choose Rotate CA… below.", "Reissue each person's reporter config on Admin > People (Reissue config).", "Each person saves the new reporter config in ~/.podium/ and starts a new Claude Code session."];
+const RECOVERY = ["Choose Rotate CA… below.", "Reissue each person's reporter config on Admin > People (Reissue config).", "Each person saves the new reporter config in ~/.podium/ and starts a new session (in OpenCode, restarts its service)."];
 
 function Fingerprint({ value }: { value: string }) {
   const { state, copy } = useCopy(value);
+  const shown = state === "copied" ? "Copied" : state === "failed" ? "Copy failed" : `SHA-256 ${value}`;
+  // The name starts with what the button does and holds the words it shows, so the name carries the visible text (WCAG 2.5.3; axe label-content-name-mismatch).
   return (
-    <button type="button" className="sid" aria-label="Copy the CA fingerprint" onClick={copy}>
-      <span aria-live="polite">{state === "copied" ? "Copied" : state === "failed" ? "Copy failed" : `SHA-256 ${value}`}</span>
+    <button type="button" className="sid" aria-label={`Copy the CA fingerprint: ${shown}`} onClick={copy}>
+      <span aria-live="polite">{shown}</span>
       {state === "copied" ? <IconCheck /> : <IconCopy />}
     </button>
   );

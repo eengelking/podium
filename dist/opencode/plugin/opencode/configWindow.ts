@@ -211,7 +211,7 @@ export async function showConfig(ui: ConfigUi, e: ConfigEvent, here: Here, io: S
   }
 }
 
-/** The real file: written whole to a new file beside it (0600, in a 0700 folder) and moved into place, so the token is never left in a half-written file. */
+/** The real file: written whole to a new file beside it (0600, in a 0700 folder) and moved into place, so the file is never left half-written. */
 export const fileIO: SettingsIO = {
   read: (path) => {
     try {

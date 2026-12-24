@@ -7,6 +7,8 @@
 import { PgDb } from './conn.js';
 import { flagScopeWithId, listWithIds, OWED_FILLED_KEY, owedIds, peerPersonKey, personKey, threadWithId, type PersonIndex } from '../chatRows.js';
 import { CHAT_IDS_DONE_KEY, keepOwnerSettings, OWNED_PEER_TABLES, OWNER_EVIDENCE_TABLES, PEER_IDS_DONE_KEY, PERSON_END_COLUMNS, personEndRewrite, personFirstDay, renameLinkEnd } from '../peerOwnerIds.js';
+import { readShownLog, SHOWN_BACKFILL_IDS, SHOWN_BACKFILL_PAGE, shownOfNamed, type ShownLogRow } from '../brainShownBackfill.js';
+import { GROUP_RENAMED_KIND, UPGRADE_ACTOR, groupIdForName, isNewServer, planGroupRenames, renameLogDetail } from '../groupNames.js';
 import { nameKey } from '../rows.js';
 
 type DB = PgDb;
@@ -191,6 +193,21 @@ async function fillDailyOwnerIds(db: DB): Promise<void> {
   }
 }
 
+/** The daily tables that carry a group (#1505): a row names the group it was counted in by `group_id`, 0 for none, beside the name kept as text. */
+const GROUPED_DAILY = ['usage_daily', 'person_sessions_daily', 'person_places_daily'] as const;
+
+/** Gives the daily rows that exist the id of the group their name is (#1505). See SQLite's `fillDailyGroupIds`. Only rows with no id and a name are written, so a step run again adds nothing. */
+async function fillDailyGroupIds(db: DB): Promise<void> {
+  const groups = (await db.all<{ id: number; name_lower: string }>('SELECT id, name_lower FROM groups ORDER BY id')).map((g) => ({ id: Number(g.id), nameLower: g.name_lower }));
+  const renames = (await db.all<{ seq: number; group_id: number; old_name: string }>('SELECT seq, group_id, old_name FROM group_renames ORDER BY seq')).map((r) => ({ seq: Number(r.seq), groupId: Number(r.group_id), oldName: r.old_name }));
+  for (const table of GROUPED_DAILY) {
+    for (const r of await db.all<{ group_name: string }>(`SELECT DISTINCT group_name FROM ${table} WHERE group_id = 0 AND group_name <> '' ORDER BY group_name`)) {
+      const id = groupIdForName(r.group_name, groups, renames);
+      if (id !== 0) await db.run(`UPDATE ${table} SET group_id = ? WHERE group_name = ? AND group_id = 0`, [id, r.group_name]);
+    }
+  }
+}
+
 /** `TXT` is text under the byte-order collation; `INT` is a 64-bit integer (times are milliseconds); `REAL` is a double. */
 const typed = (sql: string): string => sql.replace(/\bTXT\b/g, 'TEXT COLLATE "C"').replace(/\bINT\b/g, 'BIGINT').replace(/\bREAL\b/g, 'DOUBLE PRECISION');
 
@@ -208,6 +225,49 @@ async function fillOwed(db: DB): Promise<void> {
     for (const p of owedIds(r)) await db.run('INSERT INTO chat_admin_owed (person_id, thread, admin_key, started_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING', [p, r.thread, r.admin_key, Number(r.started_at)]);
   }
   await db.run('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING', [OWED_FILLED_KEY, '1']);
+}
+
+/**
+ * Once, converts every group's name to the channel naming format (#1504, DECISIONS 88 rule 2), as SQLite's `convertGroupNames` does: see it for the rules. It runs in the step's own transaction.
+ */
+async function convertGroupNames(db: DB): Promise<void> {
+  const body = async (): Promise<void> => {
+    const groups = (await db.all<{ id: number; name: string; built_in: number }>('SELECT id, name, built_in FROM groups ORDER BY id')).map((g) => ({ id: Number(g.id), name: g.name, builtIn: Number(g.built_in) === 1 }));
+    const channels = (await db.all<{ name: string }>('SELECT name FROM public_channels ORDER BY name')).map((c) => c.name);
+    const tell = !isNewServer(groups.length, Number((await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM people'))!.n));
+    const now = Date.now();
+    const renames = planGroupRenames(groups, channels);
+    // Every group to be renamed lets go of its key first, because a new name can be the key another group still holds (`Gold Team` and `Gold-Team` both fold to `gold-team`).
+    for (const r of renames) await db.run('UPDATE groups SET name_lower = ? WHERE id = ?', [`~upgrade-converting-group-${r.id}`, r.id]);
+    for (const r of renames) {
+      await db.run('UPDATE groups SET name = ?, name_lower = ? WHERE id = ?', [r.to, r.to, r.id]);
+      if (!tell) continue;
+      await db.run('INSERT INTO group_renames (t, group_id, old_name, new_name) VALUES (?, ?, ?, ?)', [now, r.id, r.from, r.to]);
+      await db.run('INSERT INTO admin_log (t, kind, detail, source, actor) VALUES (?, ?, ?, ?, ?)', [now, GROUP_RENAMED_KIND, renameLogDetail(r), 'upgrade', UPGRADE_ACTOR]);
+    }
+  };
+  await body();
+}
+
+/** Fills `brain_shown` from the memory log (#1406), as SQLite's `fillShown` does; a step that stopped half way runs again and adds nothing twice. */
+async function fillShown(db: DB): Promise<void> {
+  let after = 0;
+  for (;;) {
+    const rows = await db.all<ShownLogRow>("SELECT seq, t, act, memory_id, project_id, session_id, loaded FROM brain_log WHERE seq > ? AND session_id IS NOT NULL AND (act = 'open' OR loaded IS NOT NULL) ORDER BY seq LIMIT ?", [after, SHOWN_BACKFILL_PAGE]);
+    if (rows.length === 0) return;
+    after = Number(rows[rows.length - 1]!.seq);
+    const { opens, named } = readShownLog(rows);
+    const ids = [...new Set(named.map((n) => n.id))];
+    const projects = new Map<string, number>();
+    for (let i = 0; i < ids.length; i += SHOWN_BACKFILL_IDS) {
+      const part = ids.slice(i, i + SHOWN_BACKFILL_IDS);
+      // order-insensitive: the projects are read into a map by memory id.
+      for (const m of await db.all<{ id: string; project_id: number }>(`SELECT id, project_id FROM brain_memories WHERE kind = 'project' AND project_id IS NOT NULL AND id IN (${part.map(() => '?').join(', ')}) ORDER BY id`, part)) projects.set(m.id, Number(m.project_id));
+    }
+    for (const r of [...opens, ...shownOfNamed(named, projects)]) {
+      await db.run('INSERT INTO brain_shown (session_id, project_id, memory_id, t) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING', [r.session_id, r.project_id, r.memory_id, r.t]);
+    }
+  }
 }
 
 export const MAIN_STEPS: Step[] = [
@@ -794,6 +854,642 @@ ALTER TABLE peer_owner_settings ADD PRIMARY KEY (owner_id);
     version: 37,
     // An Admin's stop on a person's links or public channel keeps its words with its record (#1328). See SQLite migration 62.
     sql: typed(`ALTER TABLE chat_admin_reads ADD COLUMN IF NOT EXISTS detail TXT NOT NULL DEFAULT '';`),
+  },
+  {
+    version: 38,
+    // A person can be in several groups, and every membership added or removed is recorded (#1390). See SQLite migration 63.
+    sql: typed(`
+CREATE TABLE person_groups (
+  person_id INT NOT NULL REFERENCES people(id) ON DELETE CASCADE, group_id INT NOT NULL REFERENCES groups(id) ON DELETE CASCADE, added_at INT NOT NULL,
+  PRIMARY KEY (person_id, group_id)
+);
+CREATE INDEX person_groups_group ON person_groups(group_id, person_id);
+INSERT INTO person_groups (person_id, group_id, added_at) SELECT id, group_id, created_at FROM people WHERE group_id IS NOT NULL;
+ALTER TABLE people DROP COLUMN group_id;
+CREATE TABLE group_changes (
+  id INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, t INT NOT NULL, person_id INT NOT NULL, group_id INT NOT NULL, group_name TXT NOT NULL,
+  action TXT NOT NULL, by_id INT, by_name TXT NOT NULL
+);
+`),
+  },
+  {
+    version: 39,
+    // The label of a development or nightly build is put together from its version, its commit and, for a nightly, its day (#1394, DECISIONS 84). A reporter row keeps the build and the day beside its version, and a session keeps the day beside its build, so a console can label what it lists. A row stored before holds none of them: it is null, and a later report sets it. See SQLite migration 64.
+    sql: typed(`
+ALTER TABLE reporters ADD COLUMN IF NOT EXISTS reporter_build TXT;
+ALTER TABLE reporters ADD COLUMN IF NOT EXISTS reporter_nightly TXT;
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS reporter_nightly TXT;
+`),
+  },
+  {
+    version: 40,
+    // A reporter row keeps how it last proved who it is, `certificate` or `token`, and a token reporter the server refused over HTTP is remembered by the person it belongs to (#684, DECISIONS 86). See SQLite migration 65.
+    sql: typed(`
+ALTER TABLE reporters ADD COLUMN IF NOT EXISTS credential_kind TXT;
+CREATE TABLE IF NOT EXISTS reporter_refusals (
+  person_id INT NOT NULL REFERENCES people(id) ON DELETE CASCADE, source_address TXT NOT NULL, machine_name TXT, reason TXT NOT NULL,
+  first_at INT NOT NULL, last_at INT NOT NULL, refusals INT NOT NULL,
+  PRIMARY KEY (person_id, source_address)
+);
+CREATE INDEX IF NOT EXISTS reporter_refusals_last ON reporter_refusals(last_at);
+`),
+  },
+  {
+    version: 41,
+    // Projects of the brain, their names, groups, maintainers, sessions, directory rules and the record of changes of access (#1396). See SQLite migration 66.
+    sql: typed(`
+CREATE TABLE projects (id INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, name TXT NOT NULL, created_at INT NOT NULL);
+CREATE TABLE project_names (
+  name_key TXT PRIMARY KEY, name TXT NOT NULL, project_id INT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, added_at INT NOT NULL
+);
+CREATE INDEX project_names_project ON project_names(project_id, added_at);
+CREATE TABLE project_groups (
+  project_id INT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, group_id INT NOT NULL REFERENCES groups(id) ON DELETE CASCADE, assigned_at INT NOT NULL,
+  PRIMARY KEY (project_id, group_id)
+);
+CREATE INDEX project_groups_group ON project_groups(group_id, project_id);
+CREATE TABLE project_maintainers (
+  project_id INT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, person_id INT NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+  appointed_at INT NOT NULL, by_id INT, by_name TXT NOT NULL,
+  PRIMARY KEY (project_id, person_id)
+);
+CREATE TABLE session_projects (
+  session_id TXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE, project_id INT REFERENCES projects(id) ON DELETE SET NULL,
+  owner_id INT, machine_id TXT NOT NULL, root TXT NOT NULL, origin TXT, started_at INT NOT NULL
+);
+CREATE INDEX session_projects_owner ON session_projects(owner_id, machine_id);
+CREATE TABLE directory_rules (
+  person_id INT NOT NULL REFERENCES people(id) ON DELETE CASCADE, machine_id TXT NOT NULL, directory TXT NOT NULL, project_name TXT NOT NULL, created_at INT NOT NULL,
+  PRIMARY KEY (person_id, machine_id, directory)
+);
+CREATE TABLE project_changes (
+  id INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, t INT NOT NULL, kind TXT NOT NULL, project_id INT NOT NULL, project_name TXT NOT NULL, group_id INT, group_name TXT,
+  person_id INT, person_name TXT, by_id INT, by_name TXT NOT NULL
+);
+`),
+  },
+  {
+    version: 42,
+    // What a person decides about the brain for each of their reporters (#1395): the mode, and the permission for a reporter's agents to act as maintainer in one project. See SQLite migration 67.
+    sql: typed(`
+CREATE TABLE brain_reporters (
+  reporter_key TXT PRIMARY KEY, person_id INT NOT NULL REFERENCES people(id) ON DELETE CASCADE, mode TXT NOT NULL, enabled INT NOT NULL, updated_at INT NOT NULL
+);
+CREATE INDEX brain_reporters_person ON brain_reporters(person_id, reporter_key);
+CREATE TABLE brain_agent_maintainers (
+  reporter_key TXT NOT NULL, project_id INT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, person_id INT NOT NULL REFERENCES people(id) ON DELETE CASCADE, granted_at INT NOT NULL,
+  PRIMARY KEY (reporter_key, project_id)
+);
+CREATE INDEX brain_agent_maintainers_person ON brain_agent_maintainers(person_id, reporter_key, project_id);
+`),
+  },
+  {
+    version: 43,
+    // The record of replaced credentials (#1434): one row for each Rotate token, Issue new token and Reissue config, and the people told of each. See SQLite migration 68.
+    sql: typed(`
+CREATE TABLE credential_replacements (
+  seq INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, id TXT NOT NULL UNIQUE, person_id INT NOT NULL REFERENCES people(id) ON DELETE CASCADE, kind TXT NOT NULL, t INT NOT NULL, by_name TXT NOT NULL, by_id INT,
+  fingerprint_replaced TXT, first_used_at INT, first_used_detail TXT
+);
+CREATE INDEX credential_replacements_person ON credential_replacements(person_id, t, seq);
+CREATE INDEX credential_replacements_fingerprint ON credential_replacements(fingerprint_replaced);
+CREATE TABLE credential_replacement_told (
+  replacement_id TXT NOT NULL REFERENCES credential_replacements(id) ON DELETE CASCADE, person_id INT NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+  PRIMARY KEY (replacement_id, person_id)
+);
+CREATE INDEX credential_replacement_told_person ON credential_replacement_told(person_id, replacement_id);
+`),
+  },
+  {
+    version: 44,
+    // Group names follow the channel naming format (#1504, DECISIONS 88 rule 2). See SQLite migration 69.
+    sql: typed(`
+ALTER TABLE groups ADD COLUMN built_in INT NOT NULL DEFAULT 0;
+UPDATE groups SET built_in = 1 WHERE name_lower = 'administrators';
+CREATE TABLE group_renames (
+  seq INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, t INT NOT NULL, group_id INT NOT NULL, old_name TXT NOT NULL, new_name TXT NOT NULL
+);
+`),
+    after: convertGroupNames,
+  },
+  {
+    version: 45,
+    // Group channels (#1486, DECISIONS 88). See SQLite migration 70. `gchannels.id` is the id of its group; `groups.archived_at` and `gchannels.archived_at` are set together when a group is archived.
+    sql: typed(`
+ALTER TABLE groups ADD COLUMN archived_at INT;
+CREATE TABLE gchannels (
+  id INT PRIMARY KEY, name TXT NOT NULL, created_at INT NOT NULL, archived_at INT, archived_by_id INT, archived_by_name TXT,
+  unarchived_at INT, unarchived_by_id INT, unarchived_by_name TXT
+);
+CREATE TABLE gchannel_messages (
+  id TXT PRIMARY KEY, channel_id INT NOT NULL, author_kind TXT NOT NULL, author_ref TXT NOT NULL, author_name TXT NOT NULL, text TXT NOT NULL, created_at INT NOT NULL,
+  issue TXT, project TXT, milestone TXT, reply_to TXT, mentions_json TXT NOT NULL DEFAULT '[]', seq INT NOT NULL, author_id INT, edited_at INT, deleted_at INT
+);
+CREATE INDEX gchannel_messages_channel ON gchannel_messages(channel_id, created_at, seq);
+CREATE INDEX gchannel_messages_created ON gchannel_messages(created_at);
+CREATE INDEX gchannel_messages_counter ON gchannel_messages(seq);
+CREATE TABLE gchannel_agents (
+  channel_id INT NOT NULL, session_id TXT NOT NULL, owner_id INT NOT NULL, added_at INT NOT NULL, PRIMARY KEY (channel_id, session_id)
+);
+CREATE INDEX gchannel_agents_owner ON gchannel_agents(owner_id);
+CREATE INDEX group_changes_group ON group_changes(group_id, t, id);
+INSERT INTO gchannels (id, name, created_at)
+  SELECT g.id, g.name, (SELECT o.added_at FROM person_groups o JOIN people op ON op.id = o.person_id WHERE o.group_id = g.id AND op.revoked_at IS NULL ORDER BY o.added_at, o.person_id LIMIT 1 OFFSET 1)
+  FROM groups g WHERE (SELECT COUNT(*) FROM person_groups c JOIN people cp ON cp.id = c.person_id WHERE c.group_id = g.id AND cp.revoked_at IS NULL) >= 2 ORDER BY g.id;
+`),
+  },
+  {
+    version: 46,
+    // The daily rows that name a group are bound to the group by id (#1505). See SQLite migration 71. `group_id` is `groups.id`, which is never reused (an identity column is not given a number again), and 0 is no group.
+    sql: typed(`
+ALTER TABLE usage_daily ADD COLUMN group_id INT NOT NULL DEFAULT 0;
+ALTER TABLE person_sessions_daily ADD COLUMN group_id INT NOT NULL DEFAULT 0;
+ALTER TABLE person_places_daily ADD COLUMN group_id INT NOT NULL DEFAULT 0;
+`),
+    after: fillDailyGroupIds,
+  },
+  {
+    version: 47,
+    // Who is told of a change to a group's channel, stored with the change (#1488). See SQLite migration 72. The table starts empty: a line already there is told to nobody.
+    sql: typed(`
+CREATE TABLE group_change_told (
+  change_id INT NOT NULL, group_id INT NOT NULL, person_id INT NOT NULL, kind TXT NOT NULL, acked_at INT,
+  PRIMARY KEY (change_id, person_id)
+);
+CREATE INDEX group_change_told_person ON group_change_told(person_id, change_id);
+`),
+  },
+  {
+    version: 48,
+    // The built-in Administrators group's channel always exists (#1493). See SQLite migration 73. One a step before made (a group of two or more Admins) is kept as it is.
+    sql: typed(`
+INSERT INTO gchannels (id, name, created_at) SELECT g.id, g.name, g.created_at FROM groups g WHERE g.built_in = 1 AND NOT EXISTS (SELECT 1 FROM gchannels x WHERE x.id = g.id);
+`),
+  },
+  {
+    version: 49,
+    // The permanent delete of an archived group channel (#1496). See SQLite migration 74. The group row stays, as deleted; the request and its answers are new tables with no foreign key; `group_changes.detail` holds the counts of a request's notices.
+    sql: typed(`
+ALTER TABLE groups ADD COLUMN deleted_at INT;
+ALTER TABLE group_changes ADD COLUMN detail TXT;
+CREATE TABLE channel_delete_requests (
+  group_id INT PRIMARY KEY, requested_at INT NOT NULL, requested_by_id INT NOT NULL, requested_by_name TXT NOT NULL, expires_at INT NOT NULL, state TXT NOT NULL,
+  ended_at INT, ended_by_id INT, ended_by_name TXT, admins_at_start INT NOT NULL
+);
+CREATE INDEX channel_delete_requests_state ON channel_delete_requests(state, expires_at);
+CREATE TABLE channel_delete_answers (
+  group_id INT NOT NULL, person_id INT NOT NULL, person_name TXT NOT NULL, answer TXT NOT NULL, answered_at INT, PRIMARY KEY (group_id, person_id)
+);
+CREATE INDEX channel_delete_answers_person ON channel_delete_answers(person_id, group_id);
+`),
+  },
+  {
+    version: 50,
+    // The memory of the brain (#1397): the memories without their text, their versions with the tags, references and resources that hang on each, the edges, the requests, a person's stored queries and the change ids. See SQLite migration 75.
+    sql: typed(`
+CREATE TABLE brain_memories (
+  seq INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, id TXT NOT NULL UNIQUE, kind TXT NOT NULL, owner_id INT, project_id INT, type TXT NOT NULL, state TXT NOT NULL, version_id TXT,
+  written_by TXT NOT NULL, written_by_name TXT NOT NULL, approved_by TXT, approved_at INT, source_memory TXT, source_version TXT, created_at INT NOT NULL, updated_at INT NOT NULL,
+  last_used INT, trashed_at INT, trashed_by TXT, trashed_by_name TXT, trashed_from TXT, deleted_at INT, deleted_by TXT, deleted_by_name TXT, delete_reason TXT,
+  rev INT NOT NULL, last_change TXT NOT NULL, versions_checked_at INT NOT NULL
+);
+CREATE INDEX brain_memories_owner ON brain_memories(owner_id, state, updated_at, seq);
+CREATE INDEX brain_memories_project ON brain_memories(project_id, state, updated_at, seq);
+CREATE INDEX brain_memories_trashed ON brain_memories(state, trashed_at);
+CREATE INDEX brain_memories_deleted ON brain_memories(state, deleted_at);
+CREATE INDEX brain_memories_checked ON brain_memories(versions_checked_at, id);
+CREATE TABLE brain_versions (
+  seq INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, id TXT NOT NULL UNIQUE, memory_id TXT NOT NULL REFERENCES brain_memories(id) ON DELETE CASCADE, parent_id TXT, parent2_id TXT,
+  author_kind TXT NOT NULL, author_id TXT NOT NULL, author_name TXT NOT NULL, asked_by TXT, approved_by TXT, t INT NOT NULL, hash TXT NOT NULL,
+  type TXT NOT NULL, name TXT NOT NULL, description TXT NOT NULL, body TXT NOT NULL
+);
+CREATE INDEX brain_versions_memory ON brain_versions(memory_id, t, seq);
+CREATE TABLE brain_version_tags (
+  version_id TXT NOT NULL REFERENCES brain_versions(id) ON DELETE CASCADE, tag TXT NOT NULL, PRIMARY KEY (version_id, tag)
+);
+CREATE TABLE brain_version_refs (
+  version_id TXT NOT NULL REFERENCES brain_versions(id) ON DELETE CASCADE, pos INT NOT NULL, kind TXT NOT NULL, value TXT NOT NULL, PRIMARY KEY (version_id, pos)
+);
+CREATE TABLE brain_resources (
+  version_id TXT NOT NULL REFERENCES brain_versions(id) ON DELETE CASCADE, id TXT NOT NULL, pos INT NOT NULL, name TXT NOT NULL, description TXT NOT NULL, content TXT NOT NULL,
+  PRIMARY KEY (version_id, id)
+);
+CREATE TABLE brain_edges (
+  seq INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, id TXT NOT NULL UNIQUE, kind TXT NOT NULL, from_id TXT NOT NULL REFERENCES brain_memories(id) ON DELETE CASCADE,
+  to_id TXT NOT NULL REFERENCES brain_memories(id) ON DELETE CASCADE, created_at INT NOT NULL, created_by TXT NOT NULL, UNIQUE (kind, from_id, to_id)
+);
+CREATE INDEX brain_edges_to ON brain_edges(to_id, seq);
+CREATE TABLE brain_requests (
+  seq INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, id TXT NOT NULL UNIQUE, action TXT NOT NULL, memory_id TXT, project_id INT NOT NULL, requester_id INT NOT NULL, requester_name TXT NOT NULL,
+  base_version TXT, content_json TXT, state TXT NOT NULL, created_at INT NOT NULL, decided_at INT, decided_by TXT
+);
+CREATE INDEX brain_requests_memory ON brain_requests(memory_id, created_at, seq);
+CREATE INDEX brain_requests_requester ON brain_requests(requester_id, state);
+CREATE INDEX brain_requests_decided ON brain_requests(decided_at, seq);
+CREATE TABLE brain_queries (
+  id TXT PRIMARY KEY, owner_id INT NOT NULL REFERENCES people(id) ON DELETE CASCADE, t INT NOT NULL, session_id TXT NOT NULL, project_id INT, text TXT NOT NULL,
+  result_ids TXT NOT NULL, ms INT NOT NULL
+);
+CREATE INDEX brain_queries_owner ON brain_queries(owner_id, t);
+CREATE INDEX brain_queries_t ON brain_queries(t, id);
+CREATE TABLE brain_changes (
+  seq INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, id TXT NOT NULL UNIQUE, memory_id TXT NOT NULL, t INT NOT NULL, kind TXT NOT NULL, rev INT NOT NULL
+);
+CREATE INDEX brain_changes_t ON brain_changes(t, seq);
+CREATE INDEX brain_changes_memory ON brain_changes(memory_id, rev);
+`),
+  },
+  {
+    version: 51,
+    // The memory log (#1427): one row for each touch of a memory, never any text. See SQLite migration 76.
+    sql: typed(`
+CREATE TABLE brain_log (
+  seq INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, t INT NOT NULL, act TXT NOT NULL, memory_id TXT, owner_id INT, project_id INT, person_id INT, agent_id TXT, agent_name TXT, session_id TXT, loaded TXT
+);
+CREATE INDEX brain_log_project ON brain_log(project_id, t, seq);
+CREATE INDEX brain_log_owner ON brain_log(owner_id, t, seq);
+CREATE INDEX brain_log_memory ON brain_log(memory_id, t, seq);
+CREATE INDEX brain_log_act ON brain_log(act, t, seq);
+`),
+  },
+  {
+    version: 52,
+    // Weight, votes and flags (#1400): the weight columns of a memory, the votes, the weight history and the marks of a counted use. See SQLite migration 77.
+    sql: typed(`
+ALTER TABLE brain_memories ADD COLUMN weight_use REAL NOT NULL DEFAULT 0;
+ALTER TABLE brain_memories ADD COLUMN weight_vote REAL NOT NULL DEFAULT 0;
+ALTER TABLE brain_memories ADD COLUMN weight_at INT NOT NULL DEFAULT 0;
+CREATE INDEX brain_memories_weight ON brain_memories(weight_at, id);
+CREATE TABLE brain_votes (
+  memory_id TXT NOT NULL REFERENCES brain_memories(id) ON DELETE CASCADE, person_id INT NOT NULL REFERENCES people(id) ON DELETE CASCADE, vote_id TXT NOT NULL, agent_id TXT NOT NULL,
+  reason TXT NOT NULL, amount REAL NOT NULL, t INT NOT NULL, PRIMARY KEY (memory_id, person_id)
+);
+CREATE INDEX brain_votes_person ON brain_votes(person_id);
+CREATE INDEX brain_votes_t ON brain_votes(t, memory_id, person_id);
+CREATE TABLE brain_vote_events (
+  seq INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, vote_id TXT NOT NULL, memory_id TXT NOT NULL REFERENCES brain_memories(id) ON DELETE CASCADE, event TXT NOT NULL, reason TXT NOT NULL, amount REAL NOT NULL, t INT NOT NULL
+);
+CREATE INDEX brain_vote_events_memory ON brain_vote_events(memory_id, seq);
+CREATE TABLE brain_use_days (
+  memory_id TXT NOT NULL REFERENCES brain_memories(id) ON DELETE CASCADE, day INT NOT NULL, kind TXT NOT NULL, n INT NOT NULL, PRIMARY KEY (memory_id, day, kind)
+);
+CREATE TABLE brain_use_marks (
+  seq INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, memory_id TXT NOT NULL REFERENCES brain_memories(id) ON DELETE CASCADE, person_id INT NOT NULL REFERENCES people(id) ON DELETE CASCADE, day INT NOT NULL, kind TXT NOT NULL,
+  UNIQUE (memory_id, person_id, day, kind)
+);
+CREATE INDEX brain_use_marks_day ON brain_use_marks(day, seq);
+CREATE INDEX brain_use_marks_person ON brain_use_marks(person_id);
+`),
+  },
+  {
+    version: 53,
+    // The checked mark of a memory (#1398): three nullable columns. See SQLite migration 78.
+    sql: typed(`
+ALTER TABLE brain_memories ADD COLUMN checked_at INT;
+ALTER TABLE brain_memories ADD COLUMN checked_by TXT;
+ALTER TABLE brain_memories ADD COLUMN checked_by_name TXT;
+`),
+  },
+  {
+    version: 54,
+    // The join, read and leave alert (#1433): the open windows of access an Admin's act gave, the alerts raised and who is told of each. See SQLite migration 79.
+    sql: typed(`
+CREATE TABLE access_windows (
+  person_id INT NOT NULL REFERENCES people(id) ON DELETE CASCADE, project_id INT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, via TXT NOT NULL,
+  group_id INT, group_name TXT, by_id INT, by_name TXT NOT NULL, gained_at INT NOT NULL,
+  PRIMARY KEY (person_id, project_id)
+);
+CREATE INDEX access_windows_gained ON access_windows(gained_at, person_id, project_id);
+CREATE TABLE access_alerts (
+  seq INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, t INT NOT NULL, person_id INT NOT NULL, person_name TXT NOT NULL, project_id INT NOT NULL, project_name TXT NOT NULL, via TXT NOT NULL,
+  group_id INT, group_name TXT, by_id INT, by_name TXT NOT NULL, gained_at INT NOT NULL, read_count INT NOT NULL, memory_count INT NOT NULL
+);
+CREATE INDEX access_alerts_project ON access_alerts(project_id, t, seq);
+CREATE INDEX access_alerts_t ON access_alerts(t, seq);
+CREATE TABLE access_alert_told (
+  alert_seq INT NOT NULL REFERENCES access_alerts(seq) ON DELETE CASCADE, person_id INT NOT NULL REFERENCES people(id) ON DELETE CASCADE, kind TXT NOT NULL,
+  PRIMARY KEY (alert_seq, person_id)
+);
+CREATE INDEX access_alert_told_person ON access_alert_told(person_id, alert_seq);
+`),
+  },
+  {
+    version: 55,
+    // The notices of a change to who can read a project (#1433): the change to one project and who is told of it. See SQLite migration 80.
+    sql: typed(`
+CREATE TABLE access_notices (
+  seq INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, t INT NOT NULL, action TXT NOT NULL, project_id INT NOT NULL, project_name TXT NOT NULL, group_id INT, group_name TXT, person_id INT, person_name TXT,
+  by_id INT, by_name TXT NOT NULL, affected INT NOT NULL, kept INT NOT NULL, keeps_name TXT, change_id INT
+);
+CREATE INDEX access_notices_project ON access_notices(project_id, t, seq);
+CREATE TABLE access_notice_told (
+  notice_seq INT NOT NULL REFERENCES access_notices(seq) ON DELETE CASCADE, person_id INT NOT NULL REFERENCES people(id) ON DELETE CASCADE, kind TXT NOT NULL, keeps_name TXT,
+  PRIMARY KEY (notice_seq, person_id)
+);
+CREATE INDEX access_notice_told_person ON access_notice_told(person_id, notice_seq);
+`),
+  },
+  {
+    version: 56,
+    // The pin of a memory (#1402): one nullable column. See SQLite migration 81.
+    sql: typed(`
+ALTER TABLE brain_memories ADD COLUMN pinned_at INT;
+`),
+  },
+  {
+    version: 57,
+    // What a reporter's agents may do with the brain, `read` or `readwrite` (#1401). See SQLite migration 82.
+    sql: typed(`
+ALTER TABLE brain_reporters ADD COLUMN access TXT NOT NULL DEFAULT 'read';
+`),
+  },
+  {
+    version: 58,
+    // The reason an Admin typed for a delete or a purge (#1584): one nullable column. See SQLite migration 83.
+    sql: typed(`
+ALTER TABLE brain_memories ADD COLUMN trash_reason TXT;
+`),
+  },
+  {
+    version: 59,
+    // Project memories, their requests and their flags (#1404): eleven nullable columns on a request, two indexes, the flags table and the notices table. See SQLite migration 84.
+    sql: typed(`
+ALTER TABLE brain_requests ADD COLUMN source_memory TXT;
+ALTER TABLE brain_requests ADD COLUMN target_memory TXT;
+ALTER TABLE brain_requests ADD COLUMN link_kind TXT;
+ALTER TABLE brain_requests ADD COLUMN outcome_seen_at INT;
+ALTER TABLE brain_requests ADD COLUMN decision_reason TXT;
+ALTER TABLE brain_requests ADD COLUMN request_reason TXT;
+ALTER TABLE brain_requests ADD COLUMN memory_name TXT;
+ALTER TABLE brain_requests ADD COLUMN requested_by_agent TXT;
+ALTER TABLE brain_requests ADD COLUMN requested_by_agent_name TXT;
+ALTER TABLE brain_requests ADD COLUMN decided_by_agent TXT;
+ALTER TABLE brain_requests ADD COLUMN decided_by_agent_name TXT;
+CREATE INDEX brain_requests_source ON brain_requests(source_memory);
+CREATE INDEX brain_requests_project ON brain_requests(project_id, state, created_at, seq);
+CREATE TABLE brain_flags (
+  memory_id TXT NOT NULL REFERENCES brain_memories(id) ON DELETE CASCADE, person_id INT NOT NULL REFERENCES people(id) ON DELETE CASCADE, t INT NOT NULL, PRIMARY KEY (memory_id, person_id)
+);
+CREATE INDEX brain_flags_person ON brain_flags(person_id);
+CREATE TABLE brain_maintainer_asks (
+  id TXT PRIMARY KEY, project_id INT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, person_id INT NOT NULL REFERENCES people(id) ON DELETE CASCADE, created_at INT NOT NULL, ended_at INT, how_ended TXT,
+  made_when_no_maintainer INT NOT NULL
+);
+CREATE INDEX brain_maintainer_asks_project ON brain_maintainer_asks(project_id, ended_at, created_at);
+CREATE INDEX brain_maintainer_asks_person ON brain_maintainer_asks(person_id, project_id);
+CREATE TABLE brain_project_notices (
+  id TXT PRIMARY KEY, kind TXT NOT NULL, project_id INT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, person_id INT NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+  memory_id TXT REFERENCES brain_memories(id) ON DELETE CASCADE, severity TXT NOT NULL, head TXT NOT NULL, rest TXT NOT NULL, terminal TXT, link_json TXT, notice_key TXT, created_at INT NOT NULL, acknowledged_at INT
+);
+CREATE INDEX brain_project_notices_person ON brain_project_notices(person_id, created_at);
+CREATE INDEX brain_project_notices_key ON brain_project_notices(notice_key, person_id);
+CREATE INDEX brain_project_notices_created ON brain_project_notices(created_at);
+CREATE INDEX brain_project_notices_memory ON brain_project_notices(memory_id);
+CREATE INDEX brain_project_notices_project ON brain_project_notices(project_id);
+`),
+  },
+  {
+    version: 60,
+    // The pins of Chat (#1036): `chat_pins`, `chat_pin_notices` and `chat_pin_notice_acks`, with their indexes. See SQLite migration 85.
+    sql: typed(`
+CREATE TABLE chat_pins (
+  message_id TXT PRIMARY KEY, thread TXT NOT NULL, pinned_by_id INT, pinned_by_name TXT NOT NULL, pinned_at INT NOT NULL, seq INT NOT NULL
+);
+CREATE INDEX chat_pins_thread ON chat_pins(thread, pinned_at, seq);
+CREATE INDEX chat_pins_seq ON chat_pins(seq);
+CREATE TABLE chat_pin_notices (
+  id INT PRIMARY KEY, thread TXT NOT NULL, message_id TXT NOT NULL, by_id INT, by_name TXT NOT NULL, by_admin INT NOT NULL, person_id INT, created_at INT NOT NULL
+);
+CREATE INDEX chat_pin_notices_thread ON chat_pin_notices(thread, created_at);
+CREATE INDEX chat_pin_notices_person ON chat_pin_notices(person_id, created_at);
+CREATE INDEX chat_pin_notices_created ON chat_pin_notices(created_at);
+CREATE TABLE chat_pin_notice_acks (
+  notice_id INT NOT NULL, person_id INT NOT NULL, acknowledged_at INT NOT NULL, PRIMARY KEY (notice_id, person_id)
+);
+`),
+  },
+  {
+    version: 61,
+    // Sync of the brain on the server (#1408): the sync direction on `brain_reporters`, and the mirrors, trash marks, sync uploads with their items and conflicts. See SQLite migration 86.
+    sql: typed(`
+ALTER TABLE brain_reporters ADD COLUMN sync_direction TXT NOT NULL DEFAULT 'off';
+CREATE TABLE brain_mirrors (
+  reporter_key TXT NOT NULL, harness TXT NOT NULL, folder_id TXT NOT NULL, memory_id TXT NOT NULL REFERENCES brain_memories(id) ON DELETE CASCADE, base_version TXT NOT NULL, synced_at INT NOT NULL,
+  PRIMARY KEY (reporter_key, harness, folder_id, memory_id)
+);
+CREATE INDEX brain_mirrors_memory ON brain_mirrors(memory_id, synced_at);
+CREATE INDEX brain_mirrors_synced ON brain_mirrors(synced_at);
+CREATE TABLE brain_trash_marks (
+  reporter_key TXT NOT NULL, memory_id TXT NOT NULL, t INT NOT NULL, PRIMARY KEY (reporter_key, memory_id)
+);
+CREATE INDEX brain_trash_marks_t ON brain_trash_marks(t);
+CREATE TABLE brain_sync_uploads (
+  id TXT PRIMARY KEY, person_id INT NOT NULL REFERENCES people(id) ON DELETE CASCADE, reporter_key TXT NOT NULL, harness TXT NOT NULL, folder_id TXT NOT NULL, kind TXT NOT NULL, created_at INT NOT NULL
+);
+CREATE INDEX brain_sync_uploads_person ON brain_sync_uploads(person_id, created_at);
+CREATE INDEX brain_sync_uploads_created ON brain_sync_uploads(created_at);
+CREATE TABLE brain_sync_upload_items (
+  upload_id TXT NOT NULL REFERENCES brain_sync_uploads(id) ON DELETE CASCADE, pos INT NOT NULL, name TXT NOT NULL, memory_id TXT, hash TXT NOT NULL, scan TXT, approved INT NOT NULL, content_json TXT NOT NULL,
+  PRIMARY KEY (upload_id, pos)
+);
+CREATE INDEX brain_sync_upload_items_hash ON brain_sync_upload_items(hash);
+CREATE INDEX brain_sync_upload_items_memory ON brain_sync_upload_items(memory_id);
+CREATE TABLE brain_conflicts (
+  id TXT PRIMARY KEY, memory_id TXT NOT NULL REFERENCES brain_memories(id) ON DELETE CASCADE, reporter_key TXT NOT NULL, harness TXT NOT NULL, folder_id TXT NOT NULL, base_version TXT NOT NULL,
+  side_version TXT NOT NULL, server_version TXT NOT NULL, created_at INT NOT NULL, resolved_at INT, resolution TXT, resolved_version TXT
+);
+CREATE INDEX brain_conflicts_memory ON brain_conflicts(memory_id, created_at);
+CREATE INDEX brain_conflicts_mirror ON brain_conflicts(reporter_key, harness, folder_id, memory_id);
+CREATE INDEX brain_conflicts_resolved ON brain_conflicts(resolved_at);
+`),
+  },
+  {
+    version: 62,
+    // The record of which project memories a session was shown (#1406): one row for each session, project and memory, never any text, filled from the memory log by `fillShown`. See SQLite migration 87.
+    sql: typed(`
+CREATE TABLE brain_shown (
+  session_id TXT NOT NULL, project_id INT NOT NULL, memory_id TXT NOT NULL, t INT NOT NULL, PRIMARY KEY (session_id, project_id, memory_id)
+);
+CREATE INDEX brain_shown_t ON brain_shown(t);
+`),
+    after: fillShown,
+  },
+  {
+    version: 63,
+    // A pin makes a memory (#1515): the memory or request of a pin and whether its conversation shares it, the kind of a notice, when a message was unpinned, the releases of pins whose chat went, and a memory's
+    // source in Chat, the pin that holds it and the conversation that reads it. See SQLite migration 88.
+    sql: typed(`
+ALTER TABLE chat_pins ADD COLUMN memory_id TXT;
+ALTER TABLE chat_pins ADD COLUMN request_id TXT;
+ALTER TABLE chat_pins ADD COLUMN shared INT NOT NULL DEFAULT 0;
+CREATE INDEX chat_pins_request ON chat_pins(request_id);
+CREATE INDEX chat_pins_person ON chat_pins(pinned_by_id, pinned_at, seq);
+ALTER TABLE chat_pin_notices ADD COLUMN kind TXT NOT NULL DEFAULT 'removed';
+CREATE TABLE chat_unpins (
+  message_id TXT PRIMARY KEY, unpinned_at INT NOT NULL
+);
+CREATE INDEX chat_unpins_at ON chat_unpins(unpinned_at);
+CREATE TABLE chat_pin_releases (
+  message_id TXT PRIMARY KEY, thread TXT NOT NULL, memory_id TXT, request_id TXT, pinned_by_id INT, pinned_by_name TXT NOT NULL
+);
+ALTER TABLE brain_memories ADD COLUMN source_message TXT;
+ALTER TABLE brain_memories ADD COLUMN source_thread TXT;
+ALTER TABLE brain_memories ADD COLUMN source_at INT;
+ALTER TABLE brain_memories ADD COLUMN source_removed_at INT;
+ALTER TABLE brain_memories ADD COLUMN pin_message TXT;
+ALTER TABLE brain_memories ADD COLUMN share_thread TXT;
+CREATE INDEX brain_memories_share ON brain_memories(share_thread);
+`),
+  },
+  {
+    version: 64,
+    // The console's side of the sync of memory files (#1411): the folders a reporter planned a sync for with the person's choices for each, the memory a sync merged by itself and its person has not looked at, and a
+    // reporter asked to list its memory files once. See SQLite migration 89.
+    sql: typed(`
+CREATE TABLE brain_sync_folders (
+  reporter_key TXT NOT NULL, harness TXT NOT NULL, folder_id TXT NOT NULL, person_id INT NOT NULL REFERENCES people(id) ON DELETE CASCADE, label TXT NOT NULL, files INT NOT NULL, present INT NOT NULL,
+  seen_project_id INT, project_id INT, include_global INT NOT NULL, pinned_only INT NOT NULL, settings_at INT, adopt_from TXT, seen_at INT NOT NULL,
+  PRIMARY KEY (reporter_key, harness, folder_id)
+);
+CREATE INDEX brain_sync_folders_person ON brain_sync_folders(person_id, label, folder_id);
+CREATE TABLE brain_merge_notices (
+  memory_id TXT PRIMARY KEY REFERENCES brain_memories(id) ON DELETE CASCADE, version_id TXT NOT NULL, created_at INT NOT NULL
+);
+CREATE TABLE brain_import_asks (
+  reporter_key TXT PRIMARY KEY, person_id INT NOT NULL REFERENCES people(id) ON DELETE CASCADE, asked_at INT NOT NULL
+);
+`),
+  },
+  {
+    version: 65,
+    // An Admin's search of a project's memories keeps the words searched for (#1587, SPEC 13.3 and 13.13, DECISIONS 82): `brain_log.query_text`, NULL for every entry that exists. See SQLite migration 90.
+    sql: typed(`
+ALTER TABLE brain_log ADD COLUMN query_text TXT;
+`),
+  },
+  {
+    version: 66,
+    // Threads (#1608): `thread_of`, the id of the root a reply belongs to, NULL for every row that exists, in the five message tables, with an index for the replies of one root. See SQLite migration 91.
+    sql: typed(`
+ALTER TABLE public_messages ADD COLUMN thread_of TXT;
+CREATE INDEX public_messages_thread ON public_messages(thread_of, created_at, seq);
+ALTER TABLE group_messages ADD COLUMN thread_of TXT;
+CREATE INDEX group_messages_thread ON group_messages(thread_of, created_at, seq);
+ALTER TABLE gchannel_messages ADD COLUMN thread_of TXT;
+CREATE INDEX gchannel_messages_thread ON gchannel_messages(thread_of, created_at, seq);
+ALTER TABLE conversation_messages ADD COLUMN thread_of TXT;
+CREATE INDEX conversation_messages_thread ON conversation_messages(thread_of, created_at, seq);
+ALTER TABLE peer_messages ADD COLUMN thread_of TXT;
+CREATE INDEX peer_messages_thread ON peer_messages(thread_of, sent_at, seq);
+`),
+  },
+  {
+    version: 67,
+    // The reason an agent gives when it flags a memory is kept with the flag (#1586, SPEC 13.7 and 13.11): `brain_flags.reason`, NULL for every flag that exists. See SQLite migration 92.
+    sql: typed(`
+ALTER TABLE brain_flags ADD COLUMN reason TXT;
+`),
+  },
+  {
+    version: 68,
+    // The reviewer a project member runs by hand (#1407, SPEC 13.6, 13.9 and 13.11): the Reviewer switch, the runs, what a run was shown and the review log of proposals. See SQLite migration 93.
+    sql: typed(`
+CREATE TABLE brain_reviewers (
+  person_id INT PRIMARY KEY REFERENCES people(id) ON DELETE CASCADE, enabled INT NOT NULL, updated_at INT NOT NULL
+);
+CREATE TABLE brain_review_runs (
+  id TXT PRIMARY KEY, starter_id INT NOT NULL REFERENCES people(id) ON DELETE CASCADE, starter_name TXT NOT NULL, session_id TXT NOT NULL, project_id INT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  started_at INT NOT NULL, ended_at INT, ended_how TXT, agent_id TXT, agent_name TXT
+);
+CREATE INDEX brain_review_runs_session ON brain_review_runs(session_id, ended_at);
+CREATE INDEX brain_review_runs_starter ON brain_review_runs(starter_id, project_id, ended_at);
+CREATE INDEX brain_review_runs_ended ON brain_review_runs(ended_at);
+CREATE TABLE brain_review_reads (
+  run_id TXT NOT NULL REFERENCES brain_review_runs(id) ON DELETE CASCADE, memory_id TXT NOT NULL REFERENCES brain_memories(id) ON DELETE CASCADE, t INT NOT NULL, PRIMARY KEY (run_id, memory_id)
+);
+CREATE INDEX brain_review_reads_memory ON brain_review_reads(memory_id, t);
+CREATE TABLE brain_review_proposals (
+  id TXT PRIMARY KEY, run_id TXT NOT NULL REFERENCES brain_review_runs(id) ON DELETE CASCADE, starter_id INT NOT NULL, starter_name TXT NOT NULL, project_id INT NOT NULL, memory_id TXT NOT NULL REFERENCES brain_memories(id) ON DELETE CASCADE,
+  memory_kind TXT NOT NULL, memory_name TXT, base_version TXT NOT NULL, change_kind TXT NOT NULL, reason TXT, note TXT, content_json TXT, target_memory TXT, state TXT NOT NULL, created_at INT NOT NULL, decided_at INT, decided_by INT,
+  decision_reason TXT, request_id TXT, agent_id TXT, agent_name TXT
+);
+CREATE INDEX brain_review_proposals_run ON brain_review_proposals(run_id, created_at);
+CREATE INDEX brain_review_proposals_starter ON brain_review_proposals(starter_id, state, created_at);
+CREATE INDEX brain_review_proposals_project ON brain_review_proposals(project_id, state, created_at);
+CREATE INDEX brain_review_proposals_memory ON brain_review_proposals(memory_id, created_at);
+CREATE INDEX brain_review_proposals_target ON brain_review_proposals(target_memory);
+CREATE INDEX brain_review_proposals_decided ON brain_review_proposals(state, decided_at);
+`),
+  },
+  {
+    version: 69,
+    // A memory offered to one member (#1405, SPEC 13.3, 13.9 and 13.11): the offers and a person's blocks of a sender. See SQLite migration 94.
+    sql: typed(`
+CREATE TABLE brain_offers (
+  id TXT PRIMARY KEY, memory_id TXT NOT NULL REFERENCES brain_memories(id) ON DELETE CASCADE, version_id TXT NOT NULL, project_id INT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  sender_id INT NOT NULL REFERENCES people(id) ON DELETE CASCADE, sender_name TXT NOT NULL, recipient_id INT NOT NULL REFERENCES people(id) ON DELETE CASCADE, recipient_name TXT NOT NULL,
+  content_json TXT, state TXT NOT NULL, created_at INT NOT NULL, expires_at INT NOT NULL, answered_at INT
+);
+CREATE INDEX brain_offers_recipient ON brain_offers(recipient_id, state, created_at);
+CREATE INDEX brain_offers_sender ON brain_offers(sender_id, state, created_at);
+CREATE INDEX brain_offers_memory ON brain_offers(memory_id);
+CREATE INDEX brain_offers_project ON brain_offers(project_id);
+CREATE INDEX brain_offers_lapse ON brain_offers(state, expires_at);
+CREATE TABLE brain_offer_blocks (
+  person_id INT NOT NULL REFERENCES people(id) ON DELETE CASCADE, blocked_id INT NOT NULL REFERENCES people(id) ON DELETE CASCADE, blocked_name TXT NOT NULL, created_at INT NOT NULL,
+  PRIMARY KEY (person_id, blocked_id)
+);
+CREATE INDEX brain_offer_blocks_blocked ON brain_offer_blocks(blocked_id);
+`),
+  },
+  {
+    version: 70,
+    // When a person last opened the Overview of My memories (#1673): `seen_at` is the last open (slid on every open) and `since_at` is the end of the visit before this one, which the page shows as "since your last visit" (null for a first visit). One row for each person, which goes with the person. A new table: no row of any table is rewritten, so no upgrade case is needed. The same step is SQLite migration 95, PostgreSQL step 70 and MariaDB step 70.
+    sql: typed(`
+CREATE TABLE brain_visits (
+  person_id INT PRIMARY KEY REFERENCES people(id) ON DELETE CASCADE, seen_at INT NOT NULL, since_at INT
+);
+`),
+  },
+  {
+    version: 71,
+    // Where an upload item's text comes from, and what the approval of a first sync left out (#1678). See SQLite migration 96.
+    sql: typed(`
+ALTER TABLE brain_sync_upload_items ADD COLUMN origin_json TXT;
+ALTER TABLE brain_sync_folders ADD COLUMN first_sync_json TXT;
+`),
+  },
+  {
+    version: 72,
+    // The memory log names the memory (#1680). See SQLite migration 97.
+    sql: typed(`
+ALTER TABLE brain_log ADD COLUMN memory_name TXT;
+ALTER TABLE brain_log ADD COLUMN request_id TXT;
+ALTER TABLE brain_log ADD COLUMN detail_json TXT;
+CREATE INDEX brain_log_request ON brain_log(request_id, t, seq);
+UPDATE brain_log SET memory_name = (SELECT v.name FROM brain_memories m JOIN brain_versions v ON v.id = m.version_id WHERE m.id = brain_log.memory_id) WHERE memory_id IS NOT NULL;
+`),
+  },
+  {
+    version: 73,
+    // Who asked for a memory made from a request is kept on the memory (#1738). See SQLite migration 98.
+    sql: typed(`
+ALTER TABLE brain_memories ADD COLUMN requested_by TXT;
+UPDATE brain_memories SET requested_by = COALESCE(
+  (SELECT MIN(v.asked_by) FROM brain_versions v WHERE v.memory_id = brain_memories.id AND v.author_kind = 'request' AND brain_memories.written_by = 'request:' || v.author_id),
+  (SELECT 'person:' || r.requester_id FROM brain_requests r WHERE brain_memories.written_by = 'request:' || r.id)
+) WHERE written_by LIKE 'request:%';
+`),
+  },
+  {
+    version: 74,
+    // What each person's reporter last said of its brain (#1693). See SQLite migration 99.
+    sql: typed(`
+CREATE TABLE brain_reporter_status (
+  reporter_key TXT PRIMARY KEY, person_id INT NOT NULL REFERENCES people(id) ON DELETE CASCADE, status TXT NOT NULL, reported_at INT NOT NULL
+);
+CREATE INDEX brain_reporter_status_person ON brain_reporter_status(person_id, reporter_key);
+`),
   },
 ];
 

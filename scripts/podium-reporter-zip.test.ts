@@ -83,6 +83,23 @@ describe("podium-reporter-zip", () => {
     expect(() => buildReporterZip(stamped.dir)).toThrow(/dev stamp that must not be zipped/);
   });
 
+  // The nightly is the one archive that carries the stamp (#1394, DECISIONS 84), and only when it asks.
+  it("zips a stamped folder only when asked with --dev-stamped, and fails when the folder asked for has no stamp (#1394)", () => {
+    const root = mkdtempSync(join(tmpdir(), "reporter-zip-nightly-"));
+    for (const harness of ["claudecode", "opencode"]) {
+      const dir = buildHarness(harness, { outDir: join(root, "dist-dev") }).dir;
+      mkdirSync(join(dir, ".claude-plugin"), { recursive: true });
+      writeFileSync(join(dir, ".claude-plugin", "dev-build.json"), '{"commit":"a1b2c3d4","tag":"","dirty":false}');
+      const refused = run(["--harness", harness, "--src", dir, "--out", mkdtempSync(join(tmpdir(), "reporter-zip-"))]);
+      expect(refused.err).toContain("a dev stamp that must not be zipped");
+      // The default folder of a stamped archive is dist-dev/, never the tracked dist/.
+      const made = run(["--harness", harness, "--dev-stamped", "--out", mkdtempSync(join(tmpdir(), "reporter-zip-"))], root);
+      expect(made.code, made.err).toBe(0);
+      expect(readZip(readFileSync(made.out as string)).get(".claude-plugin/dev-build.json")?.toString()).toContain("a1b2c3d4");
+    }
+    expect(run(["--src", src, "--dev-stamped", "--out", tmpdir()]).err).toContain("which --dev-stamped asks for");
+  });
+
   it("builds the same bytes twice", () => {
     expect(buildReporterZip(src).bytes.equals(buildReporterZip(src).bytes)).toBe(true);
   });

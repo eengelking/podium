@@ -59,7 +59,7 @@ describe('finding the reporter config on Windows (#834)', () => {
     expect(r.env.homeFrom).toBe('HOME')
   })
 
-  test('no home folder at all is said, not silent, and does not block the plain-token path', async () => {
+  test('no home folder at all is said, not silent, and does not throw', async () => {
     const r = await findConfig(fake({}).$)
     expect(r.found).toBeNull()
     expect(r.problem).toBeNull()
@@ -309,5 +309,47 @@ describe('reading the environment that chooses a config (#834, #948)', () => {
     f.$.fs.read = async () => new Uint8Array([1, 2])
     const r = await findConfig(f.$, { ...env, config: '/x/mine.pem' })
     expect(r.problem?.code).toBe('CONFIG_INVALID')
+  })
+})
+
+describe('using no reporter config on purpose (#930)', () => {
+  const dir = '/home/d/.podium'
+  const files = { [`${dir}/reporter-config-Dana-5.pem`]: text('Dana', 5), [`${dir}/contexts.json`]: JSON.stringify({ version: 1, current: 'work', contexts: { work: 'reporter-config-Dana-5.pem' } }) }
+
+  test('PODIUM_REPORTER_CONFIG=none uses no file: nothing in ~/.podium is read, and the problem says so', async () => {
+    const f = fake({ files, env: { HOME: '/home/d', PODIUM_REPORTER_CONFIG: 'none' } })
+    const r = await findConfig(f.$)
+    expect(r.found).toBeNull()
+    expect(r.problem?.code).toBe('CONFIG_DISABLED')
+    expect(r.problem?.text).toContain('PODIUM_REPORTER_CONFIG=none')
+    expect(f.reads).toEqual([])
+  })
+
+  test('none is read in any case, so a stray capital does not become a missing file', async () => {
+    const f = fake({ files, env: { HOME: '/home/d', PODIUM_REPORTER_CONFIG: ' None ' } })
+    expect((await findConfig(f.$)).problem?.code).toBe('CONFIG_DISABLED')
+    expect(f.reads).toEqual([])
+  })
+
+  test('PODIUM_REPORTER_CONFIG=none wins over a context', async () => {
+    const f = fake({ files, env: { HOME: '/home/d', PODIUM_REPORTER_CONFIG: 'none', PODIUM_REPORTER_CONTEXT: 'work' } })
+    expect((await findConfig(f.$)).found).toBeNull()
+    expect(f.reads).toEqual([])
+  })
+
+  test('a named config is the only file considered, even with a newer one in ~/.podium', async () => {
+    const named = '/scratch/reporter-config.pem'
+    const f = fake({ files: { ...files, [named]: text('Dana', 1), [`${dir}/reporter-config-Dana-9.pem`]: text('Dana', 9) }, env: { HOME: '/home/d', PODIUM_REPORTER_CONFIG: named } })
+    const r = await findConfig(f.$)
+    expect(r.found?.path).toBe(named)
+    expect(f.reads).toEqual([named])
+  })
+
+  test('a named config that is missing is a problem and never falls through to ~/.podium', async () => {
+    const f = fake({ files, env: { HOME: '/home/d', PODIUM_REPORTER_CONFIG: '/scratch/missing.pem' } })
+    const r = await findConfig(f.$)
+    expect(r.found).toBeNull()
+    expect(r.problem?.code).toBe('CONFIG_INVALID')
+    expect(f.reads).toEqual(['/scratch/missing.pem'])
   })
 })

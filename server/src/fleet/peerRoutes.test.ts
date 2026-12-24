@@ -4,6 +4,7 @@ import request from 'supertest';
 import { openSqliteStorage } from '../storage/sqlite/index.js';
 import { DEFAULT_CONFIG, Fleet } from './fleet.js';
 import { createFleetRouter } from './routes.js';
+import { standIn } from './testCertificates.js';
 import { createLogger } from '../logging/logger.js';
 import { createAdminRouter } from '../admin/adminRouter.js';
 import { Lockout } from './lockout.js';
@@ -35,7 +36,7 @@ async function setup(opts: { secret?: string | null; flag?: boolean; toldThrows?
   const lines: string[] = [];
   const logger = createLogger({ format: 'json', level: 'debug', write: (l) => lines.push(l) });
   const app = express();
-  app.use('/api/fleet', createFleetRouter(fleet, { token: secret, people, reporters, lockout, respondBridge, logger }));
+  app.use('/api/fleet', createFleetRouter(fleet, { ...standIn(app, storage), token: secret, people, reporters, lockout, respondBridge, logger }));
   app.use('/api/admin', createAdminRouter({ secret, storage, people, reporters, peers: fleet.peers, features: fleet.features, stopOwed: async (a, o, k, w) => { if (opts.toldThrows) throw new Error('no session store'); return fleet.chat.stopOwed(a, o, k, w); }, ...(opts.noRecorder ? {} : { noteConversationRead: (v: Parameters<typeof fleet.chat.noteConversationRead>[0], a: string, b: string) => { if (opts.recordThrows) return Promise.reject(new Error('no record store')); return fleet.chat.noteConversationRead(v, a, b); } }), lockout, respondBridge, now, log: () => {} }));
   await fleet.init();
   closers.push(() => fleet.close());
@@ -110,13 +111,13 @@ describe('the report reply (#412)', () => {
     expect((await devReport(s)).body.peers).toBe(false);
   });
 
-  it('says peers: false with authentication off, and for a reporter on the admin secret', async () => {
+  it('says peers: false with authentication off, and takes no report from the admin secret (#683)', async () => {
     const open = await setup({ secret: null });
     expect((await request(open.app).post('/api/fleet/report').send(report('Ed', 'sess-x', 'x', MAC))).body.peers).toBe(false);
     const s = await setup();
     const r = report('Admin', 'sess-admin', 'admin-one', MAC);
     delete r.userName;
-    expect((await request(s.app).post('/api/fleet/report').set('X-Podium-Token', SECRET).send(r)).body.peers).toBe(false);
+    expect((await request(s.app).post('/api/fleet/report').set('X-Podium-Token', SECRET).send(r)).status).toBe(401);
   });
 
   it('says peers: false to an older reporter, which never sends the option, and never lists it', async () => {
@@ -240,7 +241,7 @@ describe('a message between two of one owner’s orchestrators (#412)', () => {
 
   it('refuses the admin secret on every mod route, and another person’s token', async () => {
     const s = await linked('send');
-    expect((await send(s, 'x', 'Tester@ci-runner-01', 'sess-dev', SECRET)).status).toBe(403);
+    expect((await send(s, 'x', 'Tester@ci-runner-01', 'sess-dev', SECRET)).status).toBe(401); // no reporter credential at all (#683)
     expect((await send(s, 'x', 'Tester@ci-runner-01', 'sess-dev', s.alex.token)).status).toBe(403);
     expect((await request(s.app).get('/api/fleet/sessions/sess-dev/peers').set('X-Podium-Token', 'pdm_nope')).status).toBe(401);
   });
@@ -311,13 +312,13 @@ describe('the session gate of the mod routes and the Chat agent routes', () => {
     const unknown = await get('sess-none', s.ed.token);
     expect([unknown.status, unknown.body]).toEqual([404, { ok: false, error: 'unknown session', path: '$.id' }]);
     const admin = await get('sess-dev', SECRET);
-    expect([admin.status, admin.body]).toEqual([403, { ok: false, error: 'a reporter on the admin secret cannot take part' }]);
+    expect(admin.status).toBe(401); // the admin secret is no reporter credential, so it never reaches the session gate (#683)
     const other = await get('sess-dev', s.alex.token);
     expect([other.status, other.body]).toEqual([403, { ok: false, error: 'not your session' }]);
     await devReport(s, { peers: false });
     const noPeers = await get('sess-dev', s.ed.token);
     expect([noPeers.status, noPeers.body]).toEqual([403, { ok: false, error: "messaging is off on this machine: turn on the reporter's peers option there" }]);
-    expect(refused(s, kind).map((l) => l.reason)).toEqual(['a reporter on the admin secret cannot take part', 'not your session', "messaging is off on this machine: turn on the reporter's peers option there"]);
+    expect(refused(s, kind).map((l) => l.reason)).toEqual(['not your session', "messaging is off on this machine: turn on the reporter's peers option there"]);
     expect(refused(s, kind).every((l) => l.session_id === 'sess-dev')).toBe(true);
     expect((await get('sess-tester', s.ed.token)).status).toBe(200);
   });
@@ -564,6 +565,26 @@ describe('the owner’s routes (#412)', () => {
     // Alex, who is not in it, is told nothing.
     expect(((await alexReport(s)).body as { adminNotices?: unknown[] }).adminNotices ?? []).toEqual([]);
   });
+
+  it('tells the maintainers of a project the orchestrators were shown memories of when the admin secret reads the conversation, in the console and not before it is read (#1406)', async () => {
+    const s = await linked('send');
+    await send(s, 'private to Ed and the Admin');
+    const project = await s.fleet.storage.projects.create('shop', 1_800_000_000_000);
+    const crew = await s.people.createGroup('crew', 1_800_000_000_000);
+    const max = await s.people.createPerson('Max', [crew.id]);
+    await s.fleet.storage.projects.assignGroup(project.id, crew.id, 1_800_000_000_000);
+    await s.fleet.storage.projects.appoint(project.id, max.person.id, 1_800_000_000_000);
+    await s.fleet.storage.brain.recordShown([{ sessionId: 'sess-tester', t: 1_800_000_000_000, items: [{ id: 'm1', projectId: project.id }] }]);
+    const maxBrowser = await signedIn(s, 'Max', max.token);
+    const reads = async () => ((await maxBrowser.get('/api/fleet/respond/access-notices').set(H)).body.projectReads.live as { text: string }[]).map((r) => r.text);
+    expect(await reads()).toEqual([]);
+    const admin = await signedIn(s, 'Admin', SECRET);
+    expect((await admin.get('/api/fleet/respond/peers/conversations/sess-dev/sess-tester')).status).toBe(200);
+    expect(await reads()).toEqual(['Admin secret (an Admin, not a member) is reading the messages of an agent in Ed’s session Tester, which was shown 1 memory of shop.']);
+    // The owner's own read tells the maintainers nothing more.
+    expect((await s.edBrowser.get('/api/fleet/respond/peers/conversations/sess-dev/sess-tester')).status).toBe(200);
+    expect(await reads()).toHaveLength(1);
+  });
 });
 
 describe('Traffic’s open read (#412)', () => {
@@ -600,10 +621,10 @@ describe('the Admin’s side (#412)', () => {
     const p = await admin.post(`/api/admin/reporters/${LINUX.id}/peers/propose`).set(HA).send({ to: MAC.id, level: 'send' });
     expect(p.status).toBe(202);
     const view = await admin.get(`/api/admin/reporters/${LINUX.id}/peers`);
-    expect(view.body.requests).toEqual([expect.objectContaining({ id: p.body.requestId, kind: 'proposal', level: 'send' })]);
+    expect(view.body.requests.rows).toEqual([expect.objectContaining({ id: p.body.requestId, kind: 'proposal', level: 'send' })]);
     expect(view.body.effective).toEqual(expect.arrayContaining([{ from: LINUX.id, to: MAC.id, level: 'none', paused: false }]));
     // Admin > Reporters' Grid matches a proposal to its cell by reporter key, as My reporters does (#416).
-    expect(view.body.requests[0]).toMatchObject({ fromKey: LINUX.id, toKey: MAC.id, messageId: null });
+    expect(view.body.proposals[0]).toMatchObject({ fromKey: LINUX.id, toKey: MAC.id, hasWords: false });
     const ok = await s.edBrowser.post(`/api/fleet/respond/peers/requests/${p.body.requestId}`).set(H).send({ answer: 'allow' });
     expect(ok.body.outcome).toBe('allowed');
     expect((await admin.get(`/api/admin/reporters/${LINUX.id}/peers`)).body.effective).toEqual(expect.arrayContaining([{ from: LINUX.id, to: MAC.id, level: 'send', paused: false }]));
@@ -632,7 +653,7 @@ describe('the Admin’s side (#412)', () => {
     // The effective levels stay this reporter's pairs, for Pause all links: the Grid reads levels from the rights.
     const pairs = (view.effective as { from: string; to: string }[]).map((e) => `${e.from}>${e.to}`);
     expect(pairs.sort()).toEqual([`${LINUX.id}>${MAC.id}`, `${MAC.id}>${LINUX.id}`, `${MAC.id}>${MAC.id}`, `${MAC.id}>${twin.id}`, `${twin.id}>${MAC.id}`].sort());
-    expect(view.requests).toEqual([expect.objectContaining({ id: p.body.requestId, fromKey: twin.id, toKey: LINUX.id })]);
+    expect(view.proposals).toEqual([expect.objectContaining({ id: p.body.requestId, fromKey: twin.id, toKey: LINUX.id })]);
     expect((await s.edBrowser.put('/api/fleet/respond/peers/defaults').set(H).send({ trust: true })).status).toBe(200);
     expect((await admin.get(`/api/admin/reporters/${MAC.id}/peers`)).body.trust).toBe(true);
   });
@@ -703,7 +724,7 @@ describe('the Admin’s side (#412)', () => {
   it('does not record, log or tell anyone when an Administrator reads the conversation between their own agents (#1072)', async () => {
     const s = await linked('send');
     await send(s, 'my own text');
-    expect(await s.people.setGroup(s.ed.person.id, (await s.people.administratorsGroupId())!)).toBe(true);
+    expect(await s.people.addToGroup(s.ed.person.id, (await s.people.administratorsGroupId())!)).toMatchObject({ changed: true });
     const own = request.agent(s.app);
     expect((await own.post('/api/admin/unlock').set(HA).send({ name: 'Ed', token: s.ed.token })).status).toBe(200);
     const res = await own.get('/api/admin/peers/conversations/sess-dev/sess-tester');
@@ -805,5 +826,24 @@ describe('Podium’s own credentials in peer text (#1329)', () => {
     const s = await linked();
     const out = await send(s, `${SECRET} `.repeat(900));
     expect(out.status).toBe(202);
+  });
+});
+
+describe('Podium’s own credentials in an access request’s reason (#1336)', () => {
+  const reasons = (s: S) => (s.db.prepare('SELECT reason FROM peer_requests').all() as { reason: string | null }[]).map((r) => r.reason);
+  const ask = (s: S, reason: string) =>
+    request(s.app).post('/api/fleet/sessions/sess-dev/peers/access').set('X-Podium-Token', s.ed.token).send({ to: 'ci-runner-01', right: 'send', reason });
+
+  it('stores the admin secret, a person token and a secret-shaped value as [redacted]', async () => {
+    const s = await linked('ask');
+    const out = await ask(s, `key ${SECRET} and ${s.alex.token} and sk-live-PEERROUTE1234567890 needed`);
+    expect(out.status).toBe(202);
+    expect(reasons(s)).toEqual(['key [redacted] and [redacted] and [redacted] needed']);
+  });
+
+  it('leaves a clean reason as it was', async () => {
+    const s = await linked('ask');
+    expect((await ask(s, 'I need the Linux tests run.')).status).toBe(202);
+    expect(reasons(s)).toEqual(['I need the Linux tests run.']);
   });
 });

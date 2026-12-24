@@ -16,12 +16,30 @@ git clone https://github.com/eengelking/podium.git && cd podium && npm link
 podiumctl start
 ```
 
-The first start builds the container image, generates an auth token and saves it to `~/.podium/config.env`. The
-console is at http://127.0.0.1:4317/#/.
+The first start builds the container image, generates an admin secret (the auth token) and saves it to `~/.podium/config.env`. The
+console is at http://127.0.0.1:4317/#/. Podium also opens a second, encrypted port for reporters (4318) and makes its own certificate
+authority; that is always on and cannot be turned off. It needs `openssl`, which the container image has; if a server you run directly has no
+`openssl`, it says so in its log, exits, and `podiumctl start` shows that line.
+
+The default Admin (the name `Admin` and that secret) is for setting up and as a backup way in. It does not use the reporter. No
+person is made for you, so make the first one:
+
+```sh
+podiumctl person add <your name>
+```
+
+It prints your console token once and saves your reporter config in `~/.podium/`, where the reporter finds it. Or do the same in the
+console, under Admin > People. More in [Built-in TLS](../SERVER.md#built-in-tls).
+
+Three options for the server:
 
 - **Plain Node process instead of a container.** Run `podiumctl build --mode standalone` once, then
   `podiumctl start --mode standalone`.
 - **Start when you log in.** Run `podiumctl enable`.
+- **PostgreSQL or MariaDB instead of SQLite.** Choose it on the first start, `podiumctl start --db postgres` (or
+  `--db mariadb`), and `podiumctl` runs that database in a container beside the server and makes its password. Choose before
+  people start using it: changing the kind later starts on an empty database. See
+  [A database podiumctl runs](06-everyday-commands.md#a-database-podiumctl-runs).
 
 ## 2. Install the reporter mod
 
@@ -32,13 +50,14 @@ In Claude Code:
 /plugin install podium-reporter@eengelking-marketplace
 ```
 
-Then give it the token:
+With the reporter config from step 1 in `~/.podium/` on this machine, start a new Claude Code session: there is nothing to enter, because the
+file names the server and you. Run `/podium` to check; it shows `TLS: connected over HTTPS`.
 
-1. Print the token with `podiumctl token`.
-2. Enter it with `/plugin configure podium-reporter@eengelking-marketplace`.
-
-If someone else runs the server, ask them for your own token and enter it as `token`, with your name as `userName`
-(see [Admin](05-admin/README.md)). To run one server for several people, see "Several people on one Podium" in
+If someone else runs the server, ask them for your reporter config (Admin > People > Create user or Reissue config) and save it in `~/.podium/`
+(see [Admin](05-admin/README.md) and [Over TLS](../REPORTER.md#over-tls)). To move a reporter that uses a token, follow
+[Moving from a token to a certificate](../SERVER.md#moving-from-a-token-to-a-certificate). A token over plain HTTP is no longer accepted from a reporter
+(removed in 1.8, [Deprecations](../DEPRECATIONS.md)): with no config file the reporter sends nothing.
+ To run one server for several people, see "Several people on one Podium" in
 [SERVER.md](../SERVER.md#several-people-on-one-podium). It covers the bind address, the firewall, the names the server accepts
 (`PODIUM_ALLOWED_HOSTS`, for reaching it by a name rather than an address) and what everyone who can reach the server
 can see. If you put a TLS proxy in front of it, see [Behind a reverse proxy](../SERVER.md#behind-a-reverse-proxy), so that
@@ -56,13 +75,9 @@ opencode plugin add "git+https://github.com/eengelking/podium.git#main::path:dis
 opencode service restart
 ```
 
-OpenCode reads its settings from `~/.podium/config.env` (the file `podiumctl start` writes and the Claude Code reporter reads) and not from
-`opencode.json`. Put the token there, from `podiumctl token`:
-
-```sh
-PODIUM_SERVER=http://127.0.0.1:4317
-PODIUM_TOKEN=<token>
-```
+OpenCode reads its settings from the environment and `~/.podium/config.env` (the file `podiumctl start` writes) and not from
+`opencode.json`. The Claude Code reporter does not read that file. OpenCode finds your reporter config in `~/.podium/` the same way, and with it you set nothing else.
+Without a config the reporter sends nothing: a token over plain HTTP is no longer accepted.
 
 The archive install, every setting and what the OpenCode reporter cannot do are in
 [Install the OpenCode reporter](../REPORTER.md#install-the-opencode-reporter) and [OpenCode settings](../REPORTER.md#opencode-settings).
@@ -79,11 +94,11 @@ The terminal commands in step 2 do not work in the desktop app, which takes no m
 3. In the desktop app, open **Settings** > **Plugins** > **+ Add** > **Upload Plugin**.
 4. Drag the zip onto "Drag and drop plugin files here..." or pick it in the file browser, then choose **Upload**. This installs
    and enables Podium-Reporter.
-5. Open **Podium-Reporter** > **Settings**. It lists every option. Fill in `serverUrl`, `token` and `userName`, and `sessionName` if you want one.
-   `token` is secret: once saved, Settings does not show it again.
+5. Open **Podium-Reporter** > **Settings**. It lists every option. Fill in `userName` if you want to name yourself, and `sessionName` if you want one. The address comes from your reporter config file.
+   A `token` saved there by an earlier version is ignored.
    Every other option is in the [Options](../REPORTER.md#options) table, which also says what each one sends off the machine.
-6. The app connects over mutual TLS, as the terminal does. If your server uses built-in TLS, save the reporter config file an Admin gave you as in
-   [Over TLS](../REPORTER.md#over-tls) instead of using a token.
+6. The app connects over mutual TLS, as the terminal does. Save the reporter config file an Admin gave you as in
+   [Over TLS](../REPORTER.md#over-tls); a token over plain HTTP is no longer accepted.
 
 To check it: start a local session (plugins are not available in cloud or WSL sessions), send a prompt and run `/podium`. You
 should see `Connection: online`, and `Messaging: on` if `peers` is set.
@@ -106,12 +121,13 @@ The status line tells you where you are:
 
 A name you give a session in Claude Code, for example with `/rename`, is its title on the card, the rail and the
 orchestrator page, from your next prompt. A session in the Claude desktop app takes the title the app shows for it,
-within about half a minute. `/podium name <text>` sets a name too, and wins over both. The card and the
+within about half a minute. A session in OpenCode takes the title OpenCode gives it.
+`/podium name <text>` sets a name too, in Claude Code and in OpenCode, and wins over all of these. The card and the
 orchestrator page also show the first eight characters of the session id. Click it to copy the whole id. On the orchestrator page it is the **Session** cell of the facts grid.
 
 ## Reporting from Windows 11 with a reporter config file
 
-This is for the Claude desktop app on Windows 11 when your server uses built-in TLS and an Admin gave you a reporter config file
+This is for the Claude desktop app on Windows 11 when an Admin gave you a reporter config file
 (`reporter-config-<name>-<epoch>.pem`). The server itself does not run on Windows.
 
 1. Install Node.js 20.17 or later from nodejs.org. Quit the Claude desktop app and start it again, so it sees `node`.
@@ -129,23 +145,16 @@ what to check if it does not connect, is in [Over TLS](../REPORTER.md#over-tls) 
 
 Most people can skip this section.
 
-The sign-in you do with `/plugin configure` holds one name and one token for the whole
-Claude config on that machine, so every terminal there shares it. Signing in again as someone else in one terminal
-changes it for the sessions you start afterwards, and cannot give two terminals different logins. This is a limit of
-Claude Code, not of Podium. It gives a reporter one set of settings per config, no place to keep a login for a single
-session, and it tells every running session when they change. A later Claude Code release may add one, and Podium will
-use it when it does (#230).
-
-To report as two Podium identities from one machine (say Admin in one terminal and yourself in another), the
-reporter's settings are not enough, for the reason above. Start each terminal with its own name and token instead:
+A reporter reports as the person its reporter config file was issued to, so the way to report as two people from one machine is two
+config files. Start each terminal with the file it should use:
 
 ```bash
-PODIUM_USER=Ed PODIUM_TOKEN=<Ed's token> claude
+PODIUM_REPORTER_CONFIG=~/.podium/reporter-config-Ed-1700000000.pem claude   # or opencode
 ```
 
-When either variable is set, the session uses them and ignores the `userName` and `token` options. A session keeps the
-identity it started with, so changing the options later does not turn a running session into someone else. To change
-who a session reports as, start a new one.
+`PODIUM_USER`, or the `userName` option, can only repeat the file's name: a name that is not the file's is refused. A session keeps the
+identity it started with. To change who a session reports as, start a new one. For more than one server, see
+[contexts](../REPORTER.md#contexts-more-than-one-podium-server).
 
 <!-- nav:start -->
 ---

@@ -67,8 +67,8 @@ describe.skipIf(!TEST_MARIADB)('single-process lock on MariaDB', () => {
       return h !== null && h !== before;
     });
     expect(lost).not.toHaveBeenCalled();
-    await s.people.createGroup('After the drop', 1);
-    expect((await s.people.allGroups()).map((g) => g.name)).toContain('After the drop');
+    await s.people.createGroup('after-the-drop', 1);
+    expect((await s.people.allGroups()).map((g) => g.name)).toContain('after-the-drop');
     // The new connection holds it: a second server is still refused.
     await expect(openMariaDbStorage(target(td), Date.now(), lost, FAST)).rejects.toThrow(/already using this database/);
   });

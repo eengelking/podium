@@ -21,3 +21,23 @@ export function storedReporterNames(name: string | null | undefined): [string, s
   const canonical = canonicalReporterName(name);
   return [canonical, canonical === CLAUDE_REPORTER_NAME ? LEGACY_REPORTER_NAME : canonical];
 }
+
+type ReporterKind = 'claudecode' | 'opencode' | 'other';
+
+/** Which harness's reporter a wire name is; `podium-reporter` alone is the Claude Code reporter from before it had a name of its own. */
+export function reporterKind(name: string): ReporterKind {
+  if (name === LEGACY_REPORTER_NAME || name === CLAUDE_REPORTER_NAME) return 'claudecode';
+  return name === OPENCODE_REPORTER_NAME ? 'opencode' : 'other';
+}
+
+/** The sentence that says what to run to update the named reporter: for a session's own note in the console, and for a brain call the server refuses. */
+export function updateSentence(name: string): string {
+  switch (reporterKind(name)) {
+    case 'claudecode':
+      return 'Update the Claude Code reporter: run claude plugin update podium-reporter@eengelking-marketplace, then /reload-plugins in that session.';
+    case 'opencode':
+      return 'Update the OpenCode reporter: run opencode plugin update, then opencode service restart.';
+    default:
+      return `Update ${name}.`;
+  }
+}

@@ -17,10 +17,6 @@ export interface RespondContext {
   diffOn: boolean;
   /** The Admin's `session-recording` flag (#353). On its own it lets a person sign in, so Record, Open replay and Delete recording work. */
   recordingOn: boolean;
-  /** Signing in is offered only to read kept Activity history (#432): the sign-in copy then says so. */
-  historyOnly?: boolean;
-  /** Signing in is offered only to choose, open and delete session recordings (#353): the sign-in copy then says so. */
-  recordingOnly?: boolean;
   /** A sign-in ended while the page was open (12 idle hours, a restart, a new token): the next form says so once. */
   expired: boolean;
   signIn: (name: string, token: string) => Promise<SignInResult>;
@@ -41,10 +37,18 @@ export function useRespond(): RespondContext | null {
   return useContext(Ctx);
 }
 
-/** How often the page checks the sign-in is still there, so an ended one is noticed before the next answer. */
-const CHECK_MS = 60_000;
+/** A part of a page that shows nothing about responding, as if it were outside the provider: History's and Admin's own content. */
+export function WithoutRespond({ children }: { children: ReactNode }) {
+  return <Ctx.Provider value={null}>{children}</Ctx.Provider>;
+}
 
-export function RespondProvider(props: { children: ReactNode; api?: RespondApi; flagsOn: boolean; diffOn?: boolean; peersOn?: boolean; historyOn?: boolean; recordingOn?: boolean; myUsageOn?: boolean }) {
+/**
+ * How often the page checks the sign-in is still there, so an ended one is noticed before the next answer. A test server sends a shorter one on /me (`checkMs`,
+ * behind PODIUM_TEST_TIMINGS=1, #1623); a real server sends none.
+ */
+export const SIGN_IN_CHECK_MS = 60_000;
+
+export function RespondProvider(props: { children: ReactNode; api?: RespondApi; flagsOn: boolean; diffOn?: boolean; peersOn?: boolean; historyOn?: boolean; recordingOn?: boolean; myUsageOn?: boolean; askAlways?: boolean }) {
   const api = props.api ?? respondApi;
   const [me, setMe] = useState<RespondMe | null>(null);
   const [expired, setExpired] = useState(false);
@@ -64,20 +68,28 @@ export function RespondProvider(props: { children: ReactNode; api?: RespondApi; 
     }
   }, [api]);
 
-  // Asked again when the Admin's flags flip, and once a minute.
-  // With the Admin's flags off nobody can respond, so the server is not even asked. Orchestrator messaging (#415) also
-  // lets a person sign in, for My reporters, even with responding off; so does kept Activity history (#432), to read it.
+  // Asked again when the Admin's flags flip, and once a minute (SIGN_IN_CHECK_MS).
+  // With the Admin's flags off nobody can respond, so a provider inside a page does not ask. A person's sign-in to the console never depends on a
+  // feature (#684): the server offers it whenever authentication is on, so the two page-level providers always ask (`askAlways`), to show Sign in
+  // for My reporters (the machines Podium revoked) and an Admin's reads of the person's requests (#1389).
+  const nothingOn = !props.flagsOn && !props.diffOn && !props.peersOn && !props.historyOn && !props.recordingOn && !props.myUsageOn;
+  const asking = !nothingOn || props.askAlways === true;
   useEffect(() => {
-    if (!props.flagsOn && !props.diffOn && !props.peersOn && !props.historyOn && !props.recordingOn && !props.myUsageOn) {
+    if (!asking) {
       setMe(null);
       return;
     }
-    // A hidden tab asks nothing; showing it again re-runs this effect, which asks once and starts the timer (#1054).
+    // A hidden tab asks nothing; showing it again re-runs this effect, which asks once, and the timer below starts again (#1054).
     if (!visible) return;
     void refresh();
-    const t = setInterval(() => void refresh(), CHECK_MS);
+  }, [refresh, visible, asking, props.flagsOn, props.diffOn, props.peersOn, props.historyOn, props.recordingOn, props.myUsageOn]);
+  // The timer has an effect of its own, so an interval that /me changes restarts it without asking again.
+  const checkMs = typeof me?.checkMs === "number" && me.checkMs > 0 ? me.checkMs : SIGN_IN_CHECK_MS;
+  useEffect(() => {
+    if (!asking || !visible) return;
+    const t = setInterval(() => void refresh(), checkMs);
     return () => clearInterval(t);
-  }, [refresh, visible, props.flagsOn, props.diffOn, props.peersOn, props.historyOn, props.recordingOn, props.myUsageOn]);
+  }, [refresh, visible, asking, checkMs]);
 
   const signIn = useCallback(
     async (name: string, token: string): Promise<SignInResult> => {
@@ -117,10 +129,9 @@ export function RespondProvider(props: { children: ReactNode; api?: RespondApi; 
 
   const flagsOn = props.flagsOn;
   const diffOn = props.diffOn === true;
-  // True when the sign-in exists only to read kept Activity history: nothing to respond to, no diffs, no peers.
   const recordingOn = props.recordingOn === true;
-  const historyOnly = props.historyOn === true && !flagsOn && !diffOn && props.peersOn !== true && !recordingOn;
-  const recordingOnly = recordingOn && props.historyOn !== true && !flagsOn && !diffOn && props.peersOn !== true;
-  const value = useMemo<RespondContext>(() => ({ me, flagsOn, diffOn, recordingOn, historyOnly, recordingOnly, expired, signIn, signOut, refresh, openFor, open, close, api }), [me, flagsOn, diffOn, recordingOn, historyOnly, recordingOnly, expired, signIn, signOut, refresh, openFor, open, close, api]);
+  // With nothing on, a server that offers no sign-in is as if it was never asked.
+  const shownMe = nothingOn && me?.enabled === false ? null : me;
+  const value = useMemo<RespondContext>(() => ({ me: shownMe, flagsOn, diffOn, recordingOn, expired, signIn, signOut, refresh, openFor, open, close, api }), [shownMe, flagsOn, diffOn, recordingOn, expired, signIn, signOut, refresh, openFor, open, close, api]);
   return <Ctx.Provider value={value}>{props.children}</Ctx.Provider>;
 }

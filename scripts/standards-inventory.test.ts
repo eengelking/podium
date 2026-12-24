@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { byCodeUnit, classNames, colorLiterals, customPropDecls, customPropDefs, customPropUses, stripComments, tokenBlocks } from "./standards-inventory";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { byCodeUnit, classNames, colorLiterals, customPropDecls, customPropDefs, customPropUses, inventory, stripComments, tokenBlocks } from "./standards-inventory";
 
 describe("stripComments", () => {
   it("removes CSS and JS block comments and line comments, keeping line numbers", () => {
@@ -98,5 +101,25 @@ describe("byCodeUnit", () => {
   it("orders by code unit like .sort() does, and returns 0 for equal text", () => {
     expect(["b", "B", "a", "_x", "a"].sort(byCodeUnit)).toEqual(["B", "_x", "a", "a", "b"]);
     expect(byCodeUnit("a", "a")).toBe(0);
+  });
+});
+
+// #1356: chat.css was never read, so a Chat class or color with no standard passed the guard.
+describe("every stylesheet of the app", () => {
+  it("lists the classes and colors of a stylesheet beside fleet.css, at the top and in a folder", () => {
+    const dir = mkdtempSync(join(tmpdir(), "podium-standards-"));
+    try {
+      mkdirSync(join(dir, "admin"));
+      writeFileSync(join(dir, "tokens.css"), ":root { --bg: #000; }\n");
+      writeFileSync(join(dir, "fleet.css"), ".in-fleet { color: var(--bg); }\n");
+      writeFileSync(join(dir, "admin", "admin.css"), ".in-admin {}\n");
+      writeFileSync(join(dir, "chat.css"), ".only-in-chat { color: #123456; }\n");
+      writeFileSync(join(dir, "admin", "another.css"), ".only-in-another {}\n");
+      const inv = inventory(dir, null);
+      expect(inv.classes).toEqual(["in-admin", "in-fleet", "only-in-another", "only-in-chat"]);
+      expect(inv.literals).toEqual([{ file: "chat.css", line: 1, text: "#123456" }]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

@@ -467,7 +467,7 @@ export function StoredActivityTab(props: { api: AdminApi; onGo: (tab: "kept") =>
             </table>
           </div>
         )}
-        {data && data.total > 0 && <Pager id="stored" page={data.page} pageSize={data.pageSize} total={data.total} onPage={(n) => setPaging((p) => ({ ...p, page: n }))} onSize={(n) => setPaging({ pageSize: n, page: 1 })} />}
+        {data && <Pager id="stored" page={data.page} pageSize={data.pageSize} total={data.total} onPage={(n) => setPaging((p) => ({ ...p, page: n }))} onSize={(n) => setPaging({ pageSize: n, page: 1 })} />}
         <div className="note-line">
           Deleting removes stored entries only. Sessions, History and the live feed are not touched. The space comes back: the file is compacted after a delete, which can take a few seconds. Each delete is written to the Admin log with who did it and how much went. Copies of the database in backups you made are not changed.
         </div>

@@ -29,7 +29,7 @@ function namesOf(db: DatabaseSync, into: SchemaNames): void {
  * for 100,000 messages with 2 deliveries each, and for 100,000 rows of each of the others, measured on a seeded file after `VACUUM`, the table and every index on it.
  * Every entry is a table every adapter has, and MariaDB (InnoDB) keeps each of them once, in its primary key; PostgreSQL keeps a key beside its row and has no layout that keeps it once.
  */
-export const PHYSICAL: PhysicalDifference[] = [
+const PHYSICAL: PhysicalDifference[] = [
   {
     id: 'deliveries-without-rowid', table: 'conversation_deliveries', option: 'WITHOUT ROWID', issue: '#1296',
     why: 'the key is a message id, a kind and a reference, and the row holds little more',
@@ -67,12 +67,13 @@ export function sqliteContractAdapter(): ContractAdapter {
     name: 'sqlite',
     serverVar: null,
     available: () => true,
-    open: async () => openSqliteStorage(':memory:', 0),
+    open: async (options) => openSqliteStorage(':memory:', 0, options),
     openUpgraded: async (rows, reporters, sessions, messages, rights, adminReads, publicMessages, extras, chat, daily) => {
       const { storage, dir } = openUpgradedSqlite(rows, reporters, sessions, messages, rights, adminReads, publicMessages, extras, chat, daily);
       dirs.push(dir);
       return storage;
     },
+    countWhere: async (s, table, column, value) => Number(((s as unknown as { sqliteHandle: DatabaseSync }).sqliteHandle.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE ${column} = ?`).get(value) as { n: number }).n),
     schema: async () => {
       const s = openSqliteStorage(':memory:', 0) as unknown as { sqliteHandle: DatabaseSync; activityHandle(): DatabaseSync; close(): Promise<void> };
       const out: SchemaNames = { tables: {}, indexes: [] };
@@ -96,6 +97,8 @@ export function sqliteContractAdapter(): ContractAdapter {
     physical: PHYSICAL,
     samplesPerf: async () => sqliteSamplesPerf(),
     known: [],
+    // A file: opening it is the check before start, and it takes no password (#1624).
+    reach: () => null,
     dispose: async () => {
       for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
     },

@@ -8,6 +8,7 @@ import request from 'supertest';
 import { openSqliteStorage } from '../storage/sqlite/index.js';
 import { DEFAULT_CONFIG, Fleet } from './fleet.js';
 import { createFleetRouter } from './routes.js';
+import { standIn } from './testCertificates.js';
 import { createLogger } from '../logging/logger.js';
 import { createAdminRouter } from '../admin/adminRouter.js';
 import { Lockout } from './lockout.js';
@@ -37,7 +38,7 @@ async function setup(opts: { flag?: boolean } = {}) {
   const lines: string[] = [];
   const logger = createLogger({ format: 'json', level: 'debug', write: (l) => lines.push(l) });
   const app = express();
-  app.use('/api/fleet', createFleetRouter(fleet, { token: SECRET, people, reporters: storage.reporters, lockout, respondBridge, logger }));
+  app.use('/api/fleet', createFleetRouter(fleet, { ...standIn(app, storage), token: SECRET, people, reporters: storage.reporters, lockout, respondBridge, logger }));
   app.use('/api/admin', createAdminRouter({ secret: SECRET, storage, people, reporters: storage.reporters, peers: fleet.peers, chat: fleet.chat.settings, features: fleet.features, lockout, respondBridge, now, log: () => {} }));
   await fleet.init();
   closers.push(() => fleet.close());
@@ -138,7 +139,7 @@ describe('the gate and the overview', () => {
   it('lists General and My group, the agents and the settings, with zero counts', async () => {
     const s = await world();
     const res = await s.edB.get(CH);
-    expect(res.body).toMatchObject({ enabled: true, me: { id: 1, name: 'Ed', admin: false }, settings: { maxChars: 4000, perMinute: 6, retainDays: 30, graceHours: 24, everyone: false } });
+    expect(res.body).toMatchObject({ enabled: true, me: { id: 1, name: 'Ed', admin: false }, settings: { maxChars: 4000, perMinute: 6, retainDays: 90, graceHours: 24, everyone: false } });
     expect(res.body.channels.map((c: { id: string }) => c.id)).toEqual(['general', 'group']);
     expect(res.body.channels[0]).toMatchObject({ name: 'General', thread: 'public', unread: 0, mentions: 0, paused: false, disconnected: false, can: { pause: true, pauseEveryone: false, disconnect: true, removeAll: false } });
     expect(res.body.channels[1]).toMatchObject({ name: 'My group', thread: `group:${s.ed.person.id}`, can: { pause: true, disconnect: true, removeAll: true } });
@@ -198,7 +199,7 @@ describe('posting to a channel', () => {
   it('lets an Admin read and stop another person\'s group but never write in it', async () => {
     const s = await world();
     await say(s.edB, 'group', 'for the admin');
-    const admins = (await s.people.allGroups()).find((g) => g.name === 'Administrators')!;
+    const admins = (await s.people.allGroups()).find((g) => g.builtIn)!;
     const rootB = await signedIn(s, 'Root', (await s.people.createPerson('Root', admins.id)).token);
     const secretB = await signedIn(s, 'Admin', SECRET);
     for (const b of [rootB, secretB]) {
@@ -285,6 +286,32 @@ describe('addressing with @', () => {
     expect(got[0]!.text).toMatch(/Podium Chat.*My group.*Ed/);
     // The other agent heard nothing.
     expect(await deliveriesFor(s, 'dev')).toEqual([]);
+  });
+
+  it('delivers a mention of an agent whose name has spaces in it, typed whole as the @ list gives it, in My group and in General (#1157)', async () => {
+    const s = await world();
+    const spaced = () => post(s, s.ed.token, report('Ed', 'sess-spaced', 'Say ready one word', MAC));
+    expect((await spaced()).status).toBe(200);
+    const offered = (await s.edB.get(`${CH}/addresses?channel=group&q=Say`)).body.addresses.map((a: { typed: string }) => a.typed);
+    expect(offered).toEqual(['Say ready one word@ed-mbp']);
+    for (const channel of ['group', 'general']) {
+      const res = await say(s.edB, channel, `@${offered[0]} reply with one word`);
+      expect(res.status, channel).toBe(201);
+      expect(res.body.message.mentions, channel).toEqual([expect.objectContaining({ typed: 'Say ready one word@ed-mbp', sessionId: 'sess-spaced', state: 'waiting' })]);
+    }
+    expect((await spaced()).body.deliveries ?? []).toHaveLength(2);
+    // The agent is called into the channel by it, so it may read there.
+    const agentRead = await request(s.app).get('/api/fleet/sessions/sess-spaced/chat/channels/group/messages').set('X-Podium-Token', s.ed.token);
+    expect(agentRead.status).toBe(200);
+  });
+
+  it('reaches the second of two agents of one name by the numbered name Podium gave it, which has a space (#1157, #1284)', async () => {
+    const s = await world();
+    await post(s, s.ed.token, report('Ed', 'sess-tester-2', 'Tester', PI));
+    const offered = (await s.edB.get(`${CH}/addresses?channel=group&q=Tester`)).body.addresses.map((a: { typed: string }) => a.typed);
+    expect(offered).toContain('Tester 2@build-pi');
+    const res = await say(s.edB, 'group', 'hey @Tester 2@build-pi please');
+    expect(res.body.message.mentions).toEqual([expect.objectContaining({ typed: 'Tester 2@build-pi', sessionId: 'sess-tester-2', state: 'waiting' })]);
   });
 
   it('moves a mention to working when the agent takes it, and to done when the agent replies in the thread', async () => {
@@ -399,10 +426,43 @@ describe('addressing with @', () => {
     const a = await adminAgent(s);
     const got = (await a.get('/api/admin/settings')).body;
     expect(got.features.find((f: { id: string }) => f.id === 'chat-everyone')).toMatchObject({ on: false });
-    expect(got.chat).toEqual({ retainDays: 30, graceHours: 24, maxChars: 4000, perMinute: 6 });
+    expect(got.chat).toEqual({ retainDays: 90, graceHours: 24, maxChars: 4000, perMinute: 6 });
     expect((await a.put('/api/admin/settings').set(HA).send({ chat: { retainDays: 0 } })).status).toBe(400);
     expect((await a.put('/api/admin/settings').set(HA).send({ chat: { retainDays: 7, graceHours: 2 } })).body.chat).toMatchObject({ retainDays: 7, graceHours: 2 });
     expect(await logKinds(s)).toContain('chat_settings_changed');
+  });
+
+  it('tells open consoles when the Admin changes the Chat settings, so the retention Chat shows is live (#1495)', async () => {
+    const s = await world();
+    const a = await adminAgent(s);
+    const sse: string[] = [];
+    s.fleet.hub.add({ write: (c: string) => sse.push(c) });
+    const events = () => sse.join('').split('\n\n').filter((c) => c.includes('event: chat')).length;
+    const before = events();
+    expect((await a.put('/api/admin/settings').set(HA).send({ chat: { retainDays: 0 } })).status).toBe(400);
+    await s.fleet.flush();
+    expect(events()).toBe(before);
+    expect((await s.edB.get(CH)).body.settings.retainDays).toBe(90);
+    await a.put('/api/admin/settings').set(HA).send({ chat: { retainDays: 14 } });
+    await s.fleet.flush();
+    expect(events()).toBe(before + 1);
+    expect((await s.edB.get(CH)).body.settings.retainDays).toBe(14);
+  });
+
+  it('forwards the flags and a refused change through the settings it signals from, with no signal for the refusal (#1495)', async () => {
+    const s = await world();
+    const settings = s.fleet.chat.settings;
+    expect(await settings.flags('public:global')).toEqual({ paused: false, disconnected: false });
+    expect(await settings.setFlags('public:global', { paused: true })).toMatchObject({ paused: true });
+    expect(await settings.allFlags()).toMatchObject({ 'public:global': { paused: true } });
+    const sse: string[] = [];
+    s.fleet.hub.add({ write: (c: string) => sse.push(c) });
+    const before = sse.join('').split('\n\n').filter((c) => c.includes('event: chat')).length;
+    expect(await settings.set({ retainDays: 0 })).toMatchObject({ ok: false });
+    expect(await settings.set({ nope: 1 })).toMatchObject({ ok: false });
+    await s.fleet.flush();
+    expect(sse.join('').split('\n\n').filter((c) => c.includes('event: chat')).length).toBe(before);
+    expect(await settings.get()).toMatchObject({ retainDays: 90 });
   });
 
   it('holds a mention of another person\'s agent for that person to approve; the agent hears nothing yet (#1034)', async () => {
@@ -1135,7 +1195,7 @@ describe('an agent reads the channel it was called into (#1034)', () => {
     const s = await world();
     await say(s.edB, 'group', '@Tester@ci-runner-01 hello');
     expect((await agentRead(s, 'sess-tester', s.alex.token, 'group')).status).toBe(403);
-    expect((await agentRead(s, 'sess-tester', SECRET, 'group')).status).toBe(403);
+    expect((await agentRead(s, 'sess-tester', SECRET, 'group')).status).toBe(401); // the admin secret is no reporter credential at all (#683)
     await tester(s, { status: 'done', waitReason: null });
     s.tick(10_000);
     await s.fleet.sweep();
@@ -1197,7 +1257,7 @@ describe('retention', () => {
     const s = await world();
     await say(s.edB, 'group', 'old group');
     await say(s.edB, 'general', 'old public');
-    s.tick(29 * 86_400_000);
+    s.tick(89 * 86_400_000);
     const ed = await signedIn(s, 'Ed', s.ed.token);
     await say(ed, 'group', 'newer group');
     await s.fleet.retain();
@@ -1995,7 +2055,7 @@ describe('a person writing to another person\'s agent (#1034)', () => {
 
   it('holds an Administrator\'s @ of another person\'s agent for its owner, like anyone\'s', async () => {
     const w = await world();
-    const admins = (await w.people.allGroups()).find((g) => g.name === 'Administrators')!;
+    const admins = (await w.people.allGroups()).find((g) => g.builtIn)!;
     const root = await w.people.createPerson('Root', admins.id);
     const rootB = await signedIn(w, 'Root', root.token);
     const res = await say(rootB, 'general', '@review@alex-box look at this');
@@ -2135,7 +2195,7 @@ describe('an Admin reading a conversation (#1034)', () => {
 
   it('records an Admin who is a person under that person\'s name', async () => {
     const w = await world();
-    const admins = (await w.people.allGroups()).find((g) => g.name === 'Administrators')!;
+    const admins = (await w.people.allGroups()).find((g) => g.builtIn)!;
     const root = await w.people.createPerson('Root', admins.id);
     const rootB = await signedIn(w, 'Root', root.token);
     await read(rootB, 'group', '?owner=Ed');
@@ -2332,6 +2392,8 @@ describe('an Admin reading a conversation (#1034)', () => {
     expect((await w.edB.delete(`${CH}/channels/group/messages`).set(H).send({})).status).toBe(200);
     expect(await reads(w.edB, '')).toMatchObject([{ admin: 'Admin secret', kind: 'read' }]);
     // Retention: a record older than the Admin's days goes with the hourly job, once its person has seen it (Ed loaded the group's above); the others stay.
+    // The Admin sets 30 days: a record nobody has seen is kept to the owed cap of 90 days, which is also the default retention.
+    await w.fleet.chat.settings.set({ retainDays: 30 });
     w.tick(29 * 86_400_000);
     await w.fleet.retain();
     expect(await store(w).threads('')).toHaveLength(3);
@@ -2422,7 +2484,7 @@ describe('an Admin reading a conversation (#1034)', () => {
 
   it('names every Admin who is reading at once, each with their own record', async () => {
     const w = await crossWorld();
-    const admins = (await w.people.allGroups()).find((g) => g.name === 'Administrators')!;
+    const admins = (await w.people.allGroups()).find((g) => g.builtIn)!;
     const root = await w.people.createPerson('Root', admins.id);
     const rootB = await signedIn(w, 'Root', root.token);
     const secret = await signedIn(w, 'Admin', SECRET);
@@ -2493,7 +2555,7 @@ describe('an Admin reading a conversation (#1034)', () => {
   it('names the Admin who paused a link by their own name, when that Admin is a person, and keeps the pause theirs', async () => {
     const w = await world();
     await linkedConversation(w);
-    const admins = (await w.people.allGroups()).find((g) => g.name === 'Administrators')!;
+    const admins = (await w.people.allGroups()).find((g) => g.builtIn)!;
     const rootB = await signedIn(w, 'Root', (await w.people.createPerson('Root', admins.id)).token);
     expect((await linkOp(rootB, 'pause')).body).toMatchObject({ ok: true, link: 'paused' });
     expect(await dmInfo(w.edB)).toMatchObject({ pausedBy: 'admin', pausedByAdmin: 'Root' });
@@ -2613,7 +2675,7 @@ describe('the callout an Admin\'s reading or stopping shows the person in podium
       expect((await admin.delete(`${CH}/channels/group/messages`).set(H).send({ owner: 'Ed' })).status).toBe(200);
     }
     const afterStops = await noticesOf(w, 'dev');
-    expect(afterStops.map((n) => n.text)).toEqual(['Admin secret (an Admin) is reading your Podium group.', 'Admin secret (an Admin) removed all messages in your Podium group.']);
+    expect(afterStops.map((n) => n.text)).toEqual(['Admin secret (an Admin) is reading your Podium group.', 'Admin secret (an Admin) removed all but the pinned messages in your Podium group.']);
     expect(afterStops[0]!.id).toBe(first[0]!.id);
     // A restart loses the memory, not the reading, as long as the reading is still on record.
     (w.fleet.chat.core as unknown as { notices: AdminNotices }).notices = new AdminNotices(w.now);
@@ -2681,7 +2743,7 @@ describe('the callout an Admin\'s reading or stopping shows the person in podium
 
   it('uses the Admin\'s own name when the Admin is a person', async () => {
     const w = await world();
-    const admins = (await w.people.allGroups()).find((g) => g.name === 'Administrators')!;
+    const admins = (await w.people.allGroups()).find((g) => g.builtIn)!;
     const rootB = await signedIn(w, 'Root', (await w.people.createPerson('Root', admins.id)).token);
     await read(rootB, 'group', '?owner=Ed');
     expect((await noticesOf(w, 'dev'))[0]!.text).toBe('Root (an Admin) is reading your Podium group.');
@@ -2694,7 +2756,7 @@ describe('the callout an Admin\'s reading or stopping shows the person in podium
     await read(admin, 'group', '?owner=Ed');
     expect((await admin.delete(`${CH}/channels/group/messages`).set(H).send({ owner: 'Ed' })).status).toBe(200);
     expect(await kinds(w.edB, 'group')).toEqual(['Admin secret:read', 'Admin secret:cleared']);
-    expect((await noticesOf(w, 'dev')).map((n) => n.text)).toEqual(['Admin secret (an Admin) is reading your Podium group.', 'Admin secret (an Admin) removed all messages in your Podium group.']);
+    expect((await noticesOf(w, 'dev')).map((n) => n.text)).toEqual(['Admin secret (an Admin) is reading your Podium group.', 'Admin secret (an Admin) removed all but the pinned messages in your Podium group.']);
     // The person removing their own does not add a line, and keeps the Admin's.
     await say(w.edB, 'group', 'again');
     expect((await w.edB.delete(`${CH}/channels/group/messages`).set(H).send({})).status).toBe(200);
@@ -2708,7 +2770,7 @@ describe('the callout an Admin\'s reading or stopping shows the person in podium
     expect(await kinds(w.edB, 'general')).toEqual([]);
     expect((await admin.delete(`${CH}/channels/general/messages`).set(H).send({})).status).toBe(200);
     expect(await kinds(w.alexB, 'general')).toEqual(['Admin secret:cleared']);
-    for (const who of ['dev', 'alex'] as const) expect((await noticesOf(w, who)).map((n) => n.text)).toEqual(['Admin secret (an Admin) removed all messages in General.']);
+    for (const who of ['dev', 'alex'] as const) expect((await noticesOf(w, who)).map((n) => n.text)).toEqual(['Admin secret (an Admin) removed all but the pinned messages in General.']);
     // The record is not erased by a person's removal in their own group, nor by the next clear; each is its own line.
     expect((await admin.delete(`${CH}/channels/general/messages`).set(H).send({})).status).toBe(200);
     expect(await kinds(w.edB, 'general')).toEqual(['Admin secret:cleared', 'Admin secret:cleared']);
@@ -2846,7 +2908,7 @@ describe('an Admin browsing a person\'s Chat (#1034)', () => {
   it('gives a signed-in Administrator and the admin secret the same overview, about that person and with no message text', async () => {
     const w = await browseWorld();
     await say(w.edB, 'general', `@review@alex-box ${TEXTS[1]}`);
-    const admins = (await w.people.allGroups()).find((g) => g.name === 'Administrators')!;
+    const admins = (await w.people.allGroups()).find((g) => g.builtIn)!;
     const root = await w.people.createPerson('Root', admins.id);
     const rootB = await signedIn(w, 'Root', root.token);
     const secretB = await signedIn(w, 'Admin', SECRET);
@@ -2952,6 +3014,7 @@ describe('an Admin browsing a person\'s Chat (#1034)', () => {
     const admin = await signedIn(w, 'Admin', SECRET);
     await admin.get(`${BROWSE}Ed`);
     const store = w.fleet.chat.core.store.adminReads;
+    await w.fleet.chat.settings.set({ retainDays: 30 });
     w.tick(40 * 86_400_000);
     await w.fleet.retain();
     expect(await store.threads('list:')).toEqual([`list:${w.ed.person.id}`]);
@@ -2963,7 +3026,7 @@ describe('an Admin browsing a person\'s Chat (#1034)', () => {
 
   it('names an Admin who is a signed-in person by their own name in the log', async () => {
     const w = await browseWorld();
-    const admins = (await w.people.allGroups()).find((g) => g.name === 'Administrators')!;
+    const admins = (await w.people.allGroups()).find((g) => g.builtIn)!;
     const root = await w.people.createPerson('Root', admins.id);
     const rootB = await signedIn(w, 'Root', root.token);
     await rootB.get(`${BROWSE}Ed`);
@@ -2982,7 +3045,7 @@ describe('an Admin browsing a person\'s Chat (#1034)', () => {
     expect(none.status).toBe(404);
     expect(none.body.error).toBe('There is no person named Nobody.');
     expect((await a.get(`${BROWSE}`)).status).toBe(400);
-    const admins = (await w.people.allGroups()).find((g) => g.name === 'Administrators')!;
+    const admins = (await w.people.allGroups()).find((g) => g.builtIn)!;
     const root = await w.people.createPerson('Root', admins.id);
     const rootB = await signedIn(w, 'Root', root.token);
     const own = await rootB.get(`${BROWSE}root`);

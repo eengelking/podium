@@ -32,7 +32,7 @@ describe.skipIf(!TEST_MARIADB)('mariadb report queries', () => {
     const sessions = await w.fdb.sessionsSince(from);
     expect(sessions.map((s) => s.id)).toEqual(expect.arrayContaining(['p1', 'p3', 'p4']));
     expect(sessions.map((s) => s.last_seen_at)).toEqual([...sessions.map((s) => s.last_seen_at)].sort((a, b) => a - b));
-    expect(sessions.find((s) => s.id === 'p1')?.grp).toBe('Backend');
+    expect(sessions.find((s) => s.id === 'p1')?.grp).toBe('backend');
     expect(await w.fdb.agentCountsSince(from)).toEqual([{ id: 'p1', n: 2 }, { id: 'p3', n: 1 }, { id: 'p4', n: 2 }]);
     expect(await w.fdb.reporterKeysSince(from)).toEqual([{ id: 'p1', k: 'm1' }, { id: 'p3', k: 'm1' }]);
     expect((await w.fdb.failureRowsSince(from)).map((r) => r.id)).toEqual(['p1', 'p1', 'p3']);
@@ -50,9 +50,9 @@ describe.skipIf(!TEST_MARIADB)('mariadb report queries', () => {
 
   it('read the people, groups and reporters', async () => {
     const w = await filled();
-    expect((await w.fdb.knownPeople()).map((p) => [p.name, p.grp])).toEqual([['Priya', 'Backend'], ['Dana', null], ['Quiet', null]]);
+    expect((await w.fdb.knownPeople()).map((p) => [p.name, p.grp])).toEqual([['Priya', 'backend'], ['Dana', null], ['Quiet', null]]);
     expect((await w.fdb.knownPeople()).map((p) => typeof p.last)).toEqual(['number', 'number', 'object']);
-    expect(await w.fdb.ownerGroupNames()).toEqual([{ n: 'Priya', g: 'Backend' }, { n: 'Dana', g: '' }, { n: 'Quiet', g: '' }]);
+    expect(await w.fdb.ownerGroupNames()).toEqual([{ n: 'Priya', g: 'backend' }, { n: 'Dana', g: '' }, { n: 'Quiet', g: '' }]);
     expect(await w.fdb.countReporters()).toBe(1);
     expect(await w.fdb.countGroups()).toBe(2);
   });

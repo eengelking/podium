@@ -2,7 +2,6 @@
 // its status line, the refusal of @group and @everyone while the Admin flag is off), the channels' stop buttons, the unread and mention counts and the two screens at 400 px.
 // Order: the tests below run in order on one server, and a later one reads what an earlier one left (named where it matters); the file resets the server once, in `before`.
 // Direct Messages and the people-and-agents menus are in chat-direct.cy.js; another person's agents are in chat-across.cy.js.
-import { seeded } from '../../../support/commands';
 
 const GENERAL = 'c:general';
 const GROUP = 'c:group';
@@ -149,9 +148,9 @@ describe('chat: the page', () => {
     cy.openConsole('#/chat');
     cy.chatRow(DM).find('button.ch-row').click();
     cy.get('#th-h').should('contain.text', 'invoice-v2').and('contain.text', 'Tester');
-    // A Direct Message has two parties, named by the avatars before the title, and no members stack or panel (#1236).
+    // A Direct Message has two parties, named by the avatars before the title, and the same members panel as every conversation, whose Members tab lists the two (#1608).
     cy.get('.ch-head h2 .ch-av-pair').should('exist');
-    cy.get('button[aria-controls="ch-members"]').should('not.exist');
+    cy.get('button[aria-controls="ch-members"]').should('exist');
     cy.tid('chat-message').should('have.length', 4);
     cy.tid('chat-thread').should('contain.text', 'Please run the unit tests on this branch.').and('contain.text', '2 of 14 failed on Ubuntu 24.04.');
     cy.tid('chat-thread').should('contain.text', 'Waiting: Tester is working. It gets this when its turn ends.');
@@ -438,7 +437,7 @@ describe('chat: a long thread, and what is new', () => {
     // An agent posts with its owner's token, the way the mod will (route shape only in this release); the open thread is another one.
     // It answers a channel that called it, so Ed mentions it in General first (#1065).
     post('general', '@invoice-v2@ed-mbp are you there?');
-    const agentPost = (text) => cy.request({ method: 'POST', url: '/api/fleet/sessions/e2e-s-invoice/chat/channels/general/messages', headers: { 'X-Podium-Token': seeded().people.Ed.token }, body: { text }, log: false }).its('status', { log: false }).should('eq', 201);
+    const agentPost = (text) => cy.asReporter('POST', '/api/fleet/sessions/e2e-s-invoice/chat/channels/general/messages', { text }).its('status', { log: false }).should('eq', 201);
     agentPost('build is green');
     cy.chatRow(GENERAL).find('.unread').should('have.text', '1').and('have.attr', 'aria-label', '1 new');
     agentPost('@Ed@console please look at the diff');
@@ -502,7 +501,10 @@ describe('chat: at 400 px', () => {
         expect(r.left - page.left, 'left gutter').to.eq(16);
         expect(page.right - r.right, 'right gutter').to.eq(16);
         expect(page.bottom - r.bottom, 'bottom gutter').to.eq(16);
-        expect(Math.round(page.bottom), 'the page ends at the window').to.eq(h);
+        // The notifications area is under the page (#1547): the page ends where it starts, and it ends at the window.
+        const dock = $s[0].ownerDocument.querySelector('[data-testid="notice-dock"]').getBoundingClientRect();
+        expect(Math.round(page.bottom), 'the page ends at the notifications area').to.eq(Math.round(dock.top));
+        expect(Math.round(dock.bottom), 'the area ends at the window').to.eq(h);
       });
       cy.get('.ch-composer textarea').should('be.visible');
       cy.document().should((doc) => expect(doc.documentElement.scrollHeight, 'the page does not scroll').to.be.at.most(doc.documentElement.clientHeight));

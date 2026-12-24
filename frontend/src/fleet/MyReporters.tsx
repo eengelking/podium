@@ -5,19 +5,30 @@
 // message waiting for approval) is drawn as text nodes.
 import { useCallback, useState } from "react";
 import "./admin/admin.css";
-import { Panel, Section } from "./admin/Page";
+import { PageHeader, Panel, Section } from "./admin/Page";
+import { PAGE_HEADER } from "./pageInfo";
 import { ago, StateBadge, Version } from "./admin/ReportersTab";
 import { AnswerBack, LayoutSwitch, QuotedText, RightsBoard, RightsGrid, Segmented, SystemTag, useRightsLayout } from "./components/PeerRights";
 import { PEER_LIMIT_FIELDS, PeerLimits, type PeerLimitAction, type PeerLimitField, type PeerLimitKey } from "./components/PeerLimits";
-import { asksBack, LEVEL_LABEL, LEVELS, rightsModel, rightWords, withRight, type PeerDefaults, type PeerLevel, type PeerLimitsView, type PeerRequestView, type PeersRead, type RightsModel } from "./peers";
-import type { PeersApi } from "./respondApi";
+import { asksBack, LEVEL_LABEL, LEVELS, rightsModel, rightWords, withRight, type PeerDefaults, type PeerLevel, type PeerLimitsView, type PeerRequestView, type PeersRead, type RefusedRead, type RightsModel } from "./peers";
+import type { BrainApi, BrainReporter, BrainSwitchesApi, CredentialsApi, PeersApi } from "./respondApi";
+import { useCredentialsPage } from "./CredentialHistory";
+import { BrainAdminOff, BrainCell, BrainIndexing, BrainIntro, BrainReporters, MemoriesButton, MemoriesDialog, PopCell, refusedStandIn, useBrainAccess, type BrainState, type BrainTab } from "./BrainSwitches";
+import { stampOf } from "./overviewModel";
+import { DirectoryRules } from "./DirectoryRules";
 import { ADMIN } from "./people";
 import type { MyPeers } from "./useMyPeers";
+import type { RefusedReporters } from "./useRefusedReporters";
+import { WarnIcon } from "./admin/ReporterMessaging";
+import { IconWarn } from "./components/Icons";
 import type { RespondMe } from "./types";
 import { Blank } from "./components/Blank";
 import { reporterKind } from "./reporterUpdate";
 import { harnessesOnMachine, harnessesToShow, turnOnTexts } from "./pluginOptions";
+import { UpdateHow } from "./UpdateHow";
 import { Tip } from "./components/Tip";
+import { AdminReadingTag, RequestReadNotes, useRequestReads } from "./requestReads";
+import { ShowingAll } from "./admin/Pager";
 
 /** The part of a session this page reads: its harness and the machine it runs on. */
 type SessionHarness = { harness?: string | null; machine?: { id: string } | null };
@@ -66,17 +77,44 @@ function ownerLimitState(own: number | undefined, admin: number): string {
 
 /** `notice` is the console's own message, such as a failed Remove in the rail (#446), shown at the top of the page as on the wall. */
 /** `sessions` are the console's own, so a row can say which harness its machine runs (#857). */
-export function MyReportersPage(props: { me: RespondMe | null; peersOn: boolean; peers: MyPeers; api: PeersApi; now: number; notice?: string | null; sessions?: ReadonlyArray<SessionHarness> }) {
+/** `refused` is the person's reporters the server refuses for a token over plain HTTP (#684): read whether or not messaging is on. */
+export function MyReportersPage(props: { me: RespondMe | null; peersOn: boolean; peers: MyPeers; api: PeersApi; brain?: BrainApi; switches?: BrainSwitchesApi; brainOn?: boolean; brainAccessRev?: number; brainRev?: number; credentials?: CredentialsApi; credentialsRev?: number; now: number; notice?: string | null; sessions?: ReadonlyArray<SessionHarness>; refused?: RefusedReporters }) {
   const { me, peers } = props;
+  // The brain's switches (#1395): read for a signed-in person whether or not messaging is on, since the Brain column and the Memories window are the person's own.
+  const brainOn = props.brainOn === true;
+  const person0 = !!me?.signedIn && me.name?.toLowerCase() !== ADMIN.toLowerCase();
+  const brainState = useBrainAccess(props.switches, person0, brainOn, (props.brainAccessRev ?? 0) + (props.brainRev ?? 0));
+  // The notices of a replaced credential and the person's history of them (#1434): read for a signed-in person whether or not messaging is on.
+  const credentialsPage = useCredentialsPage(props.credentials, person0, props.credentialsRev ?? 0);
+  const [memOpen, setMemOpen] = useState<{ key: string; el: HTMLElement | null; tab?: BrainTab; target?: string } | null>(null);
+  const openMemories = (key: string, el: HTMLElement | null, tab?: BrainTab, target?: string) => setMemOpen({ key, el, tab, target });
+  // Only a signed-in person has reporters of their own to be refused; the admin secret has none.
+  const person = !!me?.signedIn && me.name?.toLowerCase() !== ADMIN.toLowerCase();
+  const refusedRead = person ? (props.refused?.data ?? null) : null;
+  const refusedRows = refusedRead && refusedRead.refused.length > 0 ? refusedRead : null;
+  // An Admin's reads of these requests' words (#1389), above everything else, with messaging on or off.
+  const reads = useRequestReads()?.records ?? [];
+  // The page header's description (DECISIONS 97): the second sentence only where the person's own reporters are listed.
+  const head = PAGE_HEADER.myReporters;
+  const messagingOff = !props.peersOn || me?.enabled === false;
+  // With messaging off the list is the brain's table and the refused machines; with it on, the reporters read and the refused ones.
+  const brainListed = !!props.switches && !!brainState.data?.reporters.some((r) => !r.refused);
+  const listed = person && (!!refusedRows || (messagingOff ? brainListed : !!peers.data?.reporters.length));
   let body: React.ReactNode;
-  if (!props.peersOn || me?.enabled === false) {
-    body = <Blank title="Orchestrator messaging is off">An Admin turns it on in Admin &gt; Settings &gt; Feature flags. Until then there is nothing to set here.</Blank>;
+  if (messagingOff) {
+    body = (
+      <>
+        <Blank title="Orchestrator messaging is off">An Admin turns it on in Admin &gt; Settings &gt; Feature flags. Until then there is nothing to set here.</Blank>
+        {refusedRows && <RefusedOnly read={refusedRows} bs={props.switches ? brainState : null} adminOn={brainOn} onOpen={openMemories} />}
+        {person0 && props.switches && <BrainReporters state={brainState} adminOn={brainOn} onOpen={openMemories} onGo={(key, tab, el, target) => openMemories(key, el, tab, target)} />}
+      </>
+    );
   } else if (!me) {
     body = <div className="hint">Loading…</div>;
   } else if (!me.signedIn) {
     body = (
       <Blank title="Sign in to see your reporters">
-        Use Sign in at the top right, with your name and token: the same ones as your podium-reporter's userName and token options.
+        Use Sign in at the top right, with your username and token.
       </Blank>
     );
   } else if (me.name?.toLowerCase() === ADMIN.toLowerCase()) {
@@ -92,9 +130,14 @@ export function MyReportersPage(props: { me: RespondMe | null; peersOn: boolean;
       <div className="hint">Loading…</div>
     );
   } else if (!peers.data.reporters.length) {
-    body = <Blank title="No reporters yet">A machine shows here once it reports with your name and token. Set both in its podium-reporter options.</Blank>;
+    body = (
+      <>
+        <Blank title="No reporters yet">A machine shows here once it reports with your name and token. Set both in its podium-reporter options.</Blank>
+        {refusedRows && <RefusedOnly read={refusedRows} bs={props.switches ? brainState : null} adminOn={brainOn} onOpen={openMemories} />}
+      </>
+    );
   } else {
-    body = <Owner data={peers.data} peers={peers} api={props.api} now={props.now + peers.skew} sessions={props.sessions ?? []} />;
+    body = <Owner data={peers.data} peers={peers} api={props.api} brain={props.brain} bs={props.switches ? brainState : null} brainOn={brainOn} onOpen={openMemories} now={props.now + peers.skew} sessions={props.sessions ?? []} refused={refusedRows} />;
   }
   return (
     <main className="adminv" aria-label="My reporters">
@@ -105,8 +148,19 @@ export function MyReportersPage(props: { me: RespondMe | null; peersOn: boolean;
               <div>{props.notice}</div>
             </div>
           )}
-          <h1 className="vh">My reporters</h1>
+          <PageHeader title="My reporters" lead={listed ? `${head.lead} ${head.more}` : head.lead} />
+          <RequestReadNotes records={reads} />
+          {person && props.switches && <BrainIndexing data={brainState.data} />}
+          {person && props.switches && <BrainAdminOff data={brainState.data} />}
+          {person && props.switches && <BrainIntro data={brainState.data} />}
+          {person && props.refused?.loadError && (
+            <div className="errbox" role="alert">
+              Could not load the machines Podium refuses: {props.refused.loadError.text}. It tries again by itself every few seconds.
+            </div>
+          )}
           {body}
+          {credentialsPage.history}
+          {person && props.switches && memOpen && <MemoriesDialog reporterKey={memOpen.key} state={brainState} adminOn={brainOn} sessions={props.sessions ?? []} opener={memOpen.el} tab={memOpen.tab} target={memOpen.target} refused={refusedRead?.refused} onClose={() => setMemOpen(null)} />}
         </div>
       </div>
     </main>
@@ -115,10 +169,12 @@ export function MyReportersPage(props: { me: RespondMe | null; peersOn: boolean;
 
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-function Owner({ data, peers, api, now, sessions }: { data: PeersRead; peers: MyPeers; api: PeersApi; now: number; sessions: ReadonlyArray<SessionHarness> }) {
+function Owner({ data, peers, api, brain, bs, brainOn, onOpen, now, sessions, refused }: { data: PeersRead; peers: MyPeers; api: PeersApi; brain?: BrainApi; bs: BrainState | null; brainOn: boolean; onOpen: OpenMemories; now: number; sessions: ReadonlyArray<SessionHarness>; refused: RefusedRead | null }) {
   const [err, setErr] = useState<string | null>(null);
   const [said, setSaid] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
+  // The requests an Admin is reading now (#1389), tagged on their boxes.
+  const read = new Set((useRequestReads()?.records ?? []).filter((r) => r.live).map((r) => r.requestId));
   const [back, setBack] = useState<{ a: string; b: string; control: string } | null>(null);
   const [layout, setLayout] = useRightsLayout();
   const [boardOf, setBoardOf] = useState<string | null>(null);
@@ -201,8 +257,9 @@ function Owner({ data, peers, api, now, sessions }: { data: PeersRead; peers: My
     }
   };
 
-  const tooOld = data.reporters.filter((r) => r.peers === null && reporterKind(r.reporterName) !== "opencode");
-  const noMessaging = data.reporters.filter((r) => r.peers === null && reporterKind(r.reporterName) === "opencode");
+  const revoked = revokedRows(refused, bs, data.reporters);
+  const tooOld = data.reporters.filter((r) => r.peers === null && reporterKind(r.reporterName) !== "opencode" && !revoked.peers.has(r.key));
+  const noMessaging = data.reporters.filter((r) => r.peers === null && reporterKind(r.reporterName) === "opencode" && !revoked.peers.has(r.key));
   return (
     <>
       {err && (
@@ -218,47 +275,30 @@ function Owner({ data, peers, api, now, sessions }: { data: PeersRead; peers: My
           <Panel>
             <div className="pm-reqs">
               {data.requests.map((r) => (
-                <Request key={r.id} r={r} model={model} now={now} busy={busy === r.id} onAnswer={(how) => void answer(r, how)} />
+                <Request key={r.id} r={r} model={model} now={now} busy={busy === r.id} adminReading={read.has(r.id)} onAnswer={(how) => void answer(r, how)} />
               ))}
             </div>
           </Panel>
         </Section>
       )}
-      <Section id="pm-mine-h" title="Your reporters" help="Every machine that reports with your name and token.">
+      <Section id="pm-mine-h" title="Your reporters" help={`${bs ? "Every machine that reports with your name and token. Memories sets what each may do with the brain." : "Every machine that reports with your name and token."}${revoked.rows.length ? " A machine Podium refuses stays listed." : ""}`}>
         <Panel>
-          {/* A scrolling region takes focus so the keyboard can scroll it (accessibility.html). */}
-          <div className="tw2 scroll" tabIndex={0} role="region" aria-label="Table of your reporters" /* NOSONAR S6845: a focusable scroll region, by design */>
-            <table className="ptab">
-              <thead>
-                <tr>
-                  <th>State</th>
-                  <th>Machine</th>
-                  <th>System</th>
-                  <th>Messaging</th>
-                  <th>Reporter version</th>
-                  <th>Last report</th>
-                  <th className="c" id="pm-adm-h">
-                    Admin may respond
-                  </th>
-                  <th className="n">Live orchestrators</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.reporters.map((r) => {
+          <ReportersTable>
+                {data.reporters.filter((r) => !revoked.peers.has(r.key)).map((r) => {
                   return (
                     <tr key={r.key}>
-                      <td>
-                        <StateBadge r={r} serverTime={data.serverTime} serverStartedAt={data.serverStartedAt} />
-                      </td>
-                      <td>
+                      <td className="name">
                         <span className="pm-name strong" title={r.machine}>
                           {r.machine}
                         </span>
                       </td>
-                      <td>
+                      <td className="mm-c" data-l="State">
+                        <StateBadge r={r} serverTime={data.serverTime} serverStartedAt={data.serverStartedAt} />
+                      </td>
+                      <td className="mm-c" data-l="System">
                         <SystemTag os={r.os} />
                       </td>
-                      <td>
+                      <td className="mm-c" data-l="Messaging">
                         {r.peers === true ? (
                           <span className="badge ok">
                             <span className="dot running" aria-hidden="true" />
@@ -277,11 +317,14 @@ function Owner({ data, peers, api, now, sessions }: { data: PeersRead; peers: My
                           </span>
                         )}
                       </td>
-                      <td>
+                      <td className="mm-c mm-br" data-l="Brain">
+                        {bs ? <BrainCell r={bs.data?.reporters.find((x) => x.key === r.key)} adminOn={brainOn} clock={bs.data ?? undefined} onGo={(key, tab, el, target) => onOpen(key, el, tab, target)} /> : <span className="muted">Not shown</span>}
+                      </td>
+                      <td className="mm-c" data-l="Reporter version">
                         <Version r={r} />
                       </td>
-                      <td className="mono muted nowrap">{ago(data.serverTime, r.lastSeenAt)}</td>
-                      <td className="c">
+                      <td className="mm-c mono muted nowrap" data-l="Last report">{ago(data.serverTime, r.lastSeenAt)}</td>
+                      <td className="c mm-c" data-l="Admin may respond">
                         <div className="sw">
                           <button type="button" role="switch" aria-checked={r.adminRespond} aria-labelledby={`pm-adm-${r.key} pm-adm-s-${r.key}`} onClick={() => void setAdminRespond(r.key, !r.adminRespond)} />
                           <span id={`pm-adm-s-${r.key}`}>{r.adminRespond ? "On" : "Off"}</span>
@@ -290,16 +333,19 @@ function Owner({ data, peers, api, now, sessions }: { data: PeersRead; peers: My
                           Admin may respond on {r.machine}:
                         </span>
                       </td>
-                      <td className="n mono">{r.live.length}</td>
+                      <td className="n">
+                        {bs && <MemoriesButton machine={r.machine} onOpen={(el) => onOpen(r.key, el)} />}
+                      </td>
                     </tr>
                   );
                 })}
-              </tbody>
-            </table>
-          </div>
+                {refused && <RefusedRows rows={revoked.rows} serverTime={refused.serverTime} bs={bs} adminOn={brainOn} onOpen={onOpen} onAdmin={(key, on) => void setAdminRespond(key, on)} />}
+          </ReportersTable>
           <div className="pm-note">
-            <p className="hint">Admin may respond: an Admin can send to your sessions on that machine and answer what they ask, as you can. Off by default. Reading, pausing and removing stay an Admin's, and you are told of each.</p>
+            <p className="hint">Admin may respond: an Admin can send to your sessions on that machine and answer what they ask, as you can. Off by default. Reading, pausing and removing stay an Admin's, and you are told of each.{revoked.rows.length > 0 && ` ${revokedReach(revoked.rows)}`}</p>
+            {refused && <p className="hint">{revokedNote(refused)}</p>}
           </div>
+          {refused && <RefusedHelp read={refused} />}
           {tooOld.length + noMessaging.length > 0 && (
             <div className="pm-note">
               {noMessaging.map((r) => (
@@ -309,18 +355,15 @@ function Owner({ data, peers, api, now, sessions }: { data: PeersRead; peers: My
               ))}
               {tooOld.map((r) => (
                 <p key={r.key} className="hint">
-                  {r.machine}'s reporter is too old to message. Update podium-reporter on that machine: in Claude Code there, run <span className="mono">/plugin</span>, pick podium-reporter on the Installed tab and choose Update now.
+                  {r.machine}'s reporter is too old to message. Update podium-reporter on that machine: <UpdateHow harnesses={harnessesToShow(harnessesOnMachine(sessions, r.key))} />
                 </p>
               ))}
             </div>
           )}
-          <div className="apager">
-            <span className="hint" role="status">
-              Showing 1 to {data.reporters.length} of {data.reporters.length}
-            </span>
-          </div>
+          <ShowingAll count={data.reporters.length - revoked.peers.size + revoked.rows.length} />
         </Panel>
       </Section>
+      {brain && <DirectoryRules api={brain} reporters={data.reporters.filter((r) => !revoked.peers.has(r.key)).map((r) => ({ key: r.key, machine: r.machine }))} />}
       <Section id="pm-def-h" title="Defaults" help={LIMITS_HELP}>
         <Panel>
           <div className="pm-defs">
@@ -417,8 +460,213 @@ function Owner({ data, peers, api, now, sessions }: { data: PeersRead; peers: My
   );
 }
 
+/** The head and frame of the table of the person's reporters, live and refused. */
+function ReportersTable({ children }: { children: React.ReactNode }) {
+  return (
+    // A scrolling region takes focus so the keyboard can scroll it (accessibility.html).
+    <div className="mm-tbox">
+      <div className="tw2 scroll" tabIndex={0} role="region" aria-label="Table of your reporters" /* NOSONAR S6845: a focusable scroll region, by design */>
+      <table className="ptab mm-list mm-namefirst mm-reporters">
+        <thead>
+          <tr>
+            <th>Machine</th>
+            <th>State</th>
+            <th>System</th>
+            <th>Messaging</th>
+            <th>Brain</th>
+            <th>Reporter version</th>
+            <th>Last report</th>
+            <th className="c" id="pm-adm-h">
+              Admin may respond
+            </th>
+            <th>
+              <span className="vh">Memories</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody>{children}</tbody>
+      </table>
+    </div>
+    </div>
+  );
+}
+
+/** What the server calls a refused machine: the name it heard from that address, or the address. */
+const refusedName = (r: RefusedRead["refused"][number]) => r.machineName ?? r.source;
+
+type OpenMemories = (key: string, el: HTMLElement | null, tab?: BrainTab, target?: string) => void;
+type PeerRow = PeersRead["reporters"][number];
+
+/** One row of the refused table: the refusal, what the brain read says of that reporter when it has one (else a stand-in), and its row in the messaging read. */
+interface Revoked {
+  entry: RefusedRead["refused"][number];
+  r: BrainReporter;
+  /** True when the server holds a reporter for this machine, so what it last reported can be shown. */
+  known: boolean;
+  peer?: PeerRow;
+}
+
+/**
+ * The machine names of the refused reporters, each joined to the reporter the person already has for it, which then has no row of its own. A machine refused from two addresses is one row (mockup, "Revoked": one
+ * row for each machine). `peers` is the reporter keys that have moved to a refused row.
+ */
+function revokedRows(read: RefusedRead | null, bs: BrainState | null, peers: readonly PeerRow[] = []): { rows: Revoked[]; peers: Set<string> } {
+  const rows: Revoked[] = [];
+  const moved = new Set<string>();
+  const joined = new Set<string>();
+  for (const entry of read?.refused ?? []) {
+    if (entry.machineName !== null) {
+      if (joined.has(entry.machineName)) continue;
+      joined.add(entry.machineName);
+    }
+    const all = (bs?.data?.reporters ?? []).filter((x) => x.refused && x.machine === entry.machineName);
+    if (!all.length) {
+      rows.push({ entry, r: refusedStandIn(entry), known: false });
+      continue;
+    }
+    for (const x of all) moved.add(x.key);
+    // The row shows one of them: one an Admin may still respond on, so that it can be turned off here, else the one heard from last.
+    const may = (x: BrainReporter) => (peers.find((p) => p.key === x.key)?.adminRespond ? 1 : 0);
+    const r = [...all].sort((a, b) => may(b) - may(a) || b.lastSeenAt - a.lastSeenAt)[0]!;
+    rows.push({ entry, r, known: true, peer: peers.find((p) => p.key === r.key) });
+  }
+  return { rows, peers: moved };
+}
+
+const STOPPED = {
+  kind: "bad",
+  word: "Stopped",
+  head: "Podium refuses this reporter",
+  items: [
+    { kind: "bad", title: "Nothing is sent or received", text: "None of its sessions is listed for others to send to. Your links and rights for it are kept." },
+    { kind: "serious", title: "Connect it again", go: "See how in Settings", tab: "set" },
+  ],
+} as const;
+
+/** The reporters the server refuses, as rows beside the live ones (#684, #1693, mockup/podium-my-reporters-brain.html, "Revoked"). Their words are text nodes. */
+function RefusedRows({ rows, serverTime, bs, adminOn, onOpen, onAdmin }: { rows: readonly Revoked[]; serverTime: number; bs: BrainState | null; adminOn: boolean; onOpen: OpenMemories; onAdmin?: (key: string, on: boolean) => void }) {
+  const go = (key: string, tab: BrainTab, el: HTMLElement | null) => onOpen(key, el, tab);
+  return (
+    <>
+      {rows.map(({ entry, r, known, peer }) => {
+        const name = entry.machineName ?? entry.source;
+        const may = peer?.adminRespond === true;
+        const refusals = `Refused ${num(entry.count)} ${entry.count === 1 ? "time" : "times"} since ${ago(serverTime, entry.firstAt)}`;
+        return (
+          <tr key={entry.source}>
+            <td className="name">
+              <span className={entry.machineName === null ? "pm-name strong mono" : "pm-name strong"} title={`${name}, from ${entry.source}`}>
+                {name}
+              </span>
+            </td>
+            <td className="mm-c" data-l="State">
+              <span className="badge bad">
+                <IconWarn />
+                Revoked
+              </span>
+            </td>
+            <td className={known && r.os ? "mm-c" : "muted mm-c"} data-l="System">
+              {known && r.os ? <SystemTag os={r.os} /> : "Unknown"}
+            </td>
+            <td className="mm-c" data-l="Messaging">
+              <PopCell what="Messaging" machine={name} reporterKey={r.key} facts={{ ...STOPPED, items: [...STOPPED.items] }} onGo={bs ? go : undefined} />
+            </td>
+            <td className="mm-c mm-br" data-l="Brain">
+              <BrainCell r={r} adminOn={adminOn} onGo={bs ? go : undefined} />
+            </td>
+            <td className={known ? "mm-c" : "muted mm-c"} data-l="Reporter version">
+              {peer ? <Version r={peer} /> : known ? <span className="mono">{r.version}</span> : "Unknown"}
+            </td>
+            {known ? (
+              <td className="mm-c mono muted nowrap" data-l="Last report" title={`${stampOf(r.lastSeenAt)}, before this server was updated to 1.8. ${refusals}.`}>
+                {ago(serverTime, r.lastSeenAt)}
+              </td>
+            ) : (
+              <td className="mm-c mono muted nowrap" data-l="Last report" title={refusals}>
+                Refused {ago(serverTime, entry.lastAt)}
+              </td>
+            )}
+            <td className="c mm-c" data-l="Admin may respond">
+              <div className="sw">
+                {/* It cannot be turned on for a refused machine; one left on can be turned off. */}
+                <button type="button" role="switch" aria-checked={may} aria-label={`Admin may respond on ${name}`} disabled={!may || !onAdmin} onClick={() => onAdmin?.(r.key, false)} />
+                <span>{may ? "On" : "Off"}</span>
+              </div>
+            </td>
+            <td className="n">{bs && <MemoriesButton machine={name} onOpen={(el) => onOpen(r.key, el)} />}</td>
+          </tr>
+        );
+      })}
+    </>
+  );
+}
+
+/** One sentence for the table's note: which machines are revoked and what that does to the Admin switch. */
+function revokedNote(read: RefusedRead): string {
+  const names = read.refused.map(refusedName);
+  const many = names.length > 1;
+  const list = many ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names[0]!;
+  return `${list} ${many ? "are" : "is"} revoked, so nothing is sent or received on ${many ? "their" : "its"} links.`;
+}
+
+/** What the Admin may respond note adds for refused machines (mockup). */
+function revokedReach(rows: readonly Revoked[]): string {
+  const names = rows.map((x) => x.entry.machineName ?? x.entry.source);
+  return `${names.join(", ")} is revoked, so nothing an Admin sends can reach it and the switch cannot be turned on.`;
+}
+
+/** What connects a revoked machine again, and how long it stays listed. */
+function RefusedHelp({ read }: { read: RefusedRead }) {
+  const many = read.refused.length > 1;
+  const title = many ? "To connect these machines again" : "To connect this machine again";
+  return (
+    <>
+      <div className="callout" role="group" aria-label={title}>
+        <WarnIcon />
+        <h3>{title}</h3>
+        <ol>
+          <li>
+            <b>Update the podium-reporter.</b> In the agent harness, in Claude Code run <span className="mono">/plugin</span>, pick podium-reporter on the Installed tab and choose Update now. In OpenCode run <span className="mono">opencode plugin update</span>, then <span className="mono">opencode service restart</span>; if you installed the zip, unzip the newer one over the same folder, then restart the service.
+          </li>
+          <li>
+            <b>Install a reporter configuration file.</b> Save the file in <span className="mono">~/.podium/</span> on that machine and ensure its permissions are set to only allow you to read it. If you're unsure where your configuration file is, please ask your Administrator for the file or request a new one.
+          </li>
+          <li>
+            <b>Start a new agent harness session.</b> A session already running does not pick the file up. The podium-reporter needs Node.js on the machine's PATH.
+          </li>
+        </ol>
+        <p>If any instructions are unclear, ask your Administrator or read the User Guide in the Podium documentation.</p>
+      </div>
+      <div className="pm-note">
+        <p className="hint">
+          A machine Podium refuses stays listed until it connects with a certificate, and for {read.retainDays} days after its last refusal.
+        </p>
+      </div>
+    </>
+  );
+}
+
+/** The refused reporters on their own, when the rest of the page has nothing to show: messaging off, or no live reporter yet. */
+function RefusedOnly({ read, bs, adminOn, onOpen }: { read: RefusedRead; bs: BrainState | null; adminOn: boolean; onOpen: OpenMemories }) {
+  const { rows } = revokedRows(read, bs);
+  return (
+    <Section id="pm-mine-h" title="Your reporters" help="Every machine that reports with your name and token. A machine Podium refuses stays listed.">
+      <Panel>
+        <ReportersTable>
+          <RefusedRows rows={rows} serverTime={read.serverTime} bs={bs} adminOn={adminOn} onOpen={onOpen} />
+        </ReportersTable>
+        <div className="pm-note">
+          <p className="hint">{revokedNote(read)}</p>
+        </div>
+        <RefusedHelp read={read} />
+        <ShowingAll count={rows.length} />
+      </Panel>
+    </Section>
+  );
+}
+
 /** One open request as a consent box: who asked, what changes, and a button per answer. */
-function Request({ r, model, now, busy, onAnswer }: { r: PeerRequestView; model: RightsModel; now: number; busy: boolean; onAnswer: (how: "allow" | "decline" | "deliver") => void }) {
+function Request({ r, model, now, busy, adminReading, onAnswer }: { r: PeerRequestView; model: RightsModel; now: number; busy: boolean; adminReading: boolean; onAnswer: (how: "allow" | "decline" | "deliver") => void }) {
   const when = ago(now, r.at);
   let lead: React.ReactNode;
   let hint: React.ReactNode;
@@ -472,12 +720,23 @@ function Request({ r, model, now, busy, onAnswer }: { r: PeerRequestView; model:
     yes = { how: "allow", label: "Accept change" };
   }
   const quote = r.kind === "message" ? r.text : r.kind === "access" ? r.reason : null;
+  let label = "A change an Admin proposes";
+  if (r.kind === "message") label = r.fromPerson ? "A person's message waiting for approval" : "A message waiting for approval";
+  else if (r.kind === "access") label = "A request for access";
   return (
-    <div className="confirm" role="group" aria-label={r.kind === "message" ? (r.fromPerson ? "A person's message waiting for approval" : "A message waiting for approval") : r.kind === "access" ? "A request for access" : "A change an Admin proposes"}>
+    <div className="confirm" role="group" aria-label={label}>
       <div className="q">
-        <span>{lead}</span>
+        <span>
+          {lead}
+          {adminReading && (
+            <>
+              {" "}
+              <AdminReadingTag />
+            </>
+          )}
+        </span>
         <span className="hint">{hint}</span>
-        {quote && <QuotedText text={quote} />}
+        {quote && <QuotedText text={quote} label={`${label}: its words`} />}
       </div>
       <button type="button" className="btn sm" disabled={busy} onClick={() => onAnswer("decline")}>
         Decline

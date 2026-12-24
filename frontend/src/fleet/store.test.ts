@@ -7,6 +7,42 @@ function snap(over = {}): FleetState {
 }
 
 describe("fleetReducer", () => {
+  it("counts a brain-access signal, and every snapshot, so My reporters reads the brain's switches again (#1395)", () => {
+    const one = fleetReducer(initialState, { type: "brainAccess" });
+    expect(one.brainAccessRev).toBe(1);
+    expect(fleetReducer(one, { type: "brainAccess" }).brainAccessRev).toBe(2);
+    expect(fleetReducer(one, { type: "snapshot", body: makeState() }).brainAccessRev).toBe(2);
+    expect(fleetReducer(one, { type: "tick", serverTime: 5, kpis: makeKpis() }).brainAccessRev).toBe(1);
+    expect(fleetReducer(one, { type: "reads" }).brainAccessRev).toBe(1);
+  });
+
+  it("counts a credentials signal, and every snapshot, so My reporters reads its notices and history again (#1434)", () => {
+    const one = fleetReducer(initialState, { type: "credentials" });
+    expect(one.credentialsRev).toBe(1);
+    expect(fleetReducer(one, { type: "credentials" }).credentialsRev).toBe(2);
+    expect(fleetReducer(one, { type: "snapshot", body: makeState() }).credentialsRev).toBe(2);
+    expect(fleetReducer(one, { type: "tick", serverTime: 5, kpis: makeKpis() }).credentialsRev).toBe(1);
+    expect(fleetReducer(one, { type: "brainAccess" }).credentialsRev).toBe(1);
+  });
+
+  it("counts a group-notices signal, and every snapshot, so the corner reads the notices a person is owed again (#1488)", () => {
+    const one = fleetReducer(initialState, { type: "groupNotices" });
+    expect(one.groupNoticesRev).toBe(1);
+    expect(fleetReducer(one, { type: "groupNotices" }).groupNoticesRev).toBe(2);
+    expect(fleetReducer(one, { type: "snapshot", body: makeState() }).groupNoticesRev).toBe(2);
+    expect(fleetReducer(one, { type: "tick", serverTime: 5, kpis: makeKpis() }).groupNoticesRev).toBe(1);
+    expect(fleetReducer(one, { type: "credentials" }).groupNoticesRev).toBe(1);
+  });
+
+  it("counts an access-notices signal, a group-notices signal and every snapshot, so the corner reads the access notices and the Admin reads of a group channel again (#1433)", () => {
+    const one = fleetReducer(initialState, { type: "accessNotices" });
+    expect(one.accessNoticesRev).toBe(1);
+    expect(fleetReducer(one, { type: "groupNotices" }).accessNoticesRev).toBe(2);
+    expect(fleetReducer(one, { type: "snapshot", body: makeState() }).accessNoticesRev).toBe(2);
+    expect(fleetReducer(one, { type: "tick", serverTime: 5, kpis: makeKpis() }).accessNoticesRev).toBe(1);
+    expect(fleetReducer(one, { type: "credentials" }).accessNoticesRev).toBe(1);
+  });
+
   it("counts a replay signal, and every snapshot, so the owner reads again who is replaying their recordings (#1075)", () => {
     const one = fleetReducer(initialState, { type: "replay" });
     expect(one.replayRev).toBe(1);
@@ -35,6 +71,16 @@ describe("fleetReducer", () => {
     const s2 = fleetReducer(s, { type: "snapshot", body: makeState({ sessions: [], events: [] }) });
     expect(s2.sessions).toEqual({});
     expect(s2.gone.s1).toBe("done");
+  });
+
+  it("a later snapshot moves a person's groups on the same session, so a membership change, a rename or an archive shows with no refresh (#1491)", () => {
+    const g = (id: number, name: string) => ({ id, name });
+    const s = snap({ sessions: [makeSession({ id: "s1", owner: "Ed", ownerGroup: "web", ownerGroups: [g(1, "web"), g(2, "data")] })] });
+    expect(s.sessions.s1!.ownerGroups.map((x) => x.name)).toEqual(["web", "data"]);
+    const renamed = fleetReducer(s, { type: "snapshot", body: makeState({ sessions: [makeSession({ id: "s1", owner: "Ed", ownerGroup: "web", ownerGroups: [g(1, "web"), g(2, "analytics")] })] }) });
+    expect(renamed.sessions.s1!.ownerGroups).toEqual([g(1, "web"), g(2, "analytics")]);
+    const archived = fleetReducer(renamed, { type: "snapshot", body: makeState({ sessions: [makeSession({ id: "s1", owner: "Ed", ownerGroup: "analytics", ownerGroups: [g(2, "analytics")] })] }) });
+    expect(archived.sessions.s1!.ownerGroups).toEqual([g(2, "analytics")]);
   });
 
   it("snapshot carries the Admin's feature flags, and keeps the last ones when a body has none", () => {

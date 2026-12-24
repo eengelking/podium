@@ -60,6 +60,9 @@ export function makeAgent(over: Partial<AgentView> = {}): AgentView {
 /** The ids the sample people have (#1284): a session made with one of these names and no `ownerId` of its own is owned by that person. A name not here, and `ownerId: null`, is detached. */
 const SAMPLE_PEOPLE: Record<string, number> = { Ed: 1, "Ed E.": 1, Maya: 2, Priya: 3, "Priya N.": 3, Dana: 4, "Dana K.": 4, Alex: 5, Ann: 6, Root: 7, Boss: 8 };
 
+/** A sample group's id (#1491), the same for the same name, so a test that names only `ownerGroup` still has a group to list a person under. */
+const sampleGroupId = (name: string): number => 100 + [...name].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 9973, 0);
+
 export function makeSession(over: Partial<SessionView> = {}): SessionView {
   const ownerId = "ownerId" in over ? over.ownerId! : over.owner ? SAMPLE_PEOPLE[over.owner] ?? null : null;
   return {
@@ -68,6 +71,7 @@ export function makeSession(over: Partial<SessionView> = {}): SessionView {
     reporter: "mod",
     reporterVersion: "0.4.0",
     reporterBuild: null,
+    reporterNightly: null,
     reporterName: "podium-reporter",
     compat: "ok",
     project: "~/dev/billing-service",
@@ -92,6 +96,7 @@ export function makeSession(over: Partial<SessionView> = {}): SessionView {
     hideAt: null,
     owner: null,
     ownerGroup: null,
+    ownerGroups: over.ownerGroup ? [{ id: sampleGroupId(over.ownerGroup), name: over.ownerGroup }] : [],
     machine: null,
     activityFeed: null,
     activityOutput: null,
@@ -151,6 +156,18 @@ export function makeKpis(over: Partial<Kpis> = {}): Kpis {
 
 export function makeEvent(over: Partial<ActivityView> = {}): ActivityView {
   return { id: "e1", sessionId: "s1", sessionName: "api-refactor", modelFamily: "opus", agentId: null, t: 1_000_000, kind: "note", text: "hello", data: null, ...over };
+}
+
+/**
+ * A `matchMedia` for a window wider than the width the panes stack at. jsdom (31.1.0 on) answers media queries for a fixed
+ * 1024 × 768 screen, which is below that width, so a test of the side-by-side layout answers that one query as a wide window
+ * would and leaves every other query to jsdom's own `real`.
+ */
+export function wideWindow(real: typeof globalThis.matchMedia): typeof globalThis.matchMedia {
+  return (query: string) =>
+    query === "(max-width: 1040px)"
+      ? ({ matches: false, media: query, onchange: null, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false } as MediaQueryList)
+      : real(query);
 }
 
 export function makeState(over: Partial<StateBody> = {}): StateBody {

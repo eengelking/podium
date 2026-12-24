@@ -6,7 +6,7 @@ import { headOf, linksOf, pairsOf, toSummary } from './peerSummary.js';
 const msg = (over: Partial<MessageRow>): MessageRow => ({
   id: 'm', owner: 'ed', ownerId: 11, link: 'a|b', fromKey: 'ka', toKey: 'kb', fromSession: 'sa', toSession: 'sb', fromAgent: null, toAgent: null,
   fromName: 'alpha', fromMachine: 'box-a', toName: 'beta', toMachine: 'box-b', text: '', sentAt: 1000, state: 'delivered', stateAt: 1000, why: null, approved: false,
-  author: 'agent', authorId: null, editedAt: null, deletedAt: null, ...over,
+  author: 'agent', authorId: null, editedAt: null, deletedAt: null, threadOf: null, ...over,
 });
 
 describe('headOf', () => {

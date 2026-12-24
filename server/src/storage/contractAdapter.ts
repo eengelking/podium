@@ -2,7 +2,7 @@
 // the contract, the upgrade cases and the differential test all run over the list of them, so a new adapter is added in one place and no
 // adapter is the reference for another. Types only: this file names no database.
 import type { LegacyAdminRead, LegacyChat, LegacyDaily, LegacyExtras, LegacyMessage, LegacyPublicMessage, LegacyReporter, LegacyRequest, LegacyRight, LegacySession } from './contractUpgrade.js';
-import type { Storage } from './types.js';
+import type { Storage, StorageOptions } from './types.js';
 
 /** What an adapter's database holds, by name: each table with its columns, and the indexes. Names only; the types differ between databases. */
 export interface SchemaNames {
@@ -59,6 +59,28 @@ export interface SamplesPerf {
   close(): Promise<void>;
 }
 
+/**
+ * The adapter's test server, for the check before start and the password file (#1624). A target is what follows the kind's `scheme://`, and
+ * none of them holds a password: the cases put it in a file and give the file to PODIUM_DB_PASSWORD_FILE, as a server is given it.
+ */
+export interface ReachTargets {
+  /** The test server's own database. */
+  target: string;
+  password: string;
+  /** Where the test server listens, for a stand-in that comes up late in front of it. */
+  server: { host: string; port: number };
+  /** `target` on another host and port. */
+  at(host: string, port: number): string;
+  /** `target` with another user. */
+  otherUser(user: string): string;
+  /** `target` naming another database. */
+  otherDatabase(name: string): string;
+  /** A target asking for TLS from a server that refuses it: the test server, or a stand-in in front of it when it accepts TLS. `close` stops what was started. */
+  tlsRefused(): Promise<{ target: string; close(): Promise<void> }>;
+  /** A fresh, empty database on the test server; `drop` removes it. */
+  database(): Promise<{ target: string; drop(): Promise<void> }>;
+}
+
 export interface ContractAdapter {
   /** The registry name of the kind. Failures name it. */
   name: string;
@@ -66,10 +88,15 @@ export interface ContractAdapter {
   serverVar: string | null;
   /** True when its server is configured, so its tests can run. */
   available(): boolean;
-  /** A fresh, empty storage. Its `close()` also removes whatever the adapter made for it. */
-  open(): Promise<Storage>;
+  /** A fresh, empty storage, opened with `options` (the defaults when none are given, #1623). Its `close()` also removes whatever the adapter made for it. */
+  open(options?: StorageOptions): Promise<Storage>;
   /** A storage over a database made at the oldest supported schema and holding the given rows, opened (and so migrated). Closing it removes what was made. */
   openUpgraded(rows: LegacyRequest[], reporters?: LegacyReporter[], sessions?: LegacySession[], messages?: LegacyMessage[], rights?: LegacyRight[], adminReads?: LegacyAdminRead[], publicMessages?: LegacyPublicMessage[], extras?: LegacyExtras, chat?: LegacyChat, daily?: LegacyDaily[]): Promise<Storage>;
+  /**
+   * How many rows of `table` hold `value` in `column`, in the database `s` (a storage this adapter opened) uses. For a case that proves a delete removed every row kept under an id (#1496), which no store call can read back.
+   * `table` and `column` are names from the schema, never input.
+   */
+  countWhere(s: Storage, table: string, column: string, value: string | number): Promise<number>;
   /** The names of the tables, columns and indexes of a freshly opened database, both the main and the Activity one. Read from the database itself, not from the code that makes it. */
   schema(): Promise<SchemaNames>;
   /** A throwaway database with the `samples` table to measure (#755). Optional: only the measurement script asks for it. */
@@ -80,6 +107,8 @@ export interface ContractAdapter {
   physical: PhysicalDifference[];
   /** Defects of this adapter that another issue owns. Empty when there are none. */
   known: KnownDefect[];
+  /** Its test server for the check before start (#1624), or null for a kind with no server to reach (a file): opening it is the check, and it takes no password. */
+  reach(): ReachTargets | null;
   /** Removes anything a failed test left behind. Called once after the adapter's suites. */
   dispose(): Promise<void>;
 }

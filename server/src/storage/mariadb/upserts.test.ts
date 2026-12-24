@@ -52,15 +52,16 @@ describe('the upsert and insert-ignore sites', () => {
     const found = sites().map((s) => `${s.file}:${s.table}:${s.kind}`).sort();
     expect(found).toEqual([
       'activityHistory.ts:loops:update', 'activityHistory.ts:stored_sessions:update', 'activityHistorySettings.ts:settings:update',
-      'chat.ts:chat_admin_owed:update', 'chat.ts:chat_read_state:update', 'schema.ts:chat_admin_owed:update', 'schema.ts:chat_admin_owed:update', 'schema.ts:chat_read_state:update', 'schema.ts:settings:update', 'chat.ts:settings:update', 'chat.ts:settings:update',
+      'brain.ts:brain_flags:update', 'brain.ts:brain_use_days:update', 'brain.ts:brain_visits:update', 'brain.ts:brain_votes:update', 'brain.ts:settings:update', 'brain.ts:settings:update',
+      'chat.ts:chat_admin_owed:update', 'chat.ts:chat_read_state:update', 'schema.ts:chat_admin_owed:update', 'schema.ts:chat_admin_owed:update', 'schema.ts:chat_read_state:update', 'schema.ts:settings:update', 'chat.ts:settings:update', 'chat.ts:settings:update', 'chatPins.ts:chat_unpins:update',
       'featureFlags.ts:settings:update',
       'fleet.ts:agent_texts:update', 'fleet.ts:agent_texts:update', 'fleet.ts:agents:update', 'fleet.ts:agents:update', 'fleet.ts:blowouts:update', 'fleet.ts:events:skip',
       'fleet.ts:samples:update', 'fleet.ts:samples:update', 'fleet.ts:session_waits:update', 'fleet.ts:sessions:update',
       'modelPrices.ts:settings:update', 'peerRights.ts:peer_owner_settings:update', 'peerRights.ts:peer_rights:update', 'peerSettings.ts:settings:update',
-      'people.ts:person_machines:update', 'people.ts:settings:update', 'recordingSettings.ts:settings:update', 'recordings.ts:rec_sessions:update',
+      'people.ts:person_machines:update','recordingSettings.ts:settings:update', 'recordings.ts:rec_sessions:update',
       'reportQueries.ts:answers_daily:update', 'reportQueries.ts:answers_daily:update', 'reportQueries.ts:fleet_daily:update', 'reportQueries.ts:hour_peaks_daily:update',
-      'reporters.ts:reporter_ignores:update', 'reporters.ts:reporter_sessions:update', 'reporters.ts:reporter_sessions:update', 'reporters.ts:reporters:update', 'reporters.ts:settings:update',
-      'peerMessages.ts:agent_ids:update', 'schema.ts:agent_ids:update', 'schema.ts:groups:skip', 'tlsSettings.ts:settings:update', 'tlsSettings.ts:settings:update', 'wallSettings.ts:settings:update',
+      'reporters.ts:reporter_ignores:update', 'reporters.ts:reporter_refusals:update', 'reporters.ts:reporter_sessions:update', 'reporters.ts:reporter_sessions:update', 'reporters.ts:reporters:update', 'reporters.ts:settings:update',
+      'credentialHistory.ts:credential_replacement_told:update', 'brainAccess.ts:brain_reporters:update', 'brainAccess.ts:brain_reporters:update', 'brainAccess.ts:brain_reporters:update', 'brainReview.ts:brain_reviewers:update', 'brain.ts:brain_shown:update', 'schema.ts:brain_shown:update', 'brainSync.ts:brain_mirrors:update', 'brainSync.ts:brain_trash_marks:update', 'brainAccess.ts:brain_agent_maintainers:update', 'brainAccess.ts:brain_reporter_status:update', 'peerMessages.ts:agent_ids:update', 'projects.ts:directory_rules:update', 'projects.ts:session_projects:update', 'schema.ts:agent_ids:update', 'schema.ts:groups:skip', 'schema.ts:person_groups:update', 'tlsSettings.ts:settings:update', 'wallSettings.ts:settings:update',
     ].sort());
   });
 
@@ -107,11 +108,11 @@ describe.skipIf(!TEST_MARIADB)('the upsert and insert-ignore sites on a database
     }
   });
 
-  it('settings: replaces one key and skips a seed that is there, leaving the others', async () => {
+  it('settings: replaces one key, leaving the others', async () => {
     await s.wallSettings.setShowBackgroundSessions(true);
-    await db.run('INSERT INTO settings (key, value) VALUES (?, ?), (?, ?)', ['tls.allowReportersOverHttp', 'false', 'neighbor', 'n']);
-    await s.tlsSettings.seedAllowReportersOverHttp(true);
-    expect(await s.tlsSettings.allowReportersOverHttp()).toBe(false);
+    await db.run('INSERT INTO settings (key, value) VALUES (?, ?), (?, ?)', ['tls.header.countdown', 'false', 'neighbor', 'n']);
+    await s.tlsSettings.set({ 'tls.header.countdown': false });
+    expect((await s.tlsSettings.get()).headerCountdown).toBe(false);
     const before = await db.all('SELECT key, value FROM settings ORDER BY key');
     await s.wallSettings.setShowBackgroundSessions(false);
     const after = await db.all<{ key: string; value: string }>('SELECT key, value FROM settings ORDER BY key');
