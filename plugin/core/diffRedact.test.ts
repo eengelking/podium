@@ -438,7 +438,9 @@ describe('secretPatternNames: private key blocks (#1393)', () => {
   const setting = 'DB_PASSWORD=' + PW
   const around: [string, string][] = [
     ['a password setting on the line after a BEGIN line', 'A key starts with ' + keyLine('BEGIN') + '\n' + setting],
-    ['a password setting on an END line', keyLine('BEGIN') + '\nabc\n' + keyLine('END') + ' ' + setting],  ]
+    ['a password setting on an END line', keyLine('BEGIN') + '\nabc\n' + keyLine('END') + ' ' + setting],
+    ['a password setting and a BEGIN line on one line', setting + ' ' + keyLine('BEGIN')],
+  ]
   for (const [name, text] of around) test(name, () => expect(secretPatternNames(text)).toContain('value of a name that means a secret'))
 })
 
@@ -518,4 +520,196 @@ describe('secretPatternNames: known false positives in prose (#1393)', () => {
   test('prose after a header name', () => {
     expect(secretPatternNames('Authorization: only an Admin may remove a group.')).toEqual(['authorization or cookie header'])
   })
+})
+
+describe('redactText: more line shapes (#1453)', () => {
+  const lines: [name: string, line: string, expected: string][] = [
+    // Text before a private key marker.
+    ['a setting before a BEGIN line', 'DB_PASSWORD=' + PW + ' ' + keyLine('BEGIN'), 'DB_PASSWORD=[redacted] [redacted]'],
+    // The word integrity.
+    ['a long value on a line that says integrity', 'Data integrity matters. Seed: ' + RANDOM, 'Data integrity matters. Seed: [redacted]'],
+    ['a long value beside an integrity hash', 'integrity="sha384-' + RANDOM + RANDOM + '" seed ' + RANDOM, 'integrity="sha384-' + RANDOM + RANDOM + '" seed [redacted]'],
+    ['a long value written as integrity=', 'integrity=' + RANDOM, '[redacted]'],
+    // A header followed by a reference.
+    ['a cookie header with a price after it', 'Cookie: session=' + PW + ' and it costs $5', 'Cookie: [redacted]'],
+    ['a header with a template after it', 'Authorization: Token ' + PW + ' then {{ name }}', 'Authorization: [redacted]'],
+    ['a header with the mark after it', 'x-api-key: ' + PW + ' was [redacted]', 'x-api-key: [redacted]'],
+    ['two cookies, the first a variable', 'Cookie: a=$A; session=' + PW + PW, 'Cookie: [redacted]'],
+    // Markdown around a label.
+    ['a bold label with its colon inside', '**Password:** ' + PW, '**Password:** [redacted]'],
+    ['a bold label with its colon outside', '**Password**: ' + PW, '**Password**: [redacted]'],
+    ['an underscored bold label with its colon inside', '__Password:__ ' + PW, '__Password:__ [redacted]'],
+    ['an underscored bold label with its colon outside', '__Password__: ' + PW, '__Password__: [redacted]'],
+    ['a code label', '`password`: ' + PW, '`password`: [redacted]'],
+    ['a code label with its colon inside', '`password:` ' + PW, '`password:` [redacted]'],
+    ['an italic label', '*Password:* ' + PW, '*Password:* [redacted]'],
+    ['a bold label and a code value', '**API key**, `api_key:` `' + PW + '`', '**API key**, `api_key:` `[redacted]`'],
+    ['a bold label and a bold value', '**Password:** **' + PW + '**', '**Password:** [redacted]'],
+  ]
+  for (const [name, line, expected] of lines) {
+    test(name, () => {
+      const r = redactText(line)
+      expect(r.text).toBe(expected)
+      expect(r.redactions).toBeGreaterThan(0)
+      // What has been redacted once does not change again.
+      expect(redactText(r.text).text).toBe(expected)
+      expect(secretPatternNames(line).length).toBeGreaterThan(0)
+    })
+  }
+
+  test('a diff line with text before a BEGIN marker keeps its prefix, counts both and hides the body', () => {
+    const r = redactDiff(['+DB_PASSWORD=' + PW + ' ' + keyLine('BEGIN'), '+MIIEabc', '+' + keyLine('END')].join('\n'))
+    expect(r.text).toBe('+DB_PASSWORD=[redacted] [redacted]\n+[redacted]\n+[redacted]')
+    expect(r.redactions).toBe(2)
+  })
+})
+
+describe('redactText: ordinary text that looks like those shapes (#1453)', () => {
+  const same = [
+    'Data integrity matters. Run the tests in plugin/core/ before the pull request.',
+    '      "integrity": "sha512-' + RANDOM + RANDOM + '==",',
+    '      integrity sha512-' + RANDOM + RANDOM + '==',
+    '  resolution: {integrity: sha512-' + RANDOM + RANDOM + '==}',
+    'integrity=sha384-' + RANDOM + RANDOM,
+    'data-integrity=sha384-' + RANDOM + RANDOM,
+    '<script src="https://cdn.example.com/a.js" integrity="sha384-' + RANDOM + RANDOM + '" crossorigin="anonymous">',
+    'Authorization: Bearer $TOKEN',
+    'Authorization: Bearer ${token} and it costs $5',
+    'Authorization: Token {{ token }}',
+    'Authorization: Bot ${process.env.BOT_TOKEN}',
+    'Authorization: SSWS ${apiToken}',
+    'Authorization: AWS4-HMAC-SHA256 Credential=$KEY_ID/scope, SignedHeaders=host;x-amz-date, Signature=$SIGNATURE',
+    '  headers: { authorization: `Bearer ${token}` },',
+    '  authorization = `token ${t}`',
+    '**Authorization:** Bearer $TOKEN',
+    '`Authorization: Bearer $TOKEN`',
+    'Set-Cookie: sid=${id}; Path=/api/v1/sessions; Domain=console.example.com; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly',
+    'Cookie: session=$SESSION; theme=dark',
+    '**Password:** $PASSWORD',
+    '**Password:** **$PASSWORD**',
+    '**Password:** <your password>',
+    '**Password:** ******',
+    '`token`: string',
+    '**auth**: true',
+    '**Passwords:** are kept hashed.',
+    'The `DB_PASSWORD` variable holds it.',
+    'Use `password`, `token` or `secret` for this.',
+  ]
+  for (const text of same) {
+    test(text.slice(0, 80), () => {
+      expect(redactText(text)).toEqual({ text, redactions: 0 })
+    })
+  }
+})
+
+describe('redactText: text before a BEGIN marker that holds no secret is kept (#1453)', () => {
+  for (const before of ['A key file starts with this line: ', '"private_key": "', 'PRIVATE_KEY="']) {
+    test(before, () => expect(redactText(before + keyLine('BEGIN'))).toEqual({ text: before + '[redacted]', redactions: 1 }))
+  }
+})
+
+// Pinned so that it is a known thing: prose after a code label reads as a value, as prose after a plain label does.
+describe('redactText: a known false positive after a code label (#1453)', () => {
+  test('the first word after it is redacted', () => {
+    expect(redactText('`secret`: each one is optional.').text).toBe('`secret`: [redacted] one is optional.')
+  })
+})
+
+describe('redactText: long runs beside a label or a header (#1453)', () => {
+  const slow: [string, string][] = [
+    ['a label and a long run of spaces', 'password:' + ' '.repeat(20_000)],
+    ['a label and a long run of emphasis marks', 'password' + '*'.repeat(20_000)],
+    ['a label repeated with emphasis marks', '**pw:** '.repeat(2_000)],
+    ['a header with many parts', 'Cookie: ' + 'a=$A; '.repeat(3_000)],
+    ['a header part with a long name', 'Cookie: a=$A; ' + 'integrity'.repeat(2_000)],
+  ]
+  for (const [name, line] of slow) {
+    test('stays within its time limit on ' + name, () => {
+      const start = Date.now()
+      redactText(line)
+      secretPatternNames(line)
+      expect(Date.now() - start).toBeLessThan(4000)
+    })
+  }
+})
+
+describe('redactDiff: a key block that starts where another ends (#1453)', () => {
+  const BEGIN = keyLine('BEGIN')
+  const END = keyLine('END')
+  const body = 'MIIEowIBAAKC' + 'AQEAfake'
+  const two: [name: string, lines: string[], expected: string[], redactions: number][] = [
+    ['on the closing line of a block', [BEGIN, 'abc', END + ' ' + BEGIN, body, END, 'after'], ['[redacted]', '[redacted]', '[redacted]', '[redacted]', '[redacted]', 'after'], 2],
+    ['with nothing between the two markers', [BEGIN, 'abc', END + BEGIN, body, END, 'after'], ['[redacted]', '[redacted]', '[redacted]', '[redacted]', '[redacted]', 'after'], 2],
+    ['after a whole block on one line', [BEGIN + 'abc' + END + ' ' + BEGIN, body, END, 'after'], ['[redacted] [redacted]', '[redacted]', '[redacted]', 'after'], 2],
+    ['after a setting and a whole block', ['DB_PASSWORD=' + PW + ' ' + BEGIN + 'abc' + END + ' ' + BEGIN, body, END], ['DB_PASSWORD=[redacted] [redacted] [redacted]', '[redacted]', '[redacted]'], 3],
+  ]
+  for (const [name, lines, expected, redactions] of two) {
+    test(name, () => {
+      const r = redactText(lines.join('\n'))
+      expect(r.text.split('\n')).toEqual(expected)
+      expect(r.redactions).toBe(redactions)
+      expect(secretPatternNames(lines.join('\n'))).toContain('private key block')
+    })
+  }
+
+  test('the same in a diff, with the line prefixes kept', () => {
+    const r = redactDiff(['+' + BEGIN, '+abc', '+' + END + ' ' + BEGIN, '+' + body, '+' + END, ' after'].join('\n'))
+    expect(r.text).toBe(['+[redacted]', '+[redacted]', '+[redacted]', '+[redacted]', '+[redacted]', ' after'].join('\n'))
+  })
+
+  test('a block that is closed on the line it starts on opens nothing', () => {
+    const text = BEGIN + 'abc' + END + ' ' + BEGIN + 'def' + END + '\nafter'
+    expect(redactText(text)).toEqual({ text: '[redacted] [redacted]\nafter', redactions: 2 })
+  })
+})
+
+describe('redactText: a header name in Markdown (#1453)', () => {
+  const lines: [name: string, line: string, expected: string][] = [
+    ['bold, colon outside', '**Cookie**: session=' + PW, '**Cookie**: [redacted]'],
+    ['underscored bold, colon outside', '__Cookie__: session=' + PW, '__Cookie__: [redacted]'],
+    ['underscored bold, colon inside', '__Cookie:__ session=' + PW, '__Cookie:[redacted]'],
+    ['italic with an underscore', '_Cookie_: session=' + PW, '_Cookie_: [redacted]'],
+    ['italic with an asterisk', '*Set-Cookie*: sid=' + PW, '*Set-Cookie*: [redacted]'],
+    ['code', '`x-api-key`: ' + PW, '`x-api-key`: [redacted]'],
+    ['in a list item', '- **Authorization**: ' + PW, '- **Authorization**: [redacted]'],
+    ['after an underscored name that is not a header', 'self._cookie = jar, Cookie: session=' + PW, 'self._cookie = jar, Cookie: [redacted]'],
+  ]
+  for (const [name, line, expected] of lines) {
+    test(name, () => {
+      const r = redactText(line)
+      expect(r.text).toBe(expected)
+      expect(redactText(r.text).text).toBe(expected)
+      expect(secretPatternNames(line)).toContain('authorization or cookie header')
+    })
+  }
+
+  const same = [
+    '**Authorization**: Bearer $TOKEN',
+    '`Authorization`: `Bearer ${token}`',
+    '__Cookie__: session=$SESSION',
+    '**Cookie**',
+    '**Cookies** are kept for a day: then they expire.',
+    'self._cookie = jar',
+    'this.cookie_ = jar;',
+    'authorization_ = buildHeader();',
+    'const session_cookie = jar',
+    'my__cookie: value',
+  ]
+  for (const text of same) test(text, () => expect(redactText(text)).toEqual({ text, redactions: 0 }))
+})
+
+describe('redactText: long runs of markers (#1453)', () => {
+  const slow: [string, string][] = [
+    ['END markers', (keyLine('END') + ' ').repeat(2_000)],
+    ['BEGIN and END markers', (keyLine('BEGIN') + keyLine('END')).repeat(1_000)],
+    ['underscores before a header name', '_cookie'.repeat(10_000)],
+    ['a header name and emphasis marks', 'cookie' + '*'.repeat(20_000)],
+  ]
+  for (const [name, line] of slow) {
+    test('stays within its time limit on ' + name, () => {
+      const start = Date.now()
+      redactText(line)
+      expect(Date.now() - start).toBeLessThan(4000)
+    })
+  }
 })
