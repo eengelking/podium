@@ -12,8 +12,8 @@ import { ACTIVITY_MIGRATIONS, CONSTRAINT_INDEX, MAIN_MIGRATIONS } from './schema
 import { urlReachTargets } from '../contractReach.js';
 import { TEST_MARIADB, createTestDatabase, readPristine, resetTo, withConnection, type Pristine, type TestDatabase } from './testing.js';
 
-// Every statement the stores send goes through `MariaDbConn.statement` (#1309).
-countCalls(MariaDbConn.prototype, ['statement']);
+// Every statement the stores send goes through `MariaDbConn.statement` (#1309), and so does every row they get back (#1729). A read answers with a list of rows, a write with an object that has none.
+countCalls(MariaDbConn.prototype, ['statement'], (r: unknown) => (Array.isArray(r) ? r.length : 0));
 
 const target = (td: TestDatabase): string => td.url.replace(/^mariadb:\/\//, '');
 
