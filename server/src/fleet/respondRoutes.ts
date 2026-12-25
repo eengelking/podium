@@ -29,7 +29,7 @@ import { MY_REPORT_NAMES, ReportError, runMyReport, type MyReportName } from './
 import { reportDepsOf } from './reportDeps.js';
 import { sendReport } from './reportRoutes.js';
 import type { ReadMark } from './chatAdminReads.js';
-import { newestOf, type ChatViewer } from './chatTypes.js';
+import { contentHash, newestOf, type ChatViewer } from './chatTypes.js';
 
 export interface RespondDeps {
   fleet: Fleet;
@@ -626,8 +626,15 @@ export function mountRespondRoutes(router: Router, d: RespondDeps): RespondAcces
     }
     // An Admin opening an ask that is not their own shows them the question, plan or tool input in full (#1073): the read is recorded before it is sent, the
     // Admin log hears of it (who, whose, which ask, never the text) and the owner is told in the console and in their reporter. The owner's own open is not noticed.
-    // Another ask of the same session is a read of something else, recorded and told again; this one again is not (DECISIONS 98).
-    const read = await fleet.chat.adminReads.noteSession(got.v, 'ask', got.row, undefined, true, { items: [req.params.askId!] });
+    // Another ask of the same session is a read of something else, recorded and told again, and so is this one after its words were changed in place; this one unchanged is not (DECISIONS 98).
+    // An answer added since (from the console or the terminal) is newer content, told once the reading stopped being live. The Admin's own answer is not the person's words.
+    const { openedAt: _openedAt, ...words } = detail.ask;
+    const { delivery, closed } = detail;
+    // An answer given in Podium is the delivery (`podium` closes only repeat it); one given elsewhere is on the close.
+    const sent = delivery && !delivery.mine ? delivery.at : 0;
+    const elsewhere = closed && closed.outcome !== 'podium' && (closed.answer !== null || closed.planApproved) ? closed.at : 0;
+    const answered = Math.max(sent, elsewhere);
+    const read = await fleet.chat.adminReads.noteSession(got.v, 'ask', got.row, undefined, true, { items: [`${req.params.askId!}:${contentHash(JSON.stringify(words))}`], newest: answered });
     // The Admin log gets one line per record, as Chat does: at the first read of it, even when a ping began it, not at every fetch.
     if (read.logDue) {
       await people?.log('ask_read', `${got.v.name} opened an ask of ${got.row.owner} in ${got.row.name} (${shortId(got.row.id)}) [${req.params.askId}]`, sourceOf(req), now(), got.v.actor);

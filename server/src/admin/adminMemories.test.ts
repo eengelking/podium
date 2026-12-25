@@ -335,6 +335,34 @@ describe("an Admin's read of a person's memories", () => {
     expect(await records()).toEqual([2, 2]);
   });
 
+  it('tells again when a memory the Admin opened, or searched for, was edited since (#1458)', async () => {
+    const w = await setup();
+    await w.fleet.brainSearch.start();
+    const open = (id: string) => w.admin.dana.get(`${A}/memories/${id}?confirm=1`).expect(200);
+    const search = () => w.admin.dana.get(`${A}/projects/${w.shop.id}/memories?q=deploy&confirm=1`).expect(200);
+    const records = async () => [
+      (await w.fleet.chat.adminReads.list(`pmr:${w.ed.person.id}`)).length,
+      (await w.fleet.chat.adminReads.list(`pm:${w.shop.id}:mem`)).length,
+      (await w.fleet.chat.core.store.adminReads.under(`pm:${w.shop.id}:q:`)).length,
+    ];
+    const all = async () => {
+      await open(w.secret.id);
+      await open(w.shared.id);
+      await search();
+    };
+    await all();
+    const first = await records();
+    w.tick(1000);
+    for (const m of [w.secret, w.shared]) await w.storage.brain.saveMemory(m.id, { version: m.versionId!, content: text('shared deploy', 'feedback', { body: 'edited words' }), author: AGENT }, NOW + 1000);
+    w.tick(5 * 60_000);
+    await all();
+    const second = await records();
+    expect(second).toEqual(first.map((n) => n + 1));
+    w.tick(5 * 60_000);
+    await all();
+    expect(await records()).toEqual(second);
+  });
+
   it('tells the maintainers again for another memory’s text or log, and not for the same one (#1458)', async () => {
     const w = await setup();
     const other = await w.storage.brain.createMemory({ kind: 'project', projectId: w.shop.id, content: text('release train'), author: AGENT }, NOW + 5);

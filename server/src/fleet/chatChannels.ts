@@ -11,7 +11,7 @@ import { groupSubject, type AdminReads, type Told } from './chatAdminReads.js';
 import type { ChatPins, PinMark, PinPlace } from './chatPins.js';
 import { CHANNEL_NAME, lockedByDelivery } from '../storage/chatRows.js';
 import {
-  GENERAL, GROUP, channelGlobalScope, channelName, channelPersonScope, channelThread, fail, groupScope, groupThread, isPublicChannel, newestOf, noOwnMessages, scopeOf, type ChannelId, type ChatViewer, type Fail, type PersonRef,
+  GENERAL, GROUP, channelGlobalScope, channelName, channelPersonScope, channelThread, fail, groupScope, groupThread, isPublicChannel, changedAt, newestOf, noOwnMessages, scopeOf, type ChannelId, type ChatViewer, type Fail, type PersonRef,
 } from './chatTypes.js';
 
 /** How far back a held mention is looked for when a channel resumes: 10 pages of 100, far more than a person pauses over. */
@@ -330,7 +330,7 @@ export class ChannelChat {
   async readRecord(viewer: ChatViewer, channel: ChannelId, owner: PersonRef | null, read: readonly ChannelMessage[]) {
     if (isPublicChannel(channel)) return this.reads.list(channelThread(channel));
     if (owner === null) return [];
-    if (viewer.admin && owner.id !== viewer.personId) await this.reads.note(viewer, groupSubject(owner.id, owner.name), false, { newest: newestOf(read, (m) => m.createdAt) });
+    if (viewer.admin && owner.id !== viewer.personId) await this.reads.note(viewer, groupSubject(owner.id, owner.name), false, { newest: newestOf(read, (m) => changedAt(m.createdAt, m.editedAt)) });
     const records = await this.reads.list(groupThread(owner.id));
     // The records go to the person's own console here, so what is owed to them is seen (#1051).
     if (viewer.personId !== null && owner.id === viewer.personId) await this.reads.seen(groupThread(owner.id), viewer.personId);

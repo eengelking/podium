@@ -98,7 +98,9 @@ export const gchPersonScope = (id: number, personId: number): string => `gch:${i
 /** A short mark of some content, so a read record can tell one thing from another and never holds the words. */
 export const contentHash = (text: string): string => createHash('sha256').update(text).digest('hex').slice(0, 32);
 
-/** The time of the newest of these messages, or undefined for none: what an Admin's read of them included (DECISIONS 98). */
+/** When a message's words last changed: an edit counts as newer content (DECISIONS 98). */
+export const changedAt = (writtenAt: number, editedAt: number | null): number => Math.max(writtenAt, editedAt ?? 0);
+/** The time of the newest of these, or undefined for none: what an Admin's read of them included (DECISIONS 98). */
 export const newestOf = <T>(rows: readonly T[], at: (row: T) => number): number | undefined => (rows.length ? rows.reduce((n, r) => Math.max(n, at(r)), 0) : undefined);
 
 /** Something that happened in Chat that the Admin log records: ids and who, never text. */

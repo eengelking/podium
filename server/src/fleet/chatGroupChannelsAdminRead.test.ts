@@ -419,7 +419,7 @@ describe('an Admin searches group channels (#1490, #1036)', () => {
     expect(await w.fleet.chat.groupChannels.noteSearch(w.viewer(w.root), [w.id], true)).toMatchObject({ ok: false, status: 409, code: 'confirm' });
   });
 
-  it('refuses the admin secret and a person who is not an Admin, and searches nothing when a record cannot be made', async () => {
+  it('refuses the admin secret and a person who is not an Admin, and answers nothing when a record cannot be made', async () => {
     const w = await world();
     const secret = await w.fleet.chat.groupChannels.noteSearch({ name: 'Admin', actor: 'Admin secret', admin: true, personId: null }, [w.id]);
     expect(secret).toMatchObject({ ok: false, status: 403, code: 'needs-named-admin' });

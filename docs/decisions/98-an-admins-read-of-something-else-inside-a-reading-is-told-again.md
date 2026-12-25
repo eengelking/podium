@@ -23,10 +23,18 @@ Inside the 30 minutes, a read of a different item is a new read: the person is t
 record line. Loading or repeating the same item is not told again. The notice wording does not change.
 
 - **A separate item** is told at once: another ask, another memory, another memory's log, another request, another search of
-  group channels, and an agent's prompt or answer that has changed. Each project the session was shown memories of follows.
+  group channels, and an agent's prompt, answer or waiting ask that has changed. Each project the session was shown memories of follows.
 - **The same conversation, feed or list with something newer in it** is told when the Admin reads it after the reading stopped
   being live (30 seconds with no read or ping): messages in a Chat conversation or group channel, stored Activity, a recording,
   a list of memories or requests, and a person's list of conversations.
+- **An edit is newer content** (decided by the maintainer on 2026-12-24). A message, or a memory, that was read, then edited, and read
+  again after the reading stopped being live is told again with a new record. This holds for every Chat read, a search of group
+  channels, a memory that is opened, searched for or listed, and a request (its memory edited, or the request decided, since).
+  An answer added to a waiting ask since it was read, in the console or the terminal, counts the same way. The Admin's own
+  answer does not.
+  A search of a project's memories is recorded before it is made, so it takes the newest change of any memory of the project.
+- **The record is made from what is served.** A list or page is put together first, the record is made from those very rows, and
+  nothing is sent when it cannot be made.
 - **A held message or an access request's reason** stays as it was: every read is a record of its own (#1389).
 
 A record keeps what it included (ids, hashes and the time of the newest thing), never any text. The console names an Admin

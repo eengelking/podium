@@ -427,6 +427,61 @@ describe('an Admin and the requests of a project', () => {
     expect(await records()).toBe(2);
   });
 
+  it('tells the maintainers again when the memory a request is about was edited since the Admin opened it (#1458)', async () => {
+    const w = await setup();
+    const memory = await w.shared('deploys');
+    const id = (await w.send('dana', w.shop.id, { action: 'update', memoryId: memory.id, version: memory.versionId, body: 'the NEW body' })).body.request.id as string;
+    const open = () => w.as.root.get(`${WEB}/requests/${id}?confirm=1`).expect(200);
+    const records = async () => (await w.fleet.chat.adminReads.list(`pm:${w.shop.id}:req`)).length;
+    await open();
+    w.tick(1000);
+    expect((await w.as.ed.put(`${WEB}/memories/${memory.id}`).set(H).send({ version: memory.versionId, body: 'edited words' })).status).toBe(200);
+    w.tick(5 * 60_000);
+    expect((await open()).body.current.content.body).toBe('edited words');
+    expect(await records()).toBe(2);
+    w.tick(5 * 60_000);
+    await open();
+    expect(await records()).toBe(2);
+  });
+
+  it('records the list of requests from the rows it serves, so one sent while the list is being read is not served unrecorded (#1458)', async () => {
+    const w = await setup();
+    const sendFor = async (name: string) => {
+      const m = await w.shared(name);
+      return (await w.send('dana', w.shop.id, { action: 'update', memoryId: m.id, version: m.versionId, body: 'the NEW body' })).body.request.id as string;
+    };
+    await sendFor('deploys');
+    const list = () => w.as.root.get(`${WEB}/projects/${w.shop.id}/requests?confirm=1`).expect(200);
+    const records = async () => (await w.fleet.chat.adminReads.list(`pm:${w.shop.id}:req`)).length;
+    await list();
+    w.tick(5 * 60_000);
+    // A request arrives right after the first read of the database this list makes.
+    const brainFor = w.fleet.brainFor.bind(w.fleet);
+    let late: string | undefined;
+    const spy = vi.spyOn(w.fleet, 'brainFor').mockImplementation((toucher) => {
+      const brain = brainFor(toucher);
+      return {
+        ...brain,
+        listRequests: async (...args: Parameters<typeof brain.listRequests>) => {
+          const got = await brain.listRequests(...args);
+          if (late === undefined) {
+            late = '';
+            w.tick(1000);
+            late = await sendFor('release train');
+            w.tick(1000);
+          }
+          return got;
+        },
+      };
+    });
+    const served = ((await list()).body.rows as { id: string }[]).map((r) => r.id);
+    spy.mockRestore();
+    // Whatever was served is in the record: a later list that serves the late request tells again only if it was not served before.
+    w.tick(5 * 60_000);
+    await list();
+    expect(await records()).toBe(served.includes(late!) ? 1 : 2);
+  });
+
   it('tells the maintainers and the sender again when an Admin opens another request in the same reading, and not the same one (#1458)', async () => {
     const w = await setup();
     const one = await w.shared('deploys');

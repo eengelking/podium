@@ -372,11 +372,12 @@ export function mountMemoryAdminRoutes(d: MemoryAdminDeps): void {
     const withReason = flaggers.length > 0;
     const audience = await brain.memoryReads.audience(me, target, withReason);
     confirmed(req, audience, withReason ? 'Opening this memory, including why it was flagged,' : 'Opening this memory', withReason);
-    // Another memory is a read of something else and is told again; this one again is not (DECISIONS 98).
-    const read = { items: [`m:${id}`] };
+    // The memory is read before the record and sent only after it, so the record is made from what is served: nothing is answered when it cannot be made.
+    // Another memory is a read of something else and is told again; this one again is not, unless it was edited or flagged since (DECISIONS 98).
+    const { view, versions } = await brain.adminMemoryOpen({ personId: me.personId }, id);
+    const read = { items: [`m:${id}`], newest: newestOf([view?.updatedAt ?? 0, ...flaggers.map((f) => f.t)], (t) => t) };
     if (target.kind === 'personal') await recorded(() => brain.memoryReads.readPersonal(me, target.owner, withReason ? 'flagged-memory' : 'memory', false, read));
     else await recorded(() => brain.projectReads.note(me, target.project.id, withReason ? { kind: 'flag-reason' } : { kind: 'memories' }, false, read));
-    const { view, versions } = await brain.adminMemoryOpen({ personId: me.personId }, id);
     if (!view?.current) throw new Refusal(404, 'not-found', 'No such memory');
     const c = view.current.content;
     // A maintainer (an Admin who is a member) sees what a maintainer sees; anyone else sees no weight or votes (SPEC 13.8).
@@ -455,7 +456,9 @@ export function mountMemoryAdminRoutes(d: MemoryAdminDeps): void {
     confirmed(req, audience, searching === null ? `Opening ${project.name}’s memories` : `Searching ${project.name}’s memories`);
     if (searching !== null) {
       // The words are told to the maintainers (in the console and in `podium-reporter`) and left in the project's memory log and the Admin log before anything is searched (#1587). A member Admin acts as a maintainer: no notice, the same lines.
-      await recorded(() => brain.projectReads.note(me, project.id, { kind: 'search', query: searching.text }));
+      // The same search again is told when a memory of the project was added or edited since (DECISIONS 98): the newest change is read before the record, as the words are recorded before the search.
+      const newest = (await brain.adminMemoryList({ personId: me.personId }, { personId: me.personId, projectId: null, memberOf: [project.id], console: true }, { sort: 'changed', kind: 'project', project: project.id }, { page: 1, pageSize: 1 })).rows[0]?.updatedAt;
+      await recorded(() => brain.projectReads.note(me, project.id, { kind: 'search', query: searching.text }, false, { newest }));
       const reader = { personId: me.personId, projectId: null, memberOf: [project.id], console: true };
       const request: SearchRequest = { query: searching.words, kind: 'project', limit: PAGE_MAX, ...(searching.tags.length > 0 ? { tags: searching.tags } : {}), ...(req.query.type === undefined ? {} : { type: req.query.type as ListedMemory['type'] }) };
       let found: SearchPage;

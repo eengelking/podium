@@ -18,7 +18,7 @@ import { messageView, sameMentions, storedAddresses, type ChannelMessageView } f
 import { approvalWords, changeRefusal, copiesOf, heldIn, outcomePatch, sentWords, type AcrossUpdate, type ChangeRefusal, type ChangeWords, type ChatCore, type ChatLimits } from './chatCore.js';
 import { parseMentions, type ParsedMention } from './chatMentions.js';
 import type { ChatPins, PinPlace } from './chatPins.js';
-import { fail, gchGlobalScope, gchPersonScope, groupChannelAddress, groupChannelOfThread, groupChannelThreadOf, newestOf, noConversation, type AdminReading, type ChatViewer, type Fail, type PersonRef } from './chatTypes.js';
+import { changedAt, fail, gchGlobalScope, gchPersonScope, groupChannelAddress, groupChannelOfThread, groupChannelThreadOf, newestOf, noConversation, type AdminReading, type ChatViewer, type Fail, type PersonRef } from './chatTypes.js';
 
 const HOUR_MS = 3_600_000;
 /** A read for an agent is cut at about this many characters; the cursor gets the rest. */
@@ -357,7 +357,7 @@ export class GroupChannelChat {
     const page = ping ? null : await read('admin');
     const served = !page || 'status' in page ? [] : 'messages' in page ? [page.root, ...page.messages] : page.items.flatMap((i) => (i.kind === 'message' ? [i.message] : []));
     try {
-      await this.reads.note(viewer, subject, ping, ping ? undefined : { newest: newestOf(served, (m) => m.createdAt) });
+      await this.reads.note(viewer, subject, ping, ping ? undefined : { newest: newestOf(served, (m) => changedAt(m.createdAt, m.editedAt)) });
     } catch (err) {
       this.core.host.warn('an Admin read of a group channel could not be recorded', err);
       return fail(503, 'This channel cannot be read here: the read cannot be recorded, so it was not made.', 'not-recorded');
@@ -387,8 +387,9 @@ export class GroupChannelChat {
    * of, made when the search runs and never once per result opened. A channel that was not picked is never recorded or searched, an archived or unknown one is left out, and one the Admin is a member of is
    * searched as a member, with no record. Returns the channels to search as an Admin, by id. Only a named Admin; nothing is searched unless every record was made.
    * `ping` keeps the search's reads live while its results are open: only the picked channels this Admin has a live read of are kept, and none at all answers `confirm`, so the console asks again.
+   * `run` searches those channels and gives back its hits, which the caller holds and sends only once this has answered: the records are made from the very hits that are served, edits among them.
    */
-  async noteSearch(viewer: ChatViewer, picked: readonly number[], ping = false, search?: string): Promise<{ ok: true; channels: number[] } | Fail> {
+  async noteSearch(viewer: ChatViewer, picked: readonly number[], ping = false, search?: string, run?: (channels: number[]) => Promise<readonly { thread: string; at: number; editedAt: number | null }[]>): Promise<{ ok: true; channels: number[] } | Fail> {
     if (!viewer.admin) return noConversation();
     if (viewer.personId === null) return fail(403, 'The admin secret cannot search group channels. Sign in with your name and token, as an Admin.', 'needs-named-admin');
     const mine = new Set((await this.gc.listFor(viewer.personId)).map((c) => c.id));
@@ -401,14 +402,16 @@ export class GroupChannelChat {
       if (s) subjects.push(s);
     }
     if (ping && ids.length > 0 && subjects.length === 0) return fail(409, 'This search is not open any more. Search again and confirm the warning.', 'confirm');
+    const channels = subjects.map((s) => groupChannelOfThread(s.thread) as number);
+    const hits = run ? await run(channels) : [];
     try {
-      // A different search is a different read of the channel (DECISIONS 98); the same one, and paging its results, is not.
-      for (const s of subjects) await this.reads.note(viewer, s, ping, search === undefined ? undefined : { items: [search] });
+      // A different search is a different read of the channel (DECISIONS 98); the same one, and paging its results, is not, unless a hit is newer or was edited.
+      for (const s of subjects) await this.reads.note(viewer, s, ping, search === undefined ? undefined : { items: [search], newest: newestOf(hits.filter((h) => h.thread === s.thread), (h) => changedAt(h.at, h.editedAt)) });
     } catch (err) {
       this.core.host.warn('an Admin search of group channels could not be recorded', err);
       return fail(503, 'The group channels cannot be searched here: the search cannot be recorded, so it was not made.', 'not-recorded');
     }
-    return { ok: true, channels: subjects.map((s) => groupChannelOfThread(s.thread) as number) };
+    return { ok: true, channels };
   }
 
   /**
