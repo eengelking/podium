@@ -103,7 +103,7 @@ export function mountBrainSyncConsoleRoutes(browser: Router, d: PeerDeps, h: Bro
     await attempt(res, async () => void res.json({ ok: true, uploads: await fleet.brainSync.waiting(me.id) }));
   }));
 
-  // The body holds the texts changed in Review, so it has its own parser (`hasOwnBody`), and the sign-in is checked before it is read.
+  // A body that holds a memory's text (the texts changed in Review, a conflict's merged result) has its own parser (`hasOwnBody`), and the sign-in is checked before it is read.
   const signedIn = asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
     if (await viewer(req, res)) next();
   });
@@ -198,7 +198,7 @@ export function mountBrainSyncConsoleRoutes(browser: Router, d: PeerDeps, h: Bro
   }));
 
   // The person's choice: either side as it is, or a text of their own (the draft edited). A text is checked as any save is, for its limits and for a secret.
-  browser.post('/brain/sync/conflicts/:id/resolve', jsonBody({ limit: '1mb' }), asyncHandler(async (req, res) => {
+  browser.post('/brain/sync/conflicts/:id/resolve', signedIn, jsonBody({ limit: '1mb' }), asyncHandler(async (req, res) => {
     const me = await viewer(req, res);
     if (!me) return;
     await attempt(res, async () => {
