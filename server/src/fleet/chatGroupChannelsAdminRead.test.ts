@@ -284,6 +284,25 @@ describe('an Admin repeats a read of a group channel within 30 minutes (#1458)',
     expect(signals()).toBe(first + 2);
   });
 
+  it('records a different search as a read of its own, and neither the same one again nor another page of it', async () => {
+    const w = await world();
+    const search = (query: string, extra: Record<string, unknown> = {}) => w.b.root.post(`${CH}/search/group-channels`).set(H).send({ query, picked: [w.id], confirm: true, ...extra }).expect(200);
+    const records = async () => (await w.fleet.chat.adminReads.list(`gch:${w.id}`)).length;
+    await readAs(w.b.root, w).expect(200);
+    await search('words');
+    expect(await records()).toBe(2);
+    await search('words', { offset: 20 });
+    await search('words');
+    expect(await records()).toBe(2);
+    await search('other words');
+    expect(await records()).toBe(3);
+    await search('words');
+    expect(await records()).toBe(3);
+    // One Admin is named once, however many records are live.
+    expect((await w.b.sam.get(`${CH}/group-channels`)).body.channels[0].adminReading).toHaveLength(1);
+    expect(await noticeTexts(w.sessions.ed())).toHaveLength(3);
+  });
+
   it('owes the read to a member who joined after the first one, and not again to one who has seen it', async () => {
     const w = await world();
     await readAs(w.b.root, w).expect(200);

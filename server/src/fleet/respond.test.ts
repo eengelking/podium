@@ -1262,6 +1262,36 @@ describe('an Admin opening a waiting ask (#1073)', () => {
     expect((await people.listLog({ page: 1, pageSize: 50 })).rows.filter((r) => r.kind === 'ask_read')).toHaveLength(1);
   });
 
+  it('tells the owner again when the Admin opens another ask of the same reading, and not when the same one is opened again (#1458)', async () => {
+    const { app, fleet, people, ed, boss } = await withAsk();
+    expect((await request(app).put('/api/fleet/sessions/sess-ed/asks/toolu_2').set('X-Podium-Token', ed.token).send({ ...QUESTION, id: 'toolu_2' })).status).toBe(200);
+    const changed = vi.spyOn(fleet, 'sessionReadsChanged');
+    const b = await signedIn(app, 'Boss', boss.token);
+    const e = await signedIn(app, 'Ed', ed.token);
+    const callouts = async () => ((await request(app).post('/api/fleet/report').set('X-Podium-Token', ed.token).send(report('Ed'))).body.adminNotices ?? []) as { id: string; text: string }[];
+    const other = '/api/fleet/respond/sessions/sess-ed/asks/toolu_2';
+    await b.get(askUrl).expect(200);
+    const first = await callouts();
+    expect(first).toHaveLength(1);
+    await b.get(askUrl).expect(200);
+    expect(changed).toHaveBeenCalledTimes(1);
+    await b.get(other).expect(200);
+    expect(changed).toHaveBeenCalledTimes(2);
+    const two = await callouts();
+    expect(two).toHaveLength(2);
+    expect(new Set(two.map((n) => n.id)).size).toBe(2);
+    expect(two.map((n) => n.text)).toEqual([first[0]!.text, first[0]!.text]);
+    // The console names the Admin once while both records are live, and keeps a record line for each.
+    expect((await e.get('/api/fleet/respond/session-reads')).body.readers.ask['sess-ed']).toHaveLength(1);
+    expect((await e.get('/api/fleet/respond/sessions/sess-ed/admin-reads/ask')).body.adminReads).toHaveLength(2);
+    expect((await people.listLog({ page: 1, pageSize: 50 })).rows.filter((r) => r.kind === 'ask_read')).toHaveLength(2);
+    // Both again: nothing new.
+    await b.get(askUrl).expect(200);
+    await b.get(other).expect(200);
+    expect(changed).toHaveBeenCalledTimes(2);
+    expect(await fleet.chat.adminReads.list('ask:sess-ed')).toHaveLength(2);
+  });
+
   it('writes the one Admin log line when a ping began the reading first (#1166)', async () => {
     const { app, fleet, people, boss } = await withAsk();
     const changed = vi.spyOn(fleet, 'sessionReadsChanged');

@@ -464,7 +464,7 @@ ALTER TABLE people DROP COLUMN token_last4;
 
 ## The messaging and Chat tables as they are now (#1296)
 
-The sections below follow the order the migrations came in, so a table is printed first as the migration that made it left it and changed in a later paragraph. This is each of them after migration 61 (PostgreSQL and MariaDB main step 36), read from the schema. Later migrations add `chat_admin_reads.detail` (62) and `thread_of` on the message tables (91, below). PostgreSQL and MariaDB carry the same columns, keys and indexes; only SQLite lays three tables out without a `rowid` ([Physical layout](../../architecture/02-components/19-storage.md#physical-layout)).
+The sections below follow the order the migrations came in, so a table is printed first as the migration that made it left it and changed in a later paragraph. This is each of them after migration 61 (PostgreSQL and MariaDB main step 36), read from the schema. Later migrations add `chat_admin_reads.detail` (62), `thread_of` on the message tables (91, below) and `chat_admin_reads.covered` (100, `TEXT NOT NULL DEFAULT ''`: what the reading has included, below). PostgreSQL and MariaDB carry the same columns, keys and indexes; only SQLite lays three tables out without a `rowid` ([Physical layout](../../architecture/02-components/19-storage.md#physical-layout)).
 
 ```
 agent_ids              (id PK autoincrement, session_id UNIQUE)
@@ -880,7 +880,7 @@ ALTER TABLE sessions ADD COLUMN resume_window_days INTEGER;   -- the days the ha
 
 It is read from the report's `resumeWindowDays` ([6.2](../06-reporter-protocol/06-02-the-report.md)) and decides how long a hidden Direct Message is kept ([7.5](07-05-lifecycle-timers.md)).
 
-A reading is one row for the reads of one thread by one Admin less than 30 minutes apart; `last_seen_at` moves on each read or ping, and a person a later read names that `people` does not hold is added to it and owed the row (#1458). The other kinds
+A reading is one row for the reads of one thread by one Admin less than 30 minutes apart; `last_seen_at` moves on each read or ping, and a person a later read names that `people` does not hold is added to it and owed the row (#1458). A read of something else inside those 30 minutes starts another row (DECISIONS 98); `covered` holds what the reading has included, as JSON `{ "i": [ids and hashes], "n": newest time }` with at most 500 ids, never any text, and is empty for a row made by a ping or before SQLite migration 100 (PostgreSQL and MariaDB step 75), which takes the next read's without starting another. The other kinds
 are one row for each stop (an Admin's remove all messages, pause or resume), never a session. A look at a person's list of conversations is a reading of the
 thread `list:<id>` (the person's `people.id`, #1284). A row is protected until every person in `people` is in `seen`; after that it goes by retention. A person has seen a row when Podium sent it to their console: they loaded the
 group or conversation it is about, or, for a look at their list, their own overview. The row of a conversation they can no longer open is not seen on a thread,

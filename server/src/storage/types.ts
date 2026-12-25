@@ -720,6 +720,18 @@ export interface AdminReadRow {
 }
 
 /**
+ * What one Admin read included, so that a later read of something else inside the same reading is told again (DECISIONS 98). Ids, hashes and a time, never any text.
+ */
+export interface ReadContent {
+  /** Separate things that were read: an ask's id, a memory's, a request's, the hash of a search or of an agent's words. One the reading does not hold yet makes a new record at once. */
+  items?: readonly string[];
+  /** The time of the newest thing the read included. One newer than the reading holds makes a new record, only when the read comes back after it stopped being live. */
+  newest?: number;
+  /** How long a read is live after it was last made or pinged. */
+  liveMs: number;
+}
+
+/**
  * The records of an Admin reading a person's group or a Direct Message, one per reading session, so the people in the thread can be told. Never any text.
  *
  * A record names the people it is owed to (`people`, by `people.id`, #1284) and keeps who has seen it (#1051): an Admin's record stays until each of them has, so a
@@ -732,9 +744,11 @@ export interface ChatAdminReadsApi {
    * An Admin read `thread` now. `admin` is the name shown and `adminId` the Admin's `people.id`, null for the admin secret (#1284): a read within `gapMs` of that Admin's last read of it
    * (the same id, or for the admin secret the same name) is the same session and refreshes its `lastSeenAt`; a longer gap starts a new record, owed to `people` (their ids).
    * Within the gap, a person in `people` the record does not name yet is added to it and owed it (#1458); one it names is never owed it again.
-   * `previousSeenAt` is the session's last read before this one, or null when it began now.
+   * Within the gap, a read of something else (`read`, `ReadContent`) also starts a new record, owed to `people` as any new one, and the new record holds what the reading held before as well, so an item
+   * read earlier is never new again. A record that holds nothing (a ping began it, or an older version wrote it) takes `read` and starts no other.
+   * `previousSeenAt` is the session's last read before this one, or null when this call began a record.
    */
-  touch(thread: string, admin: string, adminId: number | null, gapMs: number, people?: number[]): Promise<{ record: AdminReadRow; started: boolean; previousSeenAt: number | null }>;
+  touch(thread: string, admin: string, adminId: number | null, gapMs: number, people?: number[], read?: ReadContent): Promise<{ record: AdminReadRow; started: boolean; previousSeenAt: number | null }>;
   /**
    * An Admin stopped something on `thread` (removed all its messages, paused or resumed it): one permanent record, never a session, owed to `people` (their ids). Two
    * records of one Admin in the same millisecond are kept apart by moving the later one on by a millisecond. A `read` marked here is a record of its own for every

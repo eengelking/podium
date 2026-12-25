@@ -28,6 +28,7 @@ import type { RespondBridge } from './respondBridge.js';
 import { isNewer } from './updateCheck.js';
 import { REPORTER_NEEDS_CERTIFICATE as NEEDS_CERTIFICATE } from '../tlsHttp.js';
 import { asyncHandler } from './asyncHandler.js';
+import { contentHash, type ChatViewer } from './chatTypes.js';
 import { sendJson } from '../compress.js';
 import { certAuth, type ClientSocket } from '../tlsClientAuth.js';
 
@@ -465,8 +466,13 @@ export function createFleetRouter(fleet: Fleet, opts: FleetRouterOptions = {}): 
   // The whole prompt and answer, fetched when the console opens them (issue #97). Not in the state or
   // the stream: they can be tens of kilobytes per agent.
   router.get('/sessions/:id/agents/:agentId/text', asyncHandler(async (req, res) => {
-    // Only the session's owner or an Admin, signed in; an Admin's read is recorded and the person told (#1082).
-    if (!respondAccess || !(await respondAccess.agentRead(req, res, 'text', req.params.id, req.params.agentId))) return;
+    // Only the session's owner or an Admin, signed in; an Admin's read is recorded and the person told (#1082). An answer that arrived since the last read is a read of something else (DECISIONS 98).
+    const { id, agentId } = req.params;
+    const words = async () => {
+      const t = await fleet.db.getAgentTexts(id, agentId);
+      return { items: t ? [contentHash(JSON.stringify(t))] : [] };
+    };
+    if (!respondAccess || !(await respondAccess.agentRead(req, res, 'text', id, agentId, words))) return;
     const t = await fleet.db.getAgentTexts(req.params.id, req.params.agentId);
     if (!t) {
       res.status(404).json({ ok: false, error: 'no full text for this agent', path: '$.agentId' });
@@ -481,7 +487,9 @@ export function createFleetRouter(fleet: Fleet, opts: FleetRouterOptions = {}): 
   router.get('/sessions/:id/agents/:agentId/activity', asyncHandler(async (req, res) => {
     const { id, agentId } = req.params;
     // Only the session's owner or an Admin, signed in, before any lease is taken; an Admin's read is recorded and the person told (#1082).
-    if (!respondAccess || !(await respondAccess.agentRead(req, res, 'live', id, agentId))) return;
+    // Each return to the feed is a read of its own (DECISIONS 98): the visit is what the record holds.
+    const visit = (v: ChatViewer) => fleet.chat.adminReads.liveVisit(v, id, agentId, everyOf(req.query.every));
+    if (!respondAccess || !(await respondAccess.agentRead(req, res, 'live', id, agentId, visit))) return;
     // With the Admin's flag off (Admin > Settings > Feature flags) no lease is taken; the panel keeps asking and says so.
     let body: ActivityReply;
     if (!fleet.activity.on) body = { entries: [], background: [], since: null, live: fleet.isLive(id), enabled: false, serverTime: fleet.now() };

@@ -35,9 +35,9 @@ function report(sid: string, owner: string): Report {
   return r;
 }
 
-async function setup() {
+async function setup(clock: () => number = () => T0) {
   const storage = openSqliteStorage(':memory:');
-  const fleet = new Fleet(storage, { ...DEFAULT_CONFIG, home: '/Users/dev', dbPath: ':memory:' }, () => T0, undefined, { authOn: true });
+  const fleet = new Fleet(storage, { ...DEFAULT_CONFIG, home: '/Users/dev', dbPath: ':memory:' }, clock, undefined, { authOn: true });
   await fleet.init();
   const people = storage.people;
   const app = express();
@@ -102,6 +102,88 @@ describe('a background shell\'s command and output ride the same guarded route (
     const told = await s.notices();
     expect(told).toHaveLength(1);
     expect(JSON.stringify(told)).not.toContain(BG_SECRET);
+  });
+});
+
+describe('an agent whose words changed since the Admin read them (#1458)', () => {
+  it('tells the owner again when the answer has arrived, and not for the same words', async () => {
+    const s = await setup();
+    const boss = await signedIn(s.app, 'Boss', s.boss.token);
+    expect((await boss.get(s.text())).status).toBe(200);
+    expect((await boss.get(s.text())).status).toBe(200);
+    expect(await s.reads('text')).toHaveLength(1);
+    const more = report(SID, 'Ed');
+    more.agents[0]!.answerText = `${ANSWER} and more`;
+    expect((await s.send(s.ed.token, more)).status).toBe(200);
+    expect((await boss.get(s.text())).body.answer).toBe(`${ANSWER} and more`);
+    expect(await s.reads('text')).toHaveLength(2);
+    expect(await s.logRows('text_admin_read')).toHaveLength(2);
+    expect(await s.notices()).toHaveLength(2);
+  });
+});
+
+describe('an Admin who comes back to a live Activity feed (DECISIONS 98)', () => {
+  async function watching() {
+    let at = T0;
+    const s = await setup(() => at);
+    const boss = await signedIn(s.app, 'Boss', s.boss.token);
+    const fetch = async (every = 5) => expect((await boss.get(`${s.live()}?every=${every}`)).status).toBe(200);
+    const ping = async () => expect((await boss.post(`/api/fleet/respond/sessions/${SID}/admin-reads/live/reading`).set(H).send({ loop: s.agentId })).status).toBe(200);
+    const pass = (seconds: number) => { at += seconds * 1000; };
+    return { ...s, fetch, ping, pass };
+  }
+
+  it.each([5, 60])('makes exactly one record for steady polling every %i s with its pings', async (every) => {
+    const s = await watching();
+    await s.fetch(every);
+    for (let second = 5; second <= 600; second += 5) {
+      s.pass(5);
+      if (second % every === 0) await s.fetch(every);
+      if (second % 15 === 0) await s.ping();
+    }
+    expect(await s.reads('live')).toHaveLength(1);
+    expect(await s.logRows('live_admin_read')).toHaveLength(1);
+    expect(await s.notices()).toHaveLength(1);
+  });
+
+  it('keeps one visit across a fetch at the very end of the lease', async () => {
+    const s = await watching();
+    await s.fetch(5);
+    s.pass(20);
+    await s.fetch(5);
+    expect(await s.reads('live')).toHaveLength(1);
+  });
+
+  it('tells the owner on every return, though nothing changed: the lease had run out', async () => {
+    const s = await watching();
+    // A reporter shows each callout once, by its id, so what the person was told is the ids their reports were given.
+    const told = new Set<string>();
+    const report = async () => { for (const n of await s.notices()) told.add((n as { id?: string }).id!); };
+    await s.fetch();
+    await report();
+    s.pass(21);
+    await s.fetch();
+    await report();
+    expect(await s.reads('live')).toHaveLength(2);
+    s.pass(5 * 60);
+    await s.fetch();
+    await s.fetch();
+    await report();
+    expect(await s.reads('live')).toHaveLength(3);
+    expect(await s.logRows('live_admin_read')).toHaveLength(3);
+    expect(told.size).toBe(3);
+  });
+
+  it('counts a return when only the pings went on while the fetches stopped (a hidden tab)', async () => {
+    const s = await watching();
+    await s.fetch();
+    for (let i = 0; i < 4; i++) {
+      s.pass(15);
+      await s.ping();
+    }
+    await s.fetch();
+    expect(await s.reads('live')).toHaveLength(2);
+    expect(await s.notices()).toHaveLength(2);
   });
 });
 

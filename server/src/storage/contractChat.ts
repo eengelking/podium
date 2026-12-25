@@ -626,6 +626,62 @@ export function chatCases(o: Openers): void {
     expect(t.get('one record')).toBe(1);
   });
 
+  it('starts a new record inside one reading for a read of something else, and none for the same things again (DECISIONS 98, #1458)', async () => {
+    const SEC = 1000;
+    const GAP = 30 * 60 * SEC;
+    const LIVE = 30 * SEC;
+    const t = await sameOnAll(o, async (s, rec) => {
+      const clock = { now: T0 };
+      const reads = s.chat({ now: () => clock.now }).adminReads;
+      const read = async (thread: string, items?: string[], newest?: number) => {
+        const got = await reads.touch(thread, 'Root', null, GAP, ['ed'].map(pid), { items, newest, liveMs: LIVE });
+        return `${got.started ? 'new' : 'same'}:${got.record.startedAt - T0}:${got.record.lastSeenAt - T0}`;
+      };
+      // Separate things: new at once, and never again once the reading holds it.
+      await rec('the first ask', read('ask:s', ['a']));
+      clock.now += SEC;
+      await rec('the same ask', read('ask:s', ['a']));
+      clock.now += SEC;
+      await rec('another ask while the first is live', read('ask:s', ['b']));
+      clock.now += SEC;
+      await rec('the first again', read('ask:s', ['a']));
+      await rec('the second again', read('ask:s', ['b']));
+      // Something newer in the same conversation: new only when the read comes back after it stopped being live.
+      await rec('a conversation', read('dm:x|y', undefined, 100));
+      clock.now += 10 * SEC;
+      await rec('newer while live', read('dm:x|y', undefined, 200));
+      clock.now += 60 * SEC;
+      await rec('the same after a lapse', read('dm:x|y', undefined, 200));
+      clock.now += 60 * SEC;
+      await rec('older after a lapse', read('dm:x|y', undefined, 150));
+      clock.now += 60 * SEC;
+      await rec('newer after a lapse', read('dm:x|y', undefined, 300));
+      // A record a ping or an older version made holds nothing, so it takes the first read without a new one.
+      await reads.touch('group:ed', 'Root', null, GAP, ['ed'].map(pid));
+      clock.now += 60 * SEC;
+      await rec('into a record that holds nothing', read('group:ed', ['a'], 100));
+      await rec('then something else', read('group:ed', ['b']));
+      await rec('owed for each record', reads.unseenFor(pid('ed')).then((l) => l.map((r) => r.thread).sort((a, b) => a.localeCompare(b))));
+      await rec('no record says what it holds', reads.list('ask:s'));
+    });
+    expect(t.get('the first ask')).toBe('new:0:0');
+    expect(t.get('the same ask')).toBe(`same:0:${SEC}`);
+    expect(t.get('another ask while the first is live')).toBe(`new:${2 * SEC}:${2 * SEC}`);
+    expect(t.get('the first again')).toBe(`same:${2 * SEC}:${3 * SEC}`);
+    expect(t.get('the second again')).toBe(`same:${2 * SEC}:${3 * SEC}`);
+    expect(t.get('newer while live')).toBe(`same:${3 * SEC}:${13 * SEC}`);
+    expect(t.get('the same after a lapse')).toBe(`same:${3 * SEC}:${73 * SEC}`);
+    expect(t.get('older after a lapse')).toBe(`same:${3 * SEC}:${133 * SEC}`);
+    expect(t.get('newer after a lapse')).toBe(`new:${193 * SEC}:${193 * SEC}`);
+    expect(t.get('into a record that holds nothing')).toMatch(/^same:/);
+    expect(t.get('then something else')).toMatch(/^new:/);
+    expect(t.get('owed for each record')).toEqual(['ask:s', 'ask:s', 'dm:x|y', 'dm:x|y', 'group:ed', 'group:ed']);
+    expect(t.get('no record says what it holds')).toEqual([
+      { admin: 'Root', startedAt: T0, lastSeenAt: T0 + SEC, kind: 'read' },
+      { admin: 'Root', startedAt: T0 + 2 * SEC, lastSeenAt: T0 + 3 * SEC, kind: 'read' },
+    ]);
+  });
+
   it('lists the records a person has not seen, newest first, and stops listing a thread\'s once the person has seen it (#1051)', async () => {
     const MIN = 60_000;
     const GAP = 30 * MIN;
