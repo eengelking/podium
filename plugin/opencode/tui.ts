@@ -7,7 +7,7 @@ import type { Plugin } from '@opencode/plugin/tui';
 import { settingsPath } from '../core/settings.ts';
 import { ATTACH_EVERY_MS, BRIDGE, BRIDGE_ID, type AnswerEvent, type NoticeEvent, type StatusEvent } from './bridge.ts';
 import { fileIO, showConfig, type ConfigEvent, type ConfigUi } from './configWindow.ts';
-import { AdminBoard, ToastKeeper } from './notice.ts';
+import { AdminBoard, throughKeeper, ToastKeeper } from './notice.ts';
 import { mountBanner, mountStatus, type StatusLine, type StatusParts } from './statusSlot.ts';
 
 const plugin: Plugin.Definition = {
@@ -31,7 +31,7 @@ const plugin: Plugin.Definition = {
       await ctx.data.session.form.reply({ sessionID, formID, answer }, ctx.data.location.default()).catch(() => undefined);
     });
     // The connection's status and the answer to `/podium` are shown as a toast (#969).
-    // The host shows one toast at a time, so the keeper shows an Admin callout again after another toast has replaced it (#1051).
+    // The host shows one toast at a time, so the keeper shows an Admin callout (#1051) and a request's toast (#1761) again after another toast has replaced it.
     const keeper = new ToastKeeper(
       (n) => ctx.ui.toast.show({ ...(n.title ? { title: n.title } : {}), message: n.message, ...(n.variant ? { variant: n.variant } : {}), ...(n.duration ? { duration: n.duration } : {}) }),
       () => Date.now(),
@@ -56,7 +56,7 @@ const plugin: Plugin.Definition = {
     });
     // `/podium config` (#1001): the settings window, in this terminal only when the command came from the session it shows. The person's
     // own press in a dialog is the only thing that writes a setting, and only to the file the reporter reads (configWindow.ts).
-    const ui = ctx.ui as unknown as ConfigUi;
+    const ui = throughKeeper(ctx.ui as unknown as ConfigUi, keeper);
     const offConfig = rpc.events.on('config', (e) => {
       const here = { host: hostname(), path: settingsPath(homedir()), columns: process.stdout?.columns ?? null };
       // Not awaited: the window stays open as long as the person likes, and the event stream must not wait on it.
