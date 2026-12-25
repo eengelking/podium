@@ -4,7 +4,7 @@
 import { randomBytes } from 'node:crypto';
 import { nameKey } from './rows.js';
 import { encodeCursor } from './peerText.js';
-import type { ChannelChange, ChannelFlags, ChannelMention, ChannelMessage, ChannelPostInput, ChatAuthorKind, ChatSettings, ChatSettingsApi, MentionState, NewPublicChannel, PublicChannel, PublicChannelLinkKind, PublicChannelOutcome, PublicChannelRefusal, ReadBump, ReplyCounts, ThreadReadState } from './types.js';
+import type { ChannelChange, ChannelFlags, ChannelMention, ChannelMessage, ChannelPostInput, ChatAuthorKind, ChatSettings, ChatSettingsApi, MentionState, NewPublicChannel, PublicChannel, PublicChannelLinkKind, PublicChannelOutcome, PublicChannelRefusal, ReadBump, ReadContent, ReplyCounts, ThreadReadState } from './types.js';
 
 const CHAT_AUTHOR_KINDS: readonly ChatAuthorKind[] = ['person', 'orchestrator', 'subagent', 'reporter'];
 const MENTION_STATES: readonly MentionState[] = ['waiting', 'working', 'done', 'not-delivered', 'held', 'dropped', 'approval'];
@@ -285,6 +285,33 @@ export function idList(raw: string | null | undefined): number[] {
 
 /** The list as the column keeps it: ids without repeats, in order. */
 export const idText = (ids: readonly number[]): string => JSON.stringify([...new Set(ids)]);
+
+/**
+ * A read repeated inside one reading names `people`: the ones the record (`raw`, its `people` column) does not name yet, and the list it keeps with them added (#1458). Null when it names them all, so
+ * a person who has seen the record is not owed it again.
+ */
+export function newlyNamed(raw: string, people: readonly number[]): { added: number[]; people: string } | null {
+  const had = idList(raw);
+  const added = [...new Set(people)].filter((p) => !had.includes(p));
+  return added.length ? { added, people: idText([...had, ...added]) } : null;
+}
+
+/** A record remembers at most this many items, the latest: far more than a person reads in one reading, and it keeps the column small. */
+const ITEMS_KEPT = 500;
+
+/**
+ * A read inside one reading (`stored`, the record's `covered` column) that included `read`: whether it is of something else, so it is a record of its own (DECISIONS 98), and what the record holds from
+ * now. A separate item the reading does not hold is new at once; something newer in the same conversation or feed is new only when the reading had stopped being live (`idleMs` since its last read).
+ * A record that holds nothing takes the read without being new.
+ */
+export function coverRead(stored: string, read: ReadContent | undefined, idleMs: number): { fresh: boolean; covered: string } {
+  if (!read) return { fresh: false, covered: stored };
+  const had = stored ? (JSON.parse(stored) as { i: string[]; n: number }) : null;
+  const items = [...new Set([...(had?.i ?? []), ...(read.items ?? [])])].slice(-ITEMS_KEPT);
+  const newest = Math.max(had?.n ?? 0, read.newest ?? 0);
+  const fresh = had !== null && ((read.items ?? []).some((x) => !had.i.includes(x)) || (idleMs > read.liveMs && newest > had.n));
+  return { fresh, covered: JSON.stringify({ i: items, n: newest }) };
+}
 
 /**
  * What deleting the person `id` does to an Admin record (#1051): `drop` when only they were owed it (it can never be seen), `keep` with the people without them

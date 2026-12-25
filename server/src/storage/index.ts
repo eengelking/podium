@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { repoRoot } from '../serverRoot.js';
 import { waitUntilReachable, type ReachOptions } from './reach.js';
+import { atInDatabaseName, urlLabel } from './urlLabel.js';
 import type { Storage, StorageOptions } from './types.js';
 import type { ContractAdapter } from './contractAdapter.js';
 
@@ -63,6 +64,9 @@ function urlPassword(scheme: string): TargetPassword {
 /** The kind PODIUM_DB means when it names none: a plain path or `:memory:`, or nothing at all. */
 export const DEFAULT_STORAGE_KIND = 'sqlite';
 
+/** The label of a value that is a mistyped database URL and not a file (#1450). */
+const MISTYPED_LABEL = `${DEFAULT_STORAGE_KIND}://<unparseable>`;
+
 const REPO_ROOT = repoRoot(import.meta.url);
 
 /** The one place that knows which implementations exist: a new database is a registration here. */
@@ -75,7 +79,7 @@ const registry = new Map<string, StorageKind>([
     defaultTarget: () => { throw new Error('postgres has no default target'); },
     load: async () => { const { openPostgresStorage } = await import('./postgres/index.js'); return (target, options) => openPostgresStorage(target, Date.now(), undefined, undefined, options); },
     testing: async () => (await import('./postgres/contractAdapter.js')).postgresContractAdapter(),
-    label: (target) => (URL.canParse(`postgres://${target}`) ? hostLabel(new URL(`postgres://${target}`)) : 'postgres://<unparseable>'),
+    label: (target) => urlLabel(`postgres://${target}`),
     password: urlPassword('postgres'),
     reach: async () => (await import('./postgres/reach.js')).reachPostgres,
   }],
@@ -84,19 +88,29 @@ const registry = new Map<string, StorageKind>([
     defaultTarget: () => { throw new Error('mariadb has no default target'); },
     load: async () => { const { openMariaDbStorage } = await import('./mariadb/index.js'); return (target, options) => openMariaDbStorage(target, Date.now(), undefined, undefined, options); },
     testing: async () => (await import('./mariadb/contractAdapter.js')).mariadbContractAdapter(),
-    label: (target) => (URL.canParse(`mariadb://${target}`) ? hostLabel(new URL(`mariadb://${target}`)) : 'mariadb://<unparseable>'),
+    label: (target) => urlLabel(`mariadb://${target}`),
     password: urlPassword('mariadb'),
     reach: async () => (await import('./mariadb/reach.js')).reachMariaDb,
   }],
 ]);
 
-/** `host:port/dbname`, with no user and no password. */
-function hostLabel(u: URL): string {
-  return `${u.host}${u.pathname}`;
-}
-
 /** Other schemes that mean a registered kind. */
 const ALIASES = new Map([['postgresql', 'postgres']]);
+
+/**
+ * True for a value that is not a `kind://` URL and is not meant as a file either: a database URL with its scheme mistyped (one slash,
+ * a capital letter) or left out (#1450). It would be opened as a SQLite file of that name, and a label that is a path would print the
+ * password. Only a value that starts with a database server's scheme and a `:`, or has a `:` and then an `@` before any `/`, is one:
+ * `./` before a file's name says it is a file.
+ */
+function isMistypedUrl(value: string): boolean {
+  const scheme = /^([a-z]+):/i.exec(value)?.[1]?.toLowerCase();
+  const named = scheme === undefined ? undefined : registry.get(ALIASES.get(scheme) ?? scheme);
+  // A `:` before the first `/`, with an `@` anywhere after it. Found by position, so a long value costs one pass.
+  const colon = value.indexOf(':');
+  const slash = value.indexOf('/');
+  return Boolean(named?.password) || (colon !== -1 && (slash === -1 || colon < slash) && value.includes('@', colon + 1));
+}
 
 /** Adds a kind to the registry and returns a function that removes it again. For tests: the server registers its own kinds above. A kind with no `defaultTarget` cannot be the default. */
 export function registerStorageKind(kind: string, entry: Omit<StorageKind, 'defaultTarget' | 'label'> & Partial<Pick<StorageKind, 'defaultTarget' | 'label'>>): () => void {
@@ -129,7 +143,7 @@ export function storageSpec(env: NodeJS.ProcessEnv = process.env): { kind: strin
   const kind = ALIASES.get(named) ?? named;
   if (!registry.has(kind)) throw new Error(`PODIUM_DB: unknown storage kind "${named}" (known: ${[...registry.keys()].join(', ')})`);
   const target = m ? m[2]! : value;
-  return { kind, target, label: registry.get(kind)!.label(target) };
+  return { kind, target, label: !m && isMistypedUrl(value) ? MISTYPED_LABEL : registry.get(kind)!.label(target) };
 }
 
 /**
@@ -178,11 +192,19 @@ export function readPasswordFile(file: string): string {
 /**
  * Reads PODIUM_DB and PODIUM_DB_PASSWORD_FILE once, at start. Without the file setting the target is PODIUM_DB's, as before. With it,
  * the password is read from the file and put into the target; a PODIUM_DB that holds a password too, or that names a kind that takes
- * none (a SQLite file), throws, so the server stops before it opens anything.
+ * none (a SQLite file), throws, so the server stops before it opens anything. So does a database URL with an `@` in its database name
+ * (#1450), which would send the password to the database as a name and print it in the database's error, and a database URL with its
+ * scheme mistyped or left out, which would be opened as a SQLite file of that name.
  */
 export function storageTarget(env: NodeJS.ProcessEnv = process.env, read: (file: string) => string = readPasswordFile): StorageTarget {
   const spec = storageSpec(env);
   const entry = registry.get(spec.kind)!;
+  if (spec.label === MISTYPED_LABEL) {
+    throw new Error('PODIUM_DB: this looks like a database URL with its scheme mistyped or left out, so it was not opened as a SQLite file. A database URL starts with postgres://, postgresql:// or mariadb://, in lower case with two slashes. For a SQLite file with such a name, write ./ before it.');
+  }
+  if (entry.password && atInDatabaseName(`${spec.kind}://${spec.target}`)) {
+    throw new Error(`PODIUM_DB: the ${spec.kind} URL has an @ in its database name, which is what a mistyped URL does. Check that ${spec.kind}: is followed by two slashes, not three, and write a / in the password as %2F.`);
+  }
   const inUrl = entry.password?.of(spec.target) ?? '';
   const file = env.PODIUM_DB_PASSWORD_FILE;
   if (!file) return { ...spec, secrets: inUrl ? [inUrl] : [] };

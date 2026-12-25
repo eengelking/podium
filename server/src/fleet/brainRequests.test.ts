@@ -37,7 +37,9 @@ const KEY = `AKIA${'Q3EGWXLZ7P2NRTVB'}`;
  */
 async function setup(lines: string[] = [], readLiveMs?: number) {
   const storage = openSqliteStorage(':memory:', NOW);
-  const fleet = new Fleet(storage, { ...DEFAULT_CONFIG, home: '/Users/dev', dbPath: ':memory:', readLiveMs }, () => NOW, undefined, { authOn: true });
+  let clock = NOW;
+  const tick = (ms: number) => (clock += ms);
+  const fleet = new Fleet(storage, { ...DEFAULT_CONFIG, home: '/Users/dev', dbPath: ':memory:', readLiveMs }, () => clock, undefined, { authOn: true });
   await fleet.init();
   const people = storage.people;
   const app = express();
@@ -105,7 +107,7 @@ async function setup(lines: string[] = [], readLiveMs?: number) {
   const send = (who: keyof typeof as, projectId: number, body: unknown) => as[who].post(`${WEB}/projects/${projectId}/requests`).set(H).send(body as object);
   const decide = (who: keyof typeof as, id: string, body: unknown) => as[who].post(`${WEB}/requests/${id}/decide`).set(H).send(body as object);
   const logged = async () => (await people.listLog({ page: 1, pageSize: 100 })).rows.filter((r) => r.kind !== 'unlock').map((r) => [r.kind, r.detail] as const).reverse();
-  return { app, storage, fleet, people, as, ed, dana, mara, rita, root, eve, shop, lab, crew, solo, agents, permit, shared, mine, notices, send, decide, logged, report, sessions, keyOf };
+  return { app, storage, fleet, people, as, ed, dana, mara, rita, root, eve, shop, lab, crew, solo, agents, permit, shared, mine, notices, send, decide, logged, report, sessions, keyOf, tick };
 }
 type W = Awaited<ReturnType<typeof setup>>;
 
@@ -406,6 +408,99 @@ describe('an Admin and the requests of a project', () => {
     expect(log.some(([kind, detail]) => kind === 'project_memory_read' && detail.includes('as a maintainer'))).toBe(true);
     expect(log.some(([kind, detail]) => kind === 'project_request_decided' && detail.includes('Rita approved a request in shop, as a maintainer'))).toBe(true);
     expect(JSON.stringify(log)).not.toContain('the NEW body');
+  });
+
+  it('tells the maintainers again when an Admin comes back to the list of requests and one has been sent since (#1458)', async () => {
+    const w = await setup();
+    const sendFor = async (m: Awaited<ReturnType<typeof w.shared>>) => w.send('dana', w.shop.id, { action: 'update', memoryId: m.id, version: m.versionId, body: 'the NEW body' });
+    await sendFor(await w.shared('deploys'));
+    const list = () => w.as.root.get(`${WEB}/projects/${w.shop.id}/requests?confirm=1`).expect(200);
+    const records = async () => (await w.fleet.chat.adminReads.list(`pm:${w.shop.id}:req`)).length;
+    await list();
+    w.tick(5 * 60_000);
+    await list();
+    expect(await records()).toBe(1);
+    w.tick(1000);
+    await sendFor(await w.shared('release train'));
+    w.tick(5 * 60_000);
+    await list();
+    expect(await records()).toBe(2);
+  });
+
+  it('tells the maintainers again when the memory a request is about was edited since the Admin opened it (#1458)', async () => {
+    const w = await setup();
+    const memory = await w.shared('deploys');
+    const id = (await w.send('dana', w.shop.id, { action: 'update', memoryId: memory.id, version: memory.versionId, body: 'the NEW body' })).body.request.id as string;
+    const open = () => w.as.root.get(`${WEB}/requests/${id}?confirm=1`).expect(200);
+    const records = async () => (await w.fleet.chat.adminReads.list(`pm:${w.shop.id}:req`)).length;
+    await open();
+    w.tick(1000);
+    expect((await w.as.ed.put(`${WEB}/memories/${memory.id}`).set(H).send({ version: memory.versionId, body: 'edited words' })).status).toBe(200);
+    w.tick(5 * 60_000);
+    expect((await open()).body.current.content.body).toBe('edited words');
+    expect(await records()).toBe(2);
+    w.tick(5 * 60_000);
+    await open();
+    expect(await records()).toBe(2);
+  });
+
+  it('records the list of requests from the rows it serves, so one sent while the list is being read is not served unrecorded (#1458)', async () => {
+    const w = await setup();
+    const sendFor = async (name: string) => {
+      const m = await w.shared(name);
+      return (await w.send('dana', w.shop.id, { action: 'update', memoryId: m.id, version: m.versionId, body: 'the NEW body' })).body.request.id as string;
+    };
+    await sendFor('deploys');
+    const list = () => w.as.root.get(`${WEB}/projects/${w.shop.id}/requests?confirm=1`).expect(200);
+    const records = async () => (await w.fleet.chat.adminReads.list(`pm:${w.shop.id}:req`)).length;
+    await list();
+    w.tick(5 * 60_000);
+    // A request arrives right after the first read of the database this list makes.
+    const brainFor = w.fleet.brainFor.bind(w.fleet);
+    let late: string | undefined;
+    const spy = vi.spyOn(w.fleet, 'brainFor').mockImplementation((toucher) => {
+      const brain = brainFor(toucher);
+      return {
+        ...brain,
+        listRequests: async (...args: Parameters<typeof brain.listRequests>) => {
+          const got = await brain.listRequests(...args);
+          if (late === undefined) {
+            late = '';
+            w.tick(1000);
+            late = await sendFor('release train');
+            w.tick(1000);
+          }
+          return got;
+        },
+      };
+    });
+    const served = ((await list()).body.rows as { id: string }[]).map((r) => r.id);
+    spy.mockRestore();
+    // Whatever was served is in the record: a later list that serves the late request tells again only if it was not served before.
+    w.tick(5 * 60_000);
+    await list();
+    expect(await records()).toBe(served.includes(late!) ? 1 : 2);
+  });
+
+  it('tells the maintainers and the sender again when an Admin opens another request in the same reading, and not the same one (#1458)', async () => {
+    const w = await setup();
+    const one = await w.shared('deploys');
+    const two = await w.shared('release train');
+    const sendFor = async (m: Awaited<ReturnType<typeof w.shared>>) => (await w.send('dana', w.shop.id, { action: 'update', memoryId: m.id, version: m.versionId, body: 'the NEW body' })).body.request.id as string;
+    const first = await sendFor(one);
+    const second = await sendFor(two);
+    const open = (id: string) => w.as.root.get(`${WEB}/requests/${id}?confirm=1`).expect(200);
+    const maintainers = async () => (await w.fleet.chat.adminReads.list(`pm:${w.shop.id}:req`)).length;
+    const sender = async () => (await w.fleet.chat.adminReads.list(`pmr:${w.dana.person.id}`)).length;
+    await open(first);
+    await open(first);
+    expect([await maintainers(), await sender()]).toEqual([1, 1]);
+    await open(second);
+    expect([await maintainers(), await sender()]).toEqual([2, 2]);
+    await open(first);
+    expect([await maintainers(), await sender()]).toEqual([2, 2]);
+    expect((await w.fleet.projectReads.readsOf(w.ed.person.id)).live).toHaveLength(1);
+    expect((await w.fleet.memoryReads.readsOf(w.dana.person.id)).live).toHaveLength(1);
   });
 
   it("tells the sender, in the console and in their reporter session, when an Admin who is not a member opens their request, and not for a list, a member Admin or the sender's own read", async () => {

@@ -18,7 +18,7 @@ import { ChatPins } from './chatPins.js';
 import { adminWho } from './credentialReplacements.js';
 import { cut } from './groupNotices.js';
 import {
-  GENERAL, GROUP, channelName, channelOfThread, channelThread, fail, groupChannelOfThread, groupChannelThreadOf, isPersonId, personId, type AdminReading, groupThread, publicThread, type ChatEvent, type ChatHost, type ChatViewer, type Fail, type PersonRef,
+  GENERAL, GROUP, channelName, channelOfThread, channelThread, fail, groupChannelOfThread, groupChannelThreadOf, isPersonId, newestOf, personId, type AdminReading, groupThread, publicThread, type ChatEvent, type ChatHost, type ChatViewer, type Fail, type PersonRef,
 } from './chatTypes.js';
 import type { ChannelFlags, PublicChannel } from '../storage/types.js';
 
@@ -242,8 +242,10 @@ export class ChatService {
     // The person's list is theirs: an Admin looking at it is recorded and the person is told, in the console and in podium-reporter (#1051). It names
     // who they talk to and how many messages, never what they say. Recorded before it is answered; the Admin log gets `chat_admin_browse` once a session.
     // The person is the one with this id (#1284): the record and the notice are found by it, so a person who takes a deleted person's name is told of nothing.
-    await this.adminReads.note(viewer, listSubject(subject.id, subject.name));
-    return this.overview(viewer, { id: subject.id, name: subject.name });
+    const out = await this.overview(viewer, { id: subject.id, name: subject.name });
+    // A conversation on the list that is newer than what the last look held is told again, once that look stopped being live (DECISIONS 98).
+    await this.adminReads.note(viewer, listSubject(subject.id, subject.name), false, { newest: newestOf([...out.directs, ...out.conversations], (c) => c.lastAt) });
+    return out;
   }
 
   /** Everyone the Admin's picker lists, each with their conversation count from one read for all of them (#1046). */

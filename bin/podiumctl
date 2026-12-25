@@ -454,9 +454,18 @@ export function sqliteFile(value) {
   return String(value ?? '').replace(/^sqlite:\/\//, '');
 }
 
+/**
+ * True for a value that is not a `kind://` URL and is not meant as a file either: a database URL with its scheme mistyped or left out
+ * (#1450). The server refuses it, so it is never shown and no folder is named after it. The same rule as `isMistypedUrl` in
+ * server/src/storage/index.ts.
+ */
+function isMistypedDbUrl(value) {
+  return !/^[a-z][a-z0-9+.-]*:\/\//.test(value ?? '') && (/^(postgres|postgresql|mariadb):/i.test(value ?? '') || /^[^/]*:.*@/.test(value ?? ''));
+}
+
 /** The folder a standalone server keeps its TLS CA in: beside a SQLite file, else `<home>/data` (a database on the network has no folder). */
 export function standaloneDataDir(db, home) {
-  return isNetworkDb(db) ? path.join(home, 'data') : path.dirname(sqliteFile(db));
+  return isNetworkDb(db) || isMistypedDbUrl(db) ? path.join(home, 'data') : path.dirname(sqliteFile(db));
 }
 
 /**
@@ -465,6 +474,7 @@ export function standaloneDataDir(db, home) {
  * host, so anything that does not parse to a clean host prints only the scheme and `(hidden)`.
  */
 export function dbLabel(value) {
+  if (isMistypedDbUrl(value)) return '(hidden)';
   if (!isNetworkDb(value)) return value || '';
   const scheme = /^([a-z][a-z0-9+.-]*):\/\//.exec(value)[1];
   const hidden = `${scheme}://(hidden)`;
@@ -473,6 +483,8 @@ export function dbLabel(value) {
     // Text after the first `/`, `?` or `#` is not authority. An `@` there means a password cut the authority short.
     const end = rest.search(/[/?#]/);
     if (end !== -1 && rest.indexOf('@', end) !== -1) return hidden;
+    // `%40` in the database name is the same `@` written out; the server refuses it (#1450).
+    if (end !== -1 && rest[end] === '/' && /%40/.test(rest.slice(end).split(/[?#]/)[0])) return hidden;
     // `user@/dbname?host=/socket/folder`: `pg` takes it and the URL parser does not, so this is what the server records for it.
     if ((scheme === 'postgres' || scheme === 'postgresql') && /^[^/?#]*@\//.test(rest)) return 'postgres://<unparseable>';
     const u = new URL(value);
@@ -581,6 +593,7 @@ WantedBy=default.target
 export function maskConfig(file) {
   const shown = { ...file };
   if (shown.PODIUM_TOKEN) shown.PODIUM_TOKEN = '(hidden; --show-token or `podiumctl token`)';
+  if (isMistypedDbUrl(shown.PODIUM_DB)) shown.PODIUM_DB = '(hidden)';
   if (isNetworkDb(shown.PODIUM_DB)) {
     const label = dbLabel(shown.PODIUM_DB);
     const scheme = shown.PODIUM_DB.split('://')[0];
@@ -1148,7 +1161,7 @@ function standaloneEnv(cfg) {
   const { db, dataDir } = standalonePaths(cfg);
   const env = { ...process.env, ...serverEnv(cfg, false), PODIUM_DB: db, PODIUM_DATA_DIR: dataDir };
   fs.mkdirSync(env.PODIUM_DATA_DIR, { recursive: true });
-  if (!isNetworkDb(env.PODIUM_DB)) fs.mkdirSync(path.dirname(sqliteFile(env.PODIUM_DB)), { recursive: true });
+  if (!isNetworkDb(env.PODIUM_DB) && !isMistypedDbUrl(env.PODIUM_DB)) fs.mkdirSync(path.dirname(sqliteFile(env.PODIUM_DB)), { recursive: true });
   makePrivateDir(path.join(env.PODIUM_DATA_DIR, 'tls'));
   return env;
 }
@@ -2102,7 +2115,7 @@ export function dataTarget(cfg, { image = names.image, volume = names.volume, ho
   if (!['sqlite', 'postgres', 'mariadb'].includes(kind)) fail(`PODIUM_DB names a ${kind} database, which podiumctl does not know`);
   // The label the server records: the SQLite file as it is written, or host:port/dbname with no user and no password. A managed
   // database's depends on the mode and the port, so it is named by its container and never compared.
-  let label = kind === 'sqlite' ? sqliteFile(here.db) : dbLabel(here.db);
+  let label = kind === 'sqlite' ? sqliteFile(dbLabel(here.db)) : dbLabel(here.db);
   if (managed) label = names.db[managed].container;
   if (label === ':memory:') fail('the database is in memory, so there is nothing to back up or restore');
   if (label.includes('(hidden)')) fail('cannot name the database in PODIUM_DB without risking its password. Percent-encode the special characters in the user and password.');

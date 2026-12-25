@@ -11,7 +11,7 @@
 import type { Request, RequestHandler, Response, Router } from 'express';
 import { asyncHandler, type NamedParams } from '../fleet/asyncHandler.js';
 import { MEMORY_ID } from '../fleet/brainCall.js';
-import type { ChatViewer } from '../fleet/chatTypes.js';
+import { newestOf, type ChatViewer } from '../fleet/chatTypes.js';
 import { REASON_MAX } from '../fleet/memoryReadWords.js';
 import type { MemoryAudience, MemoryOwner, MemoryReads, RecordRow } from '../fleet/memoryReads.js';
 import type { ProjectReads } from '../fleet/projectReads.js';
@@ -312,7 +312,6 @@ export function mountMemoryAdminRoutes(d: MemoryAdminDeps): void {
     const { page, size } = pageOf(req);
     const audience = await brain.memoryReads.audience(me, { kind: 'personal', owner });
     confirmed(req, audience, `Opening ${owner.name}’s memories`);
-    await recorded(() => brain.memoryReads.readPersonal(me, owner, 'list'));
     const reader = { personId: owner.id, projectId: null, memberOf: [] as number[], console: true };
     const as = { personId: me.personId };
     // The whole list is one order by a date, in every state; a state sort lists the live memories and Recently deleted one after the other. Each is read through the database's own pages.
@@ -330,6 +329,8 @@ export function mountMemoryAdminRoutes(d: MemoryAdminDeps): void {
     const rowsIn = await rowsOf(segs, size, lo, hi);
     const names = await projectNames(rowsIn.map((m) => m.projectId));
     const limits = await limitsNow();
+    // Recorded before anything is sent. The page is looked at first so the record holds what it included: a memory changed since the last look is a read of something else (DECISIONS 98).
+    await recorded(() => brain.memoryReads.readPersonal(me, owner, 'list', false, { newest: newestOf(rowsIn, (m) => m.updatedAt) }));
     res.json({ ok: true, person: owner, total, page, pageSize: size, sort, dir, counts: { memories: nLive, trashed: nTrashed }, rows: rowsIn.map((m) => personRow(m, names, limits)), told: toldWords(audience), sessions: audience.sessions });
   }));
 
@@ -371,9 +372,12 @@ export function mountMemoryAdminRoutes(d: MemoryAdminDeps): void {
     const withReason = flaggers.length > 0;
     const audience = await brain.memoryReads.audience(me, target, withReason);
     confirmed(req, audience, withReason ? 'Opening this memory, including why it was flagged,' : 'Opening this memory', withReason);
-    if (target.kind === 'personal') await recorded(() => brain.memoryReads.readPersonal(me, target.owner, withReason ? 'flagged-memory' : 'memory'));
-    else await recorded(() => brain.projectReads.note(me, target.project.id, withReason ? { kind: 'flag-reason' } : { kind: 'memories' }));
+    // The memory is read before the record and sent only after it, so the record is made from what is served: nothing is answered when it cannot be made.
+    // Another memory is a read of something else and is told again; this one again is not, unless it was edited or flagged since (DECISIONS 98).
     const { view, versions } = await brain.adminMemoryOpen({ personId: me.personId }, id);
+    const read = { items: [`m:${id}`], newest: newestOf([view?.updatedAt ?? 0, ...flaggers.map((f) => f.t)], (t) => t) };
+    if (target.kind === 'personal') await recorded(() => brain.memoryReads.readPersonal(me, target.owner, withReason ? 'flagged-memory' : 'memory', false, read));
+    else await recorded(() => brain.projectReads.note(me, target.project.id, withReason ? { kind: 'flag-reason' } : { kind: 'memories' }, false, read));
     if (!view?.current) throw new Refusal(404, 'not-found', 'No such memory');
     const c = view.current.content;
     // A maintainer (an Admin who is a member) sees what a maintainer sees; anyone else sees no weight or votes (SPEC 13.8).
@@ -413,7 +417,7 @@ export function mountMemoryAdminRoutes(d: MemoryAdminDeps): void {
     if (target.kind !== 'project') throw new Refusal(404, 'not-found', 'No such memory');
     const audience = await brain.memoryReads.audience(me, target);
     confirmed(req, audience, 'Opening the log of this memory');
-    await recorded(() => brain.projectReads.note(me, target.project.id, { kind: 'memory-log' }));
+    await recorded(() => brain.projectReads.note(me, target.project.id, { kind: 'memory-log' }, false, { items: [`m:${header.id}`] }));
     await brain.flush();
     sendLog(res, await b.memoryLog(header.id, { page: pageOf(req).page, pageSize: pageOf(req).size }));
   }));
@@ -452,7 +456,9 @@ export function mountMemoryAdminRoutes(d: MemoryAdminDeps): void {
     confirmed(req, audience, searching === null ? `Opening ${project.name}’s memories` : `Searching ${project.name}’s memories`);
     if (searching !== null) {
       // The words are told to the maintainers (in the console and in `podium-reporter`) and left in the project's memory log and the Admin log before anything is searched (#1587). A member Admin acts as a maintainer: no notice, the same lines.
-      await recorded(() => brain.projectReads.note(me, project.id, { kind: 'search', query: searching.text }));
+      // The same search again is told when a memory of the project was added or edited since (DECISIONS 98): the newest change is read before the record, as the words are recorded before the search.
+      const newest = (await brain.adminMemoryList({ personId: me.personId }, { personId: me.personId, projectId: null, memberOf: [project.id], console: true }, { sort: 'changed', kind: 'project', project: project.id }, { page: 1, pageSize: 1 })).rows[0]?.updatedAt;
+      await recorded(() => brain.projectReads.note(me, project.id, { kind: 'search', query: searching.text }, false, { newest }));
       const reader = { personId: me.personId, projectId: null, memberOf: [project.id], console: true };
       const request: SearchRequest = { query: searching.words, kind: 'project', limit: PAGE_MAX, ...(searching.tags.length > 0 ? { tags: searching.tags } : {}), ...(req.query.type === undefined ? {} : { type: req.query.type as ListedMemory['type'] }) };
       let found: SearchPage;
@@ -489,7 +495,7 @@ export function mountMemoryAdminRoutes(d: MemoryAdminDeps): void {
         byMemory.set(f.memoryId, [...(byMemory.get(f.memoryId) ?? []), { personId: f.personId, person: f.personName, at: f.t, reason: flagReasonTip(f.reason) }]);
       }
     }
-    await recorded(() => brain.projectReads.note(me, project.id, byMemory.size > 0 ? { kind: 'flag-reason' } : { kind: 'memories' }));
+    await recorded(() => brain.projectReads.note(me, project.id, byMemory.size > 0 ? { kind: 'flag-reason' } : { kind: 'memories' }, false, { newest: newestOf(got.rows, (m) => m.updatedAt) }));
     res.json({
       ok: true, project, total: got.total, page: got.page, pageSize: got.pageSize, sort, member: audience.quiet,
       rows: got.rows.map((m) => ({

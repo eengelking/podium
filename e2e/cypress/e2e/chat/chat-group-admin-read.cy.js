@@ -200,8 +200,8 @@ describe('chat: an Admin reads a group channel', () => {
       cy.tid('chat-group-confirm-read').click();
       cy.tid('chat-search-admin-reading').should('contain.text', `You are searching ${CREW} as an Admin. You cannot send here.`).and('contain.text', 'All 2 members are told, in the console and in the reporter, while you search.').and('contain.text', 'never the text');
       cy.tid('chat-search-hit').should('have.length', 1).first().should('contain.text', TEXT);
-      // Reads of one channel by one Admin less than 30 minutes apart are one record (the earlier read by Dana), so the search adds no second line; the record stays and holds no text.
-      reads(gid).should('have.length', before.length);
+      // A search is a read of something else than the page Dana read earlier, so inside the same 30 minutes it adds a line of its own (DECISIONS 98, #1458); no line holds text.
+      reads(gid).should('have.length', before.length + 1);
     });
     cy.tid('chat-search-stop').should('have.text', 'Stop').click();
     cy.tid('chat-search-admin-reading').should('not.exist');

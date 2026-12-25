@@ -1,4 +1,5 @@
 // The Chat page's shared types and small helpers (#1034). Nothing here touches a database.
+import { createHash } from 'node:crypto';
 import type { PeerStoreApi } from '../storage/types.js';
 import type { RespondStore } from './respond.js';
 import { personKeyOf } from './peerTypes.js';
@@ -94,6 +95,14 @@ export const groupChannelOfThread = (thread: string): number | null => (thread.s
 export const gchGlobalScope = (id: number): string => `gch:${id}:global`;
 export const gchPersonScope = (id: number, personId: number): string => `gch:${id}:person:${personId}`;
 
+/** A short mark of some content, so a read record can tell one thing from another and never holds the words. */
+export const contentHash = (text: string): string => createHash('sha256').update(text).digest('hex').slice(0, 32);
+
+/** When a message's words last changed: an edit counts as newer content (DECISIONS 98). */
+export const changedAt = (writtenAt: number, editedAt: number | null): number => Math.max(writtenAt, editedAt ?? 0);
+/** The time of the newest of these, or undefined for none: what an Admin's read of them included (DECISIONS 98). */
+export const newestOf = <T>(rows: readonly T[], at: (row: T) => number): number | undefined => (rows.length ? rows.reduce((n, r) => Math.max(n, at(r)), 0) : undefined);
+
 /** Something that happened in Chat that the Admin log records: ids and who, never text. */
 export type ChatEvent =
   // A group channel (#1489): ids and who, never text. `what` is the action; `everyone` is an Admin's stop for the whole channel. `delivered` and `dropped` are what became of a message handed to an agent (#1525).
@@ -110,6 +119,8 @@ export type ChatEvent =
   | { kind: 'admin_read'; by: string; scope: 'group' | 'dm' | 'gch'; thread: string; owners: string[]; channel?: string; empty?: true; unreachable?: true; sole?: true; search?: true }
   // `owners` are the names the Admin log shows; who is told is found by id (#1284).
   | { kind: 'admin_browse'; by: string; person: string }
+  // An Admin's read of a group channel refused while orchestrator messaging is off (DECISIONS 88, #1458): the channel by id and the name it has now.
+  | { kind: 'admin_read_refused'; by: string; id: number; channel: string }
   | { kind: 'conversation_opened'; by: string; conversation: string; members: number }
   | { kind: 'conversation_sent'; by: string; conversation: string; messageId: string }
   | { kind: 'conversation_message_edited' | 'conversation_message_deleted'; by: string; conversation: string; messageId: string }

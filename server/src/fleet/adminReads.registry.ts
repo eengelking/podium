@@ -114,7 +114,7 @@ export const ADMIN_READS: AdminReadEntry[] = [
     'lets an Admin who is not in a conversation read its pins only inside a live read, and notes the read for its people with no text',
   ], 'fleet/chatPins.ts'),
   // Chat's search (#1036): one route for each audience. Only an Admin's search of group channels they picked reaches content that is not theirs, and it is told; the others answer a person their own.
-  told({ call: 'chatSearch.searchGroupChannels', files: ['fleet/chatGroupChannelRoutes.ts'], what: "search results with their text from the group channels the person is a current member of; an Admin who is not a member adds only the channels they picked, after the warning, each read recorded before anything is searched and its members told; the admin secret is refused (#1036, D14 to D17)" }, 'reads.note', [
+  told({ call: 'chatSearch.searchGroupChannels', files: ['fleet/chatGroupChannelRoutes.ts'], what: "search results with their text from the group channels the person is a current member of; an Admin who is not a member adds only the channels they picked, after the warning, each read recorded before anything is answered and its members told; the admin secret is refused (#1036, D14 to D17)" }, 'reads.note', [
     'fleet/chatSearchRoutes.test.ts',
     'records the read of each picked channel before searching, tells its members in the console and in every reporter session, and logs it with no text',
   ], 'fleet/chatGroupChannels.ts'),
@@ -345,7 +345,7 @@ export const NOT_A_READ: Record<string, string> = {
   openRequests: 'outside the adapters it is called to compare ids (answering from a session) and to count (Chat), and returns no text to anyone; the rows reach people through `ownerView`, a read of its own, and through `adminView`, which leaves the words behind (an Admin reads them with `requestWords`)',
   getRequest: "one request by id: the peers' is read inside the adapters while a request is answered and no route calls it; the brain's is called by the requests service (#1404) only behind `requests.detail`, `requests.list` and a decision, which are listed above",
   requestLog: "the memory log's entries of one request (#1680), read by `requests.detail`, which is listed above, for the version numbers in the request's log; an Admin who is not a member gets no log",
-  requestsWithText: "the proposed text of the requests on the page of a list, read by the requests service (#1404) in `requests.list` only, after `scopeOf` has recorded and told for the read, as `listRequests` does; it leaves one `open` entry for each memory the page is about",
+  requestsWithText: "the proposed text of the requests on the page of a list, read by the requests service (#1404) in `requests.list` only, inside `scopeOf`, which records and tells for the read before anything is answered; it leaves one `open` entry for each memory the page is about",
   createMemory: "a write: the agent's save route answers the writer the new memory's id and version, and no text (#1398)",
   saveMemory: "a write: the agent's save route answers the writer the id and version, and no text (#1398)",
   ownTagged: "the person's own memories under one tag, ids and tag words, which the route that renames or deletes a tag changes one by one; it answers counts only, and the admin secret is refused (#1689)",

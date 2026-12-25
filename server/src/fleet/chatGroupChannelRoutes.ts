@@ -4,7 +4,8 @@
 import { type Request, type Response, type Router } from 'express';
 import { checkSearchRequest, PICKED_MAX } from '../brain/chatSearch.js';
 import { answerSearch, pageOf, pinPageOf, pinStripOf, searchReader, searchRequestOf, type ChatBrowserDeps } from './chatChannelRoutes.js';
-import { fail, groupChannelIdOf, noConversation, type ChatViewer } from './chatTypes.js';
+import { contentHash, fail, groupChannelIdOf, noConversation, type ChatViewer } from './chatTypes.js';
+import type { ChatSearchOutcome } from '../brain/chatSearch.js';
 
 /**
  * The group channels an Admin picked to search (#1036, D14): absent or empty for none, else each by its id (`12` or `gch:12`), at most PICKED_MAX, each once. Null for anything else.
@@ -23,6 +24,9 @@ function pickedOf(raw: unknown): number[] | null {
 
 const BAD_PICKED = `picked must be a list of at most ${PICKED_MAX} group channels, by id.`;
 
+/** What one search is, for the Admin's read record: a hash of its words and filters, never the words, and not which page of the results was asked. */
+const searchItem = ({ offset: _offset, limit: _limit, ...search }: ReturnType<typeof searchRequestOf>): string => `q:${contentHash(JSON.stringify(search))}`;
+
 export function mountChatGroupChannelRoutes(browser: Router, d: ChatBrowserDeps): void {
   const chatHandler = d.fleet.chat.handler;
   const gc = () => d.fleet.chat.groupChannels;
@@ -38,6 +42,13 @@ export function mountChatGroupChannelRoutes(browser: Router, d: ChatBrowserDeps)
     }
     return { v, id };
   };
+
+  /** An Admin's read asked for while messaging is off is refused by `viewer`, and goes on record first (#1458). `ids` are the channels it asked for. */
+  const noteRefused = async (req: Request, ids: readonly number[]) => {
+    const v = await d.offViewer(req);
+    if (v) await gc().refusedOff(v, ids);
+  };
+  const namedChannel = (req: Request): number[] => [groupChannelIdOf(req.params.id)].filter((id) => id !== null);
 
   /** The channels the viewer is a member of, with their unread counts, flags and agents. */
   browser.get('/chat/group-channels', chatHandler(async (req, res) => {
@@ -62,6 +73,7 @@ export function mountChatGroupChannelRoutes(browser: Router, d: ChatBrowserDeps)
    * answered, its members are told, and the admin secret is refused. A member who is an Admin reads as a member.
    */
   browser.post('/chat/group-channels/:id/read', chatHandler(async (req, res) => {
+    await noteRefused(req, namedChannel(req));
     const t = await target(req, res);
     if (!t) return;
     const page = pageOf(req, res);
@@ -90,6 +102,7 @@ export function mountChatGroupChannelRoutes(browser: Router, d: ChatBrowserDeps)
    * `podium-reporter`, which are made before it is answered. Only a named Admin. A member who is an Admin reads as a member, with no warning.
    */
   browser.post('/chat/group-channels/:id/messages/:messageId/thread/read', chatHandler(async (req, res) => {
+    await noteRefused(req, namedChannel(req));
     const t = await target(req, res);
     if (!t) return;
     const page = pageOf(req, res);
@@ -112,11 +125,12 @@ export function mountChatGroupChannelRoutes(browser: Router, d: ChatBrowserDeps)
 
   /**
    * Search of the group channels the person is a current member of, never an archived one or one they left. The body is the search (`searchRequestOf`); the answer a page of results.
-   * An Admin may add group channels they are not a member of, and only the ones they picked (`picked`, by id), after the warning (`confirm: true`): before anything is searched, each picked live channel's
+   * An Admin may add group channels they are not a member of, and only the ones they picked (`picked`, by id), after the warning (`confirm: true`): before anything is answered, each picked live channel's
    * read is recorded, its members are told in the console and in `podium-reporter`, and the Admin log names the Admin and the channel and never what was searched for. The admin secret is refused, a request
-   * that would be refused or would read nothing records nothing, and a read that cannot be recorded searches nothing.
+   * that would be refused or would read nothing records nothing, and a read that cannot be recorded answers nothing.
    */
   browser.post('/chat/search/group-channels', chatHandler(async (req, res) => {
+    await noteRefused(req, pickedOf((req.body as { picked?: unknown } | undefined)?.picked) ?? []);
     const v = await d.viewer(req, res);
     if (!v) return;
     const body = (req.body ?? {}) as Record<string, unknown>;
@@ -131,9 +145,14 @@ export function mountChatGroupChannelRoutes(browser: Router, d: ChatBrowserDeps)
     if (body.confirm !== true) return void d.refuse(req, res, fail(409, 'Searching group channels you are not in asks first: it tells every member. Confirm the warning to search them.', 'confirm'));
     // Nothing to search for reads nothing, so it is not recorded: the search answers its empty page.
     if (checked.empty) return void answerSearch(d, req, res, await d.fleet.chatSearch.searchGroupChannels(searchReader(v), search));
-    const noted = await gc().noteSearch(v, picked);
+    // The results are held until the reads are recorded from them: nothing is answered when a record cannot be made.
+    let found: ChatSearchOutcome | undefined;
+    const noted = await gc().noteSearch(v, picked, false, searchItem(search), async (channels) => {
+      found = await d.fleet.chatSearch.searchGroupChannels(searchReader(v), search, { pickedByAdmin: channels });
+      return found.ok ? found.page.items : [];
+    });
     if ('status' in noted) return void d.refuse(req, res, noted);
-    answerSearch(d, req, res, await d.fleet.chatSearch.searchGroupChannels(searchReader(v), search, { pickedByAdmin: noted.channels }));
+    answerSearch(d, req, res, found!);
   }));
 
   /** The Admin's open search results say they are still open, every 15 seconds, so the members of each picked channel keep seeing it: `{ picked }`. `{ ok, channels }`, the ids kept; `409 confirm` when none is. */
