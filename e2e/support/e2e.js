@@ -22,6 +22,8 @@ Cypress.Commands.overwrite('visit', (visit, ...args) => {
 });
 
 beforeEach(() => {
+  // First, so a run that hangs from here on is reported with this test's name (#1461).
+  cy.task('test:started', Cypress.currentTest.titlePath.join(' > '), { log: false });
   // Still made at the start of each test, for a reload or a request a test makes without a visit of its own.
   stubFonts();
   // Animations and transitions off, so a spec never waits on one and an element is never read mid-move.

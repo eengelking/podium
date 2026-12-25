@@ -25,7 +25,8 @@ network and volume it made is removed.
 
 Commands:
   run     (default) build, start, test, tear down. Exit 0 every spec passed, 1 a spec failed, 2 the run could not start or
-          the Cypress container did not finish (the engine could not start it, or it was killed, for example out of memory).
+          the Cypress container did not finish (the engine could not start it, it was killed, for example out of memory, or it
+          hung and was stopped).
   build   Build the server image and pull the Cypress image, then exit (0, or 2 if either fails). scripts/e2e-all.sh runs it once
           before its runs, which then use --no-build, so parallel runs do not build the same image at the same time. With
           --no-build it only checks the server image is there and pulls a missing Cypress image.
@@ -64,6 +65,10 @@ Environment:
                     another version is untested, and needs 13 or newer for DROP DATABASE ... WITH (FORCE)).
   E2E_MARIADB_IMAGE The MariaDB image for E2E_DB=mariadb (default docker.io/library/mariadb:11.4.13, the tested version 11.4,
                     pinned; another version is untested).
+  E2E_HANG_S        Seconds with nothing printed by Cypress after which the run counts as hung (default 360, scripts/e2e-watchdog.mjs, #1461).
+                    The run's own Cypress container is then stopped, the message names the spec and the test, and --out gets hang.txt (the
+                    container's processes, and what the browser's page answered) with screenshots/hang.png if the page still draws. Each
+                    run prints the longest time it had nothing to print, so the limit can be checked against it.
   E2E_KEEP=1        Keep the temp folder, the server container's data volume (a kept SQLite run uses a volume, not the tmpfs) and the database
                     container for looking at (tear down the rest). A tmpfs data folder lives only as long as its container runs, so
                     a kept database's data is there until the removal command this prints runs, and is gone if the container is stopped.
@@ -83,6 +88,7 @@ DB_KIND="${E2E_DB:-sqlite}"
 # The kinds and what each database container needs come from one table (scripts/db-adapters.mjs, #823).
 DB_KINDS="$(node "$ROOT/scripts/db-adapters.mjs" kinds --e2e)" || { echo "could not read scripts/db-adapters.mjs (is node on PATH?)" >&2; exit 2; }
 [[ " $DB_KINDS " == *" $DB_KIND "* ]] || { echo "E2E_DB must be one of $DB_KINDS, not \"$DB_KIND\" (see --help)" >&2; exit 2; }
+[[ -z "${E2E_HANG_S:-}" || "$E2E_HANG_S" =~ ^[1-9][0-9]*$ ]] || { echo "E2E_HANG_S must be a whole number of seconds, 1 or more, not \"$E2E_HANG_S\" (see --help)" >&2; exit 2; }
 CMD="run"
 BUILD=1
 ENGINE="${E2E_ENGINE:-}"
@@ -221,7 +227,13 @@ teardown() {
   local code=$?
   trap - EXIT INT TERM
   db_lock_release
-  [[ -n "$CTL_PID" ]] && { touch "$CTL/stop"; wait "$CTL_PID" 2>/dev/null; }
+  if [[ -n "$CTL_PID" ]]; then
+    # The control loop ends after the request it is on, which a stuck engine or database never answers: after 60 s it is ended, so the teardown still happens (#1461).
+    touch "$CTL/stop"
+    for _ in $(seq 1 600); do [[ -f "$CTL/stopped" ]] && break; sleep 0.1; done
+    [[ -f "$CTL/stopped" ]] || { fail "the control loop did not end in 60 s (a server restart is stuck?)"; kill -9 "$CTL_PID" 2>/dev/null; }
+    wait "$CTL_PID" 2>/dev/null
+  fi
   # The server log, scrubbed of the secret, for the CI artifact. The repo is public and artifacts are world-readable.
   $E logs "$SRV" 2>&1 | sed -e "s/$SECRET_RE/[secret]/g" -e "s/$DB_PASS/[db password]/g" >"$OUT/server.log" 2>/dev/null
   chmod 666 "$OUT/server.log" 2>/dev/null
@@ -474,6 +486,7 @@ controller() {
     sleep 0.05
   done
   control_summary
+  touch "$CTL/stopped"
 }
 
 # ---- run --------------------------------------------------------------------------------------------------------------
@@ -514,13 +527,15 @@ say "running Cypress $CYPRESS_IMAGE"
 cypress_start=$SECONDS
 # The container is gone when Cypress ends (--rm), so a loop in it copies its CPU limit and counters to /ctl every 2 seconds for cpu_report.
 # Cypress stays PID 1 (exec), so an interrupt still reaches it, and the loop ends with it.
-$E run --rm --name "$CYC" --label "$LABEL=$RUN" "${PODIUM_LABELS[@]}" --network "$NET" --shm-size=1g ${LIMITS[@]+"${LIMITS[@]}"} --env-file "$WORK/cypress.env" \
+# The watchdog copies the output to the log, and stops this container when nothing is printed for E2E_HANG_S seconds (#1461).
+rm -f "$OUT/hang.txt" "$OUT/screenshots/hang.png"
+node "$ROOT/scripts/e2e-watchdog.mjs" --engine "$E" --container "$CYC" --at "$CTL/at.json" --log "$WORK/cypress.log" --out "$OUT" -- \
+  $E run --rm --name "$CYC" --label "$LABEL=$RUN" "${PODIUM_LABELS[@]}" --network "$NET" --shm-size=1g ${LIMITS[@]+"${LIMITS[@]}"} --env-file "$WORK/cypress.env" \
   -v "$ROOT/e2e:/e2e-src:ro" -v "$ROOT/scripts:/repo/scripts:ro" -v "$ROOT/plugin/core:/repo/plugin/core:ro" -v "$ROOT/package.json:/repo/package.json:ro" \
   -v "$ROOT/node_modules/axe-core/axe.min.js:/repo/axe.min.js:ro" -v "$CTL:/ctl" -v "$OUT:/out" \
   --entrypoint sh -w / "$CYPRESS_IMAGE" -c \
   '(cd /sys/fs/cgroup && while { cat cpu.max || echo max; } >/ctl/cpu.tmp && cat cpu.stat >>/ctl/cpu.tmp && mv /ctl/cpu.tmp /ctl/cpu; do sleep 2; done) >/dev/null 2>&1 &
-  mkdir -p /e2e && cp -R /e2e-src/cypress /e2e-src/support /e2e-src/cypress.config.cjs /e2e/ && cd /e2e && exec cypress run --project . --config-file cypress.config.cjs --browser chrome "$@"' sh ${REST[@]+"${REST[@]}"} \
-  | tee "$WORK/cypress.log"
+  mkdir -p /e2e && cp -R /e2e-src/cypress /e2e-src/support /e2e-src/cypress.config.cjs /e2e/ && cd /e2e && exec cypress run --project . --config-file cypress.config.cjs --browser chrome "$@"' sh ${REST[@]+"${REST[@]}"}
 code=$?
 cpu_report $((SECONDS - cypress_start))
 # Cypress exits with the number of failed tests, which can be any number, so the code alone cannot tell a spec failure from a container
@@ -528,6 +543,8 @@ cpu_report $((SECONDS - cypress_start))
 # only when it got through the run: a failure with that line is a spec failure (1), and one without it never finished, a setup error (2).
 if ((code == 0)); then
   say "all specs passed"
+elif [[ -s "$OUT/hang.txt" ]]; then
+  fail "the run was stopped because it hung (above); what the container was doing is in $OUT/hang.txt"; code=2
 elif grep -q '(Run Finished)' "$WORK/cypress.log"; then
   fail "Cypress reported failures (screenshots, if any, are in $OUT)"; code=1
 else

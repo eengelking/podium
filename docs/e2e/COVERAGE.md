@@ -69,6 +69,12 @@ for both.
 5. A line `e2e: the clock was set 29.0 s forward at ...` in the log says the machine slept, or its clock was corrected, at that moment. Cypress's waits do not follow
    the clock (#1580), but the server's times do (the 20 s for which it keeps an open activity feed, a sign-in that goes idle), so a failure right after such a line is
    possibly the clock's. Keep a Mac awake with its lid open while a run goes: closing the lid puts it to sleep whatever `caffeinate` says.
+6. A run that hangs ends itself (#1461), in one of two ways. A test or hook that runs for 4 minutes fails with `testTimeout` in the message, like any failing test, and the rest of the
+   suite runs (`e2e/cypress.config.cjs`). When nothing at all is printed for 6 minutes, because the browser's page or Cypress itself has stopped, `scripts/e2e-watchdog.mjs` stops that run's Cypress
+   container and the log says `e2e: FAIL  the run hung: ... It stopped in <spec>, test "<title>"`. That shard ends as `FAIL(2)`, which CI never clears with a rerun, because its later specs did not run. Read
+   `hang.txt` in the shard's results folder: a page that answered is named with the command Cypress was in, and one that gave no answer had stopped running. `screenshots/hang.png` is the page, if it could
+   still draw. Every run ends with a line that says the longest time nothing was printed; the longest a healthy run has is the 60 s Cypress waits for a browser that does not connect. A Mac that sleeps does
+   not count towards the 6 minutes. `E2E_HANG_S` sets that limit, in seconds.
 
 ## Add or change a spec
 
