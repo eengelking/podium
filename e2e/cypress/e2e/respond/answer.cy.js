@@ -102,6 +102,21 @@ describe('respond: answering', () => {
     });
   });
 
+  it('wraps a long message inside its feed row, an unbroken path included, with no scroll bar on the row (#1575)', () => {
+    const long = `${'Run the whole pass again and tell me what failed. '.repeat(2)}/srv/work/${'a-very-long-folder-name/'.repeat(5)}report.log`;
+    open('idle');
+    dialog().find('textarea[aria-label="Message to turn-ended"]').type(long, { delay: 0 });
+    dialog().contains('button', /^Send$/).click();
+    cy.wait('@message');
+    dialog().contains('li.you', 'report.log').should(($li) => {
+      const li = $li[0];
+      expect(li.scrollWidth, 'the row has nothing to scroll').to.be.at.most(li.clientWidth);
+      expect(li.parentElement.scrollWidth, 'nor has the feed').to.be.at.most(li.parentElement.clientWidth);
+      const body = li.querySelector('.body');
+      expect(body.getBoundingClientRect().height, 'the text wraps to more than one line').to.be.greaterThan(2 * parseFloat(getComputedStyle(li).lineHeight));
+    });
+  });
+
   it('sends /clear and /compact as commands, and the check-in carries them', () => {
     open('idle');
     dialog().find('textarea[aria-label="Message to turn-ended"]').type('/');
