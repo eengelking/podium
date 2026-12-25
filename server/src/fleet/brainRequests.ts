@@ -15,7 +15,8 @@ import { MEMORY_ID } from './brainCall.js';
 import { Refused, checkContent, cleanReason, fieldsOf, invalid, isObject, mergedContent, removalReason, textField } from './brainMemoryRoutes.js';
 import { noticeWords, type NoticeLink } from './projectNotices.js';
 import { secretPatternNames } from './secretPatterns.js';
-import type { ChatViewer } from './chatTypes.js';
+import { newestOf, type ChatViewer } from './chatTypes.js';
+import type { ReadMark } from './chatAdminReads.js';
 import type { PeerDeps } from './peerRoutes.js';
 import { MAX_PAGE_SIZE } from '../storage/rows.js';
 
@@ -203,7 +204,7 @@ export class BrainRequests {
    * The project, and the role the actor has in it. A member is a maintainer or not. An Admin of the console who is not a member reads only: after a confirmation that names who will be told (`confirm`), recorded before
    * anything is answered, with the maintainers told while the read is open. Anyone else who is not a member is refused, and a project that is not there is the same refusal for them.
    */
-  async scopeOf(a: Actor, projectId: number, confirm: boolean, memberOnly = false): Promise<Scope> {
+  async scopeOf(a: Actor, projectId: number, confirm: boolean, memberOnly = false, mark?: () => Promise<ReadMark>): Promise<Scope> {
     const project = Number.isSafeInteger(projectId) && projectId > 0 ? await this.projects.get(projectId) : undefined;
     if (!project) throw a.admin ? new Refused(404, 'not-found', 'No such project') : notMember();
     const scope = { id: project.id, name: project.name };
@@ -220,14 +221,14 @@ export class BrainRequests {
         ? `You are not a member of ${project.name}. Its maintainers, ${words(told)}, are told while you read, and a line stays in the project's record. Requests hold text that members proposed, so this counts as reading the project's memories, and opening one request also tells the member who sent it. Send the request again with confirm=1 once you have said yes.`
         : `You are not a member of ${project.name}, which has no maintainer, so its members and the other Admins are told while you read, and a line stays in the project's record. Requests hold text that members proposed, so this counts as reading the project's memories, and opening one request also tells the member who sent it. Send the request again with confirm=1 once you have said yes.`, { project: scope });
     }
-    await this.record(a.viewer, project.id);
+    await this.record(a.viewer, project.id, 'requests', await mark?.());
     return { project: scope, role: 'reader' };
   }
 
   /** An Admin's read of a project's requests is recorded before it is answered: a member's in the Admin log, a non-member's with the maintainers told. A read that cannot be recorded is not made. */
-  async record(v: ChatViewer, projectId: number, kind: 'requests' | 'memories' | 'flag-reason' = 'requests'): Promise<void> {
+  async record(v: ChatViewer, projectId: number, kind: 'requests' | 'memories' | 'flag-reason' = 'requests', mark?: ReadMark): Promise<void> {
     try {
-      await this.fleet.projectReads.note(v, projectId, { kind });
+      await this.fleet.projectReads.note(v, projectId, { kind }, false, mark);
     } catch (err) {
       this.d.logger.error('brain.read_not_recorded', `podium: an Admin read of a project could not be recorded: ${(err as Error).message}`, { reason: (err as Error).message });
       throw new Refused(503, 'not-recorded', 'This read cannot be recorded, so it was not made.');
@@ -238,10 +239,10 @@ export class BrainRequests {
    * An Admin who is not a member opens one request: its detail shows the sender's own words (the reason, the proposed text and a copy of the sender's personal memory), so the sender is told too, in the console and in
    * their reporter sessions, as when an Admin reads a person's memories (`memoryReads`, #1403). Recorded before anything is answered; a read that cannot be recorded is not made. A list shows no such words.
    */
-  private async tellSender(a: Actor, requesterId: number, requesterName: string): Promise<void> {
+  private async tellSender(a: Actor, requesterId: number, requesterName: string, requestId: string): Promise<void> {
     if (!a.viewer || requesterId === a.personId) return;
     try {
-      await this.fleet.memoryReads.readPersonal(a.viewer, { id: requesterId, name: requesterName }, 'request');
+      await this.fleet.memoryReads.readPersonal(a.viewer, { id: requesterId, name: requesterName }, 'request', false, { items: [`r:${requestId}`] });
     } catch (err) {
       this.d.logger.error('brain.read_not_recorded', `podium: an Admin read of a request could not be recorded: ${(err as Error).message}`, { reason: (err as Error).message });
       throw new Refused(503, 'not-recorded', 'This read cannot be recorded, so it was not made.');
@@ -311,9 +312,15 @@ export class BrainRequests {
 
   /** The requests of a project that the actor reads, filtered, searched, sorted and paged. A member reads their own only; a maintainer and an Admin who reads read all of them. */
   async list(a: Actor, projectId: number, q: ListQuery, confirm: boolean): Promise<{ scope: Scope; total: number; page: number; pageSize: number; rows: RequestView[]; counts: { pending: number; decided: number }; readOnly: boolean }> {
-    const scope = await this.scopeOf(a, projectId, confirm);
-    const own = scope.role === 'member' || q.mine;
-    return { scope, ...(await this.listOf(a, [projectId], own, q, scope.role === 'reader')), readOnly: scope.role === 'reader' };
+    // An Admin who reads without being a member gets the list made before the read is recorded, so the record is made from the very rows that are served; nothing is sent unless it is made.
+    // A request sent or decided since the last look held is told again, once that look stopped being live (DECISIONS 98).
+    let served: Awaited<ReturnType<BrainRequests['listOf']>> | undefined;
+    const scope = await this.scopeOf(a, projectId, confirm, false, async () => {
+      served = await this.listOf(a, [projectId], q.mine, q, true);
+      return { newest: newestOf(served.rows, (r) => Math.max(r.createdAt, r.decidedAt ?? 0)) };
+    });
+    served ??= await this.listOf(a, [projectId], scope.role === 'member' || q.mine, q, scope.role === 'reader');
+    return { scope, ...served, readOnly: scope.role === 'reader' };
   }
 
   /**
@@ -395,14 +402,16 @@ export class BrainRequests {
     // A person who is not a member, and one who is a member but did not send it and does not maintain the project, read nothing of it: it is not found.
     const member = a.reader.memberOf.includes(found.projectId);
     if (!member && !a.admin) throw noRequest();
-    const scope = await this.scopeOf(a, found.projectId, confirm);
+    // The memory as it is served below, read first so the record is made from it: an edit of it, or a decision since the last read, is newer content.
+    const memoryId = found.memoryId;
+    const current = memoryId === null ? undefined : (await brain.memoryView(memoryId)) ?? undefined;
+    // Another request is a read of something else, and the maintainers and its sender are told again; this one again, with nothing newer in it, is not (DECISIONS 98).
+    const scope = await this.scopeOf(a, found.projectId, confirm, false, async () => ({ items: [`r:${found.id}`], newest: Math.max(found.createdAt, found.decidedAt ?? 0, current?.updatedAt ?? 0) }));
     if (scope.role === 'member' && found.requesterId !== a.personId) throw noRequest();
-    if (scope.role === 'reader') await this.tellSender(a, found.requesterId, found.requesterName);
+    if (scope.role === 'reader') await this.tellSender(a, found.requesterId, found.requesterName, found.id);
     const [view] = await this.numbered(a, await this.views(a, [found]));
     // A maintainer who opens an open request that is out of date is who noticed it: the memory's log says so, once (#1680).
     if (view!.stale && scope.role === 'maintainer') await brain.outOfDate(found);
-    const memoryId = found.memoryId;
-    const current = memoryId === null ? undefined : (await brain.memoryView(memoryId)) ?? undefined;
     const live = current?.current && (current.state === 'active' || current.state === 'flagged') ? current : undefined;
     // The text the request was made from, whenever the memory has moved since (or is gone): the diff of an update, and what a remove or a link was about.
     const moved = found.action !== 'add' && found.baseVersion !== null && (!live || found.baseVersion !== live.versionId);

@@ -79,6 +79,9 @@ function wireChatLogs(fleet: Fleet, people: PeopleStoreApi | null, logger: Logge
       case 'admin_browse':
         row('chat_admin_browse', `${e.by} browsed the list of ${e.person}'s conversations (names and counts only)`, actorName(e.by), { person: e.person, by: e.by });
         break;
+      case 'admin_read_refused':
+        row('chat_admin_read_refused', `${e.by} was refused a read of the group channel ${e.channel}: orchestrator messaging is off`, actorName(e.by), { channel: `gch:${e.id}`, by: e.by });
+        break;
       case 'channel_opened':
       case 'channel_edited':
       case 'channel_removed': {
@@ -157,7 +160,9 @@ export function mountChatBrowserRoutes(browser: Router, d: PeerDeps, h: BrowserH
     return v;
   };
 
-  const deps: ChatBrowserDeps = { fleet, viewer, refuse };
+  const offViewer = async (req: Request): Promise<ChatViewer | null> => (enabled() ? null : h.viewerOf(req));
+
+  const deps: ChatBrowserDeps = { fleet, viewer, refuse, offViewer };
 
   browser.get('/chat', chatHandler(async (req, res) => {
     const v = await viewer(req, res);

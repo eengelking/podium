@@ -28,6 +28,8 @@ import { noteAnswer } from './answers.js';
 import { MY_REPORT_NAMES, ReportError, runMyReport, type MyReportName } from './reports.js';
 import { reportDepsOf } from './reportDeps.js';
 import { sendReport } from './reportRoutes.js';
+import type { ReadMark } from './chatAdminReads.js';
+import { contentHash, newestOf, type ChatViewer } from './chatTypes.js';
 
 export interface RespondDeps {
   fleet: Fleet;
@@ -130,9 +132,10 @@ export interface RespondAccess {
   /**
    * The gate of an agent's whole prompt and answer (`text`) and its live Activity (`live`), #1082. Only the session's owner or an Admin, signed in: otherwise it
    * answers 401 or 403 and returns null. An unknown session or agent answers 404. An Admin's read is recorded first (a failure stops the read), the person is
-   * told, and one content-free Admin log line is written per reading session. Returns the session when the read may go on, after which the route sends it.
+   * told, and one content-free Admin log line is written per record. Returns the session when the read may go on, after which the route sends it.
+   * `mark` says what the answer will include, and is called only once the viewer is let through.
    */
-  agentRead: (req: Request, res: Response, kind: 'text' | 'live', sessionId: string, agentId: string) => Promise<SessionRow | null>;
+  agentRead: (req: Request, res: Response, kind: 'text' | 'live', sessionId: string, agentId: string, mark?: (viewer: ChatViewer) => ReadMark | Promise<ReadMark>) => Promise<SessionRow | null>;
 }
 
 export function mountRespondRoutes(router: Router, d: RespondDeps): RespondAccess {
@@ -623,8 +626,16 @@ export function mountRespondRoutes(router: Router, d: RespondDeps): RespondAcces
     }
     // An Admin opening an ask that is not their own shows them the question, plan or tool input in full (#1073): the read is recorded before it is sent, the
     // Admin log hears of it (who, whose, which ask, never the text) and the owner is told in the console and in their reporter. The owner's own open is not noticed.
-    const read = await fleet.chat.adminReads.noteSession(got.v, 'ask', got.row, undefined, true);
-    // The Admin log gets one line per reading session, as Chat does: at the first read of it, even when a ping began it, not at every fetch.
+    // Another ask of the same session is a read of something else, recorded and told again, and so is this one after its words were changed in place; this one unchanged is not (DECISIONS 98).
+    // An answer added since (from the console or the terminal) is newer content, told once the reading stopped being live. The Admin's own answer is not the person's words.
+    const { openedAt: _openedAt, ...words } = detail.ask;
+    const { delivery, closed } = detail;
+    // An answer given in Podium is the delivery (`podium` closes only repeat it); one given elsewhere is on the close.
+    const sent = delivery && !delivery.mine ? delivery.at : 0;
+    const elsewhere = closed && closed.outcome !== 'podium' && (closed.answer !== null || closed.planApproved) ? closed.at : 0;
+    const answered = Math.max(sent, elsewhere);
+    const read = await fleet.chat.adminReads.noteSession(got.v, 'ask', got.row, undefined, true, { items: [`${req.params.askId!}:${contentHash(JSON.stringify(words))}`], newest: answered });
+    // The Admin log gets one line per record, as Chat does: at the first read of it, even when a ping began it, not at every fetch.
     if (read.logDue) {
       await people?.log('ask_read', `${got.v.name} opened an ask of ${got.row.owner} in ${got.row.name} (${shortId(got.row.id)}) [${req.params.askId}]`, sourceOf(req), now(), got.v.actor);
       logger.info('respond.ask_read', `podium: an Admin opened an ask in session ${got.row.id}`, { session_id: got.row.id, ask_id: req.params.askId ?? null, by: got.v.actor, owner: got.row.owner, source: sourceOf(req) });
@@ -712,18 +723,19 @@ export function mountRespondRoutes(router: Router, d: RespondDeps): RespondAcces
       res.status(400).json({ ok: false, error: read.error, path: '$.query' });
       return;
     }
-    // An Admin reading a person's stored Activity: recorded first (a failure stops the read, so nothing is read without a record), the person told, and one
-    // content-free Admin log line per reading session. The owner's own read, and a session nobody owns, tell no one (#1074).
-    const told = await fleet.chat.adminReads.noteSession(v, 'activity', row, loop, true);
-    if (told.logDue) await people?.log('activity_admin_read', `${v.actor} read the stored Activity of ${row.name} (${shortId(row.id)}), loop ${loop}, owned by ${row.owner ?? ''}`, sourceOf(req), now(), v.actor);
-    if (told.changed) fleet.sessionReadsChanged();
     const limit = Math.min(Math.max(read.value.limit ?? ACTIVITY_HISTORY_PAGE, 1), ACTIVITY_HISTORY_PAGE_MAX);
     const page: ActivityHistoryPage = await fleet.activityHistory.page(row.id, loop, read.value.before, limit);
+    // An Admin reading a person's stored Activity: recorded before anything is sent (a failure stops the read, so nothing is read without a record), the person told,
+    // and one content-free Admin log line per record. The page is looked at first so the record holds what it included: entries stored since the last read are a read
+    // of something else (DECISIONS 98). The owner's own read, and a session nobody owns, tell no one (#1074).
+    const told = await fleet.chat.adminReads.noteSession(v, 'activity', row, loop, true, { newest: newestOf(page.entries, (e) => e.at) });
+    if (told.logDue) await people?.log('activity_admin_read', `${v.actor} read the stored Activity of ${row.name} (${shortId(row.id)}), loop ${loop}, owned by ${row.owner ?? ''}`, sourceOf(req), now(), v.actor);
+    if (told.changed) fleet.sessionReadsChanged();
     res.json(page);
   }));
 
   /** See RespondAccess.agentRead. Sign-in comes first, so a signed-out request learns nothing about which sessions exist. */
-  const agentRead: RespondAccess['agentRead'] = async (req, res, kind, sessionId, agentId) => {
+  const agentRead: RespondAccess['agentRead'] = async (req, res, kind, sessionId, agentId, mark) => {
     const v = await viewerOf(req);
     if (!v) {
       refuse(req, res, 401, kind === 'text' ? 'sign in to open the full text' : 'sign in to open the live activity');
@@ -739,7 +751,7 @@ export function mountRespondRoutes(router: Router, d: RespondDeps): RespondAcces
       refuse(req, res, 403, 'not your session', { owner: row.owner });
       return null;
     }
-    const told = await fleet.chat.adminReads.noteSession(v, kind, row, agentId, true);
+    const told = await fleet.chat.adminReads.noteSession(v, kind, row, agentId, true, await mark?.(v));
     if (told.logDue) {
       const what = kind === 'text' ? 'the whole prompt and answer' : 'the live Activity';
       await people?.log(`${kind}_admin_read`, `${v.actor} read ${what} of agent ${agentId} in ${row.name} (${shortId(row.id)}), owned by ${row.owner ?? ''}`, sourceOf(req), now(), v.actor);

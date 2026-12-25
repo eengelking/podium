@@ -4,6 +4,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
 import * as mariadb from 'mariadb';
 import { AsyncLock } from '../lock.js';
+import { mayHoldPassword, urlLabel } from '../urlLabel.js';
 
 /** A value the stores bind. `undefined` is bound as NULL. */
 export type Param = string | number | boolean | null | undefined | bigint;
@@ -146,20 +147,14 @@ export function parseTarget(url: string): Target {
   let ssl = false;
   for (const [k, v] of u.searchParams) {
     if (k === 'ssl' && (v === 'true' || v === 'false')) ssl = v === 'true';
-    else throw new Error(`PODIUM_DB: the MariaDB URL parameter "${k}" is not supported (only ssl=true or ssl=false)`);
+    // A password cut short by a `?` lands here as a parameter's name, so it is not repeated then (#1450).
+    else throw new Error(`PODIUM_DB: ${mayHoldPassword(url) ? 'a MariaDB URL parameter' : `the MariaDB URL parameter "${k}"`} is not supported (only ssl=true or ssl=false)`);
   }
   return { host: u.hostname.replace(/^\[(.*)\]$/, '$1') || 'localhost', port: u.port ? Number(u.port) : 3306, user: decodeURIComponent(u.username), password: decodeURIComponent(u.password), database, ssl };
 }
 
 /** `host:port/dbname` for a MariaDB URL, with no user and no password, so it is safe to log and to show. */
-export function mariaLabel(url: string): string {
-  try {
-    const u = new URL(url);
-    return `${u.hostname}${u.port ? `:${u.port}` : ''}${u.pathname}`;
-  } catch {
-    return 'mariadb://<unparseable>';
-  }
-}
+export const mariaLabel = (url: string): string => (URL.canParse(url) ? urlLabel(url) : 'mariadb://<unparseable>');
 
 /** What the driver is given to connect, from a target, with the conversions every connection uses. */
 export function connectionConfig(t: Target): mariadb.ConnectionConfig {
