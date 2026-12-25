@@ -13,13 +13,11 @@ export type ParsedMention =
 const WORD = '[A-Za-z0-9._-]+';
 /**
  * An @ that does not follow a word character or another @: the start of a mention. It decides which `@` is a mention and its name. Where it ends a machine can be short of
- * what was typed (it gives back a `-2` to end before an @), so the machine and the id are read from the whole run typed instead (`addressAt`, #1157).
+ * what was typed (it gives back a `-2` to end before an @), so the machine and the id are read from the whole run typed instead (`addressAt`, #1157, #1761).
  */
 const MENTION = new RegExp(`(?<![\\w.@-])@(${WORD})(?:@(${WORD})(?:#([A-Za-z0-9_-]+))?)?(?![\\w@])`, 'g');
 /** An address the word-by-word reading takes as it is, so it needs no reading whole. */
 const PLAIN_ADDRESS = new RegExp(`^${WORD}@${WORD}$`);
-/** The run of name, machine and id characters at a place, maybe empty. */
-const RUN = /[A-Za-z0-9._-]*/y;
 
 /** A name or location without the full stop or dash a sentence ends on. */
 const trimEnd = (s: string): string => {
@@ -31,43 +29,102 @@ const trimEnd = (s: string): string => {
 /** A known address as a pattern: its characters literally, case aside, and a run of spaces as any run of spaces, as `nameKey` folds them. */
 const literal = (address: string): string => address.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`).replaceAll(/ +/g, ' +');
 
-const runAt = (text: string, at: number): string => {
-  RUN.lastIndex = at;
-  return (RUN.exec(text) ?? [''])[0];
+/**
+ * What a machine or an id goes on with: any letter, digit or mark, a full stop, `_`, a hyphen of any kind (a non-breaking one too, but not the dashes a sentence uses), an
+ * invisible character, and `:`, `/`, `\` or `+` with a letter or digit after it. So `macé` and `mac:2` are those, which name no one, and never `mac` (#1761).
+ */
+const GOES_ON = /(?:[\p{L}\p{M}\p{N}\p{Cf}._\-\u2010-\u2012\u2212\uFE63\uFF0D]|[:/\\+](?=[\p{L}\p{N}]))*/uy;
+/** The run of anything but a space, for what is typed straight on after an address. */
+const UNSPACED = /\S*/y;
+
+const stickyAt = (pattern: RegExp, text: string, at: number): string => {
+  pattern.lastIndex = at;
+  return pattern.exec(text)?.[0] ?? '';
 };
 
+/** Each known machine as a pattern, longest first. */
+const machinePatterns = (machines: readonly string[]): RegExp[] => [...machines].sort((a, b) => b.length - a.length).map((m) => new RegExp(literal(m), 'iy'));
+
 /**
- * The address `@name@…` whose machine starts at `at`, and where it ends, or null when nothing of a machine is there. The machine is the whole run typed, less the stops a
- * sentence ends on, so one that goes on (`mac-2`, `mac.local`, `mac.Then`) is that machine, which names no one, and never the shorter one it starts with (#1157). A known
- * machine that is no single run (one with a space) is taken as it is where only those stops follow it. The id is the whole run after a `#` the same way: `#12.` is 12, `#ab.cd` names no one.
+ * The address `@name@…` whose machine starts at `at`, and where it ends, or null when nothing of a machine is there. The machine is the longest known one typed there (which
+ * may have a space) and whatever it goes on with, else the whole run typed, less the stops a sentence ends on. So one that goes on (`mac-2`, `mac.local`, `mac.Then`) is that
+ * machine, which names no one, and never the shorter one it starts with (#1157, #1761). The id is the whole run after a `#` the same way: `#12.` is 12, `#ab.cd` names no one.
  */
-function addressAt(text: string, at: number, name: string, machines: readonly string[] = []): { m: ParsedMention; end: number } | null {
-  let location = '';
+function addressAt(text: string, at: number, name: string, machines: readonly RegExp[] = []): { m: ParsedMention & { kind: 'address' }; end: number } | null {
+  let known = '';
   for (const machine of machines) {
-    const typed = new RegExp(String.raw`(?:${literal(machine)})(?=[.-]*(?![A-Za-z0-9._-]))`, 'iy');
-    typed.lastIndex = at;
-    location = typed.exec(text)?.[0] ?? '';
-    if (location) break;
+    known = stickyAt(machine, text, at);
+    if (known) break;
   }
-  location ||= trimEnd(runAt(text, at));
+  const more = stickyAt(GOES_ON, text, at + known.length);
+  const location = known + trimEnd(more);
   if (!location) return null;
-  let end = at + location.length;
-  end += runAt(text, end).length;
+  let end = at + known.length + more.length;
   // A `#` with no id after it is no part of the address and stays in the text, so an `@` typed right after it (`…#@Tester@box`) is still a mention.
-  const run = text[end] === '#' ? runAt(text, end + 1) : '';
+  const run = text[end] === '#' ? stickyAt(GOES_ON, text, end + 1) : '';
   const id = trimEnd(run) || null;
   if (id) end += 1 + run.length;
   return { m: { kind: 'address', name, location, id, typed: `${name}@${location}${id ? `#${id}` : ''}` }, end };
 }
 
+const nowhere = (name: string, location: string): ParsedMention => ({ kind: 'address', name, location, id: null, typed: `${name}@${location}` });
+
+interface Hit {
+  at: number;
+  m: ParsedMention;
+}
+/** A mention read whole, and how much of the text it took. */
+interface Whole {
+  hits: Hit[];
+  end: number;
+}
+
+/** What follows an `@name@` with no machine: the end, a space or the punctuation of a sentence. */
+const NOTHING_TYPED = /[.-]*(?=$|[\s,;:!?)])/y;
+
+/**
+ * What the known spaced name at `at`, with the second `@` just before `from`, reads as, or null to leave it to the word-by-word reading.
+ */
+function knownAt(text: string, at: number, from: number, name: string, machines: readonly RegExp[]): Whole | null {
+  const read = addressAt(text, from, name, machines);
+  if (!read) {
+    NOTHING_TYPED.lastIndex = from;
+    return NOTHING_TYPED.test(text) ? { hits: [{ at, m: nowhere(name, '') }], end: from } : null;
+  }
+  const { location } = read.m;
+  const isKnown = machines.some((m) => stickyAt(m, text, from).length === location.length);
+  // A name that ends in a bracket or the like, run into the next mention (`@Fix (a)@Tester@box`): the name alone, and the next one is read as usual (#1761).
+  const next = !isKnown && (text[read.end] === '@' || /^(?:group|everyone)$/i.test(location));
+  // The bracket stays in the text: the next `@` starts a mention only after a character like it.
+  if (next && !/[\w.@-]$/.test(name)) return { hits: [{ at, m: { kind: 'plain', name, typed: name } }], end: from - 2 };
+  // Straight into: stops between the machine and the `@` (`mac--@x`) end the address.
+  const typedEnd = from + location.length + (read.m.id ? read.m.id.length + 1 : 0);
+  if (text[typedEnd] !== '@') return { hits: [{ at, m: read.m }], end: read.end };
+  // An address typed straight into another `@` is not one anybody has, so it names no one and never falls back to everyone the message is for (#1761).
+  const tail = stickyAt(UNSPACED, text, typedEnd);
+  return { hits: [{ at, m: nowhere(name, text.slice(from, typedEnd) + tail) }], end: typedEnd + tail.length };
+}
+
+/** Each mention in `found` blanked out of `text`, at the same length so the places of the rest hold. Dashes, which no mention starts after, so `…@mac--@x` is still no mention. */
+function blank(text: string, found: readonly { at: number; end: number }[]): string {
+  const parts: string[] = [];
+  let done = 0;
+  for (const f of found) {
+    parts.push(text.slice(done, f.at), '-'.repeat(f.end - f.at));
+    done = f.end;
+  }
+  parts.push(text.slice(done));
+  return parts.join('');
+}
+
 /**
  * Each `@` of a known name that the word-by-word reading cannot take (one with a space), longest first so a longer name wins over one it starts with, read whole with the
- * machine typed after it, which may name no one; and the text with each found one blanked out (same length, so the places of the rest hold).
+ * machine typed after it, which may name no one; and the text with each found one blanked out.
  * The char before a found one is never a name character (the lookbehind), so no word-by-word run reaches into a blank. A name is only read whole
- * where an @ starts it and an @ and a machine follow it.
+ * where an @ starts it and an @ follows it.
  */
-function wholeAddresses(text: string, known: readonly string[]): { hits: { at: number; m: ParsedMention }[]; rest: string } {
-  const hits: { at: number; m: ParsedMention }[] = [];
+function wholeAddresses(text: string, known: readonly string[]): { hits: Hit[]; rest: string } {
+  const hits: Hit[] = [];
   let rest = text;
   const names = new Map<string, { name: string; machines: string[] }>();
   for (const address of known.map((k) => k.trim())) {
@@ -75,22 +132,72 @@ function wholeAddresses(text: string, known: readonly string[]): { hits: { at: n
     if (at <= 0 || PLAIN_ADDRESS.test(address)) continue;
     const key = address.slice(0, at).toLowerCase().replaceAll(/ +/g, ' ');
     const entry = names.get(key) ?? { name: address.slice(0, at), machines: [] };
-    entry.machines.push(address.slice(at + 1));
+    // A stored address with no machine (`name@`) is a name to read whole, and no machine to match.
+    if (address.length > at + 1) entry.machines.push(address.slice(at + 1));
     names.set(key, entry);
   }
   for (const { name, machines } of [...names.values()].sort((a, b) => b.name.length - a.name.length)) {
-    machines.sort((a, b) => b.length - a.length);
+    const patterns = machinePatterns(machines);
     const found: { at: number; end: number }[] = [];
+    let done = 0;
     for (const hit of rest.matchAll(new RegExp(String.raw`(?<![\w.@-])@(${literal(name)})@`, 'gi'))) {
-      const read = addressAt(rest, hit.index + hit[0].length, hit[1]!, machines);
+      if (hit.index < done) continue;
+      const read = knownAt(rest, hit.index, hit.index + hit[0].length, hit[1]!, patterns);
       if (!read) continue;
-      hits.push({ at: hit.index, m: read.m });
+      hits.push(...read.hits);
       found.push({ at: hit.index, end: read.end });
+      done = read.end;
     }
-    // Blanked with dashes, which no mention starts after, so an `@` typed right after it (`…@mac--@x`) is still no mention.
-    for (const f of found) rest = rest.slice(0, f.at) + '-'.repeat(f.end - f.at) + rest.slice(f.end);
+    rest = blank(rest, found);
   }
   return { hits, rest };
+}
+
+/**
+ * `@several words@`: a name with a space that may not be one the place knows. The words hold no `@`, none ends a sentence, and the last ends as a name does. It reads no
+ * further than the next `@`, so the whole text is scanned once.
+ */
+const SPACED = /(?<![\w.@-])@([A-Za-z0-9._-]+(?: +[^\s@]*[^\s@.,;!?])+)(?<=[\p{L}\p{N}_)\]-])@/gu;
+/** The longest name a session or a person goes by (`plugin/core/peers.ts`). */
+const NAME_MAX = 80;
+/** A machine name as reporters make them when they have a hyphen: no full stop, so never the domain of an email address. */
+const HYPHENATED = /^(?=.*\p{L})[\p{L}\p{N}_]+(?:-[\p{L}\p{N}_]+)+$/u;
+
+/**
+ * The address of a spaced name nobody here has (`@Tester 2@box`), read whole so it never reaches the agent called by its first word (#1761). Prose has `@` in it too
+ * (`@Tester mail ed@example.com`), so it counts only where what follows the second `@` reads as a place in Podium: a machine the place knows (or one that starts with it),
+ * nothing at all, or a hyphenated machine name.
+ */
+function unknownAt(text: string, at: number, from: number, name: string, machines: readonly RegExp[]): Whole | null {
+  if (name.length > NAME_MAX) return null;
+  if (machines.some((m) => stickyAt(m, text, from))) return knownAt(text, at, from, name, machines);
+  const read = addressAt(text, from, name);
+  if (!read) return knownAt(text, at, from, name, machines);
+  return text[read.end] !== '@' && HYPHENATED.test(read.m.location) ? { hits: [{ at, m: read.m }], end: read.end } : null;
+}
+
+/** The spaced names left after the known ones, each read by `unknownAt` and blanked out. `text` is what was typed, `rest` what the known names left of it. */
+function unknownAddresses(text: string, rest: string, known: readonly string[]): { hits: Hit[]; rest: string } {
+  const machines = new Set(['console']);
+  for (const address of known) {
+    const at = address.lastIndexOf('@');
+    const machine = address.slice(at + 1).trim().toLowerCase();
+    if (at > 0 && machine) machines.add(machine);
+  }
+  const patterns = machinePatterns([...machines]);
+  const hits: Hit[] = [];
+  const found: { at: number; end: number }[] = [];
+  let done = 0;
+  for (const hit of rest.matchAll(SPACED)) {
+    // Words that run over a name already read are not one name.
+    if (hit.index < done || !text.startsWith(hit[0], hit.index)) continue;
+    const read = unknownAt(rest, hit.index, hit.index + hit[0].length, hit[1]!, patterns);
+    if (!read) continue;
+    hits.push(...read.hits);
+    found.push({ at: hit.index, end: read.end });
+    done = read.end;
+  }
+  return { hits, rest: blank(rest, found) };
 }
 
 /** The mention one word-by-word match in `text` is, or null for an `@` with nothing after it. */
@@ -109,7 +216,10 @@ function wordMention(hit: RegExpExecArray, text: string): ParsedMention | null {
 
 /** The mentions in `text`, each once, in the order typed. `known` is the `name@location` of each agent and person the place can address. */
 export function parseMentions(text: string, known: readonly string[] = []): ParsedMention[] {
-  const { hits, rest } = wholeAddresses(text, known);
+  const whole = wholeAddresses(text, known);
+  const spaced = unknownAddresses(text, whole.rest, known);
+  const hits = [...whole.hits, ...spaced.hits];
+  const rest = spaced.rest;
   for (const hit of rest.matchAll(MENTION)) {
     const m = wordMention(hit, rest);
     if (m) hits.push({ at: hit.index, m });
