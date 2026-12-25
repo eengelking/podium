@@ -33,7 +33,7 @@ parallel on every CPU, and each file makes and drops its own database on a share
 - **A run that leaves a kind out says LIMITED and what was NOT RUN, and is not a pass for a pull request.** `--db` is held to the rule `PODIUM_TEST_ONLY` has: an agent does not use it to
   leave a database out unless the person asked for that in the session. `PODIUM_TEST_ONLY` keeps working for CI and `npm test`, and names the kinds when `--db` is not given.
 - **The run ends with one `DB TEST RESULT:` line.** Vitest reports no result per database, so the script reads its JSON report. A test counts for a database when its file is in that
-  database's folder, or a describe title names the kind or its label; every other test counts under SQLite, the default. The line is `sqlite=PASS postgres=FAIL(1) mariadb=NOT RUN`, and
+  database's folder, its own title ends with the kind in brackets (`[mariadb]`, a contract case run once per database, #1729), or a describe title names the kind or its label; every other test counts under SQLite, the default. The line is `sqlite=PASS postgres=FAIL(1) mariadb=NOT RUN`, and
   each database's files and tests follow. Exit code: vitest's; 2 for bad arguments or a setup error, never a pass.
 - **`--shards` is a plain pass-through, default 1, with no sizing.** `--shards N` runs vitest's `--shard i/N` one after another on the same containers. The timing above says a full run is
   short, and more processes on a machine vitest already fills would only bring back the overlap the lock exists to stop, so no shard count is chosen from the machine. A split across
