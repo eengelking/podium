@@ -989,6 +989,8 @@ The sweeper runs this hourly:
   taken, the run only leaves its marker row for the day and deletes rows older than 395 days.
   The rollups, and nothing else of the run, are also written before the first report read after midnight (server's zone), when no run has come since: a
   report takes every day before today from them, and yesterday's last figures would otherwise be missing until the next run (#1665).
+  They are also written before a report when a session first heard of today started yesterday, which `sessions_started` counts there, and a report read while
+  the server starts waits for its first run (#1716). When nothing stored was last seen on that day, the run raises its `sessions_started` and leaves the rest of the row alone.
 - A rollup holds no session content (see the schema). Admin > Server > Data lists each table, its row
   count, its oldest day and how long it is kept.
 - The Activity history (#432) is purged by its own run every 5 minutes, not by this hourly one, because the
