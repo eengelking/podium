@@ -188,7 +188,7 @@ The `code` of a refusal, with its status:
 | `admin-no-edit` | 403 | An Admin's add, update or edit of a memory (#1403) |
 | `trashed` | 409 | A delete of a memory that is already in Recently deleted (#1403) |
 | `needs-named-admin` | 403 | The admin secret reading or searching group channels, which names no one a member could be told about (#1490) |
-| `not-recorded` | 503 | An Admin's read of a group channel that could not be recorded, so it was not made (#1490); likewise an Admin's search of group channels, which then searches nothing (#1036) |
+| `not-recorded` | 503 | An Admin's read of a group channel that could not be recorded, so it was not made (#1490); likewise an Admin's search of group channels, which then answers nothing (#1036) |
 | `needs-person` | 403 | The admin secret pinning, unpinning, searching Chat or acknowledging a pin notice: it has no person and no conversations of its own (#1036) |
 | `not-allowed` | 403 | A Chat search by a person whose token is not active (#1036) |
 | `not-admin` | 403 | A Chat search that picks group channels the person is not a member of, by a person who is not an Admin (#1036) |

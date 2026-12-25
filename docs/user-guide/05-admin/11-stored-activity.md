@@ -22,8 +22,9 @@ the database only; copies of the database you made earlier are not changed. To r
 delete the session's history, or use the date range to remove just the minutes concerned across sessions.
 
 Reading it is not quiet. When you page through another person's stored Activity (on their session's page), the person
-is told in the console and in their session, and the Admin log records `activity_admin_read` once per reading session
-with who, whose and when, and never an entry. This list shows counts only, so it tells no one.
+is told in the console and in their session, and the Admin log records `activity_admin_read` once per reading session,
+and again when you come back to entries stored since, with who, whose and when, and never an entry. This list shows
+counts only, so it tells no one.
 
 <!-- nav:start -->
 ---

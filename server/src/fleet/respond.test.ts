@@ -441,10 +441,10 @@ describe('RespondStore', () => {
 const SECRET = 'admin-secret';
 const H = { 'X-Podium-Respond': '1' };
 
-async function setup(opts: { secret?: string | null; respond?: boolean; onSignIn?: express.RequestHandler; logger?: Logger } = {}) {
+async function setup(opts: { secret?: string | null; respond?: boolean; onSignIn?: express.RequestHandler; logger?: Logger; now?: () => number } = {}) {
   const secret = opts.secret === undefined ? SECRET : opts.secret;
   const storage = openSqliteStorage(':memory:');
-  const fleet = new Fleet(storage, { ...DEFAULT_CONFIG, home: '/Users/dev', dbPath: ':memory:' });
+  const fleet = new Fleet(storage, { ...DEFAULT_CONFIG, home: '/Users/dev', dbPath: ':memory:' }, opts.now);
   await fleet.init();
   const people = storage.people;
   const lockout = new Lockout(fleet.now);
@@ -1224,8 +1224,8 @@ describe('opening Admin from a sign-in to respond (#215)', () => {
 describe('an Admin opening a waiting ask (#1073)', () => {
   const askUrl = '/api/fleet/respond/sessions/sess-ed/asks/toolu_q';
 
-  async function withAsk() {
-    const s = await setup();
+  async function withAsk(opts: Parameters<typeof setup>[0] = {}) {
+    const s = await setup(opts);
     await request(s.app).post('/api/fleet/report').set('X-Podium-Token', s.ed.token).send(report('Ed'));
     expect((await request(s.app).put('/api/fleet/sessions/sess-ed/asks/toolu_q').set('X-Podium-Token', s.ed.token).send(QUESTION)).status).toBe(200);
     const boss = await s.people.createPerson('Boss');
@@ -1260,6 +1260,88 @@ describe('an Admin opening a waiting ask (#1073)', () => {
     await b.get(askUrl);
     expect(changed).toHaveBeenCalledTimes(1);
     expect((await people.listLog({ page: 1, pageSize: 50 })).rows.filter((r) => r.kind === 'ask_read')).toHaveLength(1);
+  });
+
+  it('tells the owner again when the ask was changed in place since the Admin opened it, and not when it is announced again unchanged (#1458)', async () => {
+    const { app, fleet, ed, boss } = await withAsk();
+    const b = await signedIn(app, 'Boss', boss.token);
+    const announce = (ask: Ask) => request(app).put('/api/fleet/sessions/sess-ed/asks/toolu_q').set('X-Podium-Token', ed.token).send(ask).expect(200);
+    const records = async () => (await fleet.chat.adminReads.list('ask:sess-ed')).length;
+    await b.get(askUrl).expect(200);
+    await announce({ ...QUESTION, openedAt: T0 + 1 });
+    await b.get(askUrl).expect(200);
+    expect(await records()).toBe(1);
+    await announce({ ...QUESTION, questions: [{ ...QUESTION.questions![0]!, question: 'Other words?' }] });
+    await b.get(askUrl).expect(200);
+    expect(await records()).toBe(2);
+  });
+
+  it('tells the owner again when an answer was added since the Admin opened the ask, from the console or the terminal, and not for the Admin’s own (#1458)', async () => {
+    let clock = Date.now();
+    const answers = { kind: 'question', answers: [{ options: [0] }, { options: [1] }] };
+    const run = async (answer: (s: Awaited<ReturnType<typeof withAsk>>, admin: Awaited<ReturnType<typeof signedIn>>) => Promise<unknown>) => {
+      const s = await withAsk({ now: () => clock });
+      const b = await signedIn(s.app, 'Boss', s.boss.token);
+      const records = async () => (await s.fleet.chat.adminReads.list('ask:sess-ed')).length;
+      await b.get(askUrl).expect(200);
+      clock += 1000;
+      await answer(s, b);
+      clock += 5 * 60_000;
+      await b.get(askUrl).expect(200);
+      const after = await records();
+      clock += 5 * 60_000;
+      await b.get(askUrl).expect(200);
+      expect(await records()).toBe(after);
+      return after;
+    };
+    const byOwner = async (s: Awaited<ReturnType<typeof withAsk>>) => {
+      const e = await signedIn(s.app, 'Ed', s.ed.token);
+      await e.post(`${askUrl}/answer`).set(H).send(answers).expect(202);
+    };
+    const inTerminal = (s: Awaited<ReturnType<typeof withAsk>>) => request(s.app).post('/api/fleet/sessions/sess-ed/asks/toolu_q/close').set('X-Podium-Token', s.ed.token).send({ outcome: 'terminal', answer: 'Fixed 50' }).expect(200);
+    expect(await run(byOwner)).toBe(2);
+    expect(await run(inTerminal)).toBe(2);
+    const byTheAdmin = async (s: Awaited<ReturnType<typeof withAsk>>, admin: Awaited<ReturnType<typeof signedIn>>) => {
+      // Their answer is taken only once the owner allows it for that reporter (#1251).
+      await s.fleet.features.setFeature(PEER_MESSAGING, true);
+      await request(s.app).post('/api/fleet/report').set('X-Podium-Token', s.ed.token).send({ ...report('Ed', 'sess-ed', [QUESTION]), machine: { name: 'ed-mbp', id: 'm-ed', os: 'macOS 27.0.1' } }).expect(200);
+      const e = await signedIn(s.app, 'Ed', s.ed.token);
+      for (const { key } of (await e.get('/api/fleet/respond/peers')).body.reporters as { key: string }[]) {
+        await e.put(`/api/fleet/respond/peers/reporters/${encodeURIComponent(key)}/admin-respond`).set(H).send({ allow: true }).expect(200);
+      }
+      await admin.post(`${askUrl}/answer`).set(H).send(answers).expect(202);
+    };
+    expect(await run(byTheAdmin)).toBe(1);
+  });
+
+  it('tells the owner again when the Admin opens another ask of the same reading, and not when the same one is opened again (#1458)', async () => {
+    const { app, fleet, people, ed, boss } = await withAsk();
+    expect((await request(app).put('/api/fleet/sessions/sess-ed/asks/toolu_2').set('X-Podium-Token', ed.token).send({ ...QUESTION, id: 'toolu_2' })).status).toBe(200);
+    const changed = vi.spyOn(fleet, 'sessionReadsChanged');
+    const b = await signedIn(app, 'Boss', boss.token);
+    const e = await signedIn(app, 'Ed', ed.token);
+    const callouts = async () => ((await request(app).post('/api/fleet/report').set('X-Podium-Token', ed.token).send(report('Ed'))).body.adminNotices ?? []) as { id: string; text: string }[];
+    const other = '/api/fleet/respond/sessions/sess-ed/asks/toolu_2';
+    await b.get(askUrl).expect(200);
+    const first = await callouts();
+    expect(first).toHaveLength(1);
+    await b.get(askUrl).expect(200);
+    expect(changed).toHaveBeenCalledTimes(1);
+    await b.get(other).expect(200);
+    expect(changed).toHaveBeenCalledTimes(2);
+    const two = await callouts();
+    expect(two).toHaveLength(2);
+    expect(new Set(two.map((n) => n.id)).size).toBe(2);
+    expect(two.map((n) => n.text)).toEqual([first[0]!.text, first[0]!.text]);
+    // The console names the Admin once while both records are live, and keeps a record line for each.
+    expect((await e.get('/api/fleet/respond/session-reads')).body.readers.ask['sess-ed']).toHaveLength(1);
+    expect((await e.get('/api/fleet/respond/sessions/sess-ed/admin-reads/ask')).body.adminReads).toHaveLength(2);
+    expect((await people.listLog({ page: 1, pageSize: 50 })).rows.filter((r) => r.kind === 'ask_read')).toHaveLength(2);
+    // Both again: nothing new.
+    await b.get(askUrl).expect(200);
+    await b.get(other).expect(200);
+    expect(changed).toHaveBeenCalledTimes(2);
+    expect(await fleet.chat.adminReads.list('ask:sess-ed')).toHaveLength(2);
   });
 
   it('writes the one Admin log line when a ping began the reading first (#1166)', async () => {

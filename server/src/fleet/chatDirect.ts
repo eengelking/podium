@@ -11,7 +11,7 @@ import { checkedRoot, noRoot, rootOf, threadedText } from './chatThreads.js';
 import { readSubject, type AdminReads, type ReadSubject, type Told } from './chatAdminReads.js';
 import type { RequestReadRecord } from './requestReads.js';
 import type { ChatPins, PinMark, PinPlace } from './chatPins.js';
-import { dmThread, emptyMessage, fail, isPersonId, noConversation, noOwnMessages, personId, type AdminReading, type ChatViewer, type Fail } from './chatTypes.js';
+import { changedAt, dmThread, emptyMessage, fail, isPersonId, newestOf, noConversation, noOwnMessages, personId, type AdminReading, type ChatViewer, type Fail } from './chatTypes.js';
 
 export interface PartyView {
   sessionId: string;
@@ -428,7 +428,7 @@ export class DirectChat {
       return fail(400, (err as Error).message);
     }
     // An Admin's read is recorded before it is answered, so no conversation is read without a record, and its people are told. A refused read (above) records nothing.
-    if (role === 'admin') await this.reads.noteConversation(viewer, await this.subject(c), this.agentsOf(c));
+    if (role === 'admin') await this.reads.noteConversation(viewer, await this.subject(c), this.agentsOf(c), false, { newest: newestOf(page.messages, (m) => changedAt(m.sentAt, m.editedAt)) });
     const info = this.info({ ...c, hiddenAt: null }, new Map());
     const adminReads = await this.reads.list(info.thread);
     // The records go to the person's own console here, so what is owed to them is seen (#1051).
@@ -467,7 +467,7 @@ export class DirectChat {
     } catch (err) {
       return fail(400, (err as Error).message);
     }
-    if (role === 'admin') await this.reads.noteConversation(viewer, await this.subject(c), this.agentsOf(c));
+    if (role === 'admin') await this.reads.noteConversation(viewer, await this.subject(c), this.agentsOf(c), false, { newest: newestOf([...rootRows, ...page.messages], (m) => changedAt(m.sentAt, m.editedAt)) });
     const info = this.info({ ...c, hiddenAt: null }, new Map());
     const adminReads = await this.reads.list(info.thread);
     if (role !== 'admin' && viewer.personId !== null) await this.reads.seen(info.thread, viewer.personId);
@@ -505,7 +505,7 @@ export class DirectChat {
     const c = await this.find(a, b);
     if (!c) return false;
     // Only an Admin who is not in the conversation is noticed, as in Chat: its owner, and the person who wrote to it, read their own (the read is still served).
-    if (this.role(viewer, c) === 'admin') await this.reads.noteConversation(viewer, await this.subject(c), this.agentsOf(c));
+    if (this.role(viewer, c) === 'admin') await this.reads.noteConversation(viewer, await this.subject(c), this.agentsOf(c), false, { newest: c.lastAt });
     return true;
   }
 

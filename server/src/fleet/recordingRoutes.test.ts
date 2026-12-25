@@ -484,6 +484,24 @@ describe('GET /respond/sessions/:id/recording (the replay)', () => {
       expect((await noticesOf(app, ed.token))[0]!.id).toBe(notices[0]!.id);
     });
 
+    it('tells the owner again when the Admin comes back to a replay that has recorded more, and not for the same entries (#1458)', async () => {
+      const { app, ed, boss, clock, fleet } = await recorded();
+      const b = await signedIn(app, 'Boss', boss.token);
+      await b.get(BASE).expect(200);
+      const first = await noticesOf(app, ed.token);
+      clock.now += 5 * 60_000;
+      await b.get(BASE).expect(200);
+      expect(await fleet.chat.adminReads.list(`replay:${SID}`)).toHaveLength(1);
+      expect((await post(app, ed.token, batch(entry(MAIN_LOOP, 6, `${BODY} main 6`, { at: T0 + 1000 })))).body.stored).toBe(1);
+      clock.now += 5 * 60_000;
+      await b.get(BASE).expect(200);
+      expect(await fleet.chat.adminReads.list(`replay:${SID}`)).toHaveLength(2);
+      const two = await noticesOf(app, ed.token);
+      // The first read's callout is older than the server hands one over for, so this is the new one alone.
+      expect(two).toHaveLength(1);
+      expect(two[0]!.id).not.toBe(first[0]!.id);
+    });
+
     it('keeps the Admin log line and records nothing when the owner opens their own replay', async () => {
       const { a, app, ed, people, fleet } = await recorded();
       await a.get(BASE);

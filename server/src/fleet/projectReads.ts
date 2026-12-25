@@ -1,7 +1,7 @@
 // An Admin who is not a member of a project reads its memories, its log, or a session that was shown them (#1433, SPEC 13.13, DECISIONS 82): the read is recorded before anything is answered and the project's maintainers are
 // told (with none, its members and the other Admins). An Admin who is a member is a maintainer: the read is logged and no one is told. Never a memory's text; the one words a read holds are an Admin's search of a
 // project's memories (#1587): the maintainers, and the Admin log, are told what was searched for. The time is injected.
-import type { AdminReads, ReadSubject } from './chatAdminReads.js';
+import type { AdminReads, ReadMark, ReadSubject } from './chatAdminReads.js';
 import { readSubject } from './chatAdminReads.js';
 import type { ChatViewer } from './chatTypes.js';
 import { MAX_PAGE_SIZE } from '../storage/rows.js';
@@ -38,8 +38,8 @@ export class ProjectReads {
 
   constructor(private readonly d: ProjectReadDeps) {
     d.reads.resolveProject = (thread) => this.subjectOf(thread);
-    d.reads.onSessionRead = (viewer, kind, session) => this.session(viewer, kind, session);
-    d.reads.onConversationRead = (viewer, sessionIds, ping) => this.conversation(viewer, sessionIds, ping);
+    d.reads.onSessionRead = (viewer, kind, session, mark) => this.session(viewer, kind, session, mark);
+    d.reads.onConversationRead = (viewer, sessionIds, ping, mark) => this.conversation(viewer, sessionIds, ping, mark);
   }
 
   /** Whom a read of this project tells: its maintainers, and with none its members and the other Admins; never the Admin who reads. */
@@ -103,7 +103,7 @@ export class ProjectReads {
    * An Admin reads `what` of a project. Records it first and tells the maintainers when the Admin is not a member of the project; a member is a maintainer, so the read is only logged. A read that cannot be
    * recorded is not made: this rejects. `ping` keeps an open read live. Returns whether anyone is told.
    */
-  async note(viewer: ChatViewer, projectId: number, read: ProjectWhat, ping = false): Promise<{ told: boolean }> {
+  async note(viewer: ChatViewer, projectId: number, read: ProjectWhat, ping = false, mark?: ReadMark): Promise<{ told: boolean }> {
     if (!viewer.admin) return { told: false };
     // The words of a search are noted as the notice and its thread hold them, so the notice, the thread it is read again from and the Admin log all say the same.
     const what: ProjectWhat = read.kind === 'search' ? { kind: 'search', query: fitSearch(read.query) } : read;
@@ -117,7 +117,7 @@ export class ProjectReads {
     const thread = projectThread(projectId, what);
     const who = await this.told(projectId, viewer.personId);
     const subject = readSubject('pmem', thread, projectPhrase(what, words, true), { ids: who.people });
-    const got = await this.d.reads.noteProject(viewer, subject, ping);
+    const got = await this.d.reads.noteProject(viewer, subject, ping, mark);
     if (got.changed) this.d.changed();
     if (got.started && !ping) await this.d.log(logKind(what), `${viewer.actor} ${projectPhrase(what, words, false)}, not being a member${who.empty ? ' (it has no maintainer, so its members and the other Admins are told)' : ''}`, viewer.actor);
     return { told: who.people.length > 0 };
@@ -139,19 +139,19 @@ export class ProjectReads {
    * An Admin read the content of a session: the maintainers of each project it was shown memories of are told, unless the Admin is a member of that project. The admin secret is told of too, and so is a read of a
    * session whose owner is gone or that has no owner (#1406): the maintainers are told whoever the session's person is.
    */
-  private async session(viewer: ChatViewer, kind: ProjectSessionRead, session: { id: string }): Promise<void> {
+  private async session(viewer: ChatViewer, kind: ProjectSessionRead, session: { id: string }, mark?: ReadMark): Promise<void> {
     if (!viewer.admin) return;
-    for (const s of await this.d.shown(session.id)) await this.note(viewer, s.projectId, { kind: 'session', read: kind, sessionId: session.id });
+    for (const s of await this.d.shown(session.id)) await this.note(viewer, s.projectId, { kind: 'session', read: kind, sessionId: session.id }, false, mark);
   }
 
   /**
    * An Admin read the messages of these sessions, between a person's orchestrators or in a Chat conversation with agents (#1406): each session's projects are told, as for a read of the session itself. `ping` only keeps a read
    * the Admin already has.
    */
-  async conversation(viewer: ChatViewer, sessionIds: readonly string[], ping = false): Promise<void> {
+  async conversation(viewer: ChatViewer, sessionIds: readonly string[], ping = false, mark?: ReadMark): Promise<void> {
     if (!viewer.admin) return;
     for (const id of new Set(sessionIds)) {
-      for (const s of await this.d.shown(id)) await this.note(viewer, s.projectId, { kind: 'session', read: 'messages', sessionId: id }, ping);
+      for (const s of await this.d.shown(id)) await this.note(viewer, s.projectId, { kind: 'session', read: 'messages', sessionId: id }, ping, mark);
     }
   }
 
