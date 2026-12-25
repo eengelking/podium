@@ -149,6 +149,18 @@ describe('resolving the @ of a Direct Message', () => {
     expect(out).toEqual(refused('Maya Kim@console@Tester@ed-mbp'));
   });
 
+  it('refuses an address with no space in it run into another, so it is not for everyone (#1761)', () => {
+    const writer = person('9', 'Maya');
+    for (const typed of ['Maya@console@Tester@ed-mbp', 'Tester@ed-mbp@c', 'Tester@@c']) {
+      expect(resolveTargets(`@${typed} go`, [ED, writer, TESTER], writer), typed).toEqual(refused(typed));
+    }
+  });
+
+  it('refuses an address with no machine after the second @, so it is not for everyone (#1761)', () => {
+    for (const text of ['@Tester@ go', '@Tester@', '@Tester@. Thanks', '@Tester@-- ok']) expect(ask(text), text).toEqual(refused('Tester@'));
+    expect(ask('mail jo@ or jo@example.com')).toEqual({ ok: true, targets: null });
+  });
+
   it('refuses a spaced name it does not have, with a machine or none, and does not reach the first word (#1761)', () => {
     const one = agent('sess-one', 'One', 'ed-mbp', 11);
     expect(ask('@Tester 2@ed-mbp go')).toEqual(refused('Tester 2@ed-mbp'));

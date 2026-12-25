@@ -373,10 +373,44 @@ describe('requests the person answers (#969)', () => {
     expect(x.toasts[0]).toContain('/podium deliver aaaa');
     expect(x.toasts[0]).toContain('needs a build');
     expect(x.toasts[0]).toContain('/podium allow bbbb');
-    expect(x.toastOpts[0]).toEqual({ durationMs: 30_000 });
+    expect(x.toastOpts[0]).toMatchObject({ durationMs: 30_000, requests: [{ id: 'prq_aaaa56789abcdef01234567' }, { id: 'prq_bbbb56789abcdef01234567' }] });
     x.t.now += 6000;
     await x.r.tick();
     expect(x.toasts).toHaveLength(1);
+  });
+
+  // #1761: the reporter looks at what is open every few seconds, and only a reply says what is: a look between replies closes nothing.
+  it('keeps a request open between replies, and tells the TUI part once it closes in Podium', async () => {
+    const x = rig();
+    await reported(x);
+    x.server.requests = [request()];
+    await x.r.tick();
+    const reports = x.server.reports.length;
+    await x.r.tick();
+    expect(x.server.reports).toHaveLength(reports);
+    expect(x.r.waitingRequests()).toContain('/podium allow 0123');
+    expect(x.toasts).toHaveLength(1);
+    x.server.requests = [];
+    x.t.now += 60_000;
+    await x.r.tick();
+    expect(x.toasts.at(-1)).toBe('');
+    expect(x.toastOpts.at(-1)).toEqual({ closed: ['prq_0123456789abcdef01234567'] });
+    x.t.now += 60_000;
+    await x.r.tick();
+    expect(x.toasts).toHaveLength(2);
+  });
+
+  it('tells the TUI part at once when a request is answered with /podium, and not when the answer is refused', async () => {
+    const x = rig();
+    await reported(x);
+    x.server.requests = [request()];
+    await x.r.tick();
+    x.server.answer = () => ({ status: 500, text: 'oops' });
+    await x.r.answerRequest(ROOT, 'allow', '0123');
+    expect(x.toasts).toHaveLength(1);
+    x.server.answer = () => ({ status: 200, text: '{"ok":true,"level":"send"}' });
+    await x.r.answerRequest(ROOT, 'allow', '0123');
+    expect(x.toastOpts.at(-1)).toEqual({ closed: ['prq_0123456789abcdef01234567'] });
   });
 
   it('forgets the oldest requests past fifty, and explains every way an answer can fail', async () => {

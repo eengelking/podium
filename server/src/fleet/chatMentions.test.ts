@@ -49,7 +49,7 @@ describe('parseMentions (#1034)', () => {
   // #1157: a machine or an id that goes on after a dash or full stop is that whole machine or id, which names no one, never the shorter one it starts with.
   it('reads the whole machine and id typed, so one that goes on names no one, and drops only the stops a sentence ends on (#1157)', () => {
     const addr = (name: string, location: string, id: string | null = null) => ({ kind: 'address', name, location, id, typed: `${name}@${location}${id ? `#${id}` : ''}` });
-    expect(parseMentions('@a@b-2@c and @a@b.c@d')).toEqual([addr('a', 'b-2'), addr('a', 'b.c')]);
+    expect(parseMentions('@a@b-2@c and @a@b.c@d')).toEqual([addr('a', 'b-2@c'), addr('a', 'b.c@d')]);
     expect(parseMentions('@Tester@ci-runner-01.local hi')).toEqual([addr('Tester', 'ci-runner-01.local')]);
     expect(parseMentions('see @Tester@box.Then go')).toEqual([addr('Tester', 'box.Then')]);
     expect(parseMentions('@Tester@box#ab.cd hi')).toEqual([addr('Tester', 'box', 'ab.cd')]);
@@ -68,7 +68,8 @@ describe('parseMentions (#1034)', () => {
     expect(parseMentions('@Tester# hi')).toEqual([{ kind: 'plain', name: 'Tester', typed: 'Tester' }]);
     expect(parseMentions('@Tester#3 hi')).toEqual([{ kind: 'plain', name: 'Tester', typed: 'Tester' }]);
     expect(parseMentions('@group# hi')).toEqual([{ kind: 'group', typed: 'group' }]);
-    expect(parseMentions('@Tester@box@c and @Tester@@c')).toEqual([]);
+    // #1761: typed straight into another @, it is an address that names nobody, never no mention.
+    expect(parseMentions('@Tester@box@c and @Tester@@c')).toEqual([addr('box@c'), addr('@c')]);
   });
 
   it('stays linear on a long run of dashes and full stops that an @ ends (#1157)', () => {
@@ -108,7 +109,8 @@ describe('parseMentions with the addresses a place knows (#1157)', () => {
   });
 
   it('finds nothing in an @ whose name or location is only the stops a sentence ends on, and skips a known entry that is no address', () => {
-    expect(parseMentions('@. and @dev@-- ok', ['group', '@x', 'Say ready@ed-mbp'])).toEqual([]);
+    // An address with no machine is still an address, which names nobody (#1761).
+    expect(parseMentions('@. and @dev@-- ok', ['group', '@x', 'Say ready@ed-mbp'])).toEqual([{ kind: 'address', name: 'dev', location: '', id: null, typed: 'dev@' }]);
   });
 
   // Found live: `@One word n1@Lab-MacBook-Pro-14-2`, a machine that does not exist, reached the agent on `Lab-MacBook-Pro-14`, because a `-` or `.` let the machine end early.
@@ -160,6 +162,33 @@ describe('parseMentions on a mistyped address (#1761)', () => {
     expect(parseMentions('@Maya Kim@console@group go', KNOWN)).toEqual([addr('Maya Kim', 'console@group')]);
     expect(parseMentions('@Maya Kim@console#3@x', KNOWN)).toEqual([addr('Maya Kim', 'console#3@x')]);
     expect(parseMentions('@Maya Kim@console@', KNOWN)).toEqual([addr('Maya Kim', 'console@')]);
+  });
+
+  // With no space in the name either, so a Direct Message never takes it for no mention and goes to every member.
+  it('reads an address typed straight into another @ as one address that names nobody', () => {
+    expect(parseMentions('@Maya@console@Tester@box go', KNOWN)).toEqual([addr('Maya', 'console@Tester@box')]);
+    expect(parseMentions('@Tester@box@c', KNOWN)).toEqual([addr('Tester', 'box@c')]);
+    expect(parseMentions('@Tester@box@c')).toEqual([addr('Tester', 'box@c')]);
+    expect(parseMentions('@Maya@console@group go', KNOWN)).toEqual([addr('Maya', 'console@group')]);
+    expect(parseMentions('@Maya@console#3@x', KNOWN)).toEqual([addr('Maya', 'console#3@x')]);
+    expect(parseMentions('@Maya@console@', KNOWN)).toEqual([addr('Maya', 'console@')]);
+    // A machine with a hyphen or a full stop is not cut short there, which delivered it to that machine and dropped the rest.
+    expect(parseMentions('@Tester@ci-runner-01@Maya@console go')).toEqual([addr('Tester', 'ci-runner-01@Maya@console')]);
+    // What is run into it is part of it, not a mention of its own; what follows a space is.
+    expect(parseMentions('@Tester@box@(@group) @Tester@box', KNOWN)).toEqual([addr('Tester', 'box@(@group)'), tester]);
+    // Stops between the machine and the @ end the address, and a bare # is left in the text, as before.
+    expect(parseMentions('@Tester@box-@c @Tester@box#@group', KNOWN)).toEqual([tester, { kind: 'group', typed: 'group' }]);
+    expect(parseMentions('mail ed@example.com or a@b@c, @@ -1 +1 @@', KNOWN)).toEqual([]);
+  });
+
+  it('reads an address with no machine after the second @ as one that names nobody', () => {
+    for (const text of ['@Tester@', '@Tester@ go', '@Tester@, then', '@Tester@. Next', '@Tester@-- ok', 'ask (@Tester@) now', '@Tester@\nthanks', '@Tester@? yes']) {
+      expect(parseMentions(text, KNOWN), text).toEqual([addr('Tester', '')]);
+    }
+    expect(parseMentions('@group@ hi')).toEqual([addr('group', '')]);
+    // Stops and then another @ are run into it, the same as a machine is.
+    expect(parseMentions('@Tester@-@box go')).toEqual([addr('Tester', '-@box')]);
+    expect(parseMentions('mail ed@ or ed@example.com, x@@ y, @@ -1 +1 @@ and @ alone', KNOWN)).toEqual([]);
   });
 
   it('reads a spaced name the place does not have as typed, not as its first word', () => {
@@ -234,6 +263,11 @@ describe('parseMentions on a mistyped address (#1761)', () => {
     parseMentions('@a b@'.repeat(10_000), ['x y@h']);
     parseMentions(' @a b@'.repeat(10_000), ['x y@h']);
     parseMentions('@a@' + 'é:'.repeat(25_000) + ':', ['x y@h']);
+    parseMentions('@a@b@' + '(@a@'.repeat(20_000));
+    parseMentions('@a@(@'.repeat(20_000));
+    parseMentions('@a@b' + '-.'.repeat(25_000) + '@c');
+    parseMentions('@a@' + '-.'.repeat(25_000) + '!x');
+    parseMentions('@a@-.(@'.repeat(10_000));
     expect(Date.now() - t0).toBeLessThan(1000);
   });
 });

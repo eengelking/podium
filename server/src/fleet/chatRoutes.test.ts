@@ -335,6 +335,20 @@ describe('addressing with @', () => {
     expect(await mentionsOf(s, '@Alex Doe@console go')).toEqual([typedAs('Alex Doe@console')]);
   });
 
+  it('does not deliver an address with no space in it that is run into another, and shows it as not delivered (#1761)', async () => {
+    const s = await world();
+    for (const typed of ['Maya@console@Tester@ci-runner-01', 'Tester@ci-runner-01@c', 'Tester@box@c']) {
+      expect(await mentionsOf(s, `@${typed} go`), typed).toEqual([typedAs(typed)]);
+    }
+    expect(await deliveriesFor(s, 'tester')).toEqual([]);
+  });
+
+  it('shows an address with no machine after the second @ as not delivered (#1761)', async () => {
+    const s = await world();
+    for (const text of ['@Tester@ go', '@Tester@-- ok']) expect(await mentionsOf(s, text), text).toEqual([typedAs('Tester@')]);
+    expect(await deliveriesFor(s, 'tester')).toEqual([]);
+  });
+
   it('keeps both mentions where a name ending in a bracket runs into the next one (#1761)', async () => {
     const s = await world();
     await join(s, 'sess-fix', 'Fix (a)', MAC);

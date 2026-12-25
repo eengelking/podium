@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { FetchLike } from '../core/transport.ts';
 import type { NoticeEvent } from './bridge.ts';
-import { AdminBoard, ToastKeeper, dedupe, deliver, messagingLine, messagingOffReason, noticeOf, podiumText, StatusRelay, StatusWatcher, statusChange } from './notice.ts';
+import { AdminBoard, ToastKeeper, dedupe, deliver, messagingLine, messagingOffReason, noticeOf, podiumText, StatusRelay, StatusWatcher, statusChange, toastOf, throughKeeper } from './notice.ts';
 import { optionsOf } from './options.ts';
 import { Reporter } from './reporter.ts';
 import type { BusEvent } from './state.ts';
@@ -309,6 +309,140 @@ describe('the Admin callout is never lost to another toast, because the host sho
     k.offer({ message: 'status', variant: 'info' });
     advance(6000);
     expect(shown.map((s) => s.message)).toEqual(['first', 'second', 'status', 'second']);
+  });
+});
+
+describe('a request toast that another toast replaced is brought back, as it is the only place its words are (#1761)', () => {
+  function keeper() {
+    const t = { now: 0 };
+    const shown: { message: string; duration?: number }[] = [];
+    const timers: { at: number; fn: () => void }[] = [];
+    const k = new ToastKeeper((n) => void shown.push({ message: n.message, ...(n.duration === undefined ? {} : { duration: n.duration }) }), () => t.now, (ms, fn) => void timers.push({ at: t.now + ms, fn }));
+    /** Moves the clock, running each timer at the time it falls due. */
+    const advance = (ms: number) => {
+      const end = t.now + ms;
+      for (;;) {
+        const next = timers.filter((x) => x.at <= end).sort((a, b) => a.at - b.at)[0];
+        if (!next) break;
+        timers.splice(timers.indexOf(next), 1);
+        t.now = next.at;
+        next.fn();
+      }
+      t.now = end;
+    };
+    return { k, shown, advance, messages: () => shown.map((s) => s.message) };
+  }
+  const A = { id: 'prq_a', text: 'Podium: A message for you waits. Answer with /podium deliver aaaa.' };
+  const B = { id: 'prq_b', text: 'build-pi asks to send to mac. Answer with /podium allow bbbb.' };
+  // The durations the reporter sends: a request's toast 30 s (REQUEST_TOAST_MS), an Admin callout 60 s (ADMIN_NOTICE_TOAST_MS).
+  const request = (...parts: { id: string; text: string }[]): NoticeEvent => ({ message: joined(parts), title: 'Podium', variant: 'info', duration: 30_000, requests: parts });
+  const joined = (parts: { text: string }[]) => (parts.length === 1 ? parts[0]!.text : `Podium: ${parts.map((p) => p.text.replace('Podium: ', '')).join(' ').replace('build-pi', 'Build-pi')}`);
+  const admin: NoticeEvent = { message: 'Podium: an Admin is reading.', title: 'Podium', variant: 'info', duration: 60_000, id: 'rd-1', admin: true };
+  const status: NoticeEvent = { message: 'status', variant: 'info' };
+
+  it('after a later toast has had its time, for the time the request had left', () => {
+    const { k, shown, advance } = keeper();
+    k.offer(request(A));
+    advance(14);
+    k.offer(status);
+    advance(5300);
+    expect(shown.map((s) => s.message)).toEqual([A.text, 'status', A.text]);
+    expect(shown[2]!.duration).toBe(30_000 - 14);
+    advance(120_000);
+    expect(shown).toHaveLength(3);
+  });
+
+  it('after a later request toast too, and each is shown to its end', () => {
+    const { k, advance, messages } = keeper();
+    k.offer(request(A));
+    advance(1000);
+    k.offer(request(B));
+    advance(120_000);
+    expect(messages()).toEqual([A.text, B.text, A.text]);
+  });
+
+  it('not one that had its time without being replaced', () => {
+    const { k, advance, messages } = keeper();
+    k.offer(request(A));
+    advance(31_000);
+    k.offer(status);
+    advance(120_000);
+    expect(messages()).toEqual([A.text, 'status']);
+  });
+
+  it('not one that was answered or closed, and the other one of its toast still is', () => {
+    const one = keeper();
+    one.k.offer(request(A));
+    one.advance(8000);
+    one.k.offer({ message: '', closed: ['prq_a'] });
+    one.k.offer({ message: 'Podium: delivered aaaa.', variant: 'info' });
+    one.advance(120_000);
+    expect(one.messages()).toEqual([A.text, 'Podium: delivered aaaa.']);
+
+    const two = keeper();
+    two.k.offer(request(A, B));
+    two.advance(1000);
+    two.k.offer(status);
+    two.k.offer({ message: '', closed: ['prq_a'] });
+    two.advance(120_000);
+    expect(two.messages()).toEqual([joined([A, B]), 'status', B.text]);
+  });
+
+  it('after an Admin callout that covered it, with the time it had not been seen', () => {
+    const { k, shown, advance, messages } = keeper();
+    k.offer(request(A));
+    advance(5000);
+    k.offer(admin);
+    advance(60_300);
+    expect(messages()).toEqual([A.text, admin.message, A.text]);
+    expect(shown[2]!.duration).toBe(25_000);
+  });
+
+  it('after the callout that was raised with it, which loses no more to it than to any other toast', () => {
+    const { k, shown, advance, messages } = keeper();
+    k.offer(admin);
+    k.offer(request(A));
+    advance(5300);
+    expect(messages()).toEqual([admin.message, A.text, admin.message]);
+    expect(shown[2]!.duration).toBe(60_000 - 5300);
+    advance(60_000);
+    expect(messages()).toEqual([admin.message, A.text, admin.message, A.text]);
+    expect(shown[3]!.duration).toBe(30_000 - 5300);
+  });
+
+  it('but not for ever: one that other toasts keep covering is let go five minutes after it came', () => {
+    const { k, advance, messages } = keeper();
+    k.offer(request(A));
+    for (let i = 0; i < 70; i++) {
+      advance(5000);
+      k.offer(status);
+    }
+    advance(120_000);
+    expect(messages().filter((m) => m === A.text)).toHaveLength(1);
+  });
+
+  it('when the settings window is what replaced it', () => {
+    const { k, advance, messages } = keeper();
+    const dialog = {} as never;
+    const router = {} as never;
+    const ui = throughKeeper({ dialog, router, toast: { show: () => undefined } }, k);
+    expect(ui.dialog).toBe(dialog);
+    expect(ui.router).toBe(router);
+    k.offer(request(A));
+    ui.toast.show({ message: 'Saved.', variant: 'success' });
+    advance(120_000);
+    expect(messages()).toEqual([A.text, 'Saved.', A.text]);
+  });
+
+  it('is told apart by what the reporter gives with the line, and the word that one closed shows and prints nothing', async () => {
+    expect(toastOf('plain')).toEqual({ title: 'Podium', message: 'plain', variant: 'info' });
+    expect(toastOf('a request', { durationMs: 30_000, requests: [A] })).toEqual({ title: 'Podium', message: 'a request', variant: 'info', duration: 30_000, requests: [A] });
+    expect(toastOf('', { closed: ['prq_a'] })).toEqual({ title: 'Podium', message: '', variant: 'info', closed: ['prq_a'] });
+    expect(toastOf('a read', { durationMs: 60_000, id: 'rd-1', admin: true, severity: 'warning' })).toEqual({ title: 'Podium', message: 'a read', variant: 'info', duration: 60_000, id: 'rd-1', admin: true, severity: 'warning' });
+    const lines: string[] = [];
+    await deliver(toastOf('', { closed: ['prq_a'] }), undefined, (l) => lines.push(l));
+    await deliver(toastOf('', { closed: ['prq_a'] }), async () => { throw new Error('gone'); }, (l) => lines.push(l));
+    expect(lines).toEqual([]);
   });
 });
 
