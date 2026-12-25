@@ -41,9 +41,19 @@ function registerTasks(on, config) {
   let manifest = null;
   let stopDiffs = null;
   const seedModule = async () => (seedMod ??= await import(SEED));
+  // Where the run is, for scripts/e2e-watchdog.mjs to name if nothing is printed any more (#1461).
+  const at = (where) => {
+    fs.writeFileSync(path.join(CTL, 'at.json'), JSON.stringify(where));
+    return null;
+  };
+  let spec = '';
   const readManifest = () => JSON.parse(fs.readFileSync(path.join(CTL, 'seed.json'), 'utf8'));
 
+  on('before:spec', (s) => void at({ spec: (spec = s.relative) }));
+  on('after:spec', (s) => void at({ spec: s.relative, ended: true }));
   on('task', {
+    /** Notes the test that starts (e2e/support/e2e.js calls it before each one), as "suite > title". */
+    'test:started': (test) => at({ spec, test }),
     /** Restarts the server on a wiped database and reseeds it. Returns the manifest: person tokens, session ids, machine ids. */
     async 'server:reset'(opts) {
       await stopDiffs?.();
