@@ -194,7 +194,8 @@ Stored activity is reported text and can hold anything an agent read or ran, so 
   `403`, and the live route's `history.canRead` is false for them.
 - An Admin never reads it in silence (#1074). When an Admin reads the stored Activity of a session that is not their own
   and has an owner, the read is recorded before the page is sent (a failure to record stops the read), the Admin log
-  writes `activity_admin_read` once per reading session with who, whose, session and loop and never entry text, the
+  writes `activity_admin_read` once per reading session, and again for newer entries read after the reading had stopped
+  being live (DECISIONS 98), with who, whose, session and loop and never entry text, the
   owner's console shows a red notice under the status band while the Admin reads and a quiet line after, and each of
   the owner's live reporter sessions shows a callout that is never sent to the model.
 - Only the Admin changes the policy, previews it, lists what is stored and deletes it, through the Admin API
@@ -229,7 +230,8 @@ as it happens.
 - **An Admin's replay is told to the owner (#1075).** An Admin who opens a replay of a session that is not theirs (a
   session owned by `Admin`, or a person's own, is not) is recorded in `chat_admin_reads` under the thread
   `replay:<session id>`: who and when, never any text, one record for all the reads of one Admin less than 30 minutes
-  apart, so paging back is the same record. The owner is told in two places and the Admin log keeps `recording_read`. (1)
+  apart, so paging back is the same record; newer entries replayed after the reading had stopped being live make a new one
+  (DECISIONS 98). The owner is told in two places and the Admin log keeps `recording_read`. (1)
   The console shows the owner a red notice on the orchestrator page and on the card's recording band while the replay
   is live (30 seconds after the Admin's last read or ping), and a quiet line for each earlier replay, newest first,
   three at most, until the owner has seen it. The red notice has no X (it is shown while the replay is live), and each quiet line has an X that hides it in that browser, and only the owner (an Admin
@@ -364,7 +366,7 @@ A file's diff is source code. Reads are open by design, so this is one of the fe
   reporter taken off the list (`reporter_removed`) and the Activity history (#432: a policy saved,
   `activity_history_changed`; entries deleted by the Admin, `activity_deleted`; a purge run that removed
   something, `activity_purged`, one entry per run, with counts and sizes and never text; an Admin's reading of
-  another person's stored Activity, `activity_admin_read`, once per reading session, #1074) and session recording
+  another person's stored Activity, `activity_admin_read`, once per reading session and again for newer entries, #1074 and DECISIONS 98) and session recording
   (#353: `recording_started`, `recording_stopped`, `recording_deleted`, `recording_limit`, `recording_read`,
   `recording_settings_changed` and `recording_purged`, never text; [7.7](#session-recording-353)), each with the source
   address.
