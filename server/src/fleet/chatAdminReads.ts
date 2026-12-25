@@ -1,5 +1,5 @@
-// An Admin reading a person's group or a Direct Message is recorded and the people in it are told (#1034). One record per Admin per reading session:
-// reads of one thread by one Admin less than 30 minutes apart are one session. A reading is live while the Admin read it in the last 30 seconds.
+// An Admin reading a person's group or a Direct Message is recorded and the people in it are told (#1034). Reads of one thread by one Admin less than
+// 30 minutes apart are one reading session, with one record unless a later read is of something else (DECISIONS 98). A reading is live while the Admin read it in the last 30 seconds.
 // A record holds who, which thread and when, never any text. General is public and is never recorded.
 import type { AdminReadKind, AdminReadRow, AdminStopKindName, ChatAdminReadsApi, MemoryActKindName, ReadContent } from '../storage/types.js';
 import { ACTIVITY_LEASE_SLACK_MS } from './activity.js';
@@ -209,7 +209,7 @@ export class AdminReads {
 
   /**
    * `viewer`, an Admin, read (or pinged) a thread that is not theirs. Records it first (a failure stops the read, so nothing is read without a record), writes
-   * `chat_admin_read` to the Admin log once per session, and tells the people in it on the stream when a reading starts or comes back, and at every ping (`ping`),
+   * `chat_admin_read` to the Admin log once per record, and tells the people in it on the stream when a reading starts or comes back, and at every ping (`ping`),
    * so their console keeps the Admin on screen for as long as the Admin reads. A plain read while it is still live does not signal: the Admin's own console reads again
    * on a signal, so a signal on every read would make it read, and signal, without end (#1051). The record is owed to the people in the thread until they have
    * seen it. Their reporter sessions are told from the record whenever a session reports (`noticesFor`), not once here.
@@ -235,7 +235,8 @@ export class AdminReads {
    */
   async noteConversation(viewer: ChatViewer, s: ReadSubject, sessionIds: readonly string[], ping = false, mark?: ReadMark): Promise<void> {
     await this.note(viewer, s, ping, mark);
-    await this.onConversationRead?.(viewer, sessionIds, ping, mark);
+    // A project's record is one for each session, so the conversation is an item of it: another one of the session is a read of something else (DECISIONS 98).
+    await this.onConversationRead?.(viewer, sessionIds, ping, mark && { ...mark, items: [...(mark.items ?? []), s.thread] });
   }
 
   /**
@@ -526,16 +527,18 @@ export class AdminReads {
     const none = { told: false, changed: false, logDue: false };
     if (!viewer.admin || (session.owner_id !== null && session.owner_id === viewer.personId)) return none;
     if (readNeedsLoop(kind) && !(loop && LOOP_ID.test(loop))) throw new Error(`a ${kind} read needs a loop id`);
+    // A project's record is one for each session and not for each loop, so the loop is an item of it: another loop is a read of something else (DECISIONS 98).
+    const forProjects = mark && loop ? { ...mark, items: [...(mark.items ?? []), `loop:${loop}`] } : mark;
     // A session with no owner, or whose person was deleted, has no one to tell, but the maintainers of the projects it was shown memories of are told all the same (#1406). Nothing else is recorded for it.
     if (session.owner === null || session.owner_id === null) {
-      await this.onSessionRead?.(viewer, kind, session, mark);
+      await this.onSessionRead?.(viewer, kind, session, forProjects);
       return none;
     }
     const s = sessionSubject(kind, { id: session.id, name: session.name, owner: session.owner }, loop);
     const got = await this.store.touch(s.thread, viewer.actor, viewer.personId, SESSION_GAP_MS, [session.owner_id], this.content(mark));
     this.changed();
     this.replayAt = this.core.host.now();
-    await this.onSessionRead?.(viewer, kind, session, mark);
+    await this.onSessionRead?.(viewer, kind, session, forProjects);
     this.known.set(s.thread, { subject: readSubject('session', s.thread, s.phrase, { names: [s.owner], ids: [session.owner_id] }), at: this.core.host.now() });
     // a read that lapsed (no ping for `liveMs`) and resumes is live again, which no console holds an end for, so it wakes them like a start
     const resumed = got.previousSeenAt !== null && this.core.host.now() - got.previousSeenAt > this.liveMs;

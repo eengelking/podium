@@ -11,7 +11,7 @@ import { Lockout } from './lockout.js';
 import { createRespondBridge } from './respondBridge.js';
 import { standIn } from './testCertificates.js';
 import { fixtureReport } from './testing.js';
-import { LIVE_MS } from './chatAdminReads.js';
+import { LIVE_MS, readSubject } from './chatAdminReads.js';
 import { parseProjectThread, projectPhrase, projectThread, readerWho } from './projectReadWords.js';
 import type { BrainContentIn, NewLogEntry } from '../storage/brainRows.js';
 import type { ChatViewer } from './chatTypes.js';
@@ -194,6 +194,18 @@ describe('an Admin reads the log of one of a project\'s memories', () => {
     expect((await w.as.root.get(`${BRAIN}/memories/${w.mine.id}/log`)).status).toBe(404);
     expect((await w.as.eve.get(`${BRAIN}/memories/${w.shared.id}/log`)).status).toBe(404);
   });
+
+  it('tells again for another memory\'s log in the same reading, and not for the same one (DECISIONS 98)', async () => {
+    const w = await setup();
+    const other = await w.fleet.brainFor({ personId: w.ed.person.id }).createMemory({ kind: 'project', projectId: w.shop.id, content: content('other'), author: AGENT }, T0);
+    const read = (id: string) => w.as.root.get(`${BRAIN}/memories/${id}/log?confirm=1`).expect(200);
+    const records = async () => (await w.fleet.chat.adminReads.list(projectThread(w.shop.id, { kind: 'memory-log' }))).length;
+    await read(w.shared.id);
+    await read(w.shared.id);
+    expect(await records()).toBe(1);
+    await read(other.id);
+    expect(await records()).toBe(2);
+  });
 });
 
 describe('an Admin reads a session that was shown the project\'s memories', () => {
@@ -212,6 +224,25 @@ describe('an Admin reads a session that was shown the project\'s memories', () =
     await w.fleet.chat.adminReads.noteSession(w.viewer(w.rita), 'activity', session, 'main');
     expect((await w.feed(w.as.ed)).live).toHaveLength(1);
     expect(await w.log()).toEqual(['Rita read the stored Activity of Dana’s session sess-s, which was shown 1 memory of shop, as a maintainer', 'Root read the stored Activity of Dana’s session sess-s, which was shown 1 memory of shop, not being a member']);
+  });
+
+  it('tells again for another loop\'s Activity and another conversation of the session, though neither holds anything newer (DECISIONS 98)', async () => {
+    const w = await setup();
+    const session = await shownSession(w);
+    const reads = w.fleet.chat.adminReads;
+    const records = async (read: 'activity' | 'messages') => (await reads.list(projectThread(w.shop.id, { kind: 'session', read, sessionId: session.id }))).length;
+    const activity = (loop: string, newest: number) => reads.noteSession(w.viewer(w.root), 'activity', session, loop, true, { newest });
+    await activity('main', 200);
+    await activity('main', 200);
+    expect(await records('activity')).toBe(1);
+    await activity('a1', 100);
+    expect(await records('activity')).toBe(2);
+    const conversation = (other: string, newest: number) => reads.noteConversation(w.viewer(w.root), readSubject('dm', `dm:${other}|${session.id}`, 'read a conversation', { ids: [w.dana.person.id] }), [session.id], false, { newest });
+    await conversation('sess-x', 200);
+    await conversation('sess-x', 200);
+    expect(await records('messages')).toBe(1);
+    await conversation('sess-y', 100);
+    expect(await records('messages')).toBe(2);
   });
 
   it('tells for a replay too, and for a session shown nothing of any project, tells no one', async () => {

@@ -353,29 +353,20 @@ export class GroupChannelChat {
     } else if (body.confirm !== true) return fail(409, 'Reading a group channel asks first: it tells every member. Confirm the warning to read it.', 'confirm');
     const subject = await this.subjectOf(id, viewer);
     if (!subject) return noConversation();
-    // What the answer will hold is looked at first, so the record says what the read included; nothing is answered before the record is made.
-    const newest = ping ? undefined : await this.newestRead(id, root, body);
+    // The answer is built before the record, so the record holds what the answer holds; nothing is sent before the record is made.
+    const page = ping ? null : await read('admin');
+    const served = !page || 'status' in page ? [] : 'messages' in page ? [page.root, ...page.messages] : page.items.flatMap((i) => (i.kind === 'message' ? [i.message] : []));
     try {
-      await this.reads.note(viewer, subject, ping, ping ? undefined : { newest });
+      await this.reads.note(viewer, subject, ping, ping ? undefined : { newest: newestOf(served, (m) => m.createdAt) });
     } catch (err) {
       this.core.host.warn('an Admin read of a group channel could not be recorded', err);
       return fail(503, 'This channel cannot be read here: the read cannot be recorded, so it was not made.', 'not-recorded');
     }
-    if (ping) return { ok: true as const };
-    const page = await read('admin');
+    if (!page) return { ok: true as const };
     if ('status' in page) return page;
-    return { ...page, read: { channel: subject.channel as string, told: subject.people.length, empty: subject.empty === true, unreachable: subject.unreachable === true, sole: subject.sole === true } };
-  }
-
-  /** The time of the newest message of the page, or the thread, an Admin is about to be answered; undefined for none, and for a request the read itself will refuse. */
-  private async newestRead(id: number, root: string | null, body: { before: string | null; limit: number }): Promise<number | undefined> {
-    const at = (m: ChannelMessage) => m.createdAt;
-    try {
-      if (root !== null) return newestOf((await this.gc.threadPage(id, 'admin', root, body))?.messages ?? [], at);
-      return newestOf(((await this.gc.page(id, 'admin', body))?.items ?? []).flatMap((i) => (i.kind === 'message' ? [i.message] : [])), at);
-    } catch {
-      return undefined;
-    }
+    // Read again, so the lines of record the answer carries include this read.
+    const adminReads = await this.reads.list(groupChannelThreadOf(id));
+    return { ...page, adminReads, read: { channel: subject.channel as string, told: subject.people.length, empty: subject.empty === true, unreachable: subject.unreachable === true, sole: subject.sole === true } };
   }
 
   /**

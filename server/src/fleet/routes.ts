@@ -468,12 +468,13 @@ export function createFleetRouter(fleet: Fleet, opts: FleetRouterOptions = {}): 
   router.get('/sessions/:id/agents/:agentId/text', asyncHandler(async (req, res) => {
     // Only the session's owner or an Admin, signed in; an Admin's read is recorded and the person told (#1082). An answer that arrived since the last read is a read of something else (DECISIONS 98).
     const { id, agentId } = req.params;
+    // Read once: the record takes the hash of the very words the answer sends.
+    let t: Awaited<ReturnType<typeof fleet.db.getAgentTexts>> | undefined;
     const words = async () => {
-      const t = await fleet.db.getAgentTexts(id, agentId);
+      t = await fleet.db.getAgentTexts(id, agentId);
       return { items: t ? [contentHash(JSON.stringify(t))] : [] };
     };
     if (!respondAccess || !(await respondAccess.agentRead(req, res, 'text', id, agentId, words))) return;
-    const t = await fleet.db.getAgentTexts(req.params.id, req.params.agentId);
     if (!t) {
       res.status(404).json({ ok: false, error: 'no full text for this agent', path: '$.agentId' });
       return;

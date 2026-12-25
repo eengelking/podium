@@ -120,6 +120,16 @@ describe('an agent whose words changed since the Admin read them (#1458)', () =>
     expect(await s.logRows('text_admin_read')).toHaveLength(2);
     expect(await s.notices()).toHaveLength(2);
   });
+
+  it('answers the words the record took, when the agent\'s words change while the read is recorded', async () => {
+    const s = await setup();
+    const boss = await signedIn(s.app, 'Boss', s.boss.token);
+    expect((await boss.get(s.text())).status).toBe(200);
+    vi.spyOn(s.fleet.db, 'getAgentTexts').mockResolvedValueOnce({ prompt: PROMPT, answer: ANSWER }).mockResolvedValue({ prompt: PROMPT, answer: 'arrived in between' });
+    // The record holds the words already read, so nothing new is told: the answer must be those words.
+    expect((await boss.get(s.text())).body.answer).toBe(ANSWER);
+    expect(await s.reads('text')).toHaveLength(1);
+  });
 });
 
 describe('an Admin who comes back to a live Activity feed (DECISIONS 98)', () => {

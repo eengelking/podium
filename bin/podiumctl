@@ -457,7 +457,7 @@ export function sqliteFile(value) {
 /**
  * True for a value that is not a `kind://` URL and is not meant as a file either: a database URL with its scheme mistyped or left out
  * (#1450). The server refuses it, so it is never shown and no folder is named after it. The same rule as `isMistypedUrl` in
- * server/src/storage/urlLabel.ts.
+ * server/src/storage/index.ts.
  */
 function isMistypedDbUrl(value) {
   return !/^[a-z][a-z0-9+.-]*:\/\//.test(value ?? '') && (/^(postgres|postgresql|mariadb):/i.test(value ?? '') || /^[^/]*:.*@/.test(value ?? ''));

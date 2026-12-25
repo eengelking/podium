@@ -14,6 +14,7 @@ import { createRespondBridge } from './respondBridge.js';
 import type { Report } from './protocol.js';
 import { fixtureReport } from './testing.js';
 import { ACTIVITY_FEED, PEER_MESSAGING, RESPOND } from '../storage/features.js';
+import type { GroupChannelsApi } from '../storage/types.js';
 import type { ChatViewer } from './chatTypes.js';
 
 const SECRET = 'admin-secret-for-the-group-channel-admin-read-tests';
@@ -282,6 +283,25 @@ describe('an Admin repeats a read of a group channel within 30 minutes (#1458)',
     w.tick(5 * 60_000);
     await w.b.root.post(`${CH}/search/group-channels`).set(H).send({ query: 'words', picked: [w.id], confirm: true }).expect(200);
     expect(signals()).toBe(first + 2);
+  });
+
+  it('records what the answer holds, when a message arrives while the read is made', async () => {
+    const w = await world();
+    await w.b.ed.post(url(w, '/messages')).set(H).send({ text: 'first' }).expect(201);
+    w.tick(1000);
+    await w.b.ed.post(url(w, '/messages')).set(H).send({ text: 'second' }).expect(201);
+    const store = (w.fleet.chat.groupChannels as unknown as { gc: GroupChannelsApi }).gc;
+    const page = store.page.bind(store);
+    // The first look at the page is made before `second` is there.
+    vi.spyOn(store, 'page').mockImplementationOnce(async (...args) => {
+      const got = await page(...args);
+      return got && { ...got, items: got.items.filter((i) => i.kind !== 'message' || i.message.text !== 'second') };
+    });
+    const note = vi.spyOn(w.fleet.chat.adminReads, 'note');
+    const got = await readAs(w.b.root, w).expect(200);
+    const served = (got.body.items as { kind: string; message?: { createdAt: number } }[]).flatMap((i) => (i.message ? [i.message.createdAt] : []));
+    expect(note.mock.calls[0]![3]!.newest).toBe(Math.max(...served));
+    expect(got.body.adminReads).toEqual([expect.objectContaining({ admin: 'Root' })]);
   });
 
   it('records a different search as a read of its own, and neither the same one again nor another page of it', async () => {

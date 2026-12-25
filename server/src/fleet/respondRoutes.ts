@@ -132,7 +132,7 @@ export interface RespondAccess {
   /**
    * The gate of an agent's whole prompt and answer (`text`) and its live Activity (`live`), #1082. Only the session's owner or an Admin, signed in: otherwise it
    * answers 401 or 403 and returns null. An unknown session or agent answers 404. An Admin's read is recorded first (a failure stops the read), the person is
-   * told, and one content-free Admin log line is written per reading session. Returns the session when the read may go on, after which the route sends it.
+   * told, and one content-free Admin log line is written per record. Returns the session when the read may go on, after which the route sends it.
    * `mark` says what the answer will include, and is called only once the viewer is let through.
    */
   agentRead: (req: Request, res: Response, kind: 'text' | 'live', sessionId: string, agentId: string, mark?: (viewer: ChatViewer) => ReadMark | Promise<ReadMark>) => Promise<SessionRow | null>;
