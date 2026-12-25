@@ -1,6 +1,6 @@
 ---
 title: "98. An Admin's read of something else inside one reading is told again"
-description: "Another item read within 30 minutes is a new record and callout; repeating one is not. A record now keeps what it included, never the text."
+description: "Another item, or a return to a live Activity feed, within 30 minutes is a new record and callout. A record now keeps what it included, never the text."
 group: "Project internals"
 number: 98
 date: "2026-12-24"
@@ -32,14 +32,31 @@ record line. Loading or repeating the same item is not told again. The notice wo
 A record keeps what it included (ids, hashes and the time of the newest thing), never any text. The console names an Admin
 once however many of their records are live.
 
+## A return to a live Activity feed
+
+*Decided by the maintainer on 2026-12-24.* An Admin who comes back to a session's live Activity feed
+(`GET sessions/:id/agents/:agentId/activity`) inside the 30 minutes is told of again, on every return, even when nothing changed.
+
+A return is a fetch made after that Admin's earlier visit ended. A visit lasts while their fetches keep their own viewer lease: the
+interval the fetch asked for plus 15 seconds (20 to 75 seconds). Polling and refreshes inside it are one visit, so steady polling
+makes one record however long it goes on. A ping renews no visit, so a hidden tab, which stops fetching but may go on pinging, is
+a return when it is opened again. A restart of the server ends every visit. The visit is one of the things the record holds, so no
+column changes.
+
+A return cannot feed itself: the signal it sends makes no console fetch the feed, and another record needs a lapse of 20 seconds or
+more between fetches.
+
 ## Why
 
 The person is owed to know what was read, and a second question is not the first one.
 
-## Not decided here
+## What stays part of the same reading
 
-These stay part of the same reading until the maintainer decides them: what arrives while the read is live and is read at
-once, paging back to older content (older messages, replies, pins), an agent's live Activity feed, and a project's logs.
+*Decided by the maintainer on 2026-12-24.* These are left as built, and none of them tells the person again:
+
+- New content that arrives while the reading is live and is read at once.
+- Paging back to older content (older messages, replies, pins, older Activity).
+- New entries in a project's log.
 
 ## Cost
 

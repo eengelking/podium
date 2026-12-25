@@ -29,7 +29,7 @@ import { MY_REPORT_NAMES, ReportError, runMyReport, type MyReportName } from './
 import { reportDepsOf } from './reportDeps.js';
 import { sendReport } from './reportRoutes.js';
 import type { ReadMark } from './chatAdminReads.js';
-import { newestOf } from './chatTypes.js';
+import { newestOf, type ChatViewer } from './chatTypes.js';
 
 export interface RespondDeps {
   fleet: Fleet;
@@ -135,7 +135,7 @@ export interface RespondAccess {
    * told, and one content-free Admin log line is written per reading session. Returns the session when the read may go on, after which the route sends it.
    * `mark` says what the answer will include, and is called only once the viewer is let through.
    */
-  agentRead: (req: Request, res: Response, kind: 'text' | 'live', sessionId: string, agentId: string, mark?: () => Promise<ReadMark>) => Promise<SessionRow | null>;
+  agentRead: (req: Request, res: Response, kind: 'text' | 'live', sessionId: string, agentId: string, mark?: (viewer: ChatViewer) => ReadMark | Promise<ReadMark>) => Promise<SessionRow | null>;
 }
 
 export function mountRespondRoutes(router: Router, d: RespondDeps): RespondAccess {
@@ -744,7 +744,7 @@ export function mountRespondRoutes(router: Router, d: RespondDeps): RespondAcces
       refuse(req, res, 403, 'not your session', { owner: row.owner });
       return null;
     }
-    const told = await fleet.chat.adminReads.noteSession(v, kind, row, agentId, true, await mark?.());
+    const told = await fleet.chat.adminReads.noteSession(v, kind, row, agentId, true, await mark?.(v));
     if (told.logDue) {
       const what = kind === 'text' ? 'the whole prompt and answer' : 'the live Activity';
       await people?.log(`${kind}_admin_read`, `${v.actor} read ${what} of agent ${agentId} in ${row.name} (${shortId(row.id)}), owned by ${row.owner ?? ''}`, sourceOf(req), now(), v.actor);

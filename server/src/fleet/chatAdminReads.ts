@@ -2,6 +2,7 @@
 // reads of one thread by one Admin less than 30 minutes apart are one session. A reading is live while the Admin read it in the last 30 seconds.
 // A record holds who, which thread and when, never any text. General is public and is never recorded.
 import type { AdminReadKind, AdminReadRow, AdminStopKindName, ChatAdminReadsApi, MemoryActKindName, ReadContent } from '../storage/types.js';
+import { ACTIVITY_LEASE_SLACK_MS } from './activity.js';
 import { actThread } from './adminActs.js';
 import { NOTICE_TTL_MS, type AdminNotice } from './chatAdminNotices.js';
 import { nameKey } from '../storage/rows.js';
@@ -154,6 +155,9 @@ export class AdminReads {
   /** The record (by its start) whose Admin log line a read has written, per thread and Admin, so a ping that began the reading does not leave the read quiet (#1166). */
   private readonly lined = new Map<string, number>();
 
+  /** Each Admin's visit to one loop's live Activity feed: when it began, and until when a fetch still belongs to it. */
+  private readonly visits = new Map<string, { from: number; until: number }>();
+
   /** How long a reading is live after the Admin's last read: `LIVE_MS`, or a test server's shorter window (#1623). Every path that tells of a read uses this one. */
   readonly liveMs: number;
 
@@ -163,6 +167,21 @@ export class AdminReads {
 
   private get store(): ChatAdminReadsApi {
     return this.core.store.adminReads;
+  }
+
+  /**
+   * What an Admin's fetch of a loop's live Activity, at `everySeconds`, is part of: their visit, an item of the read record (DECISIONS 98). A visit lasts while their fetches keep their own viewer
+   * lease (the interval and `ACTIVITY_LEASE_SLACK_MS`), which is kept here for each Admin because the feed's lease is shared by every viewer. A fetch after it ran out begins another visit, an
+   * item the record does not hold, so the person is told again though nothing changed. A ping renews no visit, and a restart, which drops every lease, ends them all.
+   */
+  liveVisit(viewer: ChatViewer, sessionId: string, loop: string, everySeconds: number): ReadMark {
+    const now = this.core.host.now();
+    for (const [key, v] of this.visits) if (now > v.until) this.visits.delete(key);
+    const key = `${sessionId}|${loop}|${viewer.personId ?? nameKey(viewer.actor)}`;
+    const visit = this.visits.get(key) ?? { from: now, until: now };
+    visit.until = Math.max(visit.until, now + everySeconds * 1000 + ACTIVITY_LEASE_SLACK_MS);
+    this.visits.set(key, visit);
+    return { items: [`visit:${sessionId}:${loop}:${visit.from}`] };
   }
 
   /**

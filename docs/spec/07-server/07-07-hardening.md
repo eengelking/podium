@@ -828,8 +828,10 @@ that it is off by default and needs the Admin's flag, authentication, and the `p
   session did not name yet (a member who joined, a maintainer appointed) is added to its record and owed it (#1458).
   **A read of something else is told again** ([DECISIONS 98](../../decisions/98-an-admins-read-of-something-else-inside-a-reading-is-told-again.md), #1458): inside the session it makes a new record, with its own record line, callout and
   Admin log line, while loading or repeating the same thing does not. A separate thing is new at once: another ask, memory, memory's log, request or search of group channels, and an agent's
-  words that changed. The same conversation, recording, stored Activity or list with something newer in it is new when the Admin reads it after the reading stopped being live. What
-  arrives while the read is live, older content paged back to, the live Activity feed and a project's log stay part of the record they are in. A record keeps ids, hashes and the newest
+  words that changed. The same conversation, recording, stored Activity or list with something newer in it is new when the Admin reads it after the reading stopped being live. A **return to a
+  live Activity feed** is new as well, even when nothing changed: a fetch made after that Admin's own viewer lease (the interval asked for plus 15
+  seconds, renewed by their fetches and never by a ping) ran out, or after a restart. Polling inside the lease is one visit. What arrives while the
+  read is live, older content paged back to and new entries in a project's log stay part of the record they are in. A record keeps ids, hashes and the newest
   thing's time for this, never text, and the console names an Admin once however many of their records are live. This applies to every read that is recorded here and in
   [7.1](07-01-endpoints.md#browser-routes-for-an-admins-read-of-a-persons-session-1073-1074), except a request's words (below), where every read is a record. "Once for each session" below and elsewhere means once for each record.
   The Admin log records `chat_admin_read` once for each session. General and every public channel are public and are never recorded: an Admin's read of one raises no notice and writes no `chat_admin_reads` row (DECISIONS 69), because the content is readable by everyone signed in and there is no one to tell. An agent's read of one is the same owner-only call as its read of General (`channels.agentRead` in the Admin read registry): the admin secret and any other person are refused.
