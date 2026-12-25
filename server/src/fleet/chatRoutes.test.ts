@@ -314,6 +314,48 @@ describe('addressing with @', () => {
     expect(res.body.message.mentions).toEqual([expect.objectContaining({ typed: 'Tester 2@build-pi', sessionId: 'sess-tester-2', state: 'waiting' })]);
   });
 
+  // #1761: each mistyped address is shown as not delivered, or delivered as typed, and never reaches an agent nobody named.
+  const typedAs = (typed: string, sessionId: string | null = null, state = 'not-delivered') => expect.objectContaining({ typed, sessionId, state });
+  const mentionsOf = async (w: W, text: string) => {
+    const res = await say(w.edB, 'general', text);
+    expect(res.status, text).toBe(201);
+    return res.body.message.mentions as unknown[];
+  };
+  const join = (w: W, sid: string, name: string, machine: { name: string; id: string }) => post(w, w.ed.token, report('Ed', sid, name, machine));
+
+  it('does not deliver a mistyped spaced name or an address run into another, and does not fall back to the first word (#1761)', async () => {
+    const s = await world();
+    await s.people.createPerson('Maya Kim');
+    await join(s, 'sess-one', 'One', MAC);
+    expect(await mentionsOf(s, '@Maya Kim@console@Tester@ci-runner-01 go')).toEqual([typedAs('Maya Kim@console@Tester@ci-runner-01')]);
+    expect(await mentionsOf(s, '@Tester 2@ci-runner-01 go')).toEqual([typedAs('Tester 2@ci-runner-01')]);
+    expect(await mentionsOf(s, '@One word n1@ go')).toEqual([typedAs('One word n1@')]);
+    // An agent that has exited, on a machine no live agent is on, and a person there is no account for.
+    expect(await mentionsOf(s, '@Tester 9@old-box go')).toEqual([typedAs('Tester 9@old-box')]);
+    expect(await mentionsOf(s, '@Alex Doe@console go')).toEqual([typedAs('Alex Doe@console')]);
+  });
+
+  it('keeps both mentions where a name ending in a bracket runs into the next one (#1761)', async () => {
+    const s = await world();
+    await join(s, 'sess-fix', 'Fix (a)', MAC);
+    const fix = typedAs('Fix (a)', 'sess-fix', 'waiting');
+    expect(await mentionsOf(s, '@Fix (a)@Tester@ci-runner-01 go')).toEqual([fix, typedAs('Tester@ci-runner-01', 'sess-tester', 'waiting')]);
+    // The @group is read too: with @group off, the whole message is refused for it.
+    const group = await say(s.edB, 'general', '@Fix (a)@group go');
+    expect(group.status).toBe(422);
+    expect(group.body.error).toMatch(/@group and @everyone are off/);
+  });
+
+  it('does not read a shorter machine where more is typed, with or without a space in it (#1761)', async () => {
+    const s = await world();
+    await join(s, 'sess-mac', 'Scribe', { name: 'mac', id: 'mac000000001' });
+    for (const machine of ['macé', 'mac:2', 'mac\u20112']) expect(await mentionsOf(s, `@Scribe@${machine} go`), machine).toEqual([typedAs(`Scribe@${machine}`)]);
+    await join(s, 'sess-far', 'Helper', { name: 'my mac', id: 'mymac0000001' });
+    await join(s, 'sess-near', 'Helper', { name: 'my', id: 'my0000000001' });
+    expect(await mentionsOf(s, '@Helper@my mac-2 go')).toEqual([typedAs('Helper@my mac-2')]);
+    expect(await mentionsOf(s, '@Helper@my mac go')).toEqual([typedAs('Helper@my mac', 'sess-far', 'waiting')]);
+  });
+
   it('moves a mention to working when the agent takes it, and to done when the agent replies in the thread', async () => {
     const s = await world();
     const res = await say(s.edB, 'group', '@Tester@ci-runner-01 go');

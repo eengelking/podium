@@ -136,4 +136,46 @@ describe('resolving the @ of a Direct Message', () => {
     const gone: TargetMember = { kind: 'agent', ref: 'sess-gone', name: 'Gone', machine: null, agentId: null };
     expect(ask('@Gone@ed-mbp hello', [ED, gone])).toEqual({ ok: true, targets: [{ kind: 'agent', ref: 'sess-gone', name: 'Gone', named: true }] });
   });
+
+  // #1761: each mistyped address is refused in words or delivered as typed, never handed to everyone or to an agent nobody named.
+  const person = (ref: string, name: string): TargetMember => ({ kind: 'person', ref, name, machine: null, agentId: null });
+  const agent = (ref: string, name: string, machine: string, agentId: number): TargetMember => ({ kind: 'agent', ref, name, machine, agentId });
+  const refused = (typed: string) => ({ ok: false, error: `${typed} is not in this conversation, so nothing was sent. Add it from Members, or remove the @.` });
+  const to = (...members: TargetMember[]) => ({ ok: true, targets: members.map((m) => ({ kind: m.kind, ref: m.ref, name: m.name, named: true })) });
+
+  it('refuses a writer\'s own spaced address followed directly by @, so it is not for everyone (#1761)', () => {
+    const writer = person('9', 'Maya Kim');
+    const out = resolveTargets('@Maya Kim@console@Tester@ed-mbp go', [ED, MAYA, writer, TESTER], writer);
+    expect(out).toEqual(refused('Maya Kim@console@Tester@ed-mbp'));
+  });
+
+  it('refuses a spaced name it does not have, with a machine or none, and does not reach the first word (#1761)', () => {
+    const one = agent('sess-one', 'One', 'ed-mbp', 11);
+    expect(ask('@Tester 2@ed-mbp go')).toEqual(refused('Tester 2@ed-mbp'));
+    expect(ask('@One word n1@ go', [...MEMBERS, one])).toEqual(refused('One word n1@'));
+    // An agent that has exited is still a member by name, and a person who is not in it is not.
+    const gone: TargetMember = { kind: 'agent', ref: 'sess-gone', name: 'Tester 2', machine: null, agentId: null };
+    expect(ask('@Tester 2@ed-mbp go', [ED, TESTER, gone])).toEqual(to(gone));
+    expect(ask('@Maya Kim@console go')).toEqual(refused('Maya Kim@console'));
+    expect(ask('@Tester mail jo@example.com')).toEqual(to(TESTER));
+  });
+
+  it('keeps both mentions where a name ending in a bracket runs into the next one (#1761)', () => {
+    const fix = agent('sess-fix', 'Fix (a)', 'ed-mbp', 12);
+    expect(ask('@Fix (a)@Tester@ed-mbp go', [...MEMBERS, fix])).toEqual(to(fix, TESTER));
+    // The @group is read, and a Direct Message refuses it.
+    expect(ask('@Fix (a)@group go', [...MEMBERS, fix])).toMatchObject({ ok: false, error: expect.stringContaining('@group and @everyone are not available') });
+  });
+
+  it('refuses a machine followed by other characters instead of reading the shorter one (#1761)', () => {
+    const mac = agent('sess-mac', 'Scribe', 'mac', 13);
+    for (const machine of ['macé', 'mac:2', 'mac\u20112']) expect(ask(`@Scribe@${machine} go`, [ED, mac]), machine).toEqual(refused(`Scribe@${machine}`));
+  });
+
+  it('does not move an address on a machine with a space to a shorter machine (#1761)', () => {
+    const far = agent('sess-a', 'Tester 2', 'my mac', 14);
+    const near = agent('sess-b', 'Tester 2', 'my', 15);
+    expect(ask('@Tester 2@my mac-2 go', [ED, far, near])).toEqual(refused('Tester 2@my mac-2'));
+    expect(ask('@Tester 2@my mac go', [ED, far, near])).toEqual(to(far));
+  });
 });
