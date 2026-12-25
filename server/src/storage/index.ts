@@ -106,7 +106,10 @@ const ALIASES = new Map([['postgresql', 'postgres']]);
 function isMistypedUrl(value: string): boolean {
   const scheme = /^([a-z]+):/i.exec(value)?.[1]?.toLowerCase();
   const named = scheme === undefined ? undefined : registry.get(ALIASES.get(scheme) ?? scheme);
-  return Boolean(named?.password) || /^[^/]*:.*@/.test(value);
+  // A `:` before the first `/`, with an `@` anywhere after it. Found by position, so a long value costs one pass.
+  const colon = value.indexOf(':');
+  const slash = value.indexOf('/');
+  return Boolean(named?.password) || (colon !== -1 && (slash === -1 || colon < slash) && value.includes('@', colon + 1));
 }
 
 /** Adds a kind to the registry and returns a function that removes it again. For tests: the server registers its own kinds above. A kind with no `defaultTarget` cannot be the default. */
