@@ -249,6 +249,24 @@ describe('ServingRenewer failure and retry', () => {
     expect(s.swaps).toHaveLength(before + 1); // it finished, and no other one started
   }, 30_000);
 
+  it('stop refuses a renewal still waiting its turn, so it does not start after stop has resolved (#1507)', async () => {
+    const root = scratch();
+    const hold = path.join(root, 'hold');
+    const bin = path.join(root, 'openssl-held.sh');
+    fs.writeFileSync(bin, `#!/bin/sh\nwhile [ -e "${hold}" ]; do sleep 0.05; done\nexec openssl "$@"\n`, { mode: 0o755 });
+    const s = await renewerSetup({ openssl: bin, clock: { t: Date.now() + 340 * DAY } });
+    fs.writeFileSync(hold, '');
+    // A manual renewal behind an automatic one waits for it and then runs itself, unless the renewer is stopped meanwhile.
+    const automatic = s.renewer.checkDue('schedule');
+    const manual = s.renewer.renewNow();
+    const stopped = s.renewer.stop();
+    fs.rmSync(hold, { force: true });
+    await stopped;
+    expect(await automatic).toBe(true);
+    expect(await manual).toMatchObject({ ok: false });
+    expect(s.swaps).toHaveLength(1);
+  }, 30_000);
+
   it('renew now reports a failure to the caller', async () => {
     const root = scratch();
     const double = flakyOpenssl(root);

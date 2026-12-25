@@ -111,6 +111,7 @@ export class ServingRenewer {
   private inflight: Promise<{ ok: true; serving: CertInfo } | { ok: false; error: string }> | null = null;
   private inflightTrigger: RenewTrigger | null = null;
   private timer: NodeJS.Timeout | null = null;
+  private stopped = false;
   private caNotAfter: { pem: string; notAfter: string } | null | undefined;
   private keyPem: string | undefined;
   /** Renewals and CA rotations run one at a time: both replace serving.crt. */
@@ -161,9 +162,10 @@ export class ServingRenewer {
 
   /**
    * Ends the timer at once. Resolves when the renewal or rotation under way is done, because until then openssl still
-   * writes in the folder (#1507). Never rejects.
+   * writes in the folder (#1507). A renewal asked for afterwards, or still waiting its turn, is refused. Never rejects.
    */
   async stop(): Promise<void> {
+    this.stopped = true;
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
     await this.chain;
@@ -191,6 +193,7 @@ export class ServingRenewer {
     // One renewal at a time. A caller joins one that is running, except a manual renewal behind an automatic one: that
     // one may have started before the Admin changed what is asked for, so the manual one waits and then runs itself.
     if (this.inflight && trigger === 'manual' && this.inflightTrigger !== 'manual') await this.inflight;
+    if (this.stopped) return { ok: false, error: 'the certificate renewer is stopped' };
     if (!this.inflight) {
       this.inflightTrigger = trigger;
       this.inflight = this.exclusive(() => this.doRenew(trigger)).finally(() => {

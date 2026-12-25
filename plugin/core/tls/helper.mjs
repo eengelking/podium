@@ -17,7 +17,7 @@ import { reporterTarget } from './routes.mjs';
 
 const PARENT_POLL_MS = 1000;
 /**
- * The process that started this helper, noted before anything else is done. Read later, after the socket is made, it could already be the
+ * The process that started this helper, noted as early as this file can (a parent that dies while Node is still loading it is not caught). Read later, after the socket is made, it could already be the
  * process an orphan is handed to (PID 1), which never dies, and the helper then ran for good (#1595).
  */
 const parent = process.ppid;
