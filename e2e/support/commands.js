@@ -43,31 +43,43 @@ Cypress.Commands.add('resetServer', (opts) =>
   }),
 );
 
-/** Signs the browser in as a seeded person (cookie only, no typing). 'Admin' signs in with the admin secret. */
+/**
+ * Yields this run's admin secret, the one way a spec reads it. `cy.env` asks Cypress's Node process and gives up after a fixed 4 s, whatever `defaultCommandTimeout` says, so a busy machine
+ * failed a sign-in (#1519). It is the same kind of ask as `cy.task`, so it gets the same limit. `scripts/e2e-map.mjs` fails on a spec that calls `cy.env` itself.
+ */
+Cypress.Commands.add('adminSecret', () => cy.env(['ADMIN_SECRET'], { timeout: Cypress.config('taskTimeout') }).then(({ ADMIN_SECRET }) => ADMIN_SECRET));
+
+/** The saved sign-in to respond, under `id`: made once with this name and token, then checked before it is reused. */
+const respondSession = (id, name, token) =>
+  cy.session(
+    id,
+    () => {
+      cy.request({ method: 'POST', url: '/api/fleet/respond/sign-in', headers: H_RESPOND, body: { name, token }, log: false }).its('status', { log: false }).should('eq', 200);
+    },
+    {
+      // A spec that signs out ends the saved session on the server, so it is checked before it is reused.
+      validate: () => {
+        cy.request({ url: '/api/fleet/respond/me', log: false }).its('body.signedIn', { log: false }).should('eq', true);
+      },
+      cacheAcrossSpecs: false,
+    },
+  );
+
+/** Signs the browser in as a seeded person (cookie only, no typing). 'Admin' signs in with the admin secret, and only then is the secret asked for. */
 Cypress.Commands.add('signIn', (name) => {
-  cy.env(['ADMIN_SECRET']).then(({ ADMIN_SECRET }) => {
-    const token = name === 'Admin' ? ADMIN_SECRET : seeded().people[name]?.token;
-    if (!token) throw new Error(`no seeded person "${name}"`);
-    cy.session(
-      // A seeded token is fake and new for each database, so a reset makes a new id; the admin secret is never part of one (Admin has a fixed label).
-      name === 'Admin' ? ['respond', 'Admin'] : ['respond', name, token],
-      () => {
-        cy.request({ method: 'POST', url: '/api/fleet/respond/sign-in', headers: H_RESPOND, body: { name, token }, log: false }).its('status', { log: false }).should('eq', 200);
-      },
-      {
-        // A spec that signs out ends the saved session on the server, so it is checked before it is reused.
-        validate: () => {
-          cy.request({ url: '/api/fleet/respond/me', log: false }).its('body.signedIn', { log: false }).should('eq', true);
-        },
-        cacheAcrossSpecs: false,
-      },
-    );
-  });
+  // A seeded token is fake and new for each database, so a reset makes a new id; the admin secret is never part of one (Admin has a fixed label).
+  if (name === 'Admin') {
+    cy.adminSecret().then((secret) => respondSession(['respond', 'Admin'], name, secret));
+    return;
+  }
+  const token = seeded().people[name]?.token;
+  if (!token) throw new Error(`no seeded person "${name}"`);
+  respondSession(['respond', name, token], name, token);
 });
 
 /** Unlocks Admin in the browser (the cookie, no typing). */
 Cypress.Commands.add('unlockAdmin', () => {
-  cy.env(['ADMIN_SECRET']).then(({ ADMIN_SECRET }) => {
+  cy.adminSecret().then((ADMIN_SECRET) => {
     cy.session(
       'admin', // a fixed label: the secret is never part of a session's id
       () => {
@@ -145,7 +157,7 @@ Cypress.Commands.add('showChatRow', (key) => {
 
 /** Sets the feature flags (and other settings) through Admin's route. The admin secret stays in Node's env, never in a log. */
 Cypress.Commands.add('putSettings', (body) => {
-  cy.env(['ADMIN_SECRET']).then(({ ADMIN_SECRET }) => {
+  cy.adminSecret().then((ADMIN_SECRET) => {
     cy.request({ method: 'POST', url: '/api/admin/unlock', headers: H_ADMIN, body: { name: 'Admin', token: ADMIN_SECRET }, log: false });
     cy.request({ method: 'PUT', url: '/api/admin/settings', headers: H_ADMIN, body, log: false }).its('status', { log: false }).should('eq', 200);
   });
@@ -220,7 +232,7 @@ Cypress.Commands.add('asReporter', (method, path, body, who = 'Ed') => cy.task('
 
 /** Adds a person through Admin's route and yields { name, token } (the token is a fake one the server just made). */
 Cypress.Commands.add('addPerson', (name) => {
-  cy.env(['ADMIN_SECRET']).then(({ ADMIN_SECRET }) => {
+  cy.adminSecret().then((ADMIN_SECRET) => {
     cy.request({ method: 'POST', url: '/api/admin/unlock', headers: H_ADMIN, body: { name: 'Admin', token: ADMIN_SECRET }, log: false });
     cy.request({ method: 'POST', url: '/api/admin/people', headers: H_ADMIN, body: { name }, log: false }).then((res) => {
       expect(res.status).to.be.oneOf([200, 201]);

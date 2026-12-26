@@ -14,9 +14,9 @@ Usage: scripts/e2e-all.sh [--out DIR] [--no-build] [--databases "sqlite postgres
 Runs the whole suite once per database, all at once, waits for every run, and prints one last line:
   E2E RESULT: PASS|FAIL sqlite=PASS postgres=FAIL(1) mariadb=PASS            (one shard, the default)
   E2E RESULT: PASS|FAIL sqlite.1=PASS sqlite.2=FAIL(1) ... postgres.3=PASS   (--shards 3)
-In FAIL(n), n is the run's exit code (1 a spec failed, 2 it could not run), not a count of failing tests.
+In FAIL(n), n is the run's exit code (1 a spec failed, 2 it could not run, or it hung and was stopped), not a count of failing tests.
 Exit code: 0 every run passed, 1 any run failed, 2 a setup error: the image build, the spec groups, or a run that could not start
-(for example no memory for another container). A setup error is never a pass.
+(for example no memory for another container) or that hung (E2E_HANG_S in scripts/e2e-up.sh --help). A setup error is never a pass.
 
 Options:
   --out DIR          Folder for each run's log (<run>.log) and results (<run>/), where <run> is the database (sqlite) or, with
@@ -193,7 +193,7 @@ for i in "${!PIDS[@]}"; do
   CODES+=("$code")
   name="${NAMES[$i]}"
   if ((code == 0)); then summary+=" $name=PASS"; else summary+=" $name=FAIL($code)"; fail=1; fi
-  # e2e-up.sh exits 1 for a spec failure and 2 for a run that could not start; any other code did not get as far as a result either.
+  # e2e-up.sh exits 1 for a spec failure and 2 for a run that could not start or that hung; any other code did not get as far as a result either.
   ((code != 0 && code != 1)) && setup=1
   echo "--- $name (exit $code), last lines of $OUT/$name.log:"
   tail -n 12 "$OUT/$name.log"

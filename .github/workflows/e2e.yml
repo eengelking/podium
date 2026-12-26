@@ -110,8 +110,8 @@ jobs:
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","Linux","X64"]') }}
     # Three databases at once, 3 shards each (the defaults; the repository variables set 2 and 2) took about 10 to 15 minutes (#1174; it was about 67 serial), and five repeats (the most the
     # issue asks for) with a cold image build fit inside this. A GitHub
-    # expression has no arithmetic, so the limit cannot scale with `repeat`. A shard that hangs is caught by this limit, so it is not far
-    # above the longest run that is expected.
+    # expression has no arithmetic, so the limit cannot scale with `repeat`. A shard that hangs is stopped and named by
+    # scripts/e2e-watchdog.mjs after 6 minutes with nothing printed (#1461); this limit is for what that does not watch.
     timeout-minutes: 120
     # The self-hosted runners share one Podman host, and `scripts/e2e-up.sh down` (the last step) removes every e2e container, network and
     # volume on it, whichever run made them. One e2e job at a time keeps it from tearing down another run's server. `queue: max` lets up
@@ -165,6 +165,7 @@ jobs:
           # What each container of a run may use (scripts/e2e-up.sh limits its database, server and Cypress containers with it). A job container
           # the runner starts through the host engine is not under the runner own --cpus, so this is the only limit it gets. It only throttles:
           # a lower AT_ONCE lowers the load, this stops one run from taking the host. Change the repository variable E2E_CPUS after a measured trial.
+          # 2 is measured (#1656): below it the browser is held back often and specs get slower. Each run's log says what its Cypress container got.
           E2E_CPUS: ${{ inputs.cpus || vars.E2E_CPUS || 2 }}
           # The runner's /tmp is not the host's /tmp, and the engine resolves a bind mount on the host, so the script's temp folder goes in
           # the runner's temp folder, which is the same path on both. (The runner context is not available in a job-level env.)
@@ -229,7 +230,8 @@ jobs:
                 fi
               else
                 # A setup error, a spec count that does not match the files on disk, or a name that is not a database run.
-                echo "::error::$tok is not a failing spec"
+                hung="$(grep -a 'FAIL  the run hung' "$dir/$name.log" 2>/dev/null | tail -n 1 || true)"
+                echo "::error::$tok is not a failing spec${hung:+: ${hung#e2e: FAIL  }}"
                 hard=1
                 [[ "$db" =~ ^($alt)$ ]] && bad+="$db"$'\n'
               fi

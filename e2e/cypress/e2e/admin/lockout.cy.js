@@ -14,7 +14,7 @@ describe('lockout after five wrong tries', () => {
     wrongTry().its('status').should('eq', 401);
 
     cy.visit('/#/admin');
-    cy.env(['ADMIN_SECRET']).then(({ ADMIN_SECRET }) => {
+    cy.adminSecret().then((ADMIN_SECRET) => {
       cy.get('#admin-name').type('Admin');
       cy.get('#admin-secret').type(ADMIN_SECRET, { log: false });
     });
@@ -33,7 +33,7 @@ describe('lockout after five wrong tries', () => {
   });
 
   it('lets the right secret in again once the lock has lifted', () => {
-    cy.env(['ADMIN_SECRET']).then(({ ADMIN_SECRET }) => {
+    cy.adminSecret().then((ADMIN_SECRET) => {
       // Still locked: the answer says for how long. Then the right secret is tried until the server lets it in, as a retrying assertion with the lock's own
       // 20 seconds as its limit, never a fixed sleep (#1056). The try is synchronous, because Cypress retries a callback but not a command.
       cy.request({ method: 'POST', url: '/api/admin/unlock', headers: H_ADMIN, body: { name: 'Admin', token: ADMIN_SECRET }, failOnStatusCode: false, log: false }).then((res) => {

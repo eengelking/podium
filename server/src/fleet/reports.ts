@@ -57,6 +57,14 @@ export interface ReportDeps {
   mayOpenSession?: (sessionId: string) => boolean;
   /** The reporters heard from since a time, by name, version and operating system (#724). Absent where there is no reporter store, which leaves the platform figures out. */
   platforms?: (since: number) => Promise<ReporterPlatformCount[]>;
+  /** Brings the stored rollups up to date when the day has changed since they were written (#1665). Absent where nothing writes them hourly, as in a test of one report. */
+  rollUpNewDay?: () => Promise<void>;
+}
+
+/** Runs a report that reads the rollups: they are brought up to date for a new day first, outside the report's own transaction. */
+async function readRollups<T>(deps: ReportDeps, fn: () => Promise<T>): Promise<T> {
+  await deps.rollUpNewDay?.();
+  return deps.tx(fn);
 }
 
 /** A report was asked for something it cannot give: the route answers 400 with the message. */
@@ -1538,7 +1546,7 @@ async function costsReport(deps: ReportDeps, q: Query, cost: CostOf): Promise<Re
 }
 
 /** Each rollup table with its rows and oldest day, and how long retention keeps the other tables (Data kept). */
-export const retentionReport = (deps: ReportDeps): Promise<Record<string, unknown>> => deps.tx(() => retentionOf(deps));
+export const retentionReport = (deps: ReportDeps): Promise<Record<string, unknown>> => readRollups(deps, () => retentionOf(deps));
 
 async function retentionOf(deps: ReportDeps): Promise<Record<string, unknown>> {
   const keepMs = deps.retention.rollupMs ?? ROLLUP_KEEP_MS;
@@ -1557,14 +1565,14 @@ async function retentionOf(deps: ReportDeps): Promise<Record<string, unknown>> {
  * Harness updates page, for its default period.
  */
 export const stoppedFeatureCount = (deps: ReportDeps): Promise<number> =>
-  deps.tx(async () => {
+  readRollups(deps, async () => {
     const today = localDay(deps.now());
     const r = await harnessReport(deps, { from: addDays(today, -29), to: today, by: 'day' }, costFn(deps.pricing()));
     return Number(r.total.features ?? 0);
   });
 
 /** Each report reads in one transaction: an hourly rollup write or a retention pass cannot land between two of its reads. */
-export const runReport = (deps: ReportDeps, name: ReportName, q: Query): Promise<ReportReply> => deps.tx(() => reportOf(deps, name, q));
+export const runReport = (deps: ReportDeps, name: ReportName, q: Query): Promise<ReportReply> => readRollups(deps, () => reportOf(deps, name, q));
 
 // ---- My usage (#726) --------------------------------------------------------------------------------
 //
@@ -1584,7 +1592,7 @@ export const MY_REPORT_NAMES = Object.keys(MY_BREAKDOWNS) as MyReportName[];
 /** The only query keys a person's report reads. Anything else (a person, a group, an owner, a session) is dropped here, before any report sees it. */
 const MY_QUERY_KEYS = ['from', 'to', 'by', 'breakdown', 'harness'] as const;
 
-export const runMyReport = (deps: ReportDeps, person: { name: string; id: number | null }, name: MyReportName, q: Query): Promise<ReportReply> => deps.tx(() => myReportOf(deps, personScope(person), name, q));
+export const runMyReport = (deps: ReportDeps, person: { name: string; id: number | null }, name: MyReportName, q: Query): Promise<ReportReply> => readRollups(deps, () => myReportOf(deps, personScope(person), name, q));
 
 async function myReportOf(deps: ReportDeps, scope: Scope, name: MyReportName, q: Query): Promise<ReportReply> {
   const own: Query = {};
@@ -1648,7 +1656,7 @@ const PROJECTION_MIN_ACTIVE_DAYS = 3;
 const HORIZONS = ['month', '30d'] as const;
 const WINDOWS = [7, 14, 30] as const;
 
-export const projectionReport = (deps: ReportDeps, q: Query): Promise<ReportReply> => deps.tx(() => projectionOf(deps, q));
+export const projectionReport = (deps: ReportDeps, q: Query): Promise<ReportReply> => readRollups(deps, () => projectionOf(deps, q));
 
 async function projectionOf(deps: ReportDeps, q: Query): Promise<ReportReply> {
   const now = deps.now();

@@ -88,7 +88,7 @@ describe('chat: search', () => {
   });
 
   it('shows nothing of a group channel the person left', () => {
-    cy.env(['ADMIN_SECRET']).then(({ ADMIN_SECRET }) => cy.request({ method: 'POST', url: '/api/admin/unlock', headers: ADMIN, body: { name: 'Admin', token: ADMIN_SECRET }, log: false }));
+    cy.adminSecret().then((ADMIN_SECRET) => cy.request({ method: 'POST', url: '/api/admin/unlock', headers: ADMIN, body: { name: 'Admin', token: ADMIN_SECRET }, log: false }));
     admin('DELETE', `/people/${ids.Ed}/groups/${gid}`).its('status').should('eq', 200);
     openEd();
     cy.chatRow(`g:${gid}`).should('not.exist');

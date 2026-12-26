@@ -46,7 +46,12 @@ export function standIn(app: { use: (h: RequestHandler) => unknown }, s: { peopl
  * not know, is stamped with nothing, so it reaches the route as a connection with no certificate.
  */
 export function standInCertificates(deps: { people: PeopleStoreApi; store: PersonCertsApi; now?: () => number }): StandInCertificates {
-  const stamp = async (req: Request, _res: Response, next: NextFunction): Promise<void> => {
+  const stamp = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    // Requests share a connection (testSetup.ts), so the stamp goes with its request: what runs before the stamp never sees the last one.
+    const { socket } = req;
+    res.once('close', () => {
+      for (const k of ['encrypted', 'authorized', 'getPeerCertificate']) Reflect.deleteProperty(socket, k);
+    });
     try {
       const given = req.get('x-podium-token');
       const parsed = given ? parsePersonToken(given) : null;

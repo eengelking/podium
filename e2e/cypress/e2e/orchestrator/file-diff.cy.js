@@ -10,6 +10,15 @@ describe('file diff dialog', () => {
     cy.get('[role=tab]').contains('Files').click();
   };
   const rowFor = (path) => cy.get(`li.openable > button:has(.fn[title="${path}"])`);
+  // Every request for a diff, in full and in order. One open was seen to count two requests a few times on a busy machine, and why is not known (#1524), so a failure names each one with
+  // the browser's id for it: `ahead=1` is the preloader, the same file under a new id is the page asking twice, and the same id or none is one Cypress could not tie to a request of the page.
+  const EXPORT = '?path=src%2Finvoice%2Fexport.ts';
+  const askedFor = (alias, ...files) =>
+    cy.get(`${alias}.all`).should((calls) => {
+      const asked = calls.map((c) => new URL(c.request.url).search);
+      // Cypress shortens an array in its message, so the list is written out here.
+      expect(asked, `diffs asked for: ${calls.map((c, i) => `${c.browserRequestId} ${asked[i]}`).join(', ')}`).to.deep.eq(files);
+    });
 
   context('signed in as the owner', () => {
     beforeEach(() => {
@@ -111,7 +120,7 @@ describe('file diff dialog', () => {
       cy.get('@late.all').should('have.length', 0);
       rowFor('src/invoice/export.ts').click();
       cy.get('[role=dialog]').contains('export const header = "invoice-v2";', { timeout: 15000 });
-      cy.get('@late.all').should('have.length', 1);
+      askedFor('@late', EXPORT);
     });
 
     it('steps to the last file, where Next is disabled and Back names the file before it', () => {
@@ -165,11 +174,12 @@ describe('file diff dialog', () => {
         rowFor('src/invoice/export.ts').click();
         cy.get('[role=dialog]').should('contain.text', words);
         cy.get('[role=dialog] button[aria-label^="Next file"]').should('be.enabled');
-        cy.get('@diff.all').should('have.length', 1);
+        askedFor('@diff', EXPORT);
         cy.get('body').type('{esc}');
+        cy.get('[role=dialog]').should('not.exist');
         rowFor('src/invoice/export.ts').click();
         cy.get('[role=dialog]').should('contain.text', words);
-        cy.get('@diff.all').should('have.length', 2);
+        askedFor('@diff', EXPORT, EXPORT);
       });
     };
     fails(504, "The diff is not available. The session's machine did not answer in 15 seconds");
