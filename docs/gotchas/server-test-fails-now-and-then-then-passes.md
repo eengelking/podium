@@ -30,8 +30,11 @@ about 7% of runs, and none of 60 failed after. Keep it to three loops.
 
 - Let the sockets drain between rounds (`netstat -an -p tcp | grep -c TIME_WAIT` under a few
   hundred).
-- A run opens about 3,000 connections and macOS has about 16,000 ephemeral ports. With vitest 5, six loops run out of
-  them and fail with `listen EADDRNOTAVAIL 127.0.0.1` all over the suite. That is the machine, not a test.
+- macOS has about 16,000 ephemeral ports and keeps one in `TIME_WAIT` for 30 seconds after a plain close. supertest opens a
+  server and a connection for each request, over 20,000 in a run, and one whole run once ran out of ports and failed with
+  `EADDRNOTAVAIL 127.0.0.1` all over the suite. `testSetup.ts` now lets the requests of one test share a connection and
+  resets it after the test, so a whole `npm run test:db` peaks at about 1,400 ports in place of 13,000 (2026-12-26).
+  `testConnections.test.ts` fails if that stops working.
 
 <!-- nav:start -->
 ---
