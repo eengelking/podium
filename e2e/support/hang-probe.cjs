@@ -10,7 +10,8 @@ function debuggingPort() {
   for (const pid of readdirSync('/proc').filter((name) => /^\d+$/.test(name))) {
     try {
       const port = /--remote-debugging-port=(\d+)/.exec(readFileSync(`/proc/${pid}/cmdline`, 'utf8'))?.[1];
-      if (port) return port;
+      // As a number, so nothing but a port can reach the address the probe asks.
+      if (port) return Number(port);
     } catch {
       // The process ended while the list was read.
     }
