@@ -20,7 +20,7 @@ const ids = {};
 
 const admin = (method, url, body) => cy.request({ method, url: `/api/admin${url}`, headers: ADMIN, body, failOnStatusCode: false, log: false });
 /** Unlocks Admin as the admin secret with a request. */
-const unlock = () => cy.env(['ADMIN_SECRET']).then(({ ADMIN_SECRET }) => cy.request({ method: 'POST', url: '/api/admin/unlock', headers: ADMIN, body: { name: 'Admin', token: ADMIN_SECRET }, log: false }));
+const unlock = () => cy.adminSecret().then((ADMIN_SECRET) => cy.request({ method: 'POST', url: '/api/admin/unlock', headers: ADMIN, body: { name: 'Admin', token: ADMIN_SECRET }, log: false }));
 /** Unlocks Admin as a named Admin with a request: the cookie is theirs, and their id is the one a delete is recorded under. */
 const unlockAs = (p) => cy.request({ method: 'POST', url: '/api/admin/unlock', headers: ADMIN, body: { name: p.name, token: p.token }, log: false }).its('status', { log: false }).should('eq', 200);
 const personId = (name) => cy.request({ url: '/api/admin/people?pageSize=100', log: false }).its('body.rows', { log: false }).then((rows) => rows.find((r) => r.name === name).id);

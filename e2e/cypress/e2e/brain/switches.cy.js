@@ -9,13 +9,21 @@ describe('brain: the switches that turn it on', () => {
   const readAccess = () => cy.request('/api/fleet/respond/brain/access').its('body');
   const row = (machine) => cy.contains('table.ptab tr', machine);
   const openMemories = (machine) => {
+    // The page's notes push the table down when the brain's read lands, so the button is pressed only once the row has its Brain word, which comes with that read (#1617).
+    row(machine).find('[data-testid=brain-cell]').should('exist');
     row(machine).find('[data-testid=brain-open]').click();
     return cy.get('[role=dialog]').should('contain.text', `Memories on ${machine}`);
   };
   const group = (label) => cy.get(`[role=dialog] [role=group][aria-label="${label}"]`);
   const reporters = () => {
+    cy.intercept('PUT', '**/brain/access/*').as('save');
     cy.openConsole('#/me/reporters');
     cy.get('h1').should('have.text', 'My reporters');
+  };
+  // The page shows a choice before the server has it, and readAccess() asks once (`should` retries on the one answer), so each choice waits until its save is answered (#1617).
+  const choose = (label, word) => {
+    group(label).contains('button', word).click().should('have.attr', 'aria-pressed', 'true');
+    cy.wait('@save').its('response.statusCode').should('eq', 200);
   };
 
   it('has a Brain flag in Admin > Settings, off by default, that turns on and off and is kept by the server', () => {
@@ -69,23 +77,23 @@ describe('brain: the switches that turn it on', () => {
     group('Mode on ed-mbp').contains('button', 'Sync').should('have.attr', 'aria-pressed', 'true');
     cy.get('[role=dialog]').should('contain.text', 'Turn Brain on first.');
     group('Brain on ed-mbp').find('button').then(($b) => expect([...$b].map((b) => b.textContent)).to.deep.eq(['Off', 'Read', 'Read and write']));
-    group('Brain on ed-mbp').contains('button', /^Read$/).click().should('have.attr', 'aria-pressed', 'true');
+    choose('Brain on ed-mbp', /^Read$/);
     cy.get('[role=dialog]').should('contain.text', 'Agents search and open your memories and the project\'s. They cannot save, vote or ask for a change.');
     // In Sync, agents ask with a tool: the words about what Memory mode does (#1430) are not there yet, and the line about what agents see is, as in the mockup (#1682).
     cy.get('[role=dialog]').should('contain.text', 'Agents ask for memories with a tool. The harness keeps its own memory.').and('contain.text', 'Agents see your memories of the project being worked on');
-    group('Mode on ed-mbp').contains('button', 'Memory').click().should('have.attr', 'aria-pressed', 'true');
+    choose('Mode on ed-mbp', 'Memory');
     readAccess().should((body) => expect(body.reporters.find((r) => r.machine === 'ed-mbp')).to.include({ option: 'memory', mode: 'memory', on: true, effective: 'memory' }));
     // In Memory the Mode row says what it does, with the reporter's limits, and the hint says what agents see. ed-mbp's seeded sessions name a harness (Claude Code), and both harnesses do all of it (#1431), so the long words are the true ones.
     cy.get('[role=dialog]')
       .should('contain.text', "The brain is the harness's memory. Names and descriptions load when a session starts, up to about 25 KB. Every prompt is searched and up to 5 matches attached; the search text is kept 30 days, for you only. A dated copy covers outages.")
       .and('contain.text', "Agents see your memories of the project being worked on, your Global memories, and the project's memories if you are a member.");
     // Off puts the mode back to Sync and the folder sync to Off (#1689); On again starts from those. Memory is chosen again for the tests after this one.
-    group('Brain on ed-mbp').contains('button', 'Off').click();
+    choose('Brain on ed-mbp', 'Off');
     group('Mode on ed-mbp').contains('button', 'Sync').should('have.attr', 'aria-pressed', 'true').and('be.disabled');
     readAccess().should((body) => expect(body.reporters.find((r) => r.machine === 'ed-mbp')).to.include({ mode: 'sync', syncDirection: 'off', on: false, effective: 'off' }));
-    group('Brain on ed-mbp').contains('button', /^Read$/).click().should('have.attr', 'aria-pressed', 'true');
+    choose('Brain on ed-mbp', /^Read$/);
     group('Mode on ed-mbp').contains('button', 'Sync').should('have.attr', 'aria-pressed', 'true').and('not.be.disabled');
-    group('Mode on ed-mbp').contains('button', 'Memory').click().should('have.attr', 'aria-pressed', 'true');
+    choose('Mode on ed-mbp', 'Memory');
     readAccess().should((body) => expect(body.reporters.find((r) => r.machine === 'ed-mbp')).to.include({ mode: 'memory', on: true }));
     cy.get('body').type('{esc}');
     cy.get('.modal').should('not.exist');
@@ -99,21 +107,22 @@ describe('brain: the switches that turn it on', () => {
     reporters();
     const mine = () => readAccess().then((body) => body.reporters.find((r) => r.machine === 'ed-mbp'));
     openMemories('ed-mbp');
-    group('Brain on ed-mbp').contains('button', /^Read$/).click();
+    // The test before this one left it on Read, so there is nothing to choose and nothing to save.
+    group('Brain on ed-mbp').contains('button', /^Read$/).should('have.attr', 'aria-pressed', 'true');
     mine().should('include', { on: true, access: 'read', canWrite: false });
     cy.get('[role=dialog]').contains('[role=tab]', 'Maintainer').click();
     cy.get('#brain-panel').should('contain.text', 'You are not a maintainer of any project, so there is nothing to allow.');
     cy.get('[role=dialog]').contains('[role=tab]', 'Settings').click();
-    group('Brain on ed-mbp').contains('button', 'Read and write').click().should('have.attr', 'aria-pressed', 'true');
+    choose('Brain on ed-mbp', 'Read and write');
     cy.get('[role=dialog]').should('contain.text', 'Agents search, open and save your memories, vote and flag, and ask maintainers to change project memories.');
     mine().should('include', { on: true, access: 'readwrite', canWrite: true });
-    group('Brain on ed-mbp').contains('button', /^Off$/).click();
+    choose('Brain on ed-mbp', /^Off$/);
     mine().should('include', { on: false, access: 'readwrite', canWrite: false });
-    group('Brain on ed-mbp').contains('button', /^Read$/).click();
+    choose('Brain on ed-mbp', /^Read$/);
     mine().should('include', { on: true, access: 'read', canWrite: false });
     // The Off above put the mode back to Sync (#1689), and the tests after this one look for Memory.
     group('Mode on ed-mbp').contains('button', 'Sync').should('have.attr', 'aria-pressed', 'true');
-    group('Mode on ed-mbp').contains('button', 'Memory').click().should('have.attr', 'aria-pressed', 'true');
+    choose('Mode on ed-mbp', 'Memory');
     readAccess().should((body) => expect(body.reporters.find((r) => r.machine === 'ed-mbp')).to.include({ mode: 'memory' }));
     cy.get('body').type('{esc}');
   });
@@ -158,7 +167,7 @@ describe('brain: the switches that turn it on', () => {
     cy.signIn('Alex');
     reporters();
     cy.get('table').contains('tr', 'alex-laptop').find('[data-testid=brain-open]').click();
-    group('Brain on alex-laptop').contains('button', /^Read$/).click();
+    choose('Brain on alex-laptop', /^Read$/);
     group('Mode on alex-laptop').contains('button', 'Memory').should('be.disabled');
     cy.get('[role=dialog]').should('contain.text', 'Memory is not allowed there.');
   });

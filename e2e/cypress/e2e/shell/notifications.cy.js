@@ -66,7 +66,7 @@ describe('notifications: three notices of three severities', () => {
   let maya;
 
   const admin = (method, url, body) => cy.request({ method, url: `/api/admin${url}`, headers: ADMIN, body, log: false });
-  const unlock = () => cy.env(['ADMIN_SECRET']).then(({ ADMIN_SECRET }) => cy.request({ method: 'POST', url: '/api/admin/unlock', headers: ADMIN, body: { name: 'Admin', token: ADMIN_SECRET }, log: false }));
+  const unlock = () => cy.adminSecret().then((ADMIN_SECRET) => cy.request({ method: 'POST', url: '/api/admin/unlock', headers: ADMIN, body: { name: 'Admin', token: ADMIN_SECRET }, log: false }));
   const join = (person, group) => cy.then(() => admin('PUT', `/people/${ids[person]}/groups/${groups[group]}`).its('status').should('eq', 200));
   const leave = (person, group) => cy.then(() => admin('DELETE', `/people/${ids[person]}/groups/${groups[group]}`).its('status').should('eq', 200));
   /** Opens a page as Ed and waits until all of what he is owed has been read. */

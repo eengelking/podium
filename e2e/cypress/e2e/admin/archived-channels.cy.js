@@ -14,7 +14,7 @@ let gid;
 
 const admin = (method, url, body) => cy.request({ method, url: `/api/admin${url}`, headers: ADMIN, body, failOnStatusCode: false, log: false });
 /** Unlocks Admin with a request, not cy.session, which would blank the page the test has open. */
-const unlock = () => cy.env(['ADMIN_SECRET']).then(({ ADMIN_SECRET }) => cy.request({ method: 'POST', url: '/api/admin/unlock', headers: ADMIN, body: { name: 'Admin', token: ADMIN_SECRET }, log: false }));
+const unlock = () => cy.adminSecret().then((ADMIN_SECRET) => cy.request({ method: 'POST', url: '/api/admin/unlock', headers: ADMIN, body: { name: 'Admin', token: ADMIN_SECRET }, log: false }));
 const personId = (name) => cy.request({ url: '/api/admin/people?pageSize=100', log: false }).its('body.rows', { log: false }).then((rows) => rows.find((r) => r.name === name).id);
 const dialog = () => cy.get('[role=dialog]');
 const archivedTable = () => cy.get('table[aria-label="Archived channels"]');

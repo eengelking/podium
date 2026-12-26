@@ -55,7 +55,7 @@ order: 49
 - The Cypress image, `docker.io/cypress/included:16.7.0` pinned at `sha256:83cbe9429f642537260ecb496867f344103402dc6991fac4bccfe1a3abdf24bf` (Cypress 16.7.0, Chrome 159, Node 26; a multi-architecture index with amd64 and arm64 variants), is 2.5 GB on disk. It runs natively on Apple silicon under Podman with no emulation, and the same pin runs on the self-hosted runners with Podman and on `ubuntu-latest` with Docker. Changing the version means changing the digest in `scripts/e2e-up.sh` and this line on purpose. An image build of Podium on each run is cached by the engine's layer cache.
 - A CI job of several minutes on every app-touching PR.
 - Every feature change now carries e2e work, which is the point and is also a cost.
-- Cypress 16 removed `Cypress.env()`; the specs read the admin secret with `cy.env()`. Node's version no longer matters to Cypress, because the image carries its own.
+- Cypress 16 removed `Cypress.env()`; the specs read the admin secret with `cy.adminSecret()` (#1519). Node's version no longer matters to Cypress, because the image carries its own.
 - `scripts/podium-seed-history.ts` needs `tsx`, which no container here carries, so Admin > Reporting is checked on live data and its 45-day history by hand and by unit tests.
 
 <!-- nav:start -->

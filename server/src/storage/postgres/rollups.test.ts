@@ -166,6 +166,22 @@ describe.skipIf(!TEST_PG)('postgres rollups', () => {
       expect(await w.db.get("SELECT COUNT(*) AS n FROM usage_daily WHERE owner = 'Dana'")).toEqual({ n: 0 });
     });
 
+    it('raises the started count of the day before the first one it rebuilds, never lowers it, and leaves the rest of that day alone (#1716)', async () => {
+      const w = await world(db);
+      const cost = costFn(w.deps.pricing());
+      const yesterday = addDays(TODAY, -1);
+      const row = async () => (await w.fdb.rollupRows('fleet_daily', yesterday, yesterday)).map((r) => [Number(r.active_people), Number(r.active_reporters), Number(r.sessions_started), Number(r.peak_live_sessions), JSON.parse(String(r.reporter_versions_json)), JSON.parse(String(r.engine_versions_json))]);
+      for (const id of ['over-1', 'over-2']) await w.fdb.upsertSession(session({ id, owner: 'Dana', started_at: at(1, 23), last_seen_at: at(0, 1), ended_at: at(0, 1) }));
+      await writeRollups(w.storage, NOW, cost, policy);
+      expect(await row()).toEqual([[0, 0, 2, 0, {}, {}]]);
+      await w.fdb.upsertFleetDays([{ day: { day: yesterday, activePeople: 3, activeReporters: 4, sessionsStarted: 1, peakLive: 0, reporterVersions: { '1.2.2': 4 }, engineVersions: { '2.1.301': 4 } }, peak: 5 }]);
+      await writeRollups(w.storage, NOW, cost, policy);
+      expect(await row()).toEqual([[3, 4, 2, 5, { '1.2.2': 4 }, { '2.1.301': 4 }]]);
+      await w.fdb.deleteSession('over-2');
+      await writeRollups(w.storage, NOW, cost, policy);
+      expect(await row()).toEqual([[3, 4, 2, 5, { '1.2.2': 4 }, { '2.1.301': 4 }]]);
+    });
+
     it('deletes rollup rows older than the rollup period, 395 days by default', async () => {
       const w = await world(db);
       const put = (day: string) => w.db.run("INSERT INTO fleet_daily VALUES (?, 1, 1, 1, 1, '{}', '{}')", [day]);

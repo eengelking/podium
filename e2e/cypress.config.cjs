@@ -1,6 +1,7 @@
 // Cypress for Podium (#782, DECISIONS 49). It runs inside the pinned cypress/included container that scripts/e2e-up.sh starts beside
 // Podium's own image on a private network. Nothing installs Cypress: this file is CommonJS and imports nothing. Docs: docs/e2e/COVERAGE.md.
 const { registerTasks } = require('./support/tasks.cjs');
+const { watchClock } = require('./support/clock.cjs');
 
 const server = process.env.CYPRESS_E2E_SERVER || 'localhost';
 
@@ -20,12 +21,16 @@ module.exports = {
     defaultCommandTimeout: 8000,
     requestTimeout: 10000,
     pageLoadTimeout: 30000,
+    // The limit on a whole test or hook (#1461): a wait that has no limit of its own fails that test with its name and a screenshot, and the run goes on. Far above the longest
+    // test (31 s) and cy.resetServer's 130 s, because it only ends a hang. When the page cannot run at all, scripts/e2e-watchdog.mjs ends the run instead.
+    testTimeout: 240_000,
     viewportWidth: 1440,
     viewportHeight: 900,
     numTestsKeptInMemory: 0,
     // The spec files run one after another in one browser and share one server; each calls cy.resetServer() first.
     setupNodeEvents(on, config) {
       registerTasks(on, config);
+      watchClock((line) => console.log(line));
       on('before:browser:launch', (browser, launchOptions) => {
         if (browser.family === 'chromium') {
           // Reduced motion for every page; the server is plain http on a container name, which Chrome would treat as an insecure

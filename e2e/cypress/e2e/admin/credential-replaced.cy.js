@@ -18,7 +18,7 @@ describe('replaced credentials are told to the person and kept in their history'
 
   // The Admin's own cookie is set beside the person's (a request, not a saved session), so the open page keeps its sign-in.
   const adminPost = (path) =>
-    cy.env(['ADMIN_SECRET']).then(({ ADMIN_SECRET }) => {
+    cy.adminSecret().then((ADMIN_SECRET) => {
       cy.request({ method: 'POST', url: '/api/admin/unlock', headers: ADMIN, body: { name: 'Admin', token: ADMIN_SECRET }, log: false });
       return cy.request({ method: 'POST', url: `/api/admin/people/${sam.id}/${path}`, headers: ADMIN });
     });
