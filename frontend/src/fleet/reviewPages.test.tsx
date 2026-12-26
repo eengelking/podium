@@ -398,6 +398,44 @@ describe("the proposals", () => {
     fireEvent.click(await screen.findByTestId("review-dismiss"));
     await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("review-tab-open")));
   });
+  it.each(["the Review page", "the project's page"])("moves focus on %s when React draws the shorter list only after frames have passed (#1780)", async (where) => {
+    const project = where === "the project's page";
+    const over: Partial<ReviewProposal> = project ? { change: "flag", kind: "project" } : {};
+    let rows = [proposal({ ...over, stale: true }), proposal({ ...over, id: ID2, name: "other" })];
+    const proposals = vi.fn(async () => list(rows));
+    const api = fakeReview({ dismiss: vi.fn(async () => ((rows = rows.slice(1)), { ok: true })), proposals, proposal: vi.fn(async (id: string) => detail(proposal({ ...over, id, stale: id === ID1 }))) });
+    render(project ? <MaintainerProposalsProbe api={api} /> : <ReviewPage api={api} rev={0} now={NOW} projects={PROJECTS} selected={null} />);
+    const button = await screen.findByTestId("review-dismiss");
+    act(() => button.focus());
+    // Inside act React holds every update until the callback ends, which is what a busy machine does to it: the list is read, frames pass, and the old button is still drawn and focused.
+    await act(async () => {
+      fireEvent.click(button);
+      await vi.waitFor(() => expect(proposals).toHaveBeenCalledTimes(2));
+      for (let i = 0; i < 3; i++) await new Promise((r) => requestAnimationFrame(r));
+      expect(document.activeElement).toBe(button);
+    });
+    expect(button.isConnected).toBe(false);
+    expect(document.activeElement).toBe(screen.getByTestId(project ? "review-approve" : "review-row"));
+  });
+  it("moves focus when the stream drops the proposal before the server answers, even if the list cannot be read again (#1780)", async () => {
+    let rows = [proposal({ stale: true }), proposal({ id: ID2, name: "other" })];
+    let answer = (_: { ok: true }) => {};
+    const proposals = vi.fn(async () => list(rows));
+    const api = fakeReview({ dismiss: vi.fn(() => new Promise<{ ok: true }>((r) => (answer = r))), proposals, proposal: vi.fn(async (id: string) => detail(proposal({ id, stale: id === ID1 }))) });
+    const page = (rev: number) => <ReviewPage api={api} rev={rev} now={NOW} projects={PROJECTS} selected={null} />;
+    const { rerender } = render(page(0));
+    const button = await screen.findByTestId("review-dismiss");
+    act(() => button.focus());
+    fireEvent.click(button);
+    rows = rows.slice(1);
+    rerender(page(1));
+    // The page reads again at most once a second.
+    await waitFor(() => expect(button.isConnected).toBe(false), { timeout: 5000 });
+    expect(document.activeElement).toBe(document.body);
+    proposals.mockRejectedValue(refused("Not now."));
+    await act(async () => answer({ ok: true }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("review-row")));
+  });
   it("shows the server's refusal to dismiss, and leaves the proposal there to try again", async () => {
     const stale = proposal({ stale: true });
     const dismiss = vi.fn(async () => Promise.reject(refused("This proposal is not out of date.", "not-stale")));

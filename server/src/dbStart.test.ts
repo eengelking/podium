@@ -13,22 +13,12 @@ import { contractAdapterFor, registerStorageKind, testedStorageKinds } from './s
 import { closedPort, forwarder } from './storage/contractReach.js';
 import { DatabaseNotReady } from './storage/reach.js';
 import { databaseAtStart } from './dbStart.js';
+import { freePorts } from './tlsTesting.js';
 import type { Logger } from './logging/logger.js';
 
 const SERVER_DIR = path.resolve(__dirname, '..');
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'podium-dbstart-'));
 afterAll(() => fs.rmSync(work, { recursive: true, force: true }));
-
-/** Free ports, each held while the next is picked so they differ. */
-async function freePorts(n: number): Promise<number[]> {
-  const servers = await Promise.all(Array.from({ length: n }, () => new Promise<net.Server>((resolve) => {
-    const s = net.createServer();
-    s.listen(0, '127.0.0.1', () => resolve(s));
-  })));
-  const ports = servers.map((s) => (s.address() as net.AddressInfo).port);
-  await Promise.all(servers.map((s) => new Promise((r) => s.close(r))));
-  return ports;
-}
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const fileWith = (text: string): string => {

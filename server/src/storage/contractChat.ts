@@ -5,7 +5,7 @@ import { expect, it } from 'vitest';
 import { onEachAdapter, sameOnAll, type Openers } from './contractSame.js';
 import type { ChannelChange, ChannelMessage, ChannelPage, ChannelPostInput, ChannelThreadPage, ChatStoreApi, MentionState, ReplyCounts, ThreadReadState } from './types.js';
 import { setUp } from './contractPeers.js';
-import { counted } from './statementCount.js';
+import { costOf, counted } from './statementCount.js';
 import { personKeyOf } from '../fleet/peerTypes.js';
 
 const T0 = 1_800_000_000_000;
@@ -280,30 +280,24 @@ export function chatCases(o: Openers): void {
     expect(large.statements).toBe(1);
   });
 
-  onEachAdapter(o, 'finds the held mentions of a channel without reading the pages of a large history (#1046)', async (s) => {
+  // This case and the one across channels below count the rows that reach Node and time nothing (#1729), so a busy machine cannot fail them. The database still scans the messages, which they do not hold.
+  onEachAdapter(o, 'finds the held mentions of a channel without loading the pages of a large history (#1046)', async (s) => {
     const clock = { now: T0 };
     const pub = s.chat({ now: () => clock.now }).public;
     const held = (sessionId: string): ChannelPostInput['mentions'] => [{ sessionId, peerKey: 'k', typed: `${sessionId}@box`, state: 'held' }];
-    const cost = async (): Promise<number> => {
-      let best = Infinity;
-      for (let r = 0; r < 3; r++) {
-        const t0 = performance.now();
-        for (let i = 0; i < 20; i++) await pub.heldMentions('general', { sessionId: 'sa' });
-        best = Math.min(best, performance.now() - t0);
-      }
-      return best;
-    };
+    const cost = () => costOf(() => pub.heldMentions('general', { sessionId: 'sa' }));
     for (let i = 0; i < 100; i++) await pub.post('general', input(`old ${i}`));
     await pub.post('general', input('held early', { mentions: held('sa') }));
     const small = await cost();
     for (let i = 0; i < 3000; i++) await pub.post('general', input(`later ${i}`));
-    await pub.post('general', input('held late', { mentions: held('sa') }));
     await pub.post('general', input('held for another', { mentions: held('sb') }));
-    const large = await cost();
+    // 30 times the history and the same one message found: the same one row.
+    expect(await cost()).toEqual(small);
+    expect(small).toEqual({ statements: 1, rows: 1 });
+    await pub.post('general', input('held late', { mentions: held('sa') }));
     // The early one is further back than the 1,000 messages the pages used to reach: it is found now.
     expect((await pub.heldMentions('general', { sessionId: 'sa' })).map((x) => x.text)).toEqual(['held early', 'held late']);
     expect((await pub.heldMentions('general', {})).length).toBe(3);
-    expect(large).toBeLessThan(Math.max(small * 5, 250));
   }, 300_000);
 
   it('agrees on every adapter for the unread and mention counts of one person in one thread, and keeps no row for a thread at zero (#1296)', async () => {
@@ -1184,31 +1178,23 @@ export function chatCases(o: Openers): void {
     expect(t.get('no state')).toEqual([]);
   });
 
-  onEachAdapter(o, 'finds the mentions across channels without reading the pages of a large history (#1213)', async (s) => {
+  onEachAdapter(o, 'finds the mentions across channels without loading the pages of a large history (#1213)', async (s) => {
     const clock = { now: T0 };
     const chat = s.chat({ now: () => clock.now });
     const pub = chat.public;
     await chat.channels.create({ name: 'alpha', createdBy: 'ed', createdById: pid('ed') }, T0);
     const held = (sessionId: string): ChannelPostInput['mentions'] => [{ sessionId, peerKey: 'k', typed: `${sessionId}@box`, state: 'held' }];
-    const cost = async (): Promise<number> => {
-      let best = Infinity;
-      for (let r = 0; r < 3; r++) {
-        const t0 = performance.now();
-        for (let i = 0; i < 20; i++) await pub.mentionsAcross({ sessionId: 'sa', states: ['held'] });
-        best = Math.min(best, performance.now() - t0);
-      }
-      return best;
-    };
+    const cost = () => costOf(() => pub.mentionsAcross({ sessionId: 'sa', states: ['held'] }));
     for (let i = 0; i < 100; i++) await pub.post('general', input(`old ${i}`));
     await pub.post('alpha', input('held early', { mentions: held('sa') }));
     const small = await cost();
     for (let i = 0; i < 3000; i++) await pub.post(i % 2 ? 'alpha' : 'general', input(`later ${i}`));
-    await pub.post('general', input('held late', { mentions: held('sa') }));
     await pub.post('alpha', input('held for another', { mentions: held('sb') }));
-    const large = await cost();
+    expect(await cost()).toEqual(small);
+    expect(small).toEqual({ statements: 1, rows: 1 });
+    await pub.post('general', input('held late', { mentions: held('sa') }));
     expect((await pub.mentionsAcross({ sessionId: 'sa', states: ['held'] })).map((x) => x.text)).toEqual(['held early', 'held late']);
     expect((await pub.mentionsAcross({ sessionId: 'sb', states: ['held'] })).length).toBe(1);
-    expect(large).toBeLessThan(Math.max(small * 5, 250));
   }, 300_000);
 
   it('refuses the 51st channel besides General, and lets only 50 of 60 opened at once in', async () => {

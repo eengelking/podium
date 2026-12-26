@@ -339,15 +339,16 @@ describe('helper.mjs: identity and lifetime', () => {
     expect(fs.existsSync(now.socket)).toBe(false);
   });
 
-  it('exits when its parent dies', async () => {
+  /** Starts the helper under a throwaway parent, kills that parent with SIGKILL once the socket file exists, and expects the helper to exit and take its socket with it. */
+  async function losesItsParent(nodeArgs: (root: string) => string[] = () => []): Promise<void> {
     const p = await pki();
     const url = await upstream(p, (_req, res) => res.end('ok'));
     const root = tmp();
     const config = path.join(root, 'reporter-config-Dana-1.pem');
     fs.writeFileSync(config, configFor(p, url), { mode: 0o600 });
     const socket = path.join(root, 's.sock');
-    // A throwaway parent starts the helper, reports its pid, and is then killed with SIGKILL.
-    const script = `const {spawn}=require('node:child_process');const c=spawn(process.execPath,[${JSON.stringify(HELPER)},${JSON.stringify(config)},${JSON.stringify(socket)},${JSON.stringify(url)}],{stdio:'ignore'});console.log(c.pid);setInterval(()=>{},1000)`;
+    // The parent starts the helper and reports its pid.
+    const script = `const {spawn}=require('node:child_process');const c=spawn(process.execPath,${JSON.stringify([...nodeArgs(root), HELPER, config, socket, url])},{stdio:'ignore'});console.log(c.pid);setInterval(()=>{},1000)`;
     const parent = spawn(process.execPath, ['-e', script], { stdio: ['ignore', 'pipe', 'ignore'] });
     cleanup.push(() => {
       parent.kill('SIGKILL');
@@ -360,8 +361,7 @@ describe('helper.mjs: identity and lifetime', () => {
         // already gone
       }
     });
-    for (let i = 0; i < 100 && !fs.existsSync(socket); i++) await new Promise((r) => setTimeout(r, 20));
-    expect(fs.existsSync(socket)).toBe(true);
+    await until(() => fs.existsSync(socket), 'the helper makes its socket');
     parent.kill('SIGKILL');
     const alive = () => {
       try {
@@ -371,10 +371,23 @@ describe('helper.mjs: identity and lifetime', () => {
         return false;
       }
     };
-    for (let i = 0; i < 100 && alive(); i++) await new Promise((r) => setTimeout(r, 100));
-    expect(alive()).toBe(false);
+    // The helper looks at its parent once a second, so this limit is ten looks; a helper that is still there will never exit.
+    await until(() => !alive(), 'the helper exits', 10_000);
     expect(fs.existsSync(socket)).toBe(false);
-  }, 20_000);
+  }
+
+  it('exits when its parent dies', () => losesItsParent(), 20_000);
+
+  // The socket file is there before the helper has finished starting. A helper that noted its parent only after that could note the
+  // process it was handed to instead, which never dies, and it then ran for good (#1595).
+  it('exits when its parent dies between the socket being made and the end of its start', () =>
+    losesItsParent((root) => {
+      // Loaded before the helper: it stops the helper right after the socket is made, until the parent is gone.
+      const hold = path.join(root, 'hold.cjs');
+      fs.writeFileSync(hold, `const net=require('node:net');const parent=process.ppid;const listen=net.Server.prototype.listen;
+net.Server.prototype.listen=function(...args){const r=listen.apply(this,args);const nap=new Int32Array(new SharedArrayBuffer(4));while(process.ppid===parent)Atomics.wait(nap,0,0,5);return r};`);
+      return ['--require', hold];
+    }), 20_000);
 });
 
 describe('helper.mjs: it forwards the reporter routes and nothing else (#668)', () => {

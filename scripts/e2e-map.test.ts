@@ -61,6 +61,12 @@ describe("mapProblems", () => {
     expect(wait("cy.wait(ms);")).toHaveLength(1);
   });
 
+  it("fails on a spec that calls cy.env itself, and lets cy.adminSecret() through (#1519)", () => {
+    const secret = (body: string) => mapProblems(repo(GOOD, { "e2e/cypress/e2e/wall/cards.cy.js": `cy.tid('page-pill');\n${body}\n` }));
+    expect(secret("cy.adminSecret().then((s) => s);")).toEqual([]);
+    expect(secret("cy.env(['ADMIN_SECRET']).then((s) => s);")).toEqual(["e2e/cypress/e2e/wall/cards.cy.js:2 calls cy.env, which gives up after a fixed 4 s: use cy.adminSecret() (#1519)"]);
+  });
+
   it("names a spec file the map lists that no longer exists", () => {
     const bad = GOOD.replace("wall/rail.cy.js", "wall/gone.cy.js");
     const problems = mapProblems(repo(bad));

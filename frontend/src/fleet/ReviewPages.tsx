@@ -2,7 +2,7 @@
 // sessions, and the proposals the run makes, which change nothing until the person approves them. An out-of-date one is dismissed or asked again (#1727). A proposal's words and the text it proposes are written by an agent: every one is drawn as a text node and never as markup,
 // and nothing here follows them. There is no Admin read: the routes refuse the admin secret and answer another person's proposal as not found, so there is nothing here to tell anyone about.
 // Every list reads again when the stream's content-free `brain` counter moves (at most once a second), like the rest of the page.
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Pager } from "./admin/Pager";
 import { PageHeader, Panel, Section } from "./admin/Page";
 import { Blank } from "./components/Blank";
@@ -39,9 +39,19 @@ const STATE: Record<ReviewState, { label: string; tone: string; icon: ReactNode 
   again: { label: "Asked again", tone: "off", icon: <IconOff /> },
 };
 
-/** After a proposal's buttons went with it (#1727): focus goes to the first of these that is there, unless the person has put it elsewhere since. */
-function refocus(...selectors: string[]): void {
-  requestAnimationFrame(() => {
+/** Where focus goes when a proposal leaves the Review page, and a project's page: the first of these that is there. */
+const REVIEW_FOCUS = ['[data-testid="review-row"][aria-current="true"]', '[data-testid="review-tab-open"]'];
+const MAINTAIN_FOCUS = ['[data-testid="maintainer-proposals"] .mm-decide button', "h1"];
+
+/**
+ * After a proposal's buttons went with it (#1727): focus goes to the first of `selectors` that is there, unless the person has put it elsewhere since. The function returned is told which proposal was cleared.
+ * It happens when React has drawn the list without that proposal, never after a frame: on a busy machine the frame came first, the old button still had focus, and focus was then lost with it (#1780).
+ */
+function useFocusWhenGone(rows: ReviewProposal[] | null, selectors: string[]): (id: string) => void {
+  const [gone, setGone] = useState<string | null>(null);
+  useLayoutEffect(() => {
+    if (gone === null || !rows || rows.some((p) => p.id === gone)) return;
+    setGone(null);
     if (document.activeElement && document.activeElement !== document.body) return;
     for (const s of selectors) {
       const el = document.querySelector<HTMLElement>(s);
@@ -51,7 +61,8 @@ function refocus(...selectors: string[]): void {
       el.focus();
       return;
     }
-  });
+  }, [gone, rows, selectors]);
+  return setGone;
 }
 
 /** The count the menu shows beside Review: what waits on the person (open and out of date). Not shown as zero while it cannot be read. */
@@ -324,6 +335,7 @@ export function ReviewPage({ api, rev, now, projects, selected }: { api: ReviewA
     }
   }, [api, tab, page, pageSize]);
   const reload = useLive(rev, load, `${tab}|${page}|${pageSize}`);
+  const cleared = useFocusWhenGone(list?.rows ?? null, REVIEW_FOCUS);
   useEffect(() => {
     // A page that was the last and has emptied (a decision) shows the one before it.
     if (list && list.rows.length === 0 && list.total > 0 && page > 1) setPage(page - 1);
@@ -423,7 +435,7 @@ export function ReviewPage({ api, rev, now, projects, selected }: { api: ReviewA
                 maintainer={projects.find((p) => p.id === pick.projectId)?.maintainer === true}
                 projectName={projects.find((p) => p.id === pick.projectId)?.name ?? "the project"}
                 onDecided={() => void reload()}
-                onGone={() => void reload().then(() => refocus('[data-testid="review-row"][aria-current="true"]', '[data-testid="review-tab-open"]'))}
+                onGone={() => (cleared(pick.id), void reload())}
               />
             </div>
           )}
@@ -805,6 +817,7 @@ export function MaintainerProposals({ api, projectId, projectName, rev }: { api:
     }
   }, [api, projectId]);
   const reload = useLive(rev, load, `maintain|${projectId}`);
+  const cleared = useFocusWhenGone(rows, MAINTAIN_FOCUS);
   if (rows.length === 0) return null;
   return (
     <Section id="rv-maint" title="Flag proposals waiting" help={`A member's review agent proposes that a project memory of ${projectName} is flagged. You decide it, and an approval is your own flag.`}>
@@ -817,7 +830,7 @@ export function MaintainerProposals({ api, projectId, projectName, rev }: { api:
               maintainer
               projectName={projectName}
               onDecided={() => void reload()}
-              onGone={() => void reload().then(() => refocus('[data-testid="maintainer-proposals"] .mm-decide button', "h1"))}
+              onGone={() => (cleared(p.id), void reload())}
             />
           </Panel>
         ))}

@@ -521,7 +521,7 @@ export async function buildRollups(db: FleetStore, cost: CostOf, fromMs: number,
     if (!f) fleet.set(day, (f = { people: new Set(), reporters: new Set(), started: 0, rv: new Map(), ev: new Map() }));
     return f;
   };
-  const fromDay = localDay(fromMs);
+  const eve = addDays(localDay(fromMs), -1);
 
   for (const s of sessions) {
     const day = localDay(s.last_seen_at);
@@ -738,10 +738,10 @@ export async function buildRollups(db: FleetStore, cost: CostOf, fromMs: number,
       }
     }
   }
-  // Sessions started on a day count there even when last seen on a later one (the sessions list above starts at fromMs).
+  // Sessions started on a day count there even when last seen on a later one (the sessions list above starts at fromMs, so the day before it holds only those still seen since).
   for (const s of sessions) {
     const day = localDay(s.started_at);
-    if (day >= fromDay) fleetOf(day).started += 1;
+    if (day >= eve) fleetOf(day).started += 1;
   }
 
   const counts = (m: Map<string, Set<string>>): Record<string, number> => Object.fromEntries([...m].sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => [k, v.size]));
@@ -845,6 +845,19 @@ export interface RollupPolicy {
 }
 
 /**
+ * Raises the sessions started on `day`, the day before the first one a run rebuilds, to `started`. A session first heard of just after midnight can have started the day
+ * before, and when nothing stored was last seen on that day no run would write it (#1716). Only that count is changed, and it never goes down.
+ */
+async function raiseStarted(db: FleetStore, day: string, started: number): Promise<void> {
+  if (started === 0) return;
+  const row = (await db.rollupRows('fleet_daily', day, day))[0];
+  if (started <= Number(row?.sessions_started ?? 0)) return;
+  const versions = (v: unknown): Record<string, number> => JSON.parse(String(v ?? '{}')) as Record<string, number>;
+  const raised: FleetDay = { day, activePeople: Number(row?.active_people ?? 0), activeReporters: Number(row?.active_reporters ?? 0), sessionsStarted: started, peakLive: 0, reporterVersions: versions(row?.reporter_versions_json), engineVersions: versions(row?.engine_versions_json) };
+  await db.upsertFleetDays([{ day: raised, peak: 0 }]);
+}
+
+/**
  * Rebuilds the daily rollups from the rows still stored, in one transaction, so a second run gives the same rows.
  * It runs inside the hourly retention before anything is deleted. It rebuilds each day from the oldest stored session's day
  * through today, except a day that retention may already have taken sessions from (it began before `sessionsMs` ago): that
@@ -892,6 +905,8 @@ export function writeRollups(storage: Storage, now: number, cost: CostOf, p: Rol
       const days = built.fleet.filter((f) => wanted(f.day));
       await db.upsertFleetDays(days.map((f) => ({ day: f, peak: peaks.get(f.day) ?? 0 })));
       rebuilt += days.length;
+      const eve = addDays(fromDay, -1);
+      if (!wanted(eve)) await raiseStarted(db, eve, built.fleet.find((f) => f.day === eve)?.sessionsStarted ?? 0);
     }
     // answers sent from Podium are counted as they are taken (#725), so a day with none still needs a row to say counting had begun, whether or not sessions are stored
     await db.markAnswerDay(localDay(now));

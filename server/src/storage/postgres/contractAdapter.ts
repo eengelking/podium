@@ -12,8 +12,8 @@ import { postgresSamplesPerf } from './samplesPerf.js';
 import { TEST_PG, createTestDatabase, type TestDatabase } from './testing.js';
 import { urlReachTargets } from '../contractReach.js';
 
-// Every statement the stores send goes through `PgDb.statement` (#1309).
-countCalls(PgDb.prototype, ['statement']);
+// Every statement the stores send goes through `PgDb.statement` (#1309), and so does every row they get back (#1729). A script of several statements answers with a list of results.
+countCalls(PgDb.prototype, ['statement'], (r: pg.QueryResult | pg.QueryResult[]) => [r].flat().reduce((n, x) => n + x.rows.length, 0));
 
 const target = (td: TestDatabase): string => td.url.replace(/^postgres:\/\//, '');
 

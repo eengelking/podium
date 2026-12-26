@@ -151,6 +151,8 @@ export class ChatPins {
   /**
    * An Admin who is not one of a place's people works on it only inside a live read of it, the one opening the conversation began (and that told its people). The read is noted again, so it stays live
    * and on record, and is never quiet. A place the viewer reads as one of its people passes.
+   * It is noted as a read and not as a ping, so it does not signal: the console reads the pins and the messages again on every `chat` signal, and a signal here made it read, and signal, without end, each
+   * signal dropping the read before it (#1616). Its people were signalled when the read began and are again at each of the open page's pings.
    * The memory service calls it too, for what a pin holds (#1647).
    */
   async adminGate(viewer: ChatViewer, place: PinPlace<unknown>): Promise<Fail | null> {
@@ -159,7 +161,7 @@ export class ChatPins {
     if (!live.some((r) => r.admin === viewer.actor)) return fail(409, NOT_READING, 'not-reading');
     const subject = await place.subject();
     if (!subject) return noConversation();
-    await this.reads.note(viewer, subject, true);
+    await this.reads.note(viewer, subject);
     return null;
   }
 

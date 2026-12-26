@@ -1,7 +1,7 @@
 // Helpers for the TLS tests: a certificate with dates the server would never issue (an expired one), and a listener started on a free port. Not used by the server.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
-import http from 'node:http';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import type { Logger } from './logging/logger.js';
@@ -58,14 +58,25 @@ export function writeLegacyCa(dir: string): void {
   fs.rmSync(path.join(dir, 'x.cnf'));
 }
 
-/** A port nothing listens on right now. Another test file can take it before it is bound, which `startTlsForTest` retries. */
-export const freePort = (): Promise<number> =>
-  new Promise((resolve) => {
-    const s = http.createServer().listen(0, '127.0.0.1', () => {
-      const { port } = s.address() as { port: number };
-      s.close(() => resolve(port));
-    });
-  });
+/**
+ * `n` ports nothing listens on right now, all different: each is held until every one is picked. Picked one after another, Linux can hand
+ * the same port back (#1632), and a server given it as both `PORT` and `PODIUM_TLS_PORT` refuses to start.
+ */
+export async function freePorts(n: number): Promise<number[]> {
+  const servers = await Promise.all(Array.from({ length: n }, () => new Promise<net.Server>((resolve) => {
+    const s = net.createServer();
+    s.listen(0, '127.0.0.1', () => resolve(s));
+  })));
+  const ports = servers.map((s) => (s.address() as net.AddressInfo).port);
+  await Promise.all(servers.map((s) => new Promise((r) => s.close(r))));
+  return ports;
+}
+
+/**
+ * A port nothing listens on right now. Another test file can take it before it is bound, which `startTlsForTest` retries.
+ * Two calls can return the same port, so a test that needs two asks `freePorts` for both.
+ */
+export const freePort = async (): Promise<number> => (await freePorts(1))[0];
 
 export interface StartTlsForTestOptions extends Omit<StartTlsOptions, 'env' | 'bind' | 'httpPort' | 'allowedHosts'> {
   env?: NodeJS.ProcessEnv;

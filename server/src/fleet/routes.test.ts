@@ -19,10 +19,10 @@ afterEach(() => {
   for (const c of closers.splice(0)) c();
 });
 
-async function setup(token: string | null = null, cfg: Partial<typeof DEFAULT_CONFIG> = {}) {
+async function setup(token: string | null = null, cfg: Partial<typeof DEFAULT_CONFIG> = {}, now: () => number = Date.now) {
   const logs: string[] = [];
   const storage = openSqliteStorage(':memory:');
-  const fleet = new Fleet(storage, { ...DEFAULT_CONFIG, home: '/Users/dev', dbPath: ':memory:', ...cfg });
+  const fleet = new Fleet(storage, { ...DEFAULT_CONFIG, home: '/Users/dev', dbPath: ':memory:', ...cfg }, now);
   await fleet.init();
   const app = express();
   app.use('/api/fleet', createFleetRouter(fleet, { ...standIn(app, storage), token, people: storage.people, lockout: new Lockout(fleet.now), respondBridge: createRespondBridge(), log: (l) => logs.push(l) }));
@@ -167,14 +167,18 @@ describe('reads', () => {
   });
 
   it('GET /state is gzipped for a client that accepts it, and plain otherwise (#745)', async () => {
-    const { app } = await setup();
+    // Both reads are made at one fixed time: the series move on by a point each second, so on the real clock two reads can differ (#1800).
+    let clock = fixtureReport().sentAt;
+    const { app } = await setup(null, {}, () => clock);
     await request(app).post('/api/fleet/report').send(fixtureReport());
+    clock += 2_000; // the series leave out the second in progress, so the report's sample shows only once its second has passed
     const plain = await request(app).get('/api/fleet/state').set('Accept-Encoding', 'identity');
     expect(plain.headers['content-encoding']).toBeUndefined();
+    expect(Math.max(...plain.body.sessions[0].series.peakContext)).toBeGreaterThan(0); // the comparison below covers a series with a value in it
     const packed = await request(app).get('/api/fleet/state').set('Accept-Encoding', 'gzip');
     expect(packed.headers['content-encoding']).toBe('gzip');
     expect(packed.headers['vary']).toMatch(/Accept-Encoding/i);
-    expect(packed.body.sessions).toEqual(plain.body.sessions); // supertest inflates it, so the same sessions arrive (serverTime moves between two calls)
+    expect(packed.body).toEqual(plain.body); // supertest inflates it, so the same state arrives
   });
 
   it('GET /state stays plain when the router is built with compression off (#745)', async () => {
