@@ -156,6 +156,23 @@ describe("test-db.mjs reading a run", () => {
     expect(Object.keys(summarize([rep], ["sqlite"], known))).toEqual(["sqlite"]);
   });
 
+  // `onEachAdapter` (server/src/storage/contractSame.ts) puts the adapter at the end of the test's own title and not in a describe title, so a MariaDB failure was reported as SQLite's (#1729).
+  it("counts a contract case for the database in brackets at the end of its title, so one case run alone says PASS or FAIL for each", () => {
+    const titles = ["the registered adapters", "storage contract"];
+    const contract = "/r/server/src/storage/adapters.test.ts";
+    const one = (kind: string, status: string) => ({ status, ancestorTitles: titles, title: `reads one conversation (#1046) [${kind}]` });
+    const rep = { testResults: [{ name: contract, status: "failed", assertionResults: [one("sqlite", "passed"), one("postgres", "passed"), one("mariadb", "failed")] }] };
+    const sums = summarize([rep], known, known);
+    expect(sums).toEqual({ sqlite: { files: 1, tests: 1, failed: 0 }, postgres: { files: 1, tests: 1, failed: 0 }, mariadb: { files: 1, tests: 1, failed: 1 } });
+    // The case that names a database only in its words, or in brackets that are not the last thing in the title, is not that database's.
+    expect(kindOfTest(contract, titles, known, "keeps what PostgreSQL and mariadb would reorder")).toBe("sqlite");
+    expect(kindOfTest(contract, titles, known, "reads [mariadb] first")).toBe("sqlite");
+    expect(kindOfTest(contract, titles, known, "reads one [oracle]")).toBe("sqlite");
+    // --db mariadb with -t: the one test that ran is MariaDB's, not "NO TESTS".
+    const alone = summarize([{ testResults: [{ name: contract, status: "passed", assertionResults: [one("mariadb", "passed")] }] }], ["mariadb"], known);
+    expect(resultLines(alone, known, ["mariadb"], true, 0)[0]).toBe("DB TEST RESULT: sqlite=NOT RUN postgres=NOT RUN mariadb=PASS");
+  });
+
   it("names each database in the result line, and says LIMITED with what was NOT RUN", () => {
     const sums = { sqlite: { files: 2, tests: 10, failed: 0 }, postgres: { files: 1, tests: 5, failed: 1 } };
     const full = resultLines({ ...sums, mariadb: { files: 1, tests: 4, failed: 0 } }, known, known, false, 1);

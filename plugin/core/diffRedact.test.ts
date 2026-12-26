@@ -478,24 +478,66 @@ describe('secretPatternNames: a long line (#1393)', () => {
     expect(secretPatternNames(line)).toEqual([])
   })
 
-  // Each of these costs seconds to hours when read whole, or with the keyed rule's old pattern. Locally the slowest (dotted
-  // keywords) takes up to 0.8 s under `claude plugin test`, so the limit leaves 5 times that for a slow CI runner.
-  const slow: [string, string][] = [
-    ['one run of letters', 'a'],
-    ['a run of dotted letters', 'a.'],
-    ['a run of keywords', 'token'],
-    ['a run of dotted keywords', 'pw.'],
-    ['a base64 blob', RANDOM],
-    ['a command name over and over', 'curl -u '],
-  ]
-  for (const [name, unit] of slow) {
-    test('stays within its time limit on ' + name, () => {
-      const line = unit.repeat(Math.ceil(100_000 / unit.length))
-      const start = Date.now()
-      secretPatternNames(line)
-      expect(Date.now() - start).toBeLessThan(4000)
-    })
+  // Slowness is judged by how the time grows, not by a clock limit (#1633): 100,000 characters of dotted keywords take 0.35 s on a
+  // fast machine, and took more than 4 s on a busy CI runner. One call on a text 8 times longer is timed against 8 calls on the
+  // short one, the same number of characters, so the growth is 1 for a linear function, 8 for a quadratic one and 64 for a cubic
+  // one. The two timings take turns, so a slow machine slows both alike, and each keeps its fastest run, so a pause in some runs
+  // is ignored. The texts are short, so that a run takes a few milliseconds and some runs finish without a pause.
+  const TIMES_LONGER = 8
+  const growth = (unit: string, shortLength: number): number => {
+    const make = (length: number): string => unit.repeat(Math.ceil(length / unit.length)).slice(0, length)
+    const short = make(shortLength)
+    const long = make(shortLength * TIMES_LONGER)
+    const timed = (text: string, calls: number): number => {
+      const start = performance.now()
+      for (let i = 0; i < calls; i++) secretPatternNames(text)
+      const took = performance.now() - start
+      // Hundreds of times the usual: stop at once instead of running the other timings of it.
+      if (took > 1000) throw new Error(`secretPatternNames took ${Math.round(took)} ms for ${calls} call(s) on ${text.length} characters`)
+      return took
+    }
+    let fastestShort = Infinity
+    let fastestLong = Infinity
+    // A slow version stops after a second, so that the test fails with the growth and not at the runner's own time limit.
+    const stopAt = performance.now() + 1000
+    for (let i = 0; i < 30 && (i === 0 || performance.now() < stopAt); i++) {
+      fastestShort = Math.min(fastestShort, timed(short, TIMES_LONGER))
+      fastestLong = Math.min(fastestLong, timed(long, 1))
+    }
+    return fastestLong / Math.max(fastestShort, 0.01)
   }
+  // The most growth a test accepts: between linear and quadratic, and between quadratic and cubic.
+  const LINEAR = 3
+  const QUADRATIC = 24
+
+  // The time a long line takes is the number of windows times the time of one, so each is held on its own. This is the time of one:
+  // the lines here fit in one window (1,000 characters, or 2,000 when they are quick to read). Some rules search the rest of the line
+  // from every keyword or command name, which is quadratic and which the window keeps small. The keyed rule's old pattern was cubic
+  // (#1393).
+  const runs: [name: string, unit: string, shortLength: number, limit: number][] = [
+    ['one run of letters', 'a', 250, LINEAR],
+    ['a run of dotted letters', 'a.', 125, QUADRATIC],
+    ['a run of keywords', 'token', 125, QUADRATIC],
+    ['a run of dotted keywords', 'pw.', 125, QUADRATIC],
+    ['a base64 blob', RANDOM, 250, LINEAR],
+    ['a command name over and over', 'curl -u ', 125, QUADRATIC],
+  ]
+  for (const [name, unit, shortLength, limit] of runs) {
+    test('the time to read one window does not grow too fast on ' + name, () => expect(growth(unit, shortLength)).toBeLessThan(limit))
+  }
+
+  // And this is the number of windows: lines of 4,000 and 32,000 characters that are quick to read, with a cut in the middle of a
+  // token and with cuts moved to a space.
+  for (const unit of ['a', 'x ']) {
+    test('the time grows with the length of a long line, filled with ' + JSON.stringify(unit), () => expect(growth(unit, 4000)).toBeLessThan(LINEAR))
+  }
+
+  // A window that covered the whole line would find this one, as redactText does, and would cost seconds on a long run of keywords.
+  test('a line longer than a window is not read whole', () => {
+    const line = 'mysql ' + 'a '.repeat(1100) + '-p' + PW
+    expect(redactText(line).redactions).toBe(1)
+    expect(secretPatternNames(line)).not.toContain('MySQL -p password')
+  })
 })
 
 // The keyed rule once matched what stands before the keyword too, so its cost grew with the cube of a long run of name

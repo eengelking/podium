@@ -1,11 +1,11 @@
 // scripts/db-lock.sh (#1284): the machine's database lock. Every case runs with its own TMPDIR, so it never touches the real lock
 // of the person running the tests, and leaves no lock folder behind.
-import { spawn, spawnSync } from "node:child_process";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..");
 const LOCK_SH = join(REPO, "scripts", "db-lock.sh");
@@ -33,6 +33,26 @@ const env = (t: string, extra: Record<string, string> = {}) => ({
 const script = (body: string, name = "job") => `source ${JSON.stringify(LOCK_SH)}\ndb_lock_acquire ${name}\n${body}\n`;
 const sh = (t: string, body: string, extra: Record<string, string> = {}, name = "job") =>
   spawnSync("bash", ["-c", script(body, name)], { encoding: "utf8", env: env(t, extra), timeout: 20000 });
+
+const running: ChildProcess[] = [];
+afterEach(() => running.splice(0).forEach((c) => c.kill("SIGKILL"))); // only a failed case leaves one running
+/** Starts a bash script and collects its output, for the cases where two scripts run at once. */
+function start(t: string, body: string, extra: Record<string, string> = {}) {
+  const child = spawn("bash", ["-c", body], { env: env(t, extra) });
+  running.push(child);
+  const run = { out: "", err: "", code: new Promise<number | null>((res) => child.on("close", res)) };
+  child.stdout.on("data", (d) => (run.out += d));
+  child.stderr.on("data", (d) => (run.err += d));
+  return run;
+}
+/** For a hung script, not a slow one. Under vitest's 30 s limit, so a failure says what was awaited. */
+const AWAIT = { timeout: 20_000, interval: 50 };
+/** Takes the lock and keeps it until `letGo`, not for a set time, so a caller that is slow to start still finds it held (#1741). */
+async function holdLock(t: string) {
+  const run = start(t, script(`touch "$TMPDIR/first-in"; until test -e "$TMPDIR/go"; do sleep 0.05; done; touch "$TMPDIR/first-out"`, "first"));
+  await vi.waitFor(() => expect(existsSync(join(t, "first-in"))).toBe(true), AWAIT);
+  return { pid: readFileSync(join(lockDir(t), "pid"), "utf8").trim(), code: run.code, letGo: () => writeFileSync(join(t, "go"), "") };
+}
 
 describe("db-lock.sh", () => {
   it("prints its help, and refuses to run a command", () => {
@@ -66,20 +86,20 @@ describe("db-lock.sh", () => {
 
   it("makes a second caller wait, tells it who holds the lock, and lets it go once the first is done", async () => {
     const t = tmp();
-    const first = spawn("bash", ["-c", script(`touch "$TMPDIR/first-in"; sleep 1.5; touch "$TMPDIR/first-out"`, "first")], { env: env(t) });
-    const firstDone = new Promise((res) => first.on("close", res));
-    const until = Date.now() + 10000;
-    while (!existsSync(join(t, "first-in")) && Date.now() < until) spawnSync("sleep", ["0.1"]);
-    const holder = readFileSync(join(lockDir(t), "pid"), "utf8").trim();
-    const second = spawn("bash", ["-c", script(`test -e "$TMPDIR/first-out" && echo second-after-first`, "second")], { env: env(t) });
-    let out = "", err = "";
-    second.stdout.on("data", (d) => (out += d));
-    second.stderr.on("data", (d) => (err += d));
-    const code = await new Promise((res) => second.on("close", res));
-    await firstDone;
-    expect(code).toBe(0);
-    expect(out).toContain("second-after-first");
-    expect(err).toContain(`waiting for the database test lock (held by pid ${holder}, waited 0s)`);
+    const first = await holdLock(t);
+    const started = Date.now();
+    // Its `sleep` writes a line to stderr, which shows that the message comes before the first pause and not some polls later.
+    const second = start(t, `sleep() { echo polled >&2; command sleep "$@"; }\n${script(`test -e "$TMPDIR/first-out" && echo second-after-first`, "second")}`);
+    await vi.waitFor(() => expect(second.err).toContain("polled"), AWAIT);
+    const m = /^db-lock: waiting for the database test lock \(held by pid (\d+), waited (\d+)s\) for second\npolled\n/.exec(second.err);
+    expect(m?.[1], second.err).toBe(first.pid);
+    // Not always 0: the script subtracts whole seconds of the clock, so a slow start, or a second that ticks over, makes it 1 or more (#1741).
+    expect(Number(m?.[2])).toBeLessThanOrEqual(Math.ceil((Date.now() - started) / 1000));
+    expect(second.out).toBe("");
+    first.letGo();
+    expect(await second.code).toBe(0);
+    expect(second.out).toContain("second-after-first");
+    expect(await first.code).toBe(0);
     expect(existsSync(lockDir(t))).toBe(false);
   });
 
@@ -106,15 +126,15 @@ describe("db-lock.sh", () => {
     expect(existsSync(lockDir(t))).toBe(false);
   });
 
-  it("does not trust a stale PODIUM_DB_LOCK_HELD: a script that inherited it from a dead holder still waits for the real lock", () => {
+  it("does not trust a stale PODIUM_DB_LOCK_HELD: a script that inherited it from a dead holder still waits for the real lock", async () => {
     const t = tmp();
-    const holder = spawn("bash", ["-c", script(`touch "$TMPDIR/in"; sleep 1.5`, "holder")], { env: env(t) });
-    const until = Date.now() + 10000;
-    while (!existsSync(join(t, "in")) && Date.now() < until) spawnSync("sleep", ["0.1"]);
-    const r = sh(t, `echo got`, { PODIUM_DB_LOCK_HELD: "99999999" });
-    expect(r.status).toBe(0);
-    expect(r.stderr).toContain("waiting for the database test lock");
-    holder.kill();
+    const holder = await holdLock(t);
+    const r = start(t, script("echo got"), { PODIUM_DB_LOCK_HELD: "99999999" });
+    await vi.waitFor(() => expect(r.err).toContain("waiting for the database test lock"), AWAIT);
+    expect(r.out).toBe("");
+    holder.letGo();
+    expect(await r.code).toBe(0);
+    expect(r.out).toContain("got");
   });
 
   it("is a no-op under CI or PODIUM_DB_LOCK=off, and says why once", () => {

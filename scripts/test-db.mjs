@@ -37,8 +37,9 @@ Options:
   -h, --help             Show this help.
 
 Ends with one "DB TEST RESULT:" line: sqlite=PASS postgres=FAIL(1) mariadb=NOT RUN, and then each database's files and tests. A test counts
-for a database when its file is in that database's folder, or its describe titles name it (its kind or its label, for example "PostgreSQL");
-every other test is counted under sqlite, the default. A kind left out is NOT RUN. CONTAINER_ENGINE chooses podman (default) or docker.
+for a database when its file is in that database's folder, its own title ends with the kind in brackets ("[mariadb]", a contract case run once
+per database), or its describe titles name it (its kind or its label, for example "PostgreSQL"); every other test is counted under sqlite,
+the default. A kind left out is NOT RUN. CONTAINER_ENGINE chooses podman (default) or docker.
 PODIUM_TEST_ONLY is what CI and "npm test" use to leave kinds out; it works here the same way when --db is not given.
 Exit code: vitest's, or 2 for bad arguments or a container that did not start or answer; a setup error is never a pass.
 `;
@@ -98,10 +99,13 @@ export function adapterFilters(dbs, known = kinds(), servers = kinds("server")) 
   return [...own, "storage/adapters.test", "chatGoneReads"];
 }
 
-/** The kind a test counts for: its folder, else a describe title that names a kind or its label, else the default kind (the first registered). */
-export function kindOfTest(file, titles, known = kinds()) {
-  const folder = known.find((k) => file.includes(`/storage/${k}/`));
-  if (folder) return folder;
+/**
+ * The kind a test counts for: its folder, else the kind in brackets at the end of its own title (`onEachAdapter` in contractSame.ts writes `[mariadb]`, #1729), else a describe title
+ * that names a kind or its label, else the default kind (the first registered). The rest of its own title is not read: a case may name a database it does not run on.
+ */
+export function kindOfTest(file, titles, known = kinds(), title = "") {
+  const own = known.find((k) => file.includes(`/storage/${k}/`)) ?? known.find((k) => title.endsWith(`[${k}]`));
+  if (own) return own;
   const hay = titles.join(" ").toLowerCase();
   const named = known.slice(1).find((k) => hay.includes(k) || hay.includes(adapter(k).label.toLowerCase()));
   return named ?? known[0];
@@ -126,7 +130,7 @@ export function summarize(reports, ran, known = kinds()) {
       const results = f.assertionResults ?? [];
       for (const t of results) {
         if (t.status === "pending" || t.status === "skipped" || t.status === "todo") continue;
-        count(kindOfTest(f.name ?? "", t.ancestorTitles ?? [], known), t.status === "failed", true);
+        count(kindOfTest(f.name ?? "", t.ancestorTitles ?? [], known, t.title), t.status === "failed", true);
       }
       if (f.status === "failed" && !results.some((t) => t.status === "failed")) count(kindOfTest(f.name ?? "", [], known), true, false);
     }
