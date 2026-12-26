@@ -48,7 +48,8 @@ describe("Admin > Archived channels", () => {
     expect(screen.getByText(/The channels of deleted groups\. Each keeps its messages/)).toBeInTheDocument();
     const nav = within(screen.getByRole("navigation", { name: "Admin sections" }));
     const group = within(nav.getByRole("group", { name: "People and access" }));
-    expect(group.getAllByRole("button").map((b) => b.textContent)).toEqual(expect.arrayContaining(["Archived channels2"]));
+    // The menu is drawn before the list's answer, and the count comes with the answer (#1588).
+    await waitFor(() => expect(group.getAllByRole("button").map((b) => b.textContent)).toEqual(expect.arrayContaining(["Archived channels2"])));
     await table();
     expect(nav.getByRole("button", { name: /^Archived channels/ })).toHaveTextContent("2");
     expect(document.title).toBe("Archived channels - Podium admin");

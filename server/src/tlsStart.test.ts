@@ -1,11 +1,12 @@
 import express from 'express';
 import fs from 'node:fs';
 import http from 'node:http';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createLogger } from './logging/logger.js';
-import { freePort, startTlsForTest } from './tlsTesting.js';
+import { freePort, freePorts, startTlsForTest } from './tlsTesting.js';
 
 // The helper every TLS test starts its listener with (#670): it picks the port, retries when the port was taken between
 // choosing and binding, and says why when the listener could not start.
@@ -30,6 +31,20 @@ const hold = (): Promise<number> =>
       resolve((s.address() as { port: number }).port);
     });
   });
+
+describe('freePorts', () => {
+  // Two picks one after another can return the same port (#1632), and only now and then, so this checks the order that prevents it.
+  it('holds every port it picked until the last is picked, so no two are the same', async () => {
+    const listen = vi.spyOn(net.Server.prototype, 'listen');
+    const close = vi.spyOn(net.Server.prototype, 'close');
+    cleanup.push(() => { listen.mockRestore(); close.mockRestore(); });
+    const ports = await freePorts(3);
+    expect(listen).toHaveBeenCalledTimes(3);
+    expect(close).toHaveBeenCalledTimes(3);
+    expect(Math.max(...listen.mock.invocationCallOrder)).toBeLessThan(Math.min(...close.mock.invocationCallOrder));
+    expect(new Set(ports).size).toBe(3);
+  });
+});
 
 describe('startTlsForTest', () => {
   it('starts on a free port and reports it', async () => {

@@ -217,9 +217,54 @@ describe('ServingRenewer failure and retry', () => {
     try {
       await expect.poll(() => timed.view().lastFailure, { timeout: 25_000 }).toBeNull();
     } finally {
-      timed.stop();
+      await timed.stop(); // a renewal may be under way, and the cleanup removes its folder (#1507)
     }
     expect(s.swaps.length).toBeGreaterThanOrEqual(1); // the clock stands still, so it stays due and keeps renewing until stopped
+  }, 30_000);
+
+  it('stop waits for the renewal under way, so nothing is written to the folder afterwards (#1507)', async () => {
+    const root = scratch();
+    const hold = path.join(root, 'hold');
+    const held = path.join(root, 'held');
+    const bin = path.join(root, 'openssl-held.sh');
+    // While `hold` exists openssl marks `held` and waits, so a renewal is certainly under way when stop is called.
+    fs.writeFileSync(bin, `#!/bin/sh\nwhile [ -e "${hold}" ]; do : > "${held}"; sleep 0.05; done\nexec openssl "$@"\n`, { mode: 0o755 });
+    const s = await renewerSetup({ clock: { t: Date.now() + 340 * DAY } });
+    const timed = new ServingRenewer(
+      { dir: s.dir, names, server: { setSecureContext: (o) => s.swaps.push(o) }, serving: s.material.serving, settings: () => SERVING_DEFAULTS, logger: createLogger({ format: 'json', write: () => {} }), now: () => s.clock.t, openssl: bin, checkEveryMs: 20 },
+      s.material.cert,
+    );
+    await timed.start();
+    fs.writeFileSync(hold, '');
+    let before = 0;
+    try {
+      await expect.poll(() => fs.existsSync(held), { timeout: 25_000 }).toBe(true);
+    } finally {
+      before = s.swaps.length;
+      const stopped = timed.stop();
+      fs.rmSync(hold, { force: true });
+      await stopped;
+    }
+    expect(fs.readdirSync(s.dir).filter((n) => n.startsWith('.new-'))).toEqual([]); // its working folder is gone
+    expect(s.swaps).toHaveLength(before + 1); // it finished, and no other one started
+  }, 30_000);
+
+  it('stop refuses a renewal still waiting its turn, so it does not start after stop has resolved (#1507)', async () => {
+    const root = scratch();
+    const hold = path.join(root, 'hold');
+    const bin = path.join(root, 'openssl-held.sh');
+    fs.writeFileSync(bin, `#!/bin/sh\nwhile [ -e "${hold}" ]; do sleep 0.05; done\nexec openssl "$@"\n`, { mode: 0o755 });
+    const s = await renewerSetup({ openssl: bin, clock: { t: Date.now() + 340 * DAY } });
+    fs.writeFileSync(hold, '');
+    // A manual renewal behind an automatic one waits for it and then runs itself, unless the renewer is stopped meanwhile.
+    const automatic = s.renewer.checkDue('schedule');
+    const manual = s.renewer.renewNow();
+    const stopped = s.renewer.stop();
+    fs.rmSync(hold, { force: true });
+    await stopped;
+    expect(await automatic).toBe(true);
+    expect(await manual).toMatchObject({ ok: false });
+    expect(s.swaps).toHaveLength(1);
   }, 30_000);
 
   it('renew now reports a failure to the caller', async () => {

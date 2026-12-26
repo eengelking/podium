@@ -8,7 +8,12 @@ import { openUpgradedSqlite } from './upgradeTesting.js';
 import { sqliteSamplesPerf } from './samplesPerf.js';
 
 // The stores run every statement through a prepared one, so counting its three ways of running gives the number the other adapters count in their connection (#1309).
-countCalls(StatementSync.prototype, ['run', 'get', 'all']);
+// The rows are what each way hands to Node (#1729): `run` none, `get` one at most, `all` the whole answer.
+countCalls(StatementSync.prototype, ['run'], () => 0);
+countCalls(StatementSync.prototype, ['get'], (row: unknown) => (row === undefined ? 0 : 1));
+countCalls(StatementSync.prototype, ['all'], (rows: unknown[]) => rows.length);
+// No store reads row by row. One that starts to would hand over rows nobody counted, so it fails here until its rows are counted too.
+countCalls(StatementSync.prototype, ['iterate'], () => { throw new Error('statementCount does not count the rows of StatementSync.iterate yet: count them in sqlite/contractAdapter.ts first (#1729).'); });
 
 /** Tables the database keeps for itself, not part of the schema the app uses. */
 const INTERNAL = /^(sqlite_|schema_migrations$)/;
