@@ -1,10 +1,21 @@
 // What the browser's pages answer when a run hangs (#1461). scripts/e2e-watchdog.mjs runs it in the Cypress container, before it stops it, and keeps what it prints in hang.txt:
 // a page that answers says which command Cypress is in, so the wait is Cypress's; one that does not has stopped running. It asks through Chrome's own debugging port, on which
 // Cypress listens too, and changes nothing. A command's arguments are never printed: one may hold a secret.
-const { execFileSync } = require('node:child_process');
-const { mkdirSync, writeFileSync } = require('node:fs');
+const { mkdirSync, readdirSync, readFileSync, writeFileSync } = require('node:fs');
 
 const LIMIT_MS = 5000;
+
+/** The debugging port from a running browser's arguments, read from /proc (the container is Linux), so no program is looked up on PATH. */
+function debuggingPort() {
+  for (const pid of readdirSync('/proc').filter((name) => /^\d+$/.test(name))) {
+    try {
+      const port = /--remote-debugging-port=(\d+)/.exec(readFileSync(`/proc/${pid}/cmdline`, 'utf8'))?.[1];
+      if (port) return port;
+    } catch {
+      // The process ended while the list was read.
+    }
+  }
+}
 
 /** Calls one method of a page's debugger. Rejects when there is no answer in LIMIT_MS. */
 const call = (url, method, params) =>
@@ -31,7 +42,7 @@ const STATE = `(() => {
 })()`;
 
 (async () => {
-  const port = /--remote-debugging-port=(\d+)/.exec(execFileSync('ps', ['-eo', 'args'], { encoding: 'utf8' }))?.[1];
+  const port = debuggingPort();
   if (!port) return console.log('no browser is running');
   const pages = await (await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(LIMIT_MS) })).json();
   for (const page of pages.filter((p) => p.webSocketDebuggerUrl)) {
