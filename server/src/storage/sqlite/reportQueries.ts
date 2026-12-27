@@ -5,6 +5,8 @@ import type { SessionWaitRow } from '../rows.js';
 import { mainGroupId, mainGroupName } from './mainGroup.js';
 
 const TABLES: RollupTable[] = ['usage_daily', 'sessions_daily', 'failures_daily', 'fleet_daily', 'tools_daily', 'tool_sessions_daily', 'harness_versions_daily', 'tool_stats_daily', 'session_time_daily', 'agents_daily', 'person_sessions_daily', 'hour_peaks_daily', 'cost_daily', 'tool_cost_daily', 'feature_versions_daily', 'skills_daily', 'person_places_daily', 'answers_daily'];
+/** The `settings` key, before the day, of a day a session has left since its rollup was written. */
+const STALE_DAY = 'rollup.stale.';
 /** The tables that are rebuilt from the stored sessions (the fleet table and the hour peaks are upserted, so a peak never goes down). */
 const REBUILT: RollupTable[] = ['usage_daily', 'sessions_daily', 'failures_daily', 'tools_daily', 'tool_sessions_daily', 'harness_versions_daily', 'tool_stats_daily', 'session_time_daily', 'agents_daily', 'person_sessions_daily', 'cost_daily', 'tool_cost_daily', 'feature_versions_daily', 'skills_daily', 'person_places_daily'];
 
@@ -139,6 +141,21 @@ export class SqliteReportQueries implements ReportQueries {
 
   deleteRollupsFrom(day: string): void {
     for (const table of REBUILT) this.db.prepare(`DELETE FROM ${table} WHERE day >= ?`).run(day);
+  }
+
+  deleteRollupsOn(day: string): void {
+    for (const table of REBUILT) this.db.prepare(`DELETE FROM ${table} WHERE day = ?`).run(day);
+  }
+
+  markRollupStale(day: string): void {
+    this.db.prepare("INSERT INTO settings (key, value) VALUES (?, '1') ON CONFLICT(key) DO NOTHING").run(STALE_DAY + day);
+  }
+
+  takeStaleRollupDays(): string[] {
+    const where = `FROM settings WHERE substr(key, 1, ${STALE_DAY.length}) = '${STALE_DAY}'`;
+    const rows = this.db.prepare(`SELECT key ${where} ORDER BY key`).all() as unknown as { key: string }[];
+    this.db.prepare(`DELETE ${where}`).run();
+    return rows.map((r) => r.key.slice(STALE_DAY.length));
   }
 
   insertUsage(rows: UsageDay[]): void {
