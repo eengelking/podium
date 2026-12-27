@@ -121,8 +121,9 @@ export function AdminMemoryPage(props: { api: AdminApi; id: string; name: string
     const d = told.data;
     if (!d) return;
     if (!memberRead(d)) await keep();
-    for (const a of d.alsoTold ?? [])
-      await api("POST", a.scope === "person" ? `/brain/people/${a.id}/reading` : `/brain/projects/${a.id}/reading`, { what: a.scope === "person" ? "name" : "memory-name" }, { background: true });
+    // Each is sent though another fails, so one person who is gone does not stop the rest being kept told.
+    await Promise.allSettled((d.alsoTold ?? []).map((a) =>
+      api("POST", a.scope === "person" ? `/brain/people/${a.id}/reading` : `/brain/projects/${a.id}/reading`, { what: a.scope === "person" ? "name" : "memory-name" }, { background: true })));
   };
   const told = useTold<BrainMemoryRead>(api, `/brain/memories/${id}`, onLocked, { keepAlive: keepAll, quiet: (d) => memberRead(d) && !d.alsoTold });
   const targets = targetsOf(Object.entries(told.data?.linkNames ?? {}).map(([linked, name]) => ({ id: linked, name })));
@@ -212,6 +213,7 @@ export function AdminMemoryPage(props: { api: AdminApi; id: string; name: string
   // Those told because a linked memory's name is theirs (#1850) are named too, to a member Admin as well.
   const also = data.alsoTold ?? [];
   const alsoWords = also
+    .filter((a) => a.names.length > 0)
     .map((a) => ` ${toldNames(a)} ${a.names.length + a.more < 2 ? "is" : "are"} told you saw the name of ${a.scope === "person" ? "one of their memories" : `a memory of ${a.whose}`}.`)
     .join("");
   const quietRead = member || (person && data.told?.names.length === 0);

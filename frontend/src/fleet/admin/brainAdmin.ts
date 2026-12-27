@@ -172,7 +172,7 @@ export const PURGE_CODE_WORDS: Record<string, string> = {
   person: "Purged when its owner was deleted.",
 };
 /** Another person or project told of the open read, for the red line and the pings (#1850). */
-export interface AlsoTold {
+interface AlsoTold {
   scope: "person" | "project";
   id: number;
   whose: string;

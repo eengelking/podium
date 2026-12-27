@@ -1182,3 +1182,23 @@ describe("a memory's text as Markdown, and the names it links to (#1850)", () =>
     expect(s.calls.some((c) => c.startsWith("POST /brain/projects/3/reading"))).toBe(false);
   });
 });
+
+describe("a linked project with nobody to tell, and a ping that fails (#1850)", () => {
+  const none = { scope: "project" as const, whose: "shop", who: { names: [], more: 0 }, console: "c", reporter: "r", sessions: 0, empty: true, noSession: false };
+
+  it("says nobody else is there to tell, in the dialog and not in the red line, and pings every other one when one fails", async () => {
+    const t = keepAliveTimers();
+    const s = server({ confirmMemory: { ...confirmBody(), also: [none] }, alsoTold: [{ scope: "project", id: 9, whose: "shop", names: [], more: 0 }, { scope: "person", id: 12, whose: "Priya", names: ["Priya"], more: 0 }] });
+    const failing: AdminApi = ((m: Verb, path: string, body?: unknown, o?: never) => (path === "/brain/projects/9/reading" ? Promise.reject(new Error("gone")) : (s.api as (...a: unknown[]) => Promise<unknown>)(m, path, body, o))) as AdminApi;
+    render(<PeopleMemoriesTab api={failing} onLocked={noop} />);
+    await readSam();
+    fireEvent.click(screen.getByTestId("memory-open-m1"));
+    const dialog = await screen.findByRole("alertdialog", { name: "Open feedback_m1?" });
+    expect(dialog).toHaveTextContent("It links to a memory of shop. Nobody else is on that project to tell.");
+    await yes();
+    await screen.findByTestId("memory-body");
+    expect(screen.getByTestId("read-banner")).not.toHaveTextContent("a memory of shop");
+    await t.fire();
+    await waitFor(() => expect(s.calls).toContain('POST /brain/people/12/reading {"what":"name"}'));
+  });
+});

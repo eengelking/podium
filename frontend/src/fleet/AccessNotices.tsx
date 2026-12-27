@@ -15,6 +15,14 @@ const SEVERITY: Record<AccessNoticeView["severity"], Severity> = { info: "info",
 /** How long after an Admin stops reading the live notice clears: the server's window, said as the mockup words it. */
 export const CLEARS = "The notice clears about 30 seconds after";
 
+/** A read that only showed a name through a link (#1850). It is never joined with a full read, which would say more or less than happened. */
+const NAME_SEEN = " saw the name of ";
+export const isNameSeen = (text: string): boolean => {
+  const seen = text.indexOf(NAME_SEEN);
+  const is = text.indexOf(" is ");
+  return seen >= 0 && (is < 0 || seen < is);
+};
+
 /** One read of a thing (a channel or a project) by one Admin, as the server words it: "Dana (an Admin) is reading …". */
 interface LiveRead {
   admin: string;
@@ -24,23 +32,27 @@ interface LiveRead {
 
 /**
  * The reads of one thing at once, as one: "Dana (an Admin) and Priya (an Admin) are reading …" and "the last stops" for two or more, the server's sentence and "Dana stops" for one. The Admins'
- * labels and the rest of the sentence are the server's own words, cut at the first " is "; a sentence that has none is left as the server said it.
+ * labels and the rest of the sentence are the server's own words, cut at the first " is " (or " saw the name of ", #1850); a sentence that has neither is left as the server said it.
  */
 export function combineReads(reads: readonly { admin: string; text: string }[]): { text: string; stops: string } {
   const seen = new Set<string>();
   const each = reads.filter((r) => !seen.has(r.admin) && seen.add(r.admin));
   const first = each[0]!;
-  const cut = first.text.indexOf(" is ");
+  const at = isNameSeen(first.text) ? NAME_SEEN : " is ";
+  const cut = first.text.indexOf(at);
   if (each.length < 2 || cut < 0) return { text: first.text, stops: each.length < 2 ? `${readerName(first.admin)} stops` : "the last stops" };
-  const labels = each.map((r) => r.text.slice(0, Math.max(0, r.text.indexOf(" is "))) || r.admin);
+  const labels = each.map((r) => r.text.slice(0, Math.max(0, r.text.indexOf(at))) || r.admin);
   const names = labels.length === 2 ? labels.join(" and ") : `${labels.slice(0, -1).join(", ")} and ${labels[labels.length - 1]}`;
-  return { text: `${names} are${first.text.slice(cut + 3)}`, stops: "the last stops" };
+  return { text: at === NAME_SEEN ? `${names}${first.text.slice(cut)}` : `${names} are${first.text.slice(cut + at.length - 1)}`, stops: "the last stops" };
 }
 
 /** Groups live reads by what they read, newest read first as given, each with the words for all its readers and when the first began. */
 export function liveGroups<T extends LiveRead>(reads: readonly T[], keyOf: (r: T) => string): { reads: T[]; text: string; stops: string; since: number }[] {
   const by = new Map<string, T[]>();
-  for (const r of reads) by.set(keyOf(r), [...(by.get(keyOf(r)) ?? []), r]);
+  for (const r of reads) {
+    const key = `${isNameSeen(r.text) ? "seen" : "read"}|${keyOf(r)}`;
+    by.set(key, [...(by.get(key) ?? []), r]);
+  }
   return [...by.values()].map((rs) => ({ reads: rs, ...combineReads(rs), since: Math.min(...rs.map((r) => r.since)) }));
 }
 

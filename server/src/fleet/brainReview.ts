@@ -133,6 +133,8 @@ interface Candidate extends QueueItem {
 }
 
 /** What a decision's body may name, and the state each makes. */
+/** The names asked of the search at once: it reads no more than this. */
+const NAMES_AT_ONCE = 50;
 const OUTCOMES = new Map<unknown, 'approved' | 'rejected' | 'dismissed' | 'again'>([['approve', 'approved'], ['approved', 'approved'], ['reject', 'rejected'], ['rejected', 'rejected'], ['dismiss', 'dismissed'], ['again', 'again']]);
 
 const kindOf = (h: Pick<MemoryRow, 'kind'>): 'project' | 'personal' => (h.kind === 'project' ? 'project' : 'personal');
@@ -343,7 +345,8 @@ export class BrainReviewService {
     }
     // The names of what the current text links to (#1850), read under the person's own access: a link to a memory they may not read, or one that is gone, has no name.
     const linked = [...new Set([...(current?.content.body ?? '').matchAll(/\[\[id:([0-9a-f-]+)\]\]/g)].map((m) => m[1]!))];
-    const linkNames = Object.fromEntries((await this.fleet.brainSearch.summaries(a.reader, linked)).map((m) => [m.id, m.name]));
+    const linkNames: Record<string, string> = {};
+    for (let i = 0; i < linked.length; i += NAMES_AT_ONCE) for (const m of await this.fleet.brainSearch.summaries(a.reader, linked.slice(i, i + NAMES_AT_ONCE))) linkNames[m.id] = m.name;
     return { proposal: view!, proposed: p.content, current, target, linkNames };
   }
 

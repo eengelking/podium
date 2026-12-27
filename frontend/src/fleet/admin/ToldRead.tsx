@@ -84,10 +84,12 @@ export function toldSentence(c: Pick<ReadConfirm, "who" | "empty">, what: string
 export function AlsoSentences({ also }: { also: readonly AlsoConfirm[] }) {
   return also.map((a) => {
     const many = a.who.names.length + a.who.more > 1;
+    const memory = `It links to a memory of ${a.scope === "person" ? `${a.whose}'s` : a.whose}`;
+    if (a.who.names.length === 0) return <Fragment key={`${a.scope}:${a.whose}`}> {memory}. Nobody else is on that project to tell.</Fragment>;
     return (
       <Fragment key={`${a.scope}:${a.whose}`}>
         {" "}
-        It links to a memory of {a.scope === "person" ? `${a.whose}'s` : a.whose}, so{" "}
+        {memory}, so{" "}
         <b>
           {toldNames(a.who)}
           {a.empty ? " (no maintainer, so its members and the other Admins)" : ""} {many ? "are" : "is"} told
@@ -103,7 +105,7 @@ export function ConfirmReadDialog(props: { id: string; title: ReactNode; text: R
   const cancel = useRef<HTMLButtonElement>(null);
   const c = props.confirm;
   // Everyone told, with the words each sees: the opened memory's own people, unless that read tells no one, then each owner of a linked name (#1850).
-  const groups = [...(c.quiet ? [] : [c]), ...(c.also ?? [])];
+  const groups = [...(c.quiet ? [] : [c]), ...(c.also ?? []).filter((a) => a.who.names.length > 0)];
   const one = groups.length === 1 ? groups[0]! : null;
   const record = `A record line stays afterward, with no ${props.noun ?? "memory text"}.`;
   const later = "they see it the next time they open the console or start a session.";

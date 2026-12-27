@@ -1120,3 +1120,18 @@ describe('the linked names of a proposal (#1850)', () => {
     expect(detail.body.linkNames).toEqual({ [seen.id]: 'deploys' });
   });
 });
+
+describe('many linked names in a proposal (#1850)', () => {
+  it('names every one of them, past one batch of the search', async () => {
+    const w = await setup();
+    await w.running();
+    const linked = [];
+    for (let i = 0; i < 55; i++) linked.push(await w.shared(`linked ${i}`));
+    const from = await w.mine(w.dana.person.id, 'index');
+    await w.storage.brain.saveMemory(from.id, { version: from.versionId!, content: text('index', { type: 'feedback', body: linked.map((m) => `[[id:${m.id}]]`).join(' ') }), author: AGENT }, w.now(), await w.storage.brain.brainLimits());
+    const now = (await w.storage.brain.memoryHeader(from.id))!;
+    const made = await w.propose(w.agents.dana, { memoryId: from.id, version: now.versionId, change: 'delete', reason: 'old' });
+    const detail = await w.as.dana.get(`${WEB}/review/proposals/${made.body.proposal.id}`);
+    expect(Object.keys(detail.body.linkNames)).toHaveLength(55);
+  });
+});

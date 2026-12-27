@@ -919,3 +919,14 @@ describe("linked memories' names (#1850)", () => {
     expect((await w.admin.rita.post(`${A}/people/${w.eve.person.id}/reading`).set(HA).send({ what: 'name' })).status).toBe(200);
   });
 });
+
+describe('a memory that links to itself (#1850)', () => {
+  it('names itself, and tells no one more', async () => {
+    const w = await setup();
+    const own = await w.storage.brain.createMemory({ kind: 'personal', ownerId: w.eve.person.id, projectId: null, content: text('selfish'), author: AGENT }, NOW + 20);
+    await w.storage.brain.saveMemory(own.id, { version: own.versionId!, content: text('selfish', 'feedback', { body: `[[id:${own.id}]]` }), author: AGENT }, NOW + 21, await w.storage.brain.brainLimits());
+    const got = await w.admin.dana.get(`${A}/memories/${own.id}?confirm=1`);
+    expect(got.body.linkNames).toEqual({ [own.id]: 'selfish' });
+    expect(got.body.alsoTold).toBeUndefined();
+  });
+});

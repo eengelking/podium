@@ -17,9 +17,9 @@ import { diffOf, TextDiff } from "./requestParts";
 import { Md, targetsOf } from "./MemoryText";
 import { memoriesApi, type ReviewApi, type ReviewChange, type ReviewPreview, type ReviewProposal, type ReviewProposalDetail, type ReviewProposalList, type ReviewRun, type ReviewState } from "./respondApi";
 
-/** The most characters of a rejection's reason the server takes. */
 /** The names the server sent for a text's links, as `Md` reads them. */
 const linksOf = (names: Record<string, string> = {}) => targetsOf(Object.entries(names).map(([id, name]) => ({ id, name })));
+/** The most characters of a rejection's reason the server takes. */
 const REASON_MAX = 200;
 const SETTINGS_HASH = hashOf({ view: "reviewer" });
 

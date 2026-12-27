@@ -384,7 +384,8 @@ export function mountMemoryAdminRoutes(d: MemoryAdminDeps): void {
     if (!c) return { names, others: [] };
     const b = brain.brainFor({ personId: admin });
     const ids = new Set([c.body, ...c.resources.map((r) => r.content)].flatMap((t) => [...t.matchAll(MEMORY_LINK)].map((m) => m[1]!)));
-    ids.delete(selfId);
+    // Its own link is its own name, part of the read of it.
+    if (ids.delete(selfId)) names[selfId] = c.name;
     for (const id of ids) {
       if (!MEMORY_ID.test(id)) continue;
       const header = await b.memoryHeader(id);
