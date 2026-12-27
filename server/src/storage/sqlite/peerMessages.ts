@@ -495,7 +495,7 @@ export class PeerMessages implements PeerMessagesApi {
     if (m?.state !== 'approval') return false;
     const row = this.setState(messageId, 'declined');
     this.trail({ kind: 'declined', message: row, actor });
-    this.notice(row.fromSession, `Your message to ${row.toName} on ${row.toMachine} was declined by ${actor.name}. It stays in Podium > Traffic.`);
+    this.notice(row.fromSession, `Your message to ${row.toName} on ${row.toMachine} was declined by ${actor.name}. It stays in Podium > Chat.`);
     return true;
   }
 
@@ -514,7 +514,7 @@ export class PeerMessages implements PeerMessagesApi {
     const row = this.setState(m.id, 'dropped', why);
     this.trail({ kind: 'dropped', message: row, why });
     this.rights.closeMessageRequest(m.id, 'dropped');
-    if (why !== 'messaging-off' && row.author === 'agent') this.notice(row.fromSession, `Your message to ${row.toName} on ${row.toMachine} was not delivered: ${dropReason(row, why)}. It stays in Podium > Traffic.`);
+    if (why !== 'messaging-off' && row.author === 'agent') this.notice(row.fromSession, `Your message to ${row.toName} on ${row.toMachine} was not delivered: ${dropReason(row, why)}. It stays in Podium > Chat.`);
   }
 
   ended(sessionId: string): void {

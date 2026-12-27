@@ -93,6 +93,6 @@ describe('page name and description once', () => {
   it('keeps the title and description Admin pages have of their own, which differ from the chip and banner', () => {
     cy.openAdmin('People');
     cy.get('.apage .page-h h1').should('have.text', 'People');
-    cy.get('.apage .page-h .lead').should('contain.text', 'Each person gets a token');
+    cy.get('.apage .page-h .lead').should('contain.text', 'Who reports to this server, with a token for the console and a certificate for the reporter.');
   });
 });

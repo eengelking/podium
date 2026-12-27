@@ -161,7 +161,7 @@ export class Peers {
     if (!root || !t || t.sent === 0) why = ' because the session has not reported yet: send it a prompt';
     else if (root.done) why = ' because the session has ended';
     else if (!this.d.owner()?.trim()) why = " because there is no user name: messaging is only between one person's own reporters, so set PODIUM_USER";
-    else if (!t.peers) why = " because Podium's messaging flag is off (Admin > Settings), or this reporter signs in with the admin secret, which belongs to no person";
+    else if (!t.peers) why = " because Podium's messaging flag is off (Admin > Settings)";
     return refusalAnswer(prefix, `orchestrator messaging is off for this session${why}`);
   }
 

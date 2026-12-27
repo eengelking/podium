@@ -25,8 +25,8 @@ export interface MessagingFacts {
 const BOOLEAN_OPTIONS = ['showStatus', 'explainFailures', 'fullPrompts', 'activityFeed', 'activityOutput', 'backgroundOutput', 'fileDiff', 'fileDiffPreload', 'peers', 'sessionRecording'];
 
 /**
- * The cause of messaging being off, in the order the mod can know it, in plain words; null when it is on. The server's
- * flag and the admin secret look the same from here (Podium says no), so that answer names both.
+ * The cause of messaging being off, in the order the mod can know it, in plain words; null when it is on. A reporter
+ * that has reported and was told no is told it is the server's flag.
  */
 export function messagingOffReason(f: MessagingFacts): string | null {
   if (f.ended) return 'the session has ended';

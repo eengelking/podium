@@ -32,10 +32,8 @@ describe('messagingOffReason: the one cause, in the order the mod can know it', 
     expect(messagingOffReason({ ...ON, reported: false, serverSays: false })).toContain('has not reported yet')
   })
 
-  test('the server says no after a report: the flag is off or the admin secret is used', () => {
-    const why = messagingOffReason({ ...ON, serverSays: false }) ?? ''
-    expect(why).toContain("Podium's messaging flag is off")
-    expect(why).toContain('admin secret')
+  test('the server says no after a report: the flag is off', () => {
+    expect(messagingOffReason({ ...ON, serverSays: false })).toBe("Podium's messaging flag is off (Admin > Settings)")
   })
 
   test('the session has ended', () => {

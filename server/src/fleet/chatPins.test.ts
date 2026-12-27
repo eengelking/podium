@@ -514,6 +514,15 @@ describe('memoryText and the words of a pin notice (#1515)', () => {
 });
 
 describe('a pin makes a memory (#1515)', () => {
+  it('makes the memory with the Brain switch off too, which is what the pin\'s words say (#1759)', async () => {
+    const w = await world();
+    expect((await w.b.ed.get('/api/fleet/state')).body.features.brain).toBe(false);
+    const group = `${CH}/channels/group`;
+    const id = await say(w.b.ed, group, 'Deploy from the release branch.');
+    expect((await pin(w.b.ed, group, id, {})).status).toBe(201);
+    expect(await fromPin(w.b.ed, id)).toMatchObject({ kind: 'personal', state: 'active', heldByPin: true });
+  });
+
   it('makes a personal memory of a pin in My group, holds it against the trash, and an unpin of a memory with nothing more trashes it', async () => {
     const w = await world();
     const group = `${CH}/channels/group`;

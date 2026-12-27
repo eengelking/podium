@@ -186,7 +186,7 @@ describe('podiumText: sign-in, messaging, context and the commands (#987)', () =
     expect(messagingOffReason({ ...on, canPrompt: false }, true)).toContain('cannot submit a prompt');
     expect(messagingOffReason(on, false)).toContain('no reporter config file');
     expect(messagingOffReason({ ...on, reported: false }, true)).toContain('no session has reported yet');
-    expect(messagingOffReason({ ...on, serverSays: false }, true)).toContain("messaging flag is off");
+    expect(messagingOffReason({ ...on, serverSays: false }, true)).toMatch(/messaging flag is off \(Admin > Settings\)\.?$/);
     expect(messagingOffReason(on, true)).toBeNull();
     expect(messagingLine(on, true)).toBe('Messaging: on. PODIUM_PEERS: on; Podium says: takes part');
     expect(messagingLine({ ...on, serverSays: false }, true)).toContain('Podium says: does not take part');

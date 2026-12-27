@@ -151,7 +151,7 @@ describe('messaging is the person\'s to allow (#969)', () => {
     await x.r.tick();
     expect(x.prompts).toEqual([]);
     expect(x.toasts).toEqual([]);
-    expect(await x.r.peerTool('podium_peers', ROOT, {})).toContain("messaging flag is off");
+    expect(await x.r.peerTool('podium_peers', ROOT, {})).toMatch(/messaging flag is off \(Admin > Settings\)\.?$/);
     expect(x.server.calls).toEqual([]);
   });
 

@@ -95,6 +95,11 @@ describe("the words and the chip fit", () => {
 });
 
 describe("Admin > People", () => {
+  it("leads with who reports here, and with the token and the certificate each one has (#1759)", async () => {
+    await open();
+    expect(screen.getByText("Who reports to this server, with a token for the console and a certificate for the reporter.")).toHaveClass("lead");
+  });
+
   it("shows a count button for groups and machines, and no group names or select", async () => {
     await open();
     expect(screen.getByRole("button", { name: "2 groups: groups of person-000" })).toHaveTextContent("2 groups");
