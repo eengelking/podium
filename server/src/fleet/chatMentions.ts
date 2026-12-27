@@ -88,16 +88,14 @@ interface Whole {
 
 /** What follows an `@name@` with no machine: the end, a space or the punctuation of a sentence. */
 const NOTHING_TYPED = /[.-]*(?=$|[\s,;:!?)])/y;
+/** The quotes, brackets and formatting marks that may be typed round a machine. */
+const WRAPPING = /["'“”‘’«»*_~`()[\]{}<>]*/y;
 
-/**
- * What the known spaced name at `at`, with the second `@` just before `from`, reads as, or null to leave it to the word-by-word reading.
- */
-function knownAt(text: string, at: number, from: number, name: string, machines: readonly RegExp[]): Whole | null {
+/** What the known spaced name at `at`, with the second `@` just before `from`, reads as. */
+function knownAt(text: string, at: number, from: number, name: string, machines: readonly RegExp[]): Whole {
   const read = addressAt(text, from, name, machines);
-  if (!read) {
-    NOTHING_TYPED.lastIndex = from;
-    return NOTHING_TYPED.test(text) ? { hits: [{ at, m: nowhere(name, '') }], end: from } : null;
-  }
+  // No machine typed, whatever follows: an address that names no one (#1761, #1834).
+  if (!read) return { hits: [{ at, m: nowhere(name, '') }], end: from };
   const { location } = read.m;
   const isKnown = machines.some((m) => stickyAt(m, text, from).length === location.length);
   // A name that ends in a bracket or the like, run into the next mention (`@Fix (a)@Tester@box`): the name alone, and the next one is read as usual (#1761).
@@ -177,14 +175,17 @@ const HYPHENATED = /^(?=.*\p{L})[\p{L}\p{N}_]+(?:-[\p{L}\p{N}_]+)+$/u;
 /**
  * The address of a spaced name nobody here has (`@Tester 2@box`), read whole so it never reaches the agent called by its first word (#1761). Prose has `@` in it too
  * (`@Tester mail ed@example.com`), so it counts only where what follows the second `@` reads as a place in Podium: a machine the place knows (or one that starts with it),
- * nothing at all, or a hyphenated machine name.
+ * nothing at all, or a hyphenated machine name. One of those in quotes or formatting is no machine typed, so it names no one (#1834).
  */
 function unknownAt(text: string, at: number, from: number, name: string, machines: readonly RegExp[]): Whole | null {
   if (name.length > NAME_MAX) return null;
   if (machines.some((m) => stickyAt(m, text, from))) return knownAt(text, at, from, name, machines);
   const read = addressAt(text, from, name);
-  if (!read) return knownAt(text, at, from, name, machines);
-  return text[read.end] !== '@' && HYPHENATED.test(read.m.location) ? { hits: [{ at, m: read.m }], end: read.end } : null;
+  if (read) return text[read.end] !== '@' && HYPHENATED.test(read.m.location) ? { hits: [{ at, m: read.m }], end: read.end } : null;
+  const inside = from + stickyAt(WRAPPING, text, from).length;
+  NOTHING_TYPED.lastIndex = inside;
+  const place = NOTHING_TYPED.test(text) || machines.some((m) => stickyAt(m, text, inside)) || HYPHENATED.test(addressAt(text, inside, name)?.m.location ?? '');
+  return place ? { hits: [{ at, m: nowhere(name, '') }], end: from } : null;
 }
 
 /** The spaced names left after the known ones, each read by `unknownAt` and blanked out. `text` is what was typed, `rest` what the known names left of it. */
@@ -228,11 +229,11 @@ function wordMention(hit: RegExpExecArray, text: string): Whole | null {
   const typedEnd = read ? typedEndOf(from, read.m) : from;
   if (text[typedEnd] === '@') return ranOn(text, at, from, typedEnd, name);
   if (read) return whole(read.m, read.end);
-  // No machine typed: an address all the same, which names no one, never text the message goes to everyone with (#1761). Stops and another `@` are run into it.
+  // No machine typed, whatever follows (a quote, formatting, a bracket): an address all the same, which names no one, never text the message goes to everyone with
+  // (#1761, #1834). Stops and another `@` are run into it.
   const stops = from + stickyAt(STOPS, text, from).length;
   if (text[stops] === '@') return ranOn(text, at, from, stops, name);
-  NOTHING_TYPED.lastIndex = from;
-  return NOTHING_TYPED.test(text) ? whole(nowhere(name, '')) : null;
+  return whole(nowhere(name, ''));
 }
 
 /** The mentions in `text`, each once, in the order typed. `known` is the `name@location` of each agent and person the place can address. */

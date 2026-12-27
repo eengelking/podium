@@ -62,6 +62,14 @@ describe('resolving the @ of a Direct Message', () => {
     expect(ask('thanks @everybody')).toEqual({ ok: true, targets: null });
   });
 
+  it('is never for everyone when quotes or formatting follow the second @ (#1834)', () => {
+    for (const text of ['@Tester@"box"', '**@Tester@**', '@Tester@(box)']) {
+      expect(ask(`${text} rerun it`), text).toEqual({ ok: false, error: 'Tester@ is not in this conversation, so nothing was sent. Add it from Members, or remove the @.' });
+    }
+    const tester = { ok: true, targets: [{ kind: 'agent', ref: 'sess-tester', name: 'Tester', named: true }] };
+    for (const text of ['"@Tester@ed-mbp"', '**@Tester@ed-mbp**']) expect(ask(`${text} rerun it`), text).toEqual(tester);
+  });
+
   it('does not read an @ inside a code span or block', () => {
     expect(ask('run `@Tester@ed-mbp` and\n```\n@infra-notes@ed-mbp\n```')).toEqual({ ok: true, targets: null });
   });
