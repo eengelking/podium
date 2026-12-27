@@ -1,0 +1,1 @@
+In OpenCode and Claude Code, a report answered with no body (by a proxy, say) no longer makes waiting requests look closed: they stay listed by `/podium`, and OpenCode still brings their toast back (#1761).

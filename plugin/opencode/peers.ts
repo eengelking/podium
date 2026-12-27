@@ -43,8 +43,8 @@ export interface PeersDeps {
 export class Peers {
   /** The requests seen: each new one is toasted once. */
   private readonly requests = new RequestBook();
-  /** For each session's transport: the reply last read, by the count of accepted reports, and the requests it listed. */
-  private readonly replies = new WeakMap<Transport, { sent: number; listed: string[] }>();
+  /** For each session's transport: the requests its last reply listed. */
+  private readonly listed = new WeakMap<Transport, string[]>();
 
   constructor(private readonly d: PeersDeps) {}
 
@@ -62,17 +62,16 @@ export class Peers {
     const deliveries = t.peerDeliveries;
     const requests = t.peerRequests;
     t.peerDeliveries = [];
-    t.peerRequests = [];
+    t.peerRequests = null;
     if (!this.on(root, t)) return;
-    // Only a new reply says what is open: between replies the list is empty because it was taken, not because anything closed (#1761).
-    const replied = t.sent !== this.replies.get(t)?.sent;
     // The launch placeholder (#1112) is no OpenCode session, so a message cannot be given to it: the sender is told it was refused at once.
     if (isLaunchId(root.id)) {
       for (const d of deliveries) if (this.d.responder.markActed(d.id)) this.result(root, d.id, 'refused');
     } else {
       for (const d of deliveries) this.deliver(root, d);
     }
-    if (replied) this.show(t, requests);
+    // Only a reply that listed them says what is open: between replies there is no list, which closes nothing (#1761).
+    if (requests) this.show(t, requests);
   }
 
   /** One message or notice, acted on once. A message only ever becomes a framed prompt. */
@@ -117,8 +116,8 @@ export class Peers {
    */
   private show(t: Transport, list: PeerRequest[]): void {
     const listed = list.map((q) => q.id);
-    const gone = (this.replies.get(t)?.listed ?? []).filter((id) => !listed.includes(id));
-    this.replies.set(t, { sent: t.sent, listed });
+    const gone = (this.listed.get(t) ?? []).filter((id) => !listed.includes(id));
+    this.listed.set(t, listed);
     this.closed(gone);
     const parts = this.requests.take(list).map((q) => ({ id: q.id, text: requestToast(q, shortId(q.id)) }));
     const toast = joinToasts(parts.map((p) => ({ text: p.text, rank: TOAST_RANK.request, timeoutMs: REQUEST_TOAST_MS })));

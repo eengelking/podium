@@ -26,6 +26,8 @@ interface Server {
   answer: (method: string, path: string) => { status: number; text: string } | Promise<{ status: number; text: string }> | 'throw';
   reports: Report[];
   adminNotices: AdminNotice[];
+  /** A report is answered 200 with no body, as a proxy might. */
+  bare?: boolean;
 }
 
 function rig(env: Record<string, string> = { PODIUM_PEERS: 'true' }, over: { prompt?: ((s: string, id: string, text: string) => Promise<void>) | null; peerCallMs?: number; log?: (line: string) => void; attached?: () => boolean; launch?: boolean } = {}) {
@@ -36,6 +38,7 @@ function rig(env: Record<string, string> = { PODIUM_PEERS: 'true' }, over: { pro
       server.reports.push(JSON.parse(init.body!) as Report);
       const body = { peers: server.peers, peerDeliveries: server.deliveries, peerRequests: server.requests, ...(server.adminNotices.length ? { adminNotices: server.adminNotices } : {}) };
       server.deliveries = [];
+      if (server.bare) return { status: 200, ok: true, text: '' };
       return { status: 200, ok: true, text: JSON.stringify(body) };
     }
     server.calls.push({ method: init.method, path, body: init.body ? JSON.parse(init.body) : undefined, token: init.headers['X-Podium-Token'] });
@@ -398,6 +401,20 @@ describe('requests the person answers (#969)', () => {
     x.t.now += 60_000;
     await x.r.tick();
     expect(x.toasts).toHaveLength(2);
+  });
+
+  it('keeps a request open over a reply with no body, which says nothing about what is open', async () => {
+    const x = rig();
+    await reported(x);
+    x.server.requests = [request()];
+    await x.r.tick();
+    x.server.bare = true;
+    const reports = x.server.reports.length;
+    x.t.now += 60_000;
+    await x.r.tick();
+    expect(x.server.reports.length).toBeGreaterThan(reports);
+    expect(x.r.waitingRequests()).toContain('/podium allow 0123');
+    expect(x.toasts).toHaveLength(1);
   });
 
   it('tells the TUI part at once when a request is answered with /podium, and not when the answer is refused', async () => {

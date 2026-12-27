@@ -1571,14 +1571,14 @@ function handlePeers($: Engine, r: Runtime): void {
   const deliveries = r.transport.peerDeliveries;
   const requests = r.transport.peerRequests;
   r.transport.peerDeliveries = [];
-  r.transport.peerRequests = [];
+  r.transport.peerRequests = null;
   if (!peersOn(r)) return;
   if (!peerToolsRegistered) {
     peerToolsRegistered = true;
     void registerPeerTools($);
   }
   for (const d of deliveries) peerDelivery($, r, d);
-  showRequests($, requests);
+  if (requests) showRequests($, requests);
 }
 
 /**

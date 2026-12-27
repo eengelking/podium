@@ -48,6 +48,8 @@ function world(on: On) {
     peerRequests: [] as PeerRequest[],
     adminNotices: [] as AdminNotice[],
     down: false,
+    /** Reports are answered 200 with no body, as a proxy might. */
+    bare: false,
     routes: {} as Record<string, Route>,
     /** Peer delivery results wait here until the test lets each go: a slow server draining a full outbox. */
     holdResults: false,
@@ -136,6 +138,7 @@ function world(on: On) {
         peerRequests: server.peerRequests,
         ...(server.adminNotices.length ? { adminNotices: server.adminNotices } : {}),
       })
+      if (server.bare) return { value: { status: 200, ok: true, headers: {}, text: '' } }
       return server.holdReports ? new Promise((resolve) => server.held.push(() => resolve(reply()))) : reply()
     }
     // Responding's held request for an answer: held until the test ends, unless a test answers it on purpose.
@@ -894,6 +897,17 @@ describe('peers: requests in the terminal', () => {
       expect(text).not.toContain('REASON-TEXT')
     }
     expect(answers[2]).toContain('Waiting for you: 9c2e (a message for arm64-check waits for your approval); 7f3a (Tester on ci-runner-01 asks to send to build-pi).')
+  })
+
+  test('a reply with no body says nothing about what is open, so /podium still lists the request', { options: ON }, async ($, on) => {
+    const w = world(on)
+    w.server.peerRequests = [REQ_MSG]
+    await started($, w)
+    w.server.bare = true
+    const posts = w.posts.length
+    await nextReply(w)
+    expect(w.posts.length).toBeGreaterThan(posts)
+    expect((await $.command.run(podium(''))).text).toContain('Waiting for you: 9c2e')
   })
 
   test('/podium deliver|allow|decline answer through the server\'s route by the whole id, and name the id', { options: ON }, async ($, on) => {

@@ -128,6 +128,14 @@ describe('transport', () => {
     expect(await run({ ok: true })).toEqual([false, [], []])
   })
 
+  test('a 200 with no body acks what was sent and says nothing about which requests are open', async () => {
+    const t = new Transport(fake([{ status: 200, ok: true, text: '' }]).fetch, { serverUrl: 'http://127.0.0.1', heartbeatMs: 5000, version: '1.2.0' })
+    t.enqueue([{ id: 'e1' } as never])
+    expect(await t.send(build, 0)).toBe('ok')
+    expect(t.queue).toEqual([])
+    expect(t.peerRequests).toBeNull()
+  })
+
   test('reads where the server places this reporter, and says what to do about it', async () => {
     const reply = (c: unknown): HttpResult => ({ status: 200, ok: true, text: JSON.stringify({ ok: true, liveSessions: 2, serverVersion: '0.3.0', reporterCompat: c }) })
     const run = async (r: HttpResult) => {
