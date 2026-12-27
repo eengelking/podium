@@ -277,7 +277,7 @@ describe('peers: when the mod takes part', () => {
     const w = world(on)
     w.server.peers = false
     await started($, w)
-    expect((await $.command.run(podium(''))).text).toContain("Podium's messaging flag is off (Admin > Settings), or this reporter signs in with the admin secret")
+    expect((await $.command.run(podium(''))).text).toContain("Podium's messaging flag is off (Admin > Settings).")
   })
 
   test('the option on: the report says so, and the tools are offered once the reply says the session takes part', { options: ON }, async ($, on) => {
@@ -286,7 +286,7 @@ describe('peers: when the mod takes part', () => {
     await started($, w)
     expect(w.posts.at(-1)!.session.peers).toBe(true)
     expect(w.registered.tools.filter((t) => t.startsWith('podium_'))).toEqual([])
-    expect(await callTool($, w, 'podium_peers', {})).toBe("Not listed. Orchestrator messaging is off for this session because Podium's messaging flag is off (Admin > Settings), or this reporter signs in with the admin secret, which belongs to no person.")
+    expect(await callTool($, w, 'podium_peers', {})).toBe("Not listed. Orchestrator messaging is off for this session because Podium's messaging flag is off (Admin > Settings).")
     w.server.peers = true
     await nextReply(w)
     await nextReply(w)
@@ -629,7 +629,7 @@ describe('peers: receiving', () => {
   test('a notice is a log line; the answer to an access request is also a turn, in Podium\'s own words', { options: ON }, async ($, on) => {
     const w = world(on)
     await started($, w)
-    const dropped = 'Your message to Tester on ci-runner-01 was not delivered: the receiver ended first. It stays in Podium > Traffic.'
+    const dropped = 'Your message to Tester on ci-runner-01 was not delivered: the receiver ended first. It stays in Podium > Chat.'
     const answered = 'Ed allowed your request for access to build-pi: can send. Run podium_peers to see what you can reach now.'
     w.server.peerDeliveries.push(notice(dropped, 'dlv_n1'), notice(answered, 'dlv_n2'))
     await nextReply(w)
@@ -644,7 +644,7 @@ describe('peers: a direct message that ended (#1283)', () => {
   test('the agent that remains is told in Podium\'s own words, once; an ordinary notice is still only a log line', { options: ON }, async ($, on) => {
     const w = world(on)
     await started($, w)
-    const dropped = 'Your message to Tester on ci-runner-01 was not delivered: the receiver ended first. It stays in Podium > Traffic.'
+    const dropped = 'Your message to Tester on ci-runner-01 was not delivered: the receiver ended first. It stays in Podium > Chat.'
     const ended = `${ENDED_NOTICE_MARK} Tester ended. This direct message has been concluded. Do not try to continue it, and do not open a new direct message to Tester.`
     w.server.peerDeliveries.push(notice(dropped, 'dlv_n1'), notice(ended, 'dlv_n2'))
     await nextReply(w)

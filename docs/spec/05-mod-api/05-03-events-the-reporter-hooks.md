@@ -579,7 +579,7 @@ points are marked **Verified** with what it found (ARCHITECTURE "Mod API finding
 - `/podium deliver <id>` says the message reaches its receiver at its next step, or, when the answer says the link
   is paused, once the link is resumed.
 - A message that could not be delivered (the receiver ended first, the link was removed) is a log line in the
-  sender's session that says so and that the message stays in Podium > Traffic.
+  sender's session that says so and that the message stays in Podium > Chat.
 
 **A callout when an Admin reads or stops a conversation (#1034)**
 - When a reply carries `adminNotices` ([6.1](../06-reporter-protocol/06-01-endpoint.md#responses)), the mod shows each notice once, by its `id`, to the

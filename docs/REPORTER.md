@@ -198,8 +198,7 @@ off the wall, because Claude Code's background daemon also runs idle twins and s
     or `no surface`) and `Podium says` (`takes part`, `does not take part`, or `nothing yet` before the first reply).
     The reason is the first that applies: the session has ended; the `peers` option is off on this machine; the session
     is not interactive (a `claude -p` run); there is no reporter config file;
-    the session has not reported yet; or Podium says no, which means its messaging flag is off or the reporter signs in
-    with the admin secret.
+    the session has not reported yet; or Podium says no, which means its messaging flag is off.
   - `Option problem:` names a switch option whose value is not `true` or `false` (the text `"true"`, say). The mod does not
     read such a text as true, so a consent option is never turned on by a stray value; it uses the default and the line
     says which option to fix.

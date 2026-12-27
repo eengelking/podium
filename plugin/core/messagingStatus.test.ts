@@ -12,7 +12,6 @@ describe('podiumSays', () => {
   });
 });
 
-test('the server-flag reason names the flag and the admin secret', () => {
-  expect(SERVER_FLAG_OFF).toContain('Admin > Settings');
-  expect(SERVER_FLAG_OFF).toContain('admin secret');
+test('the server-flag reason names the flag and nothing else', () => {
+  expect(SERVER_FLAG_OFF).toBe("Podium's messaging flag is off (Admin > Settings)");
 });
