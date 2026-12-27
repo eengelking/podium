@@ -1,7 +1,7 @@
 // The text of a memory as the board draws it (#1675): its blocks, its [[links]] and the marks of a search, and the version diff's folds. Pure helpers, no page.
 import { describe, expect, it } from "vitest";
 import { render } from "@testing-library/react";
-import { blocksOf, Marked, Md, plainOf, targetsOf, titleKey, toIds, toNames } from "./MemoryText";
+import { Marked, Md, plainOf, targetsOf, titleKey, toIds, toNames } from "./MemoryText";
 import { changesOf, foldRows, labelOf, versionLines } from "./MemoryVersions";
 import { logWho, logWords, Named, textOf } from "./logWords";
 import { foldLog } from "./MemorySections";
@@ -10,18 +10,6 @@ import { wordsOf } from "./recordLines";
 
 const A = "11111111-1111-1111-1111-111111111111";
 const targets = targetsOf([{ id: A, name: "feedback_api-errors" }]);
-
-describe("blocksOf", () => {
-  it("reads a line as a paragraph, # as a heading, and runs of list lines as lists with a second level", () => {
-    expect(blocksOf("# Head\nOne\n\n- a\n  - b\n* c\n1. d\n2. e\nEnd")).toEqual([
-      { kind: "h", text: "Head" },
-      { kind: "p", text: "One" },
-      { kind: "list", tag: "ul", items: [{ text: "a", sub: false }, { text: "b", sub: true }, { text: "c", sub: false }] },
-      { kind: "list", tag: "ol", items: [{ text: "d", sub: false }, { text: "e", sub: false }] },
-      { kind: "p", text: "End" },
-    ]);
-  });
-});
 
 describe("links in the text", () => {
   it("matches a title with or without its type prefix and with - for _, writes ids as titles and titles as ids", () => {
@@ -116,5 +104,44 @@ describe("the log", () => {
   it("says what a cleared flag was in a project's record, without the reason", () => {
     const w = wordsOf({ source: "memory", act: "unflag", memoryId: "m1", memoryName: "deploys", personName: "Sam", agentName: null } as never, "podium");
     expect(w.what).toBe("Cleared the flag on deploys");
+  });
+});
+
+describe("a memory's Markdown (#1840)", () => {
+  const draw = (text: string, words: string[] = []) => render(<Md text={text} targets={targets} words={words} />).container;
+  const table = "| Shortcut | Expands to |\n|---|:--|\n| `wni` | **Next** issue |\n| [[api-errors]] | a \\| b | extra |\nafter";
+
+  it("draws a table, with each cell's column name and its inline marks", () => {
+    const c = draw(table, ["issue"]);
+    expect([...c.querySelectorAll("table.md-table th")].map((h) => h.textContent)).toEqual(["Shortcut", "Expands to"]);
+    const cells = [...c.querySelectorAll("tbody td")];
+    expect(cells.map((d) => d.getAttribute("data-l"))).toEqual(["Shortcut", "Expands to", "Shortcut", "Expands to"]);
+    expect(cells[0]!.querySelector("code")).toHaveTextContent("wni");
+    expect(cells[1]!.querySelector("strong")).toHaveTextContent("Next");
+    expect(cells[1]!.querySelector("mark")).toHaveTextContent("issue");
+    expect(cells[2]!.querySelector("button.mm-link")).toHaveTextContent("feedback_api-errors");
+    // A cell past the last column is never dropped: what an agent is told is all on the page.
+    expect(cells[3]).toHaveTextContent("a | b | extra");
+    expect(c.querySelector("table + p")).toHaveTextContent("after");
+  });
+
+  it("draws headings by level, a quote, a code block, italic and a link", () => {
+    const c = draw("# One\n## Two\n### Three\n> said\n```\nx = [[api-errors]]\n```\n*so* [docs](https://192.0.2.1/a)");
+    expect([...c.querySelectorAll("h3, h4, h5")].map((h) => h.tagName)).toEqual(["H3", "H4", "H5"]);
+    expect(c.querySelector("blockquote")).toHaveTextContent("said");
+    expect(c.querySelector("pre code")).toHaveTextContent("x = [[api-errors]]");
+    expect(c.querySelector("pre button")).toBeNull();
+    expect(c.querySelector("em")).toHaveTextContent("so");
+    expect(c.querySelector("a")).toHaveAttribute("href", "https://192.0.2.1/a");
+  });
+
+  it("keeps a single line break, one level of nesting, globs as text, and images and HTML as text", () => {
+    const c = draw("Why: one\nHow: two\n\n- a\n  - b\n\nsrc/*.ts and docs/*.md, **x/*.y**\n![chart](https://192.0.2.1/c.png) <script>x</script>");
+    expect(c.querySelector("p")!.querySelectorAll("br")).toHaveLength(1);
+    expect(c.querySelector("li.md-sub")).toHaveTextContent("b");
+    expect(c.querySelector("em")).toBeNull();
+    expect(c.querySelector("strong")).toHaveTextContent("x/*.y");
+    expect(c.querySelector("img, script, a")).toBeNull();
+    expect(c.textContent).toContain("![chart](https://192.0.2.1/c.png) <script>x</script>");
   });
 });

@@ -430,8 +430,15 @@ mark.mm-hit { background: color-mix(in srgb, var(--warn) 30%, transparent); colo
 .adminv .mm-info svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
 .adminv .mm-info:hover, .adminv .mm-info:focus-visible { color: var(--ink); background: var(--sel); }
 .adminv .mm-actrow .btn svg.i { width: 13px; height: 13px; }
-.adminv .mm-body p.mm-h { font-weight: 650; color: var(--ink); margin-top: 14px; }
-.adminv .mm-body li.mm-sub { margin-left: 20px; list-style: circle; }
+.adminv .mm-body h3, .adminv .mm-body h4, .adminv .mm-body h5 { margin: 14px 0 8px; line-height: 1.35; color: var(--ink); }
+.adminv .mm-body h3 { font-size: 16px; }
+.adminv .mm-body h4 { font-size: 14.5px; }
+.adminv .mm-body h5 { font-size: 13.5px; }
+.adminv .mm-body > h3:first-child, .adminv .mm-body > h4:first-child { margin-top: 0; }
+.adminv .mm-body pre { margin: 0 0 10px; padding: 8px 10px; background: var(--bg); border: 1px solid var(--grid); border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.adminv .mm-body pre code { background: none; border: 0; padding: 0; }
+.adminv .mm-body blockquote { margin: 0 0 10px; padding: 2px 0 2px 12px; border-left: 3px solid var(--axis); color: var(--ink2); }
+.adminv .mm-body a { text-decoration: underline; text-underline-offset: 3px; }
 .adminv .mm-body .mm-link { font-weight: 500; text-decoration: underline; text-underline-offset: 3px; display: inline; }
 .adminv .mm-hlbar { background: var(--raised); box-shadow: inset 3px 0 0 var(--warn); }
 .adminv .mm-dd { display: block; margin-top: 2px; }
