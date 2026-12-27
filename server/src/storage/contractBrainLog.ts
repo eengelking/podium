@@ -106,6 +106,25 @@ export function brainLogCases(o: Openers): void {
     await refused({ sessionId: 'ok', t: T0, items: Array.from({ length: LOG_LOADED_MAX + 1 }, (_, i) => ({ id: `m${i}`, projectId: 1 })) });
   });
 
+  onEachAdapter(o, 'a session that is shown a memory while it is being dropped keeps the record (#1833)', async (s) => {
+    await s.brain.recordShown([{ sessionId: 'sess-back', t: T0, items: [{ id: 'old', projectId: 4 }] }]);
+    let asked!: () => void;
+    let go!: () => void;
+    const isAsked = new Promise<void>((r) => (asked = r));
+    const mayAnswer = new Promise<void>((r) => (go = r));
+    // The first answer is "gone", and the session is back before the rows go.
+    const dropping = s.brain.dropMissingShown(async () => {
+      asked();
+      await mayAnswer;
+      return false;
+    }, T0 + 2 * DAY_MS);
+    await isAsked;
+    const back = s.brain.recordShown([{ sessionId: 'sess-back', t: T0 + 2 * DAY_MS, items: [{ id: 'new', projectId: 5 }] }]);
+    go();
+    await Promise.all([dropping, back]);
+    expect((await s.brain.projectsShown('sess-back')).map((p) => p.projectId)).toContain(5);
+  });
+
   onEachAdapter(o, 'the record of what a session was shown outlives the memory log and its sweep, and goes when its session is gone and a day has passed (#1406)', async (s) => {
     const ed = await s.people.createPerson('ed', [], T0);
     const m = await memory(s, ed.person.id);

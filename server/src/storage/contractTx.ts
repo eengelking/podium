@@ -4,6 +4,7 @@
 import { expect } from 'vitest';
 import { onEachAdapter, type Openers } from './contractSame.js';
 import { session } from './contract.js';
+import type { Storage } from './types.js';
 
 const tick = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
@@ -14,6 +15,22 @@ function latch(): { done: Promise<void>; open: () => void } {
     open = r;
   });
   return { done, open };
+}
+
+/** How many places `interleaved` puts the second call in: more than any store call raced here has steps. */
+export const GAPS = 20;
+
+/**
+ * Starts `first`, lets `gap` other reads go by, then starts `second`. Each database takes one call at a time, in the order they were made, so over every
+ * `gap` below `GAPS` the second call lands between any two steps that `first` does not hold in one transaction, with no timing in it (#1833).
+ */
+export async function interleaved<A, B>(s: Storage, gap: number, first: () => Promise<A>, second: () => Promise<B>): Promise<[PromiseSettledResult<A>, PromiseSettledResult<B>]> {
+  const a = first();
+  const b = (async () => {
+    for (let i = 0; i < gap; i++) await s.fleet.getSession('none');
+    return second();
+  })();
+  return Promise.allSettled([a, b]);
 }
 
 export function txCases(o: Openers): void {
