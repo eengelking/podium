@@ -13,6 +13,22 @@ export const STOPPED = {
   minReporters: 2,
 } as const;
 
+/**
+ * Fields a harness fills only for some kinds of use: inside an agent, for a named or nested launch, for a typed command (#1554). Their share follows what people did
+ * that week, and the counts do not say how many sessions did it, so they are never listed as stopped. The hooks that carry them, and every other field, still are.
+ * A field belongs here when the harness's own declaration makes it optional because of how the session was used, not merely optional.
+ * `session.compact`'s `agentId` is optional that way too and is left out on purpose, so it stays listed: far more sessions sent it than compacted inside an agent,
+ * so something else was firing it, and what that was is not known.
+ */
+const ONLY_SOME_USE: Readonly<Record<string, ReadonlySet<string>>> = {
+  'claude-code': new Set([
+    'field:turn.start.agentId', 'field:turn.step.agentId', 'field:turn.complete.agentId', 'field:tool.call.agentId', 'field:classic.PermissionRequest.agent_id',
+    'field:agent.spawn.isTeammate', 'field:agent.spawn.model', 'field:agent.spawn.name', 'field:agent.spawn.parentAgentId',
+    'field:prompt.submit.command', 'field:prompt.submit.isMeta',
+  ]),
+  opencode: new Set(['field:session.created.agent', 'field:session.created.title', 'field:permission.asked.source', 'field:session.compaction.failed.tokens']),
+};
+
 /** One version of one harness over the period: the sessions there were to compare against, how many sent each feature, and the reporters on it. */
 export interface VersionFacts {
   harness: string;
@@ -67,7 +83,7 @@ export function detectStopped(versions: readonly VersionFacts[], compare: (a: st
         if (!prev) continue;
         const prevBase = baseOf(prev, kind);
         for (const [feature, sent] of prev.features) {
-          if (kindOf(feature) !== kind) continue;
+          if (kindOf(feature) !== kind || ONLY_SOME_USE[harness]?.has(feature)) continue;
           const before = sent / prevBase;
           if (before < STOPPED.minBeforeShare) continue;
           const now = (v.features.get(feature) ?? 0) / nowBase;

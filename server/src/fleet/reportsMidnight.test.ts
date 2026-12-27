@@ -185,3 +185,91 @@ describe('a session that started just before midnight and is first heard of afte
     expect((await get('spend')).total).toMatchObject({ sessions: 1, costUsd: 2.5 });
   });
 });
+
+// A rollup puts a whole session on the day it was last seen, so a session that reports again on a later day has to come off the day it left (#1798).
+describe('a session that carries on into a new day', () => {
+  /** Takes in one report of session `id` at `now`, costing `costUsd` so far. */
+  async function report(w: World, fleet: Fleet, id: string, now: number, costUsd = 1) {
+    w.clock.t = now;
+    const r = fixtureReport();
+    r.sentAt = now;
+    r.agents = [];
+    r.events = [];
+    // no usage, so the cost is the figure given here and is not priced again
+    r.session = { ...r.session, id, startedAt: now, costUsd, usageByModel: undefined };
+    await fleet.ingest(r, 'Ed');
+  }
+  /**
+   * The days that count a session, and the total, in Usage for one person (which counts the day a session was last seen, unlike the unfiltered
+   * Usage, which counts the day it started), Sessions and Spend. A day with none is left out.
+   */
+  async function counted(get: Awaited<ReturnType<typeof server>>['get']) {
+    const of = async (path: string) => {
+      const r = await get(path);
+      return [Object.fromEntries(Object.entries(perDay(r)).filter(([, n]) => n !== 0)), r.total.sessions];
+    };
+    return { usage: await of('usage?person=Ed'), sessions: await of('sessions'), spend: await of('spend') };
+  }
+  const all = (days: Record<string, number>, total: number) => ({ usage: [days, total], sessions: [days, total], spend: [days, total] });
+  const night = at(0, 22);
+
+  it('is counted once when it is the oldest stored session', async () => {
+    const w = world();
+    w.clock.t = night;
+    const s = await server(w);
+    await report(w, s.fleet, 'carried', night);
+    await s.fleet.retain();
+    await report(w, s.fleet, 'carried', MIDNIGHT + 10 * MINUTE, 3);
+    await s.fleet.retain();
+    expect(await counted(s.get)).toEqual(all({ [TOMORROW]: 1 }, 1));
+    expect((await s.get('spend')).total.costUsd).toBe(3);
+    // the unfiltered Usage counts it once, on the day it started
+    expect((await s.get('usage')).total.sessions).toBe(1);
+  });
+
+  it('is counted once when it reports again after the new day was written, before the next hourly run, and the others of that day stay', async () => {
+    const w = world();
+    await w.fdb.upsertSession(hourOf('older', at(3, 12), 4));
+    w.clock.t = night;
+    const s = await server(w);
+    await report(w, s.fleet, 'carried', night);
+    await report(w, s.fleet, 'stayed', night + MINUTE, 2);
+    await s.fleet.retain();
+    w.clock.t = MIDNIGHT + MINUTE;
+    await s.three(); // the first report of the new day writes the rollups, with the session on the day before
+    await report(w, s.fleet, 'carried', MIDNIGHT + 10 * MINUTE, 3);
+    expect(await counted(s.get)).toEqual(all({ [addDays(TODAY, -3)]: 1, [TODAY]: 1, [TOMORROW]: 1 }, 3));
+    expect((await s.get('spend')).total.costUsd).toBe(9);
+  });
+
+  it('is counted once after a restart that came before the rollups were written again', async () => {
+    const w = world();
+    w.clock.t = night;
+    const first = await server(w);
+    await report(w, first.fleet, 'carried', night);
+    await first.fleet.retain();
+    await report(w, first.fleet, 'carried', MIDNIGHT + 10 * MINUTE, 3);
+    first.fleet.close();
+    const s = await server(w);
+    expect(await counted(s.get)).toEqual(all({ [TOMORROW]: 1 }, 1));
+    expect((await s.get('spend')).total.costUsd).toBe(3);
+  });
+
+  it('leaves a day retention has reached as it was written, so the sessions it has removed are not lost', async () => {
+    const w = world();
+    const then = at(40, 12);
+    w.clock.t = then;
+    const first = await server(w);
+    await report(w, first.fleet, 'carried', then);
+    await w.fdb.upsertSession(hourOf('removed', then, 2));
+    await first.fleet.retain();
+    first.fleet.close();
+    await w.fdb.deleteSession('removed'); // as retention leaves it: the rollup is all that is left of it
+    w.clock.t = night;
+    const s = await server(w);
+    await report(w, s.fleet, 'carried', night, 3);
+    await s.fleet.retain();
+    const r = await s.get('usage?person=Ed&from=' + addDays(TODAY, -45));
+    expect(perDay(r)[addDays(TODAY, -40)]).toBe(2);
+  });
+});

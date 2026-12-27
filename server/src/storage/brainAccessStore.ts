@@ -4,7 +4,7 @@
 // direction to `off` (#1689), so that turning it on again brings back neither.
 import { BRAIN_MODES, brainModeOf } from '../../../plugin/core/protocol.js';
 import type { BrainReporterStatus } from './brainStatus.js';
-import { BRAIN_ACCESS, SYNC_DIRECTIONS, type BrainAccess, type BrainAccessApi, type BrainSetting, type SyncDirection } from './types.js';
+import { BRAIN_ACCESS, SYNC_DIRECTIONS, type BrainAccess, type BrainAccessApi, type BrainSetting, type Storage, type SyncDirection } from './types.js';
 
 /** The longest reporter key a table holds on every database (`reporters.key`). */
 const REPORTER_KEY_MAX = 383;
@@ -66,7 +66,8 @@ const checkKey = (key: string): void => {
   if (typeof key !== 'string' || key.length < 1 || key.length > REPORTER_KEY_MAX) throw new RangeError('A reporter key is 1 to 383 characters');
 };
 
-export function brainAccessStoreOver(db: BrainAccessDb): BrainAccessApi {
+/** `tx` is the storage's own: a change that answers whether anything changed reads and writes in one, so of two identical calls only one says so. */
+export function brainAccessStoreOver(db: BrainAccessDb, tx: Storage['tx']): BrainAccessApi {
   return {
     async modeOf(reporterKey) {
       checkKey(reporterKey);
@@ -109,17 +110,22 @@ export function brainAccessStoreOver(db: BrainAccessDb): BrainAccessApi {
       // Built field by field in one order, so that the same value is the same text and an unchanged report writes nothing.
       const { line, copy, waiting, outbox } = status;
       const text = JSON.stringify({ line, copy: copy && { at: copy.at, memories: copy.memories }, waiting, outbox: outbox.map((e) => ({ name: e.name, kind: e.kind, at: e.at, project: e.project })) });
-      const had = await db.status(reporterKey);
+      const had = await tx(async () => {
+        const row = await db.status(reporterKey);
+        if (row?.person_id !== personId || row.status !== text) await db.upsertStatus(personId, reporterKey, text, now);
+        return row;
+      });
       if (had?.person_id === personId && had.status === text) return false;
-      await db.upsertStatus(personId, reporterKey, text, now);
       // A copy's time moves about once a minute on its own, so it is stored and is no news.
       const timeless = (s: string) => { const v = JSON.parse(s) as BrainReporterStatus; return JSON.stringify({ ...v, copy: v.copy && { ...v.copy, at: 0 } }); };
       return had?.person_id !== personId || timeless(had.status) !== timeless(text);
     },
     async clearStatus(reporterKey) {
-      if (!(await db.status(reporterKey))) return false;
-      await db.deleteStatus(reporterKey);
-      return true;
+      return tx(async () => {
+        if (!(await db.status(reporterKey))) return false;
+        await db.deleteStatus(reporterKey);
+        return true;
+      });
     },
     async statusesOf(personId) {
       return (await db.statuses(personId)).map((r) => ({ reporterKey: r.reporter_key, status: JSON.parse(r.status) as BrainReporterStatus, reportedAt: r.reported_at }));
@@ -136,9 +142,11 @@ export function brainAccessStoreOver(db: BrainAccessDb): BrainAccessApi {
       checkKey(reporterKey);
       checkTime(now);
       if (!allow) return db.deleteAgent(reporterKey, projectId);
-      const had = await db.agent(reporterKey, projectId);
-      await db.insertAgent(personId, reporterKey, projectId, now);
-      return had?.person_id !== personId;
+      return tx(async () => {
+        const had = await db.agent(reporterKey, projectId);
+        await db.insertAgent(personId, reporterKey, projectId, now);
+        return had?.person_id !== personId;
+      });
     },
   };
 }

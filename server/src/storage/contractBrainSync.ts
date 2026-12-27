@@ -3,6 +3,7 @@
 // runs on every adapter on its own (`onEachAdapter`).
 import { expect } from 'vitest';
 import { onEachAdapter, type Openers } from './contractSame.js';
+import { GAPS, interleaved } from './contractTx.js';
 import { DAY_MS, SYNC_ENTRIES_MAX, contentHash, type BrainActor, type BrainContentIn, type MemoryView, type MirrorFolder, type SyncFolderNote } from './brainRows.js';
 import type { Storage } from './types.js';
 
@@ -276,6 +277,19 @@ export function brainSyncCases(o: Openers): void {
     const plain = await s.brain.saveSyncUpload({ ...FOLDER, personId: ed.id, kind: 'import', items: [{ name: 'a.md', content: text() }] }, T0);
     expect(await s.brain.settleSyncUpload(plain.id)).toBe(0);
     expect(await s.brain.syncUpload(plain.id)).toBeUndefined();
+  });
+
+  onEachAdapter(o, 'a Review change and the settling of its list run one after the other, so a change that is accepted is still held (#1833)', async (s) => {
+    const ed = await person(s, 'ed');
+    for (let gap = 0; gap < GAPS; gap++) {
+      const saved = await s.brain.saveSyncUpload({ ...FOLDER, personId: ed.id, kind: 'import', items: [{ name: 'a.md', content: text() }] }, T0);
+      await s.brain.approveSyncUpload(saved.id, 'all');
+      const [edited] = await interleaved(s, gap, () => s.brain.editSyncUploadItem(saved.id, 0, text({ tags: ['web'] }), 'Ed', T0), () => s.brain.settleSyncUpload(saved.id));
+      const left = (await s.brain.syncUpload(saved.id))?.items.map((i) => [i.origin?.by, i.origin?.kept]) ?? [];
+      // The change first: the settling holds it. The settling first: there is no list left to change.
+      if (edited.status === 'fulfilled') expect(left, `gap ${gap}`).toEqual([['edit', true]]);
+      else expect([(edited.reason as { code?: string }).code, left], `gap ${gap}`).toEqual(['not-found', []]);
+    }
   });
 
   onEachAdapter(o, "a new file's approved Review change is found by its hash in the person's own list of that folder, the newest list first (#1678)", async (s) => {

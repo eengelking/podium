@@ -261,7 +261,7 @@ session because …") gives the same cause. The causes, in the order the mod che
 | the session is not interactive | Nothing: a `claude -p` run never takes part |
 | there is no reporter config file | Save your reporter config file in `~/.podium/`. `Sign-in:` shows which file the mod uses |
 | the session has not reported yet | Send it a prompt |
-| Podium's messaging flag is off, or the reporter signs in with the admin secret | Ask the Admin to turn the flag on; report with your own reporter config file |
+| Podium's messaging flag is off | Ask the Admin to turn the flag on |
 
 An `Option problem:` line means a switch got a text such as `"true"`. The mod uses the default instead and does not read the text
 as true, so fix the setting.

@@ -160,6 +160,31 @@ describe("DiffPreloader (#631)", () => {
     expect(h.fetchDiff.mock.calls[h.fetchDiff.mock.calls.length - 1]![0]).toBe("a");
   });
 
+  test("a file opened before the report lists it keeps its priority: first in line, not ahead, and a 429 is its answer (#1799)", async () => {
+    const h = harness();
+    h.loader.want("c");
+    h.loader.sync([file("a"), file("b"), file("c")]);
+    expect(h.fetchDiff.mock.calls.map((c) => [c[0], c[1]])).toEqual([["c", false], ["a", true]]);
+    h.calls[0]!.fail(new RespondError(429, {}));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(h.loader.get("c")).toMatchObject({ state: "failed" });
+  });
+
+  test("the open file goes to the front of the queue when it is edited, and keeps its priority if it leaves the report and returns (#1799)", async () => {
+    const h = harness();
+    h.loader.sync([file("a")]);
+    await h.settle("a");
+    h.loader.want("a");
+    h.loader.setPaused(true);
+    h.loader.sync([file("b"), file("a", { rev: "r2" })]);
+    h.loader.setPaused(false);
+    expect(h.fetchDiff.mock.calls.slice(1).map((c) => [c[0], c[1]])).toEqual([["a", false], ["b", true]]);
+    h.loader.sync([file("b")]);
+    h.loader.sync([file("b"), file("a", { rev: "r3" })]);
+    expect(h.fetchDiff.mock.calls[h.fetchDiff.mock.calls.length - 1]).toEqual(["a", false]);
+  });
+
   test("nothing new starts while the tab is hidden, and the queue resumes when it is shown", async () => {
     const h = harness();
     h.loader.setPaused(true);

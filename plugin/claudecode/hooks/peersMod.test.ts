@@ -48,6 +48,8 @@ function world(on: On) {
     peerRequests: [] as PeerRequest[],
     adminNotices: [] as AdminNotice[],
     down: false,
+    /** Reports are answered 200 with no body, as a proxy might. */
+    bare: false,
     routes: {} as Record<string, Route>,
     /** Peer delivery results wait here until the test lets each go: a slow server draining a full outbox. */
     holdResults: false,
@@ -136,6 +138,7 @@ function world(on: On) {
         peerRequests: server.peerRequests,
         ...(server.adminNotices.length ? { adminNotices: server.adminNotices } : {}),
       })
+      if (server.bare) return { value: { status: 200, ok: true, headers: {}, text: '' } }
       return server.holdReports ? new Promise((resolve) => server.held.push(() => resolve(reply()))) : reply()
     }
     // Responding's held request for an answer: held until the test ends, unless a test answers it on purpose.
@@ -277,7 +280,7 @@ describe('peers: when the mod takes part', () => {
     const w = world(on)
     w.server.peers = false
     await started($, w)
-    expect((await $.command.run(podium(''))).text).toContain("Podium's messaging flag is off (Admin > Settings), or this reporter signs in with the admin secret")
+    expect((await $.command.run(podium(''))).text).toContain("Podium's messaging flag is off (Admin > Settings).")
   })
 
   test('the option on: the report says so, and the tools are offered once the reply says the session takes part', { options: ON }, async ($, on) => {
@@ -286,7 +289,7 @@ describe('peers: when the mod takes part', () => {
     await started($, w)
     expect(w.posts.at(-1)!.session.peers).toBe(true)
     expect(w.registered.tools.filter((t) => t.startsWith('podium_'))).toEqual([])
-    expect(await callTool($, w, 'podium_peers', {})).toBe("Not listed. Orchestrator messaging is off for this session because Podium's messaging flag is off (Admin > Settings), or this reporter signs in with the admin secret, which belongs to no person.")
+    expect(await callTool($, w, 'podium_peers', {})).toBe("Not listed. Orchestrator messaging is off for this session because Podium's messaging flag is off (Admin > Settings).")
     w.server.peers = true
     await nextReply(w)
     await nextReply(w)
@@ -629,7 +632,7 @@ describe('peers: receiving', () => {
   test('a notice is a log line; the answer to an access request is also a turn, in Podium\'s own words', { options: ON }, async ($, on) => {
     const w = world(on)
     await started($, w)
-    const dropped = 'Your message to Tester on ci-runner-01 was not delivered: the receiver ended first. It stays in Podium > Traffic.'
+    const dropped = 'Your message to Tester on ci-runner-01 was not delivered: the receiver ended first. It stays in Podium > Chat.'
     const answered = 'Ed allowed your request for access to build-pi: can send. Run podium_peers to see what you can reach now.'
     w.server.peerDeliveries.push(notice(dropped, 'dlv_n1'), notice(answered, 'dlv_n2'))
     await nextReply(w)
@@ -644,7 +647,7 @@ describe('peers: a direct message that ended (#1283)', () => {
   test('the agent that remains is told in Podium\'s own words, once; an ordinary notice is still only a log line', { options: ON }, async ($, on) => {
     const w = world(on)
     await started($, w)
-    const dropped = 'Your message to Tester on ci-runner-01 was not delivered: the receiver ended first. It stays in Podium > Traffic.'
+    const dropped = 'Your message to Tester on ci-runner-01 was not delivered: the receiver ended first. It stays in Podium > Chat.'
     const ended = `${ENDED_NOTICE_MARK} Tester ended. This direct message has been concluded. Do not try to continue it, and do not open a new direct message to Tester.`
     w.server.peerDeliveries.push(notice(dropped, 'dlv_n1'), notice(ended, 'dlv_n2'))
     await nextReply(w)
@@ -894,6 +897,17 @@ describe('peers: requests in the terminal', () => {
       expect(text).not.toContain('REASON-TEXT')
     }
     expect(answers[2]).toContain('Waiting for you: 9c2e (a message for arm64-check waits for your approval); 7f3a (Tester on ci-runner-01 asks to send to build-pi).')
+  })
+
+  test('a reply with no body says nothing about what is open, so /podium still lists the request', { options: ON }, async ($, on) => {
+    const w = world(on)
+    w.server.peerRequests = [REQ_MSG]
+    await started($, w)
+    w.server.bare = true
+    const posts = w.posts.length
+    await nextReply(w)
+    expect(w.posts.length).toBeGreaterThan(posts)
+    expect((await $.command.run(podium(''))).text).toContain('Waiting for you: 9c2e')
   })
 
   test('/podium deliver|allow|decline answer through the server\'s route by the whole id, and name the id', { options: ON }, async ($, on) => {

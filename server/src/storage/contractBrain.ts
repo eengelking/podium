@@ -4,6 +4,7 @@
 // adapter on its own (`onEachAdapter`).
 import { expect } from 'vitest';
 import { onEachAdapter, type Openers } from './contractSame.js';
+import { GAPS, interleaved } from './contractTx.js';
 import { DAY_MS, type BrainActor, type BrainContentIn, type MemoryView, type NewMemory } from './brainRows.js';
 import type { Storage } from './types.js';
 
@@ -179,6 +180,18 @@ export function brainCases(o: Openers): void {
     await s.brain.trashMemory(m.id, ADMIN, T0 + 30);
     await refused(s.brain.restoreMemory(m.id, T0 + 30 + 2 * DAY_MS, { trashDays: 1 }), 'not-found');
     await refused(s.brain.trashMemory('nope', ADMIN, T0), 'not-found');
+  });
+
+  onEachAdapter(o, 'a restore made just before the trash expired is not undone by a sweep that had already listed the memory (#1833)', async (s) => {
+    const ed = await person(s, 'ed');
+    for (let gap = 0; gap < GAPS; gap++) {
+      const t = T0 + gap * 1000;
+      const m = await personal(s, ed.id);
+      await s.brain.trashMemory(m.id, ADMIN, t);
+      const [, restored] = await interleaved(s, gap, () => s.brain.sweepBrain(t + 30 * DAY_MS + 1), () => s.brain.restoreMemory(m.id, t + 30 * DAY_MS - 1));
+      const state = (await s.brain.memoryView(m.id))!.state;
+      expect(state, `gap ${gap}`).toBe(restored.status === 'fulfilled' ? 'active' : 'deleted');
+    }
   });
 
   onEachAdapter(o, 'the trash is purged after its window to a tombstone with no text, the tombstone is removed after its retention, and a sweep works in bounded batches (#1397)', async (s, name) => {

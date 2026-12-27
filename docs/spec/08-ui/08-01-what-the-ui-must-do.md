@@ -834,10 +834,13 @@ a map of it.
 **The feed**
 - An answer, message or command sent from Podium is a feed entry: "You, from Podium:" for the signed-in
   person's own, "`<Name>`, from Podium:" (for example "Alex, from Podium:") for someone else's, with the
-  mockup's notes, such as "(queued until the session is idle)".
+  mockup's notes, such as "(queued until the session is idle)". The entry keeps the whole message, up to the
+  message limit of 20,000 characters, in the live feed and in the Activity history alike (#1818); only the
+  entries the reporter sends are cut to 300 characters. The server redacts the entry before showing or keeping it
+  ([6.4](../06-reporter-protocol/06-04-failure-and-excerpt-rules.md)); the session gets the message as typed.
 - The server adds these entries to the loop's in-memory feed ([6.4](../06-reporter-protocol/06-04-failure-and-excerpt-rules.md)) when it
-  takes the delivery and updates them when the mod reports its result. They follow the feed's lease rules and
-  are never stored.
+  takes the delivery and updates them when the mod reports its result. In that feed they follow the feed's lease
+  rules. When the Admin keeps the Activity history (#432), they are stored in it with the other entries.
 
 **Settings**
 - Admin > Settings > Feature flags has the **Respond from Podium** row ([7.7](../07-server/07-07-hardening.md)), off by default.
@@ -1946,8 +1949,8 @@ the loop's recent tool calls and the text it writes ([6.4](../06-reporter-protoc
 - *Footer.* One row that keeps its height whatever the text says (each text on one line; the count is cut with
   an ellipsis and carries its full text as a tooltip; the time reads "Updated Ns ago" from the first second,
   never "just now"): "Last N of M since you started watching" (or "Nothing yet") and "Updated Ns ago". Then
-  the line "Kept only while someone is watching. Closing this clears it. Secrets are removed before they leave
-  the session."
+  the line "Kept only while someone is watching. Closing this clears it. Recognized secrets are removed before
+  anything is shown or kept."
 - *Finished.* A finished agent (or an ended session) is fetched a few more times for its last entries (and for as long as its own Background list holds a running item, #1242), offers no
   dropdown while nothing is being fetched, and says "Agent finished, no more updates" (for the orchestrator's main loop, "Session ended, no more updates").
 - *Stored history (#432).* When the Admin keeps the Activity history and a reply carries `history`, the window
@@ -1962,8 +1965,8 @@ the loop's recent tool calls and the text it writes ([6.4](../06-reporter-protoc
   - The footer count reads "412 stored entries since 2026-10-12" (one entry: "1 stored entry"), and the time
     reads as above. The line under it says how long entries stay and who can read them: "Kept until 2026-11-11,
     then purged." (when the policy is a period), "Kept until the session ends, then removed." or "Kept until the
-    session is removed from Podium.", each followed by "Only the owner and the Admin can open it. Secrets are
-    removed before they leave the session." The modal shows the same line.
+    session is removed from Podium.", each followed by "Only the owner and the Admin can open it.
+    Recognized secrets are removed before anything is shown or kept." The modal shows the same line.
   - A viewer who may not read it sees no entries. The list says "History is kept for this session. Only Ed and
     the Admin can open it." (or, when not signed in, "Sign in as Ed or an Admin to open it."; for a session owned
     by `Admin`, "Only an Admin can open it." and "Sign in as an Admin to open it."; on the History page, which does

@@ -268,6 +268,21 @@ describe('conflicts', () => {
     expect((await w.as.ed.get(`${SYNC}/conflicts`)).body.conflicts).toHaveLength(1);
   });
 
+  it("takes a merged text past the router's own body limit, and reads no body for a call with no sign-in or no person (#1733)", async () => {
+    const w = await setup();
+    const c = await w.conflict(w.ed, 'Long one');
+    // Past 64 KB within the default limits: nine resources of 8,000 characters.
+    const resources = Array.from({ length: 9 }, (_, i) => ({ name: `r${i}`, description: 'notes', content: 'x'.repeat(8_000) }));
+    const path = `${SYNC}/conflicts/${c.id}/resolve`;
+    // Unreadable JSON over the limit: a 401 or 403 shows the body was never parsed.
+    const unread = `{"choice":"${'x'.repeat(70_000)}`;
+    expect((await request(w.app).post(path).set(H).type('json').send(unread)).status).toBe(401);
+    expect((await w.as.secret.post(path).set(H).type('json').send(unread)).status).toBe(403);
+    const res = await w.as.ed.post(path).set(H).send({ choice: 'merged', content: text('Long one', { type: 'user', resources }) });
+    expect([res.status, res.body]).toMatchObject([200, { ok: true, resolution: 'merged' }]);
+    expect((await w.storage.brain.memoryView(c.m.id))!.current!.content.resources.map((r) => r.content)).toEqual(resources.map((r) => r.content));
+  });
+
   it("answers another person's conflict, a settled one, one that is not there and a bad id as not found, and puts no memory in the other person's log", async () => {
     const w = await setup();
     const c = await w.conflict(w.ed, 'Prefer tabs');

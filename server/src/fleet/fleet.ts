@@ -3,6 +3,8 @@
 // injected so the lifecycle tests can move time without waiting.
 import { ROLLUP_KEEP_MS, SAME_USAGE, BRAIN, ACTIVITY_FEED, ACTIVITY_OUTPUT, BACKGROUND_OUTPUT, FILE_DIFF, PEER_MESSAGING, RESPOND, SESSION_RECORDING, UPDATE_CHECK, type AgentRow, type BlowoutRow, type CostOf, type RetentionPolicy, type SampleRow, type SessionRow, type SessionMeta } from '../storage/rows.js';
 import { costFn, localDay, writeRollups } from './rollups.js';
+import { redact } from './secretPatterns.js';
+import { scrubStored } from '../logging/redact.js';
 import type { ActivityHistoryApi, FleetStore, PeerStoreApi, SessionRecordingsApi, Storage } from '../storage/types.js';
 import { activityView, computeKpis, family, isUnused, repriced, sessionStatus, sessionView, shortenHome, staleAfterFor, startOfDay, type DeriveConfig } from './derive.js';
 import { serverBuild, serverNightly } from './build.js';
@@ -233,7 +235,7 @@ export class Fleet {
   private readonly live = new Map<string, LiveEntry>();
   private readonly pending = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly startedAt: number;
-  /** The day (server's zone) the daily rollups were last written on (#1665). Null when they are due whatever the day is: before the first run, and once a new session has started on a day already written (#1716). */
+  /** The day (server's zone) the daily rollups were last written on (#1665). Null when they are due whatever the day is: before the first run, once a new session has started on a day already written (#1716), and once a session has reported on a later day than before (#1798). */
   private rolledDay: string | null = null;
   private readonly clockSkew = new Map<string, number>();
   private costMinuteCache: { at: number; rows: { m: number; v: number }[] } | null = null;
@@ -348,10 +350,13 @@ export class Fleet {
         add: (sid, loop, ref, e, delivery) => {
           // The feed, the history and the recordings are the reporter's activityFeed option's to fill (#1051): a reporter that has it off, or has not said, gets no Podium entry.
           if (this.activity.feedOn(sid) !== true) return;
-          this.activity.addPodium(sid, loop ?? MAIN_LOOP, ref, e);
+          // What is shown and stored is redacted, whole and before any cut (#1818); what the session is handed stays as it was typed.
+          // Podium's own credentials go first, then the reporter's rules.
+          const kept = { ...e, text: redact(scrubStored(e.text, history.secret ? [history.secret] : [], false)) };
+          this.activity.addPodium(sid, loop ?? MAIN_LOOP, ref, kept);
           this.historySafely('add', sid, async () => {
             const meta = await this.historyMeta(sid);
-            if (meta) await this.activityHistory.addPodium(sid, loop ?? MAIN_LOOP, ref, e, meta);
+            if (meta) await this.activityHistory.addPodium(sid, loop ?? MAIN_LOOP, ref, kept, meta);
           });
           // A message's prompt entry, when it arrives from the mod, gets the sender as its marker (#353), when its text matches exactly. An answer, an
           // approval, a permission decision and /clear and /compact are recorded by the mod itself, where it takes them. A Chat message has no text here to match.
@@ -641,7 +646,8 @@ export class Fleet {
     const row = await this.db.getSession(res.sessionId);
     const meta = metaOfRow(row);
     // A reported start is believed up to two minutes back, so just after midnight a new session can have started yesterday, which the rollups already hold without it (#1716).
-    if (res.created && row && localDay(row.started_at) < localDay(row.last_seen_at)) this.rolledDay = null;
+    // The same for a session that reports on a later day than before: the rollup of the day it left still counts it (#1798).
+    if (res.leftDay || (res.created && row && localDay(row.started_at) < localDay(row.last_seen_at))) this.rolledDay = null;
     // The report is already saved: a failure of the second file (a full disk, say) is logged and must not refuse the report.
     try {
       if (this.activityHistory.enabled()) await this.activityHistory.ingest(report, res.clockSkewMs, meta ?? { name: report.session.name, project: null, owner });

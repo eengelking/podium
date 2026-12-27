@@ -243,12 +243,12 @@ export function OlderRow(props: { feed: FeedState }) {
   );
 }
 
-const WHO_CAN = "Only the owner and the Admin can open it. Secrets are removed before they leave the session.";
+const WHO_CAN = "Only the owner and the Admin can open it. Recognized secrets are removed before anything is shown or kept.";
 
 /** The fixed line under the footer. With stored history it says how long the entries stay and who can read them. */
 export function feedNote(feed: FeedState): string {
   const st = feed.stored;
-  if (!st) return "Kept only while someone is watching. Closing this clears it. Secrets are removed before they leave the session.";
+  if (!st) return "Kept only while someone is watching. Closing this clears it. Recognized secrets are removed before anything is shown or kept.";
   if (!st.canRead) return "Stored activity can hold anything an agent read or ran, so it is not shown to other viewers.";
   if (st.keptUntil !== null) return `Kept until ${fmtDay(st.keptUntil)}, then purged. ${WHO_CAN}`;
   if (st.policy === "end") return `Kept until the session ends, then removed. ${WHO_CAN}`;

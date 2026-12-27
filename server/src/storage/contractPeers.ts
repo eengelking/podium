@@ -524,6 +524,26 @@ export function peerCases(o: Openers): void {
     expect([trips('after one'), trips('after the person'), trips('after the answer')]).toEqual([0, 0, 1]);
   });
 
+  it('tells the sender of a declined or undelivered message where it stays, in the same words on every adapter (#1759)', async () => {
+    const t = await sameOnAll(o, async (s, rec) => {
+      const clock = { now: T0 };
+      const { peers, a, b, c } = await setUp(s, clock);
+      await peers.rights.setRight(ED_ID, a, b, 'send', ED);
+      await peers.rights.setRight(ED_ID, a, c, 'ask', ED);
+      const ask = await peers.messages.send('sa', 'gamma@box-c', 'may I?');
+      await peers.answer((ask as { requestId: string }).requestId, ED_ID, 'decline', ED);
+      clock.now = T0 + 1;
+      await peers.messages.send('sa', 'beta@box-b', 'one');
+      await peers.ended('sb');
+      await rec('the sender is told', peers.replyFor('sa', true));
+    });
+    const reply = t.get('the sender is told') as { peerDeliveries: { kind: string; text: string }[] };
+    expect(reply.peerDeliveries.filter((d) => d.kind === 'notice').map((d) => d.text)).toEqual([
+      'Your message to gamma on box-c was declined by ed. It stays in Podium > Chat.',
+      expect.stringMatching(/^Your message to beta on box-b was not delivered: .*because it ended first\. It stays in Podium > Chat\.$/),
+    ]);
+  });
+
   it('tells a live agent in Podium\'s voice and not one that is not live, and still says an agent ended once its conversation is deleted, the same on every adapter (#1283)', async () => {
     const t = await sameOnAll(o, async (s, rec) => {
       const clock = { now: T0 };

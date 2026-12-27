@@ -141,7 +141,8 @@ whether or not anyone is watching, until the Admin's period ends.
   and the record and the Admin log stay. Reading your own history
   tells no one.
 - It is a record of what the reporter sent, not a complete one: the mod keeps 20 entries per loop between reports, so a
-  busy session can miss some. Secrets are removed on your machine before anything is sent, and the Admin can delete
+  busy session can miss some. Secrets are removed on your machine before anything is sent, and the server removes them from
+  what you send from Podium before it shows or keeps it (the session still gets your words as you typed them). The Admin can delete
   stored history at any time ([Stored activity](../05-admin/11-stored-activity.md)).
 
 ### Turn on the feed

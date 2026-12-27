@@ -156,8 +156,13 @@ With the `activityFeed` option on, the mod can send a loop's recent work.
   and, for an entry sent from Podium, who sent it and its note);
   `stored_sessions` holds the name, project and owner so the Admin pages need no join into the main database.
 - Every entry is stored: tool calls, text, and the answers and messages sent from Podium, each keeping its
-  marker. Each was already redacted and cut to 300 characters before it left the machine, and the server adds
-  no second pass. The overlapping 20-entry snapshots the mod resends are stored once.
+  marker. Each entry the reporter sends was already redacted and cut to 300 characters before it left the machine,
+  and the server adds no second pass. An entry sent from Podium is the server's own line and is not cut to 300: it
+  keeps the whole message, up to the message limit of 20,000 characters, after the words that say what was done
+  (#1818), with its control characters other than tab and line break replaced. The server redacts it, whole and
+  before any cut: Podium's own credentials first, then the reporter's own rules (the `redact` that an Activity
+  entry goes through on the machine, imported from `plugin/core/`). The live window and the history hold that
+  redacted text (cut at 20,100 characters, which only a message near the limit that redaction made longer could reach), and the session is handed the message as it was typed. It is best effort, as on the machine. The overlapping 20-entry snapshots the mod resends are stored once.
 - It is not a complete record. The mod keeps 20 entries per loop and one report carries 60,000 characters, so
   a busy session can lose entries or a whole loop's feed between two reports, and nothing is replayed after
   an outage. Capture starts when the server first lists the loop.
@@ -210,7 +215,8 @@ Admin turning the flag off also stops every recording, and what was recorded is 
   entry for it arrives (same loop, within 10 minutes, the same text once runs of whitespace are folded to one space), adds
   the sender as the entry's marker (`by`), as the Activity history marks them. The match is exact, never "contains": a
   short message such as "ok" does not mark a later, longer prompt that holds it. The server writes no prompt of its own: a
-  delivery the mod never records leaves nothing in the recording. Redaction differs between mod and server, and Claude
+  delivery the mod never records leaves nothing in the recording. The server redacts the copy it remembers as the mod
+  redacts its own (#1818), so a message that holds a secret still matches; Claude
   Code may rewrap or rewrite a message before the mod sees it, so a prompt whose text no longer matches exactly stays
   unmarked (it fails safe: an unmarked prompt, never a wrong sender). Only a message is remembered this way: an answer, an approval and
   `/clear` and `/compact` do not arrive as a prompt, and the mod records them itself (`decision`, `clear`, `compact`).

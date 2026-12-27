@@ -40,7 +40,7 @@ export const BRIDGE = {
     notice: {
       schema: {
         type: 'object',
-        properties: { title: { type: 'string' }, message: { type: 'string' }, variant: { type: 'string' }, duration: { type: 'number' }, id: { type: 'string' }, admin: { type: 'boolean' }, severity: { type: 'string' } },
+        properties: { title: { type: 'string' }, message: { type: 'string' }, variant: { type: 'string' }, duration: { type: 'number' }, id: { type: 'string' }, admin: { type: 'boolean' }, severity: { type: 'string' }, requests: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, text: { type: 'string' } }, required: ['id', 'text'] } }, closed: { type: 'array', items: { type: 'string' } } },
         required: ['message'],
       },
     },
@@ -86,6 +86,10 @@ export interface NoticeEvent {
   /** For an Admin callout (#1051): its id, which the TUI part sends back through `shown` once it has shown it, and the mark that it must not be lost to another toast. */
   id?: string;
   admin?: boolean;
+  /** A request toast's requests (#1761), each with its own words: it is brought back after a later toast replaced it, for those still open. */
+  requests?: { id: string; text: string }[];
+  /** Requests that closed, by id: no toast shows them again. Nothing is shown for this. */
+  closed?: string[];
   /** An Admin callout's severity (#1686): the board folds only `info` lines. */
   severity?: string;
 }

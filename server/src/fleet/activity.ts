@@ -256,7 +256,7 @@ export class ActivityStore {
     if (!this.isOn()) return;
     const lease = this.leases.get(sessionId)?.get(loop);
     if (!lease) return;
-    lease.entries.push({ seq: ++lease.seq, at: e.at, kind: 'podium', text: e.text.slice(0, LIMITS.activityText), by: e.by, note: e.note, ref });
+    lease.entries.push({ seq: ++lease.seq, at: e.at, kind: 'podium', text: e.text.slice(0, LIMITS.podiumText), by: e.by, note: e.note, ref });
     if (lease.entries.length > LIMITS.activityEntries) lease.entries.splice(0, lease.entries.length - LIMITS.activityEntries);
   }
 

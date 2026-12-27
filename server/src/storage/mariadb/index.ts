@@ -105,7 +105,7 @@ function storageOver(main: MariaDbConn, activityDb: MariaDbConn, lock: SinglePro
     projects,
     accessNotices: notices.api,
     brain,
-    brainAccess: brainAccessStoreOver(mariaBrainAccessDb(main)),
+    brainAccess: brainAccessStoreOver(mariaBrainAccessDb(main), tx),
     brainReview: brainReviewStoreOver(mariaBrainReviewDb(main)),
     brainOffers: brainOffersStoreOver(mariaBrainOffersDb(main)),
     accessAlerts: accessAlertStoreOver(mariaAccessAlertDb(main)),

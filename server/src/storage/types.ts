@@ -1998,8 +1998,8 @@ export interface BrainStore {
    */
   projectsShown(sessionId: string): Promise<{ projectId: number; memories: number }[]>;
   /**
-   * Removes the record of every session `exists` says is gone, once its newest entry is a day old (a session that was shown memories before it reported is not gone yet). `exists` is asked again just before a
-   * session's rows go. Works in batches and resolves with how many sessions were removed.
+   * Removes the record of every session `exists` says is gone, once its newest entry is a day old (a session that was shown memories before it reported is not gone yet). `exists` is asked for a session inside
+   * the transaction that removes its rows, so it reads this storage and nothing that waits on another. Works in batches and resolves with how many sessions were removed.
    */
   dropMissingShown(exists: (sessionId: string) => Promise<boolean>, now: number): Promise<number>;
   /** The log of one memory, newest first. */

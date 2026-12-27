@@ -1119,7 +1119,8 @@ body.notices-open { overflow: hidden; }
 .podium .mono-g.sm, .podium .gtile.sm { width: 18px; height: 18px; font-size: 9px; }
 .podium .gtile.sm { border-radius: 5px; }
 .podium .mono-g.special, .podium .gtile.special { border-style: dashed; color: var(--muted); }
-.podium .you { font-size: 11px; font-weight: 500; color: var(--muted); border: 1px solid var(--border); border-radius: 4px; padding: 0 5px; white-space: nowrap; }
+/* The owner tag chip. A span only: the feed's row for what was sent from Podium is an li.you, and wraps like the other rows (#1575). */
+.podium span.you { font-size: 11px; font-weight: 500; color: var(--muted); border: 1px solid var(--border); border-radius: 4px; padding: 0 5px; white-space: nowrap; }
 .podium .tg { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; }
 .podium .chipbtn { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border); font-size: 12px; color: var(--ink2); }
 .podium .chipbtn:hover:not(:disabled) { background: var(--hover); }
@@ -1531,8 +1532,6 @@ body.notices-open { overflow: hidden; }
 .podium .replay .feedfoot.stat { height: auto; }
 .podium .replay .errbox { color: var(--crit-text); font-size: 12.5px; border: 1px solid color-mix(in srgb, var(--crit-text) 40%, transparent); border-radius: 8px; padding: 12px 16px; }
 .podium .replay .formacts { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-/* A prompt is a .you row, as the feed draws one sent from Podium; the owner tag's own .you rule (a bordered, unbreakable chip) is taken off it here. */
-.podium .replay .feed li.you { white-space: normal; border-width: 0 0 1px; border-radius: 0; }
 .podium .replay .feed li:last-child { border-bottom: 0; }
 .podium .feed li.mark { box-shadow: inset 3px 0 0 var(--warn); background: color-mix(in srgb, var(--warn) 8%, transparent); }
 .podium .feed li.cur { outline: 2px solid var(--sonnet); outline-offset: -2px; }

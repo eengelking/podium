@@ -983,14 +983,18 @@ The sweeper runs this hourly:
   skipped, since what is left of it would lower its figures, except the day the retention cutoff falls in: when no run
   has written it yet, as on the first run after an upgrade, it is written from what is left, so the oldest day can be
   partly built), in one transaction, so a run twice gives the
-  same rows. A day whose raw rows are already gone is left as it is. Rollup rows older than 395 days are deleted.
+  same rows. A day whose raw rows are already gone is left as it is, with one exception (#1798): a report that moves a session
+  from the day it was last seen to a later one notes that day, in a `rollup.stale.<day>` row of `settings`, and the next run
+  rebuilds it from the sessions still stored, also when none of them is left on it, so the session is counted on one day. A noted
+  day the session retention has reached is left as it was written, since sessions it has removed may be in it. Rollup rows older than 395 days are deleted.
   `peak_live_sessions` is the highest count of sessions live at one second, read from the day's samples while
   they last and never lowered once written (a day's figure only grows). `answers_daily` (#725) is the one rollup the run does not rebuild: it is written as answers are
   taken, the run only leaves its marker row for the day and deletes rows older than 395 days.
   The rollups, and nothing else of the run, are also written before the first report read after midnight (server's zone), when no run has come since: a
   report takes every day before today from them, and yesterday's last figures would otherwise be missing until the next run (#1665).
   They are also written before a report when a session first heard of today started yesterday, which `sessions_started` counts there, and a report read while
-  the server starts waits for its first run (#1716). When nothing stored was last seen on that day, the run raises its `sessions_started` and leaves the rest of the row alone.
+  the server starts waits for its first run (#1716). They are written too before a report when a session has reported on a later day
+  than before (#1798). When nothing stored was last seen on that day, the run raises its `sessions_started` and leaves the rest of the row alone.
 - A rollup holds no session content (see the schema). Admin > Server > Data lists each table, its row
   count, its oldest day and how long it is kept.
 - The Activity history (#432) is purged by its own run every 5 minutes, not by this hourly one, because the

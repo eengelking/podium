@@ -55,7 +55,10 @@ exception is the brain's tools, sync and memory mode, which accept three minor r
   Admin > Reporting > Harness updates. Only an unlocked Admin sees it: the console asks `GET /api/admin/notice`, which answers `{ unlocked: false }` to anyone else and
   `{ unlocked: true, stopped }` to an Admin, and which never counts as Admin activity (it does not hold off the idle lock). The count is the page's own figure for the last 30 days
   and is kept five minutes. A feature is a hook, an event field or a tool name that at least 25% of the sessions on the previous version of the same harness sent and under a tenth of that
-  share send now, with at least 20 sessions and 2 reporters on the new version.
+  share send now, with at least 20 sessions and 2 reporters on the new version. A field the harness fills only for some kinds of use is never listed, because its share follows what
+  people did and not what the harness sends (#1554): for Claude Code, `agentId` on a turn or a tool call (`agent_id` on a permission request; a compaction's `agentId` is still listed), an agent launch's `name`, `isTeammate`, `parentAgentId` and `model`,
+  and a prompt's `command` and `isMeta`; for OpenCode, a new session's `agent` and `title`, a permission request's `source` and a failed compaction's `tokens`. The hooks that
+  carry them, and every other field, are still listed.
 - `SessionView` carries `reporterVersion` (null for a hooks-only session, which has no mod), `reporterName` (the
   reporter that serves the session's harness, which the warning names), `reporterBuild` and `reporterNightly` (see Builds below) and
   `compat` (always `unknown` for hooks). The reporter rows in Admin and My reporters carry `reporterName` too, and

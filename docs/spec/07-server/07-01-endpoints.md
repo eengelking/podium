@@ -596,6 +596,13 @@ shows "Not delivered" and why. A mention's state is one of `waiting`, `working`,
 is paused), `dropped` (the agent ended first) and `approval` (an agent of another person, waiting for its owner). The text an agent
 receives from a channel begins "From Podium Chat, <channel>, <name> wrote:".
 
+A name with spaces that the conversation does not have (`@Tester 2@box`) is read whole, so it never reaches the agent called by its
+first word (#1761, #1834). Words of up to 80 characters from an `@` to a later `@`, none of them ending a sentence, are one such
+address when what follows the second `@` is a machine the conversation knows (or `console`), nothing, or a hyphenated machine name.
+It names no one: a Direct Message refuses it and a channel shows it as not delivered. So `@Tester run ssh admin@db-1` addresses no
+one, while `@Tester, run ssh admin@db-1` and `@Tester mail ed@example.com` reach Tester. Words that begin `group` or `everyone` are
+never read this way.
+
 **Another person's agent.** An `@` of another person's agent, in a channel or a direct message, is not delivered at once.
 It is held as a request in the agent owner's My reporters list (`fromPerson` above), and the sender sees "Waiting for <owner> to
 approve". At most 5 messages from one person wait at one owner, and a second while one waits is refused. Allow opens a link between

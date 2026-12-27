@@ -59,11 +59,14 @@ Files: `server/src/fleet/rollups.ts`, `reports.ts`, `reportRoutes.ts`, `reportDe
   detail tables, so they reach back past the 30 days sessions and events are kept. `Fleet.retain()` calls
   `writeRollups` before `db.retain()` deletes anything. A rebuild of a day is one transaction and gives the same rows
   twice, a day's `peak_live_sessions` only grows, and a day that began before the session retention is not rebuilt,
-  since the sessions left would lower its figures. Rollup rows past `RETAIN_ROLLUP_MS` (395 days) go.
+  since the sessions left would lower its figures. A day a session has left for a later one is noted by `ingestReport`
+  (`markRollupStale`) and rebuilt by the next run, even when it is older than every stored session, unless retention has
+  reached it (#1798). Rollup rows past `RETAIN_ROLLUP_MS` (395 days) go.
 - Today has no rollup yet. `buildRollups` makes the same rows from the live tables on every request, so a report is
   rollups for earlier days plus the live day. When the day has changed since the rollups were written, `Fleet.rollUpNewDay()`
   writes them before the report reads (#1665), so yesterday is not cut off at the last hourly run. It does the same before the first
-  run at start is done, and after a session first heard of today turns out to have started yesterday (#1716).
+  run at start is done, after a session first heard of today turns out to have started yesterday (#1716), and after a
+  session reports on a later day than before (#1798).
 - `reports.ts` holds the queries and the envelope (`from`, `to`, `by`, `tz`, `basedOn`, `oldestDay`, `partial`, `columns`,
   `rows`, `total`), the projection and the spend breakdown. The breakdown uses `sessionSpendSince` in `db.ts`, the same
   per-session since-midnight figure that makes `kpis.costTodayByOwner`, so its parts add up to the table row.

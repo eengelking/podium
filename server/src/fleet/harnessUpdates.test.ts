@@ -48,6 +48,31 @@ describe('detectStopped', () => {
     const list = detectStopped([a, b], compareVersions);
     expect(find(list, 'tool:webfetch')).toMatchObject({ kind: 'tool', before: 30, now: 0 });
   });
+
+  // #1554: the engine fills these only for some kinds of use, so a version on which nobody used it that way is not a version that stopped sending it.
+  it('does not list a field that only some kinds of use carry, on a version where the hook still runs', () => {
+    const list = detectStopped([
+      v('claude-code', '2.1.335', 49, { 'hook:agent.spawn': 29, 'field:agent.spawn.name': 22, 'field:agent.spawn.prompt': 29 }),
+      v('claude-code', '2.1.336', 26, { 'hook:agent.spawn': 11, 'field:agent.spawn.prompt': 11 }, 2),
+    ], compareVersions);
+    expect(list).toEqual([]);
+  });
+
+  it.each([
+    ['claude-code', 'field:agent.spawn.name'], ['claude-code', 'field:agent.spawn.isTeammate'], ['claude-code', 'field:agent.spawn.parentAgentId'], ['claude-code', 'field:agent.spawn.model'],
+    ['claude-code', 'field:turn.start.agentId'], ['claude-code', 'field:turn.step.agentId'], ['claude-code', 'field:turn.complete.agentId'],
+    ['claude-code', 'field:tool.call.agentId'], ['claude-code', 'field:classic.PermissionRequest.agent_id'], ['claude-code', 'field:prompt.submit.command'], ['claude-code', 'field:prompt.submit.isMeta'],
+    ['opencode', 'field:session.created.agent'], ['opencode', 'field:session.created.title'], ['opencode', 'field:permission.asked.source'], ['opencode', 'field:session.compaction.failed.tokens'],
+  ])('never lists %s %s as stopped', (harness, feature) => {
+    expect(detectStopped([v(harness, '1.0.0', 40, { [feature]: 40 }), v(harness, '1.1.0', 40, {})], compareVersions)).toEqual([]);
+  });
+
+  it.each([
+    ['claude-code', 'field:agent.spawn.subagentType'], ['claude-code', 'field:turn.step.effort'], ['claude-code', 'field:session.measure.cost'], ['claude-code', 'field:classic.Stop.background_tasks'],
+    ['claude-code', 'field:session.compact.agentId'], ['claude-code', 'hook:agent.spawn'], ['opencode', 'field:session.step.started.agent'], ['opencode', 'field:permission.asked.action'],
+  ])('still lists %s %s when it really stops', (harness, feature) => {
+    expect(detectStopped([v(harness, '1.0.0', 40, { [feature]: 40 }), v(harness, '1.1.0', 40, {})], compareVersions).map((s) => s.feature)).toEqual([feature]);
+  });
 });
 
 describe('effectOf', () => {

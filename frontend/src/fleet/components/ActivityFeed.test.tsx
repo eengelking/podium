@@ -396,7 +396,7 @@ describe("Activity modal", () => {
 describe("stored history (#432)", () => {
   const SINCE = Date.parse("2026-10-12T12:00:00");
   const UNTIL = Date.parse("2026-11-11T12:00:00");
-  const NOTE_TAIL = "Only the owner and the Admin can open it. Secrets are removed before they leave the session.";
+  const NOTE_TAIL = "Only the owner and the Admin can open it. Recognized secrets are removed before anything is shown or kept.";
   const note = (over: Partial<ActivityHistoryNote> = {}): ActivityHistoryNote => ({ policy: "after", total: 412, since: SINCE, keptUntil: UNTIL, canRead: true, owner: "Ed", ...over });
   const stored = (seq: number, over: Partial<ActivityReply["entries"][number]> = {}) => ({ seq, at: T0 - 100_000 + seq * 1000, kind: "tool" as const, text: `Edit s${seq}`, ...over });
   const page = (seqs: number[], olderBefore: number | null): ActivityHistoryPage => ({ entries: seqs.map((n) => stored(n)), olderBefore, total: 412, since: SINCE, keptUntil: UNTIL });
@@ -737,7 +737,7 @@ describe("stored history (#432)", () => {
     await flush();
     expect(screen.getByText(/Watching from now/)).toBeInTheDocument();
     expect(screen.getByText("Nothing yet")).toBeInTheDocument();
-    expect(screen.getByText("Kept only while someone is watching. Closing this clears it. Secrets are removed before they leave the session.")).toBeInTheDocument();
+    expect(screen.getByText("Kept only while someone is watching. Closing this clears it. Recognized secrets are removed before anything is shown or kept.")).toBeInTheDocument();
     await wait(5000);
     expect(screen.getByText("Last 1 of 1 since you started watching")).toBeInTheDocument();
     expect(container.querySelector(".older")).toBeNull();

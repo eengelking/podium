@@ -862,13 +862,16 @@ async function raiseStarted(db: FleetStore, day: string, started: number): Promi
  * It runs inside the hourly retention before anything is deleted. It rebuilds each day from the oldest stored session's day
  * through today, except a day that retention may already have taken sessions from (it began before `sessionsMs` ago): that
  * day is left as it was last written, since rebuilding it from what is left would lower it, except the one the cutoff falls in, which is written
- * from what is left when no run has written it yet. A day's peak of live sessions
+ * from what is left when no run has written it yet. A day a session has left for a later one (ingest notes it) is rebuilt too, even
+ * when it is older than every stored session, so the session is counted on one day (#1798); not one retention has reached. A day's peak of live sessions
  * never goes down. Rollup rows older than `rollupMs` are deleted. Returns how many days it rebuilt and how many rows it dropped.
  */
 export function writeRollups(storage: Storage, now: number, cost: CostOf, p: RollupPolicy): Promise<{ days: number; deleted: number }> {
   const db = storage.fleet;
   return storage.tx(async () => {
     let rebuilt = 0;
+    // Days a session has left (#1798). One retention has reached is left as written: it may hold sessions that are gone, and rebuilding it would lose them.
+    const left = new Set((await db.takeStaleRollupDays()).filter((day) => dayStart(day) >= now - p.sessionsMs));
     const oldest = await db.oldestSessionSeen();
     if (oldest !== null) {
       const sessionCutoff = now - p.sessionsMs;
@@ -879,12 +882,13 @@ export function writeRollups(storage: Storage, now: number, cost: CostOf, p: Rol
       // partly built day is better than a hole, and a fuller one written earlier stays. Days wholly before it stay as they are (#529).
       const written = new Set(await db.rollupDaysBefore(fromDay));
       const cutoffDay = localDay(sessionCutoff);
-      const wanted = (day: string): boolean => day >= fromDay || (day === cutoffDay && !written.has(day));
+      const wanted = (day: string): boolean => day >= fromDay || left.has(day) || (day === cutoffDay && !written.has(day));
       // Build only from the earliest day that will be written, so an ordinary run does not read the whole retained history.
       const buildFrom = cutoffDay < fromDay && !written.has(cutoffDay) ? (cutoffDay > firstDay ? cutoffDay : firstDay) : fromDay;
-      const built = await buildRollups(db, cost, dayStart(buildFrom));
+      const built = await buildRollups(db, cost, dayStart([buildFrom, ...left].sort((a, b) => a.localeCompare(b))[0]!));
       const peaks = await peakLiveByDay(db);
       await db.deleteRollupsFrom(fromDay);
+      for (const day of left) if (day < fromDay) await db.deleteRollupsOn(day);
       await db.insertUsage(built.usage.filter((r) => wanted(r.day)));
       await db.insertSessionsDaily(built.sessions.filter((r) => wanted(r.day)));
       await db.insertFailures(built.failures.filter((r) => wanted(r.day)));

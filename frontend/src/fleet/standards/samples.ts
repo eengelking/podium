@@ -732,7 +732,7 @@ export const SAMPLES: Sample[] = [
     id: "admin-people",
     title: "People",
     files: ["admin/PeopleTab.tsx", "admin/GroupsTab.tsx", "admin/RowMenu.tsx", "admin/OnceBox.tsx"],
-    purpose: "Each person gets a token that only works with their own name; a report is accepted when the two match. Groups arrange people into bands on the wall.",
+    purpose: "Who reports to this server, with a token for the console and a certificate for the reporter. Groups arrange people into bands on the wall.",
     use: ["Creating, revoking and grouping the people who report."],
     avoid: ["Showing a token after it has been saved. It appears once."],
     a11y: "A new token is shown once with a Saved button. A revoked row is muted and says Revoked in words.",

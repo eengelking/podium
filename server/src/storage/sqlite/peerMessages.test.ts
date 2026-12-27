@@ -409,7 +409,7 @@ describe('PeerMessages: delivery and results', () => {
 
     expect(trails.map((t) => t.kind)).toEqual(['delivered', 'delivered', 'dropped']);
     expect(trails[2]).toMatchObject({ kind: 'dropped', why: 'refused' });
-    expect(s.deliveriesFor('s-mbp', false).map((d) => d.text)).toEqual(["Your message to Tester on ci-runner-01 was not delivered: Tester's session did not take it. It stays in Podium > Traffic."]);
+    expect(s.deliveriesFor('s-mbp', false).map((d) => d.text)).toEqual(["Your message to Tester on ci-runner-01 was not delivered: Tester's session did not take it. It stays in Podium > Chat."]);
   });
 
   it('takes no result for a message still waiting for approval', () => {
@@ -448,7 +448,7 @@ describe('PeerMessages: approval', () => {
     expect(s.decline(r.id, actor)).toBe(true);
     expect(stateOf(r.id).state).toBe('declined');
     expect(trails.at(-1)).toMatchObject({ kind: 'declined', actor });
-    expect(s.deliveriesFor('s-mbp', false).map((d) => d.text)).toEqual(['Your message to arm64-check on build-pi was declined by Ed. It stays in Podium > Traffic.']);
+    expect(s.deliveriesFor('s-mbp', false).map((d) => d.text)).toEqual(['Your message to arm64-check on build-pi was declined by Ed. It stays in Podium > Chat.']);
     expect(s.decline(r.id, actor)).toBe(false);
   });
 });
@@ -479,7 +479,7 @@ describe('PeerMessages: drops', () => {
     expect(stateOf(fromCi.id).state).toBe('ready');
     expect(closed).toEqual([[toCi.id, 'dropped']]);
     expect(trails.at(-1)).toMatchObject({ kind: 'dropped', why: 'receiver-ended' });
-    expect(s.deliveriesFor('s-mbp', false).map((d) => d.text)).toEqual(['Your message to Tester on ci-runner-01 was not delivered: Tester (id 2) is no longer available, because it ended first. It stays in Podium > Traffic.']);
+    expect(s.deliveriesFor('s-mbp', false).map((d) => d.text)).toEqual(['Your message to Tester on ci-runner-01 was not delivered: Tester (id 2) is no longer available, because it ended first. It stays in Podium > Chat.']);
     expect(s.live('s-ci')).toBeNull();
   });
 
@@ -497,7 +497,7 @@ describe('PeerMessages: drops', () => {
     expect(count()).toBe(1);
     expect(stateOf(kept.id).state).toBe('approval');
     expect(s.live('s-ci')).toBeNull();
-    expect(s.deliveriesFor('s-mbp', false).map((d) => d.text)).toEqual(["Your message to Tester on ci-runner-01 was not delivered: Tester's session was deleted in Podium. It stays in Podium > Traffic."]);
+    expect(s.deliveriesFor('s-mbp', false).map((d) => d.text)).toEqual(["Your message to Tester on ci-runner-01 was not delivered: Tester's session was deleted in Podium. It stays in Podium > Chat."]);
   });
 
   it('drops the held messages on a removed link and tells their senders', () => {
@@ -507,7 +507,7 @@ describe('PeerMessages: drops', () => {
     s.linkRemoved('r-ci', 'r-mbp');
     expect(stateOf(r.id)).toMatchObject({ state: 'dropped', why: 'link-removed' });
     expect(stateOf(other.id).state).toBe('approval');
-    expect(s.deliveriesFor('s-mbp', false).map((d) => d.text)).toEqual(['Your message to Tester on ci-runner-01 was not delivered: the link between ed-mbp and ci-runner-01 was removed. It stays in Podium > Traffic.']);
+    expect(s.deliveriesFor('s-mbp', false).map((d) => d.text)).toEqual(['Your message to Tester on ci-runner-01 was not delivered: the link between ed-mbp and ci-runner-01 was removed. It stays in Podium > Chat.']);
   });
 
   it('drops every held message when messaging goes off, and clears every notice', () => {

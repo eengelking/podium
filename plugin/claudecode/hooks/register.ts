@@ -1571,14 +1571,14 @@ function handlePeers($: Engine, r: Runtime): void {
   const deliveries = r.transport.peerDeliveries;
   const requests = r.transport.peerRequests;
   r.transport.peerDeliveries = [];
-  r.transport.peerRequests = [];
+  r.transport.peerRequests = null;
   if (!peersOn(r)) return;
   if (!peerToolsRegistered) {
     peerToolsRegistered = true;
     void registerPeerTools($);
   }
   for (const d of deliveries) peerDelivery($, r, d);
-  showRequests($, requests);
+  if (requests) showRequests($, requests);
 }
 
 /**
@@ -2648,7 +2648,7 @@ export const register: Register = (on, rawOptions) => {
   // agentId is a subagent's and is refused. With the option off they are never registered; one left from before a
   // reload that turned it off is refused.
   // Reached on the hook's timeout and on any error in the tool, so it claims neither: it says what to check.
-  const peerFallback = { result: 'podium-reporter could not finish this call, so it may not have gone. podium_peers and Podium > Traffic show what arrived; /podium shows the connection.' };
+  const peerFallback = { result: 'podium-reporter could not finish this call, so it may not have gone. podium_peers and Podium > Chat show what arrived; /podium shows the connection.' };
   on('tool.call', { tool: 'mcp__podium-reporter__podium_peers' }, async ($, e) => ({ result: await peerTool($, 'podium_peers', e as never) })).catch(() => peerFallback);
   on('tool.call', { tool: 'mcp__podium-reporter__podium_send' }, async ($, e) => ({ result: await peerTool($, 'podium_send', e as never) })).catch(() => peerFallback);
   on('tool.call', { tool: 'mcp__podium-reporter__podium_chat_read' }, async ($, e) => ({ result: await peerTool($, 'podium_chat_read', e as never) })).catch(() => peerFallback);

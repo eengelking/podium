@@ -149,6 +149,7 @@ describe('a messaging tool call, the same in every harness (#1312)', () => {
       const p = PEER_TOOLS[name].refused;
       expect(await run(name, VALID[name], rig('unreachable').io)).toBe(`${p} ${UNREACHABLE}`);
       expect(await run(name, VALID[name], rig('unanswered').io)).toBe(`${p} ${UNANSWERED}`);
+      expect(UNANSWERED).toBe('Podium did not answer in time. It may still have taken it: podium_peers and Podium > Chat show what arrived.');
       expect(await run(name, VALID[name], rig(ok(409, { ok: false, error: 'two of your reporters are called mac' })).io)).toBe(`${p} Two of your reporters are called mac.`);
       expect(await run(name, VALID[name], rig(ok(400, { ok: false, error: 'to is too long' })).io)).toBe(`${p} To is too long.`);
       expect(await run(name, VALID[name], rig(ok(500, 'down')).io)).toBe(`${p} Podium answered 500.`);

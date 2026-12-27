@@ -188,8 +188,11 @@ export class Transport {
   peers = false;
   /** Messages and notices for this orchestrator from the last reply (#347); empty while `peers` is false. */
   peerDeliveries: PeerDelivery[] = [];
-  /** The owner's open requests about this reporter, from the last reply (#347); empty while `peers` is false. */
-  peerRequests: PeerRequest[] = [];
+  /**
+   * The owner's open requests about this reporter, from the last reply (#347); empty while `peers` is false. null when no reply with a body has listed them since a
+   * mod took them: a 200 without one (a proxy's, say) says nothing about what is open (#1761).
+   */
+  peerRequests: PeerRequest[] | null = null;
   /** Callouts for the person from the last reply (#1034), whatever the `peers` option: a mod shows each once, to the person only, and empties this. */
   adminNotices: AdminNotice[] = [];
   /** Session recording's state from the last accepted report's reply (#353); null from a server that predates it, which a mod reads as off. */
