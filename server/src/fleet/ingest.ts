@@ -3,6 +3,7 @@ import type { AgentReport, Plan, PlanStepView, PlanView, Report, TokenCounts } f
 import { SAME_USAGE, sameAccount, type AgentRow, type EventRow, type SampleRow, type SessionRow } from '../storage/rows.js';
 import type { Storage } from '../storage/types.js';
 import { family } from './derive.js';
+import { localDay } from './rollups.js';
 import { advanceWait, waitKindOf } from './waits.js';
 
 // An older reporter prices a non-Claude model as Sonnet; Podium has no price for it, so drop the figure. A non-Claude model has no ledger price, and a loop that has not reported a model yet has no spend worth showing
@@ -22,6 +23,8 @@ export interface IngestResult {
   revived: boolean;
   /** The session was not stored before this report. */
   created: boolean;
+  /** The session was last seen on an earlier day (server's zone), so the rollup of that day is now wrong (#1798). */
+  leftDay: boolean;
   /** The stored session had already ended (status 'done') before this report. */
   wasDone: boolean;
   /** sentAt − serverTime, kept for debugging only. */
@@ -238,6 +241,9 @@ export function ingestReport(storage: Storage, report: Report, serverTime: numbe
     if (prev && namedHarness(report) !== null && prev.harness !== namedHarness(report)) throw new HarnessConflict('session belongs to another harness');
     const row = sessionRow(report, prev, serverTime, owner, ownerId);
     await f.upsertSession(row);
+    // A rollup counts a session on the day it was last seen (#1798), so the day it is leaving has to be rebuilt without it.
+    const leftDay = !!prev && localDay(prev.last_seen_at) < localDay(serverTime);
+    if (leftDay) await f.markRollupStale(localDay(prev.last_seen_at));
     // The session's project is decided once, from its first report, and kept for its life whatever folder it moves to (#1396). It comes from what the reporter says about the folder, never from a tool's argument.
     if (!prev) await storage.projects.startSession({ sessionId: sid, ownerId: row.owner_id, machineId: report.machine?.id ?? '', root: report.session.projectRoot ?? report.session.cwd, origin: report.session.originRepo ?? null, now: serverTime });
     // What the session waits on its person for, added up as reports arrive (#722). Nothing is written while the state is the same.
@@ -305,7 +311,7 @@ export function ingestReport(storage: Storage, report: Report, serverTime: numbe
       usage_json: sampleUsage(row.usage_json, prev?.usage_json, before, second),
     });
 
-    return { sessionId: sid, newEvents, ended, revived, created: !prev, wasDone: prev?.status === 'done', clockSkewMs: report.sentAt - serverTime };
+    return { sessionId: sid, newEvents, ended, revived, created: !prev, leftDay, wasDone: prev?.status === 'done', clockSkewMs: report.sentAt - serverTime };
   });
 }
 

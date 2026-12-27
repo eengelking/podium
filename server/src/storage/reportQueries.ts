@@ -62,6 +62,12 @@ export interface ReportQueries {
   /** The days before `day` that any rollup table already holds. */
   rollupDaysBefore(day: string): string[];
   deleteRollupsFrom(day: string): void;
+  /** The same for one day alone: the rebuilt tables lose `day`'s rows, and the fleet table and hour peaks keep theirs. */
+  deleteRollupsOn(day: string): void;
+  /** Notes that a session has left `day` for a later one, so its rollup still counts it there (#1798). Noting a day twice changes nothing. */
+  markRollupStale(day: string): void;
+  /** The days noted since the last call, oldest first, and forgets them. */
+  takeStaleRollupDays(): string[];
   insertUsage(rows: UsageDay[]): void;
   insertSessionsDaily(rows: SessionsDay[]): void;
   insertFailures(rows: FailureDay[]): void;

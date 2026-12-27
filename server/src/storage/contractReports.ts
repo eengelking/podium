@@ -115,12 +115,20 @@ export function reportCases(o: Openers): void {
       await rec('oldest', Promise.all(TABLES.map((tb) => f.rollupOldestDay(tb))));
       await rec('days before', f.rollupDaysBefore('2026-10-03'));
       await rec('days before (all)', f.rollupDaysBefore('2027-01-01'));
+      // the days a session has left (#1798): noted once each, taken oldest first and only once
+      for (const day of ['2026-10-02', '2026-10-01', '2026-10-02']) await f.markRollupStale(day);
+      await rec('stale days', f.takeStaleRollupDays());
+      await rec('stale days (taken)', f.takeStaleRollupDays());
+      await f.deleteRollupsOn('2026-10-01');
+      await rec('stats (after delete on)', Promise.all(TABLES.map((tb) => f.rollupStats(tb))));
       await rec('delete before', f.deleteRollupsBefore('2026-10-02'));
       await rec('stats (after delete before)', Promise.all(TABLES.map((tb) => f.rollupStats(tb))));
       await f.deleteRollupsFrom('2026-10-03');
       await rec('stats (after delete from)', Promise.all(TABLES.map((tb) => f.rollupStats(tb))));
       await rec('rows (after)', f.rollupRows('usage_daily', '2026-10-01', '2026-10-31'));
     });
+    expect(t.get('stale days')).toEqual(['2026-10-01', '2026-10-02']);
+    expect(t.get('stale days (taken)')).toEqual([]);
     expect((t.get('rows usage_daily') as unknown[]).length).toBe(6);
     expect((t.get('rows tools_daily') as unknown[]).length).toBe(5);
     expect((t.get('rows harness_versions_daily') as unknown[]).length).toBe(4);
