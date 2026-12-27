@@ -202,6 +202,14 @@ describe('parseMentions on a mistyped address (#1761)', () => {
     expect(parseMentions('@Say ready@.', ['Say ready@mac'])).toEqual([addr('Say ready', '')]);
   });
 
+  // `group` and `everyone` are addresses of their own, so what follows one is prose, however much it looks like a place.
+  it('keeps @group and @everyone where the message after them has an @ in it', () => {
+    for (const rest of ['restart it as deploy@web-01', 'ssh into root@build-box and look', 'see ed@box', 'compare the a@ and b']) {
+      expect(parseMentions(`@everyone ${rest}`, KNOWN), rest).toEqual([{ kind: 'everyone', typed: 'everyone' }]);
+      expect(parseMentions(`@Group ${rest}`, KNOWN), rest).toEqual([{ kind: 'group', typed: 'group' }]);
+    }
+  });
+
   it('does not take prose with an email address, a version or a package after a mention for a spaced name', () => {
     const first = [plain('Tester')];
     for (const text of ['@Tester mail ed@example.com', '@Tester pin react@18', '@Tester use lodash@latest', '@Tester, ask ed@box', '@Tester done. ask ed@box', '@Tester use the @ sign', '@Tester and\nmaya@box']) {

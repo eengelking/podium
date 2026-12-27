@@ -498,7 +498,11 @@ export class ChannelChat {
       const o = matches[0];
       if (o) add({ input: { sessionId: o.sessionId, peerKey: o.reporterKey, typed: m.typed }, bump: null, deliver: o });
       else if (personHit) add({ input: { sessionId: null, peerKey: null, typed: `${m.name}@console`, state: 'done', why: 'notified' }, bump: hit.id, deliver: null });
-      else add({ input: { sessionId: null, peerKey: null, typed: m.typed, state: 'not-delivered', why: `no live agent called ${m.name} on ${m.kind === 'address' ? m.location : 'any machine'}` }, bump: null, deliver: null });
+      else {
+        // An `@Name@` with nothing typed after it has no machine to name (#1761).
+        const why = m.kind === 'address' && !m.location ? `${m.typed} names no machine` : `no live agent called ${m.name} on ${m.kind === 'address' ? m.location : 'any machine'}`;
+        add({ input: { sessionId: null, peerKey: null, typed: m.typed, state: 'not-delivered', why }, bump: null, deliver: null });
+      }
     }
     return out;
   }

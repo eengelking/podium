@@ -346,6 +346,7 @@ describe('addressing with @', () => {
   it('shows an address with no machine after the second @ as not delivered (#1761)', async () => {
     const s = await world();
     for (const text of ['@Tester@ go', '@Tester@-- ok']) expect(await mentionsOf(s, text), text).toEqual([typedAs('Tester@')]);
+    expect(await mentionsOf(s, '@Tester@ go')).toEqual([expect.objectContaining({ why: 'Tester@ names no machine' })]);
     expect(await deliveriesFor(s, 'tester')).toEqual([]);
   });
 

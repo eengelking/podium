@@ -176,9 +176,10 @@ const HYPHENATED = /^(?=.*\p{L})[\p{L}\p{N}_]+(?:-[\p{L}\p{N}_]+)+$/u;
  * The address of a spaced name nobody here has (`@Tester 2@box`), read whole so it never reaches the agent called by its first word (#1761). Prose has `@` in it too
  * (`@Tester mail ed@example.com`), so it counts only where what follows the second `@` reads as a place in Podium: a machine the place knows (or one that starts with it),
  * nothing at all, or a hyphenated machine name. One of those in quotes or formatting is no machine typed, so it names no one (#1834).
+ * Words that start with `group` or `everyone` are never such a name: those are addresses of their own, and what follows is the message.
  */
 function unknownAt(text: string, at: number, from: number, name: string, machines: readonly RegExp[]): Whole | null {
-  if (name.length > NAME_MAX) return null;
+  if (name.length > NAME_MAX || /^(?:group|everyone) /i.test(name)) return null;
   if (machines.some((m) => stickyAt(m, text, from))) return knownAt(text, at, from, name, machines);
   const read = addressAt(text, from, name);
   if (read) return text[read.end] !== '@' && HYPHENATED.test(read.m.location) ? { hits: [{ at, m: read.m }], end: read.end } : null;
