@@ -243,7 +243,7 @@ export class ActivityHistory {
     if (!this.enabled()) return;
     this.tx(sessionId, () => {
       const tail = this.tail(sessionId, loop);
-      const b = this.insert(sessionId, loop, ++tail.seq, e.at, e.at, 'podium', e.text.slice(0, LIMITS.activityText), e.by, e.note, ref);
+      const b = this.insert(sessionId, loop, ++tail.seq, e.at, e.at, 'podium', e.text.slice(0, LIMITS.podiumText), e.by, e.note, ref);
       this.touchSession(sessionId, meta, e.at, e.at, 1, b);
       this.touchLoop(sessionId, loop, 1, e.at, e.at);
     });

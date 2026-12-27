@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { openSqliteStorage, type SqliteStorage } from '../storage/sqlite/index.js';
 import { DEFAULT_CONFIG, Fleet, type FleetConfig } from './fleet.js';
 import type { PeopleStoreApi } from '../storage/types.js';
-import { MAIN_LOOP, type ActivityEntry, type Report } from './protocol.js';
+import { MAIN_LOOP, RESPOND_LIMITS, type ActivityEntry, type Report } from './protocol.js';
 import { ACTIVITY_LOG_KINDS } from './activityHistoryTypes.js';
 import { purgeActivityHistory, startSweeper } from './sweeper.js';
 import { fixtureReport } from './testing.js';
@@ -188,6 +188,85 @@ describe('capture through the fleet', () => {
     expect(await stored()).toHaveLength(2);
     fleet.respond.result(r.session.id, second.delivery.id, 'refused');
     expect(await stored()).toHaveLength(1);
+  });
+
+  it('keeps a long message from Podium whole in the live feed and the history, with its control characters replaced all the way (#1818)', async () => {
+    const fleet = await makeFleet();
+    await fleet.activityHistorySettings.set({ policy: 'all' });
+    await fleet.features.setFeature('respond', true);
+    const r = report([]);
+    r.session.respond = { level: 'everything', accepts: ['message', 'command'], limits: [] };
+    await fleet.ingest(r);
+    fleet.activity.watch(r.session.id, MAIN_LOOP, 5);
+    // 20,000 characters of multi-byte text, the message limit, with a control character near the end.
+    const message = `${'é漢😀\n'.repeat(3999)}é漢😀\u0007`;
+    expect(message).toHaveLength(RESPOND_LIMITS.message);
+    expect(fleet.respond.message(r.session.id, 'Ed', { text: message })).toMatchObject({ ok: true });
+    await fleet.flush();
+    const kept = `${message.slice(0, -1)}`;
+    expect(fleet.activity.watch(r.session.id, MAIN_LOOP, 5).entries.map((e) => e.text)).toEqual([kept]);
+    expect((await fleet.activityHistory.page(r.session.id, MAIN_LOOP, null, 20)).entries.map((e) => e.text)).toEqual([kept]);
+  });
+
+  it('redacts what is sent from Podium in the live feed and the history, and delivers it as typed (#1818)', async () => {
+    // Fake secrets, built in pieces so no scanner reads this source as holding one.
+    const token = 'ghp_' + 'A1b2'.repeat(6);
+    const password = 'hunter2' + 'hunter2';
+    const admin = 'the-admin-' + 'secret-0123456789';
+    const fleet = new Fleet(storage, CFG, () => clock, undefined, { authOn: true, secret: admin });
+    await fleet.init();
+    await fleet.activityHistorySettings.set({ policy: 'all' });
+    await fleet.features.setFeature('respond', true);
+    const r = report([]);
+    r.session.respond = { level: 'everything', accepts: ['message', 'command', 'permission'], limits: [] };
+    await fleet.ingest(r);
+    fleet.activity.watch(r.session.id, MAIN_LOOP, 5);
+    const texts = async () => {
+      await fleet.flush();
+      return {
+        live: fleet.activity.watch(r.session.id, MAIN_LOOP, 5).entries.map((e) => e.text),
+        stored: (await fleet.activityHistory.page(r.session.id, MAIN_LOOP, null, 20)).entries.map((e) => e.text),
+      };
+    };
+    // A message at the limit whose last secret reaches the very end of it.
+    const tail = ` psql --password ${password} ${token}`;
+    const head = `use ${token} and ${admin} `;
+    const message = `${head}${'word '.repeat(4000)}`.slice(0, RESPOND_LIMITS.message - tail.length) + tail;
+    const sent = fleet.respond.message(r.session.id, 'Ed', { text: message });
+    expect(sent).toMatchObject({ ok: true });
+    expect(fleet.respond.deliveriesFor(r.session.id).map((d) => d.text)).toEqual([message]);
+    // A tool's command is shortened to 120 characters in "allowed once": a secret across that cut must not leave its first half.
+    const command = `${'x '.repeat(50)}echo ${token}`;
+    fleet.respond.announce(r.session.id, { id: 'toolu_1', kind: 'permission', agentId: null, openedAt: clock, tool: { name: 'Bash', input: { command }, cut: false } });
+    expect(fleet.respond.answer(r.session.id, 'toolu_1', 'Ed', { kind: 'allow-once' })).toMatchObject({ ok: true });
+    const got = await texts();
+    expect(got.stored).toEqual(got.live);
+    expect(got.live).toHaveLength(2);
+    for (const text of got.live) {
+      expect(text).toContain('[redacted]');
+      expect(text).not.toContain('ghp_');
+      expect(text).not.toContain(password);
+      expect(text).not.toContain(admin);
+    }
+    expect(got.live[0]).toMatch(/^use \[redacted\] and \[redacted\] word word /);
+  });
+
+  it('redacts a 20,000-character message in bounded time, whatever it holds (#1818)', async () => {
+    const fleet = await makeFleet();
+    await fleet.features.setFeature('respond', true);
+    const r = report([]);
+    r.session.respond = { level: 'everything', accepts: ['message'], limits: [] };
+    await fleet.ingest(r);
+    fleet.activity.watch(r.session.id, MAIN_LOOP, 5);
+    // Each shape is one a secret pattern starts to match and then backs out of.
+    const shapes = ['a_', 'password', 'password = ', 'a: ', '          x', '\n', 'http://a:', '-----BEGIN PRIVATE KEY-----\n', 'Bearer ', 'curl -u ', 'eyJaaaaaa.', '--token ', 'Ab1/'];
+    const from = performance.now();
+    for (const shape of shapes) {
+      const text = `x${shape.repeat(RESPOND_LIMITS.message)}`.slice(0, RESPOND_LIMITS.message);
+      expect(fleet.respond.message(r.session.id, 'Ed', { text }), shape).toMatchObject({ ok: true });
+    }
+    // Far above what these take, so a slow machine does not fail it; a catastrophic backtrack takes minutes.
+    expect(performance.now() - from).toBeLessThan(10_000);
   });
 
   it('keeps the text of a Chat message out of the live feed and the history, and writes nothing for a reporter with the activity feed off (#1051)', async () => {

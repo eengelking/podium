@@ -432,6 +432,8 @@ export const LIMITS = {
   activityEntries: 20,
   activityText: 300,
   activityChars: 60_000,
+  /** Characters of an entry sent from Podium (#1818): a whole message (RESPOND_LIMITS.message) and the words Podium puts before it. */
+  podiumText: 20_100,
   /** A Bash entry's command and its output (#431): the 20,000-character cap plus room for the mod's cut-off marker, as `fullText`. */
   activityDetail: 20_100,
   /** Characters of commands and output over the whole report (#431), apart from `activityChars`. Under the 512 KB body limit with the summaries and full text. */

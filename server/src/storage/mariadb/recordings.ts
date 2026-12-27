@@ -2,6 +2,7 @@
 // asynchronous, as on PostgreSQL. A call that was one step is one `step` (the connection takes its lock around it, see `activity.ts`) and the
 // reads-then-writes inside it run in one transaction; the removals take one `step` per chunk with a turn for the event loop between.
 import { scrubStored } from '../../logging/redact.js';
+import { redactBounded } from '../../../../plugin/core/diffRedact.js';
 import type { StoredActivityList, StoredFilter, StoredSessionRow } from '../../fleet/activityHistoryTypes.js';
 import {
   MAIN_LOOP,
@@ -540,7 +541,7 @@ export class MariaSessionRecordings {
   }
 
   /**
-   * A message delivered from Podium to a recorded loop is remembered (loop, time, sender, text as redacted here), not stored. The
+   * A message delivered from Podium to a recorded loop is remembered (loop, time, sender, text redacted as the mod redacts its copy, #1818), not stored. The
    * mod records every prompt of the loop and cannot tell where one came from, so when its matching `prompt` entry arrives in
    * `ingest` the server adds the sender to that entry. A delivery no entry ever matches stores nothing. `ref` names the delivery,
    * so one taken back before the mod got it can be forgotten.
@@ -551,7 +552,7 @@ export class MariaSessionRecordings {
     if (!r?.loops.includes(loop)) return;
     const now = this.opts.now();
     const kept = (this.deliveries.get(sessionId) ?? []).filter((d) => now - d.at <= PROMPT_MATCH_MS);
-    kept.push({ loop, at: e.at, by: e.by, ref, text: squash(scrubStored(e.text.slice(0, RECORDING_LIMITS.text), this.opts.secrets?.() ?? [], true)) });
+    kept.push({ loop, at: e.at, by: e.by, ref, text: squash(scrubStored(redactBounded(e.text.slice(0, RECORDING_LIMITS.text)).text, this.opts.secrets?.() ?? [], false)) });
     this.deliveries.set(sessionId, kept);
   }
 
