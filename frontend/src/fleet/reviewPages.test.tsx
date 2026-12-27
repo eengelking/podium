@@ -569,8 +569,9 @@ describe("what each kind of proposal shows", () => {
     await waitFor(() => expect(within(det2).getByTestId("review-merge").textContent).toContain("a memory that is gone"));
   });
   it("a delete shows the memory's text, as text, and a red Approve delete", async () => {
-    const det = await show(proposal({ change: "delete" }), { current: { version: "v", content: { type: "feedback", name: "n", description: "d", body: "<i>old</i> text", tags: [] } } });
-    await waitFor(() => expect(within(det).getByRole("region", { name: "The memory's text" }).textContent).toBe("<i>old</i> text"));
+    const det = await show(proposal({ change: "delete" }), { current: { version: "v", content: { type: "feedback", name: "n", description: "d", body: "<i>old</i> **text**", tags: [] } } });
+    await waitFor(() => expect(within(det).getByRole("region", { name: "The memory's text" }).querySelector("strong")).toHaveTextContent("text"));
+    expect(within(det).getByRole("region", { name: "The memory's text" }).textContent).toBe("<i>old</i> text");
     expect(within(det).getByTestId("review-approve").textContent).toBe("Approve delete…");
   });
   it("names a memory that is gone, and gives no reason when there is none", async () => {

@@ -1604,3 +1604,18 @@ body.notices-open { overflow: hidden; }
 /* The top bar button wraps the tag under its words when the bar is narrow. */
 .podium .tb-me.ar-wrap { flex-wrap: wrap; max-width: 100%; }
 .podium .top .btn.ar-marked { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 2px 6px; }
+
+/* A table drawn from Markdown (components/Markdown.tsx, #1840), wherever it is drawn. At the app's narrow width each row is a small card and each cell says its column. */
+.podium table.md-table { width: auto; max-width: 100%; margin: 0 0 10px; border-collapse: collapse; table-layout: auto; }
+.podium table.md-table th, .podium table.md-table td { padding: 5px 10px; border: 1px solid var(--grid); text-align: left; vertical-align: top; white-space: normal; overflow-wrap: break-word; text-transform: none; }
+.podium table.md-table th { font-weight: 650; color: var(--ink); background: var(--bg); }
+.podium table.md-table code { overflow-wrap: anywhere; }
+/* A second-level item takes no number: the step after it keeps the next one. */
+.podium ul li.md-sub, .podium ol li.md-sub { margin-left: 20px; list-style: circle; counter-increment: list-item 0; }
+@media (max-width: 720px) {
+  .podium table.md-table, .podium table.md-table tbody, .podium table.md-table tr, .podium table.md-table td { display: block; width: auto; }
+  .podium table.md-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .podium table.md-table tr { border: 1px solid var(--grid); border-radius: 6px; margin-bottom: 8px; padding: 4px 0; }
+  .podium table.md-table td { border: 0; padding: 3px 10px; overflow-wrap: anywhere; }
+  .podium table.md-table td::before { content: attr(data-l); display: block; font-size: 12px; font-weight: 650; color: var(--muted); }
+}

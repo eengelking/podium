@@ -41,6 +41,9 @@ A memory's page shows its **Text**, resources, linked memories, **Tags**, detail
 
 A deleted memory waits in **Recently deleted** for 30 days unless your Admin set another time. Your agents cannot see it. Open it to read why it was deleted, then **Restore** it or let it go.
 
+A memory's text is shown as Markdown: headings, lists, tables (a card per row on a narrow screen), code, links and
+`[[links]]` to other memories. A single line break stays one.
+
 **My log** lists what was done to your own memories, and which of your sessions were given memories: who and when, never a memory's text.
 
 <!-- nav:start -->
