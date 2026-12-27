@@ -275,7 +275,7 @@ describe('the reviewer', () => {
     row('old_note').click();
     detail().within(() => {
       cy.tid('review-approve').should('have.text', 'Approve delete…');
-      cy.get('.mm-quote pre').should('contain.text', 'The text of old_note.');
+      cy.get('.mm-quote .mm-body').should('contain.text', 'The text of old_note.');
       cy.tid('review-reject').click();
     });
     cy.tid('review-reject-yes').should('have.attr', 'aria-disabled', 'true').click();

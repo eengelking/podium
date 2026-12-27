@@ -1911,7 +1911,8 @@ Two buttons, **Task prompt** and **Final answer**, each with the length of the t
   still running `not finished`. It turns on when the answer arrives, without a reload.
 - A click opens a centered modal (`role="dialog"`, `aria-modal`, labeled by its title) with the text rendered
   as markdown, the rest of the page blurred behind it.
-  - Markdown supports headings, lists, bold, italic, inline code, fenced code, block quotes and links. A fence
+  - Markdown supports headings, lists with one level of nesting, tables (each row a card below 720 px), bold, italic,
+    inline code, fenced code, block quotes and links; an image stays as its text, so nothing is fetched. A fence
     closes only on a fence at least as long as the one that opened it, and a link's address may hold one level
     of balanced parentheses.
   - The renderer builds elements only: raw HTML in the text shows as text, and a link opens in a new tab with

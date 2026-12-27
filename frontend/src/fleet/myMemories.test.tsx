@@ -1101,11 +1101,11 @@ describe("a memory's page", () => {
     show(`#/me/memories/memory/${id}`, fakeApi({ get: vi.fn(async () => detail({ body })) }));
     const text = await screen.findByTestId("memory-body");
     expect(text).toHaveTextContent("<b>never markup</b>");
-    expect(text.querySelector("p.mm-h")).toHaveTextContent("Why");
-    expect(text.querySelector("b")).toHaveTextContent("Bold");
+    expect(text.querySelector("h3, h4, h5")).toHaveTextContent("Why");
+    expect(text.querySelector("strong")).toHaveTextContent("Bold");
     expect(text.querySelector("code")).toHaveTextContent("code");
     expect(text.querySelectorAll("ul li")).toHaveLength(3);
-    expect(text.querySelector("li.mm-sub")).toHaveTextContent("nested");
+    expect(text.querySelector("li.md-sub")).toHaveTextContent("nested");
     expect(text.querySelectorAll("ol li")).toHaveLength(1);
     const links = within(text).getAllByRole("button", { name: "Other" });
     expect(links).toHaveLength(2);

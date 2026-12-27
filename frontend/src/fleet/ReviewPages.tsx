@@ -14,9 +14,11 @@ import { hashOf, plural, raiseRestored, raiseSaid, refusalOf, useLive } from "./
 import { fmtCount } from "./format";
 import { whenOf } from "./recordLines";
 import { diffOf, TextDiff } from "./requestParts";
+import { Md, targetsOf } from "./MemoryText";
 import { memoriesApi, type ReviewApi, type ReviewChange, type ReviewPreview, type ReviewProposal, type ReviewProposalDetail, type ReviewProposalList, type ReviewRun, type ReviewState } from "./respondApi";
 
 /** The most characters of a rejection's reason the server takes. */
+const NO_LINKS = targetsOf([]);
 const REASON_MAX = 200;
 const SETTINGS_HASH = hashOf({ view: "reviewer" });
 
@@ -597,7 +599,9 @@ function ProposalDetail({ api, row, maintainer, projectName, onDecided, onGone }
           )}
           {row.change === "delete" && d?.current && (
             <div className="mm-quote mm-clamp" tabIndex={0} role="region" aria-label="The memory's text" /* NOSONAR S6845: a focusable scroll region, by design */>
-              <pre className="mm-text">{d.current.content.body}</pre>
+              <div className="mm-body">
+                <Md text={d.current.content.body} targets={NO_LINKS} />
+              </div>
             </div>
           )}
         </>

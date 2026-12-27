@@ -23,7 +23,7 @@ const told = (title, text) => {
   cy.closeNotices();
 };
 const section = (title) => cy.contains('section h2', new RegExp(`^${title}$`)).closest('section');
-const GUIDE = '# Deploy guide\n\nRun **carefully**.\n\n- Build with `npm run build`\n- Ship it\n\n<script>window.hacked = true</script>';
+const GUIDE = '# Deploy guide\n\nRun **carefully**.\n\n- Build with `npm run build`\n- Ship it\n  - to the registry\n\n<script>window.hacked = true</script>\n\n| Step | Command |\n|---|---|\n| Tag | the release tag |';
 
 describe("a memory's page", () => {
   before(() => {
@@ -48,13 +48,21 @@ describe("a memory's page", () => {
     cy.get('h1').should('have.text', 'deploy_guide');
     for (const h of ['Text', 'Resources', 'History', 'Log', 'Tags', 'Details', 'Linked memories']) cy.contains('section h2', new RegExp(`^${h}$`)).should('exist');
     cy.get('[data-testid=memory-body]').within(() => {
-      cy.get('p.mm-h').should('have.text', 'Deploy guide');
-      cy.get('b').should('have.text', 'carefully');
-      cy.get('ul li').should('have.length', 2);
+      cy.get('h3, h4, h5').should('have.text', 'Deploy guide');
+      cy.get('strong').should('have.text', 'carefully');
+      cy.get('ul li').should('have.length', 3);
+      cy.get('li.md-sub').should('have.css', 'margin-left', '20px');
       cy.get('code').should('have.text', 'npm run build');
       cy.contains('<script>window.hacked = true</script>').should('exist');
       cy.get('script').should('not.exist');
+      // #1840: a table is drawn, each cell under its column's name.
+      cy.get('table.md-table th').should('have.length', 2);
+      cy.get('table.md-table td[data-l="Command"]').should('have.text', 'the release tag');
     });
+    // At the app's narrow width the header row is out of sight and each row is a card.
+    cy.viewport(400, 900);
+    cy.get('table.md-table td[data-l="Command"]').should('have.css', 'display', 'block');
+    cy.viewport(1280, 900);
     cy.window().should((win) => expect(win.hacked).to.eq(undefined));
     cy.contains('.mm-cnt', /of 10,000 characters/).should('exist');
     // The Log is the owner's and needs no button to show it; a line names the memory and never holds its text.

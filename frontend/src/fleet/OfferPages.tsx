@@ -394,7 +394,7 @@ function ReceivedOffer({
           </p>
           <div className="mm-quote" tabIndex={0} role="region" aria-label="The offered text" /* NOSONAR S6845: a focusable scroll region, by design */>
             <div className="mm-body" data-testid="inbox-body">
-              <Markdown source={text} />
+              <Markdown source={text} breaks headingFrom={3} />
             </div>
           </div>
           {d.resources.map((r) => (

@@ -100,7 +100,7 @@ it launched are counted in those agents' panels, not here.
 
 **Report.** The **Report** group has two buttons, **Task prompt** and **Final answer**.
 
-- Click one to read the text in a window over the console, with markdown shown as formatting (headings, lists, code,
+- Click one to read the text in a window over the console, with markdown shown as formatting (headings, lists, tables, code,
   links). Esc, the X or a click outside closes it, and **Copy** copies the raw text.
 - A button is dimmed until there is something to show. The answer stays dimmed while the agent runs.
 - By default Podium only has the first 400 characters of each, and the window says so. To see the whole text, turn on the
