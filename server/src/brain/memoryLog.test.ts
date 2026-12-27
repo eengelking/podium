@@ -485,7 +485,7 @@ describe('the audited store', () => {
   it('is given only the methods that return no text or leave an entry', async () => {
     const f = await fixture();
     const given = Object.keys(f.a).sort();
-    const expected = [...Object.entries(BRAIN_METHODS).filter(([, c]) => c === 'logged' || c === 'metadata').map(([k]) => k), 'sessionLoaded', 'searched', 'changeMemory', 'requestsWithText', 'outOfDate'].sort();
+    const expected = [...Object.entries(BRAIN_METHODS).filter(([, c]) => c === 'logged' || c === 'metadata').map(([k]) => k), 'sessionLoaded', 'searched', 'changeMemory', 'requestsWithText', 'outOfDate', 'linkedIds'].sort();
     expect(given).toEqual(expected);
     for (const [name, c] of Object.entries(BRAIN_METHODS)) if (c === 'internal' || c === 'system') expect(given, `${name} is for the server's own services`).not.toContain(name);
   });

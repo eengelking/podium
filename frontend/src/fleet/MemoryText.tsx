@@ -54,13 +54,14 @@ const open = (id: string): void => {
   window.location.hash = hashOf({ view: "memory", id });
 };
 
-/** A memory's text, drawn as Markdown (#1840). `targets` makes a [[link]] a button; `words` marks a search's words. */
-export function Md({ text, targets, words = [] }: { text: string; targets: LinkTargets; words?: readonly string[] }) {
+/** A memory's text, drawn as Markdown (#1840). `targets` makes a [[link]] a button, or plain words with `plain` (where there is no page to open, #1850); `words` marks a search's words. */
+export function Md({ text, targets, words = [], plain = false }: { text: string; targets: LinkTargets; words?: readonly string[]; plain?: boolean }) {
   const marked = (s: string): ReactNode => <Marked text={s} words={words} />;
   const wiki = (ref: string): ReactNode => {
     const id = ref.startsWith("id:") ? ref.slice(3) : targets.byTitle.get(titleKey(ref));
     const name = id === undefined ? undefined : targets.byId.get(id);
     if (id === undefined || name === undefined) return marked(ref.startsWith("id:") ? "a memory that was deleted" : ref);
+    if (plain) return marked(name);
     return (
       <button type="button" className="mm-open mm-link" onClick={() => open(id)}>
         {marked(name)}

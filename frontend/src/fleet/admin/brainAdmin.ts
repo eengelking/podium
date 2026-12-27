@@ -2,6 +2,18 @@
 // server's; this page shows them and never rebuilds a sentence the person is told.
 import { AdminError } from "./adminApi";
 
+/** Another person or project a read tells, since a linked memory's name is theirs (#1850). */
+export interface AlsoConfirm {
+  scope: "person" | "project";
+  whose: string;
+  who: { names: string[]; more: number };
+  console: string;
+  reporter: string;
+  sessions: number;
+  empty: boolean;
+  noSession: boolean;
+}
+
 /** What the server says before a told read, on a 409 `confirm`: who will be told, the words they see in the console and in the reporter, and how many live sessions show it. */
 export interface ReadConfirm {
   who: { names: string[]; more: number };
@@ -14,6 +26,10 @@ export interface ReadConfirm {
   noSession: boolean;
   /** The memory is flagged and the read includes why it was flagged (#1586): the words say so. */
   flagReason?: boolean;
+  /** The opened memory is read as a maintainer and tells no one; only the people in `also` are told (#1850). */
+  quiet?: boolean;
+  /** Who else is told, because the memory links to one of theirs and its name is shown (#1850). */
+  also?: AlsoConfirm[];
 }
 
 /** The confirmation a refused read carries, or null when the refusal is something else. */
@@ -155,7 +171,19 @@ export const PURGE_CODE_WORDS: Record<string, string> = {
   expired: "Purged when its time in Recently deleted ran out.",
   person: "Purged when its owner was deleted.",
 };
+/** Another person or project told of the open read, for the red line and the pings (#1850). */
+interface AlsoTold {
+  scope: "person" | "project";
+  id: number;
+  whose: string;
+  names: string[];
+  more: number;
+}
+
 export interface BrainMemoryRead {
+  /** The names of the memories the text links to, by ID (#1850). */
+  linkNames?: Record<string, string>;
+  alsoTold?: AlsoTold[];
   memory: BrainMemory;
   versions?: MemoryVersion[];
   told?: { names: string[]; more: number };

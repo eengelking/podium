@@ -1,17 +1,19 @@
 // One memory in Admin > Memories (#1403, SPEC 13.3 and 13.8, mockup/podium-admin-memories.html "one memory"): its text, resources, history, details and, for a project's, its log. Opening a person's memory, or a project's the
 // Admin is not a member of, is a told read: the confirmation comes first, a red line says who is told while it is open, and the page pings the server so they keep seeing it. An Admin reads, deletes and purges here and
-// never edits: there is no edit, pin, vote or restore (a person changes their own in My memories, and a maintainer a project's). The text of a memory is data: it is drawn as text and never as markup.
+// never edits: there is no edit, pin, vote or restore (a person changes their own in My memories, and a maintainer a project's). The text of a memory is data: it is drawn as Markdown (#1850), every piece a text node or an element,
+// so it never becomes markup of its own. A link to another memory is that memory's name as plain words, and whose it is, when not these people's, is told too.
 import { useRef, useState, type ReactNode } from "react";
 import "../myMemories.css";
 import { IconBack, IconX } from "../components/Icons";
 import { dayOf, FlagReasons, StateBadge } from "../memoriesView";
 import { whenOf } from "../recordLines";
 import { query, type AdminApi } from "./adminApi";
-import { ACT_WORDS, PURGE_CODE_WORDS, toldNames, type BrainLog, type BrainMemoryRead } from "./brainAdmin";
+import { ACT_WORDS, PURGE_CODE_WORDS, toldNames, type BrainLog, type BrainMemoryRead, type ReadConfirm } from "./brainAdmin";
 import { Pager } from "./Pager";
 import { Panel, Section } from "./Page";
 import { RemoveMemory, type Removed } from "./RemoveMemory";
-import { ConfirmReadDialog, ReadBanner, ReadWaiting, sayDone, sayPurged, toldSentence, useTold } from "./ToldRead";
+import { AlsoSentences, ConfirmReadDialog, ReadBanner, ReadWaiting, sayDone, sayPurged, toldSentence, useTold } from "./ToldRead";
+import { Md, targetsOf } from "../MemoryText";
 
 /** Whose memory it is as the page that opened it knows: the person whose list it came from, or the project. */
 export type MemoryScope = { kind: "person"; person: { id: number; name: string } } | { kind: "project"; project: { id: number; name: string } };
@@ -23,6 +25,13 @@ function Row({ k, children }: { k: string; children: ReactNode }) {
       <dd>{children}</dd>
     </div>
   );
+}
+
+/** The yes button: the one person by name, or "them" (#1850). */
+function yesWords(c: ReadConfirm, person: string | null): string {
+  const groups = [...(c.quiet ? [] : [{ scope: person === null ? "project" : "person", name: person }]), ...(c.also ?? []).map((a) => ({ scope: a.scope, name: a.whose }))];
+  const only = groups.length === 1 ? groups[0]! : null;
+  return only?.scope === "person" ? `Open and tell ${only.name}` : "Open and tell them";
 }
 
 /** A project memory's log: who touched it and how, never the text. Reading it is a told read of its own for an Admin who is not a member. */
@@ -106,7 +115,18 @@ export function AdminMemoryPage(props: { api: AdminApi; id: string; name: string
   const { api, id, scope, onLocked } = props;
   const owner = scope.kind === "person" ? scope.person : scope.project;
   const keep = () => (scope.kind === "person" ? api("POST", `/brain/people/${scope.person.id}/reading`, undefined, { background: true }) : api("POST", `/brain/projects/${scope.project.id}/reading`, { what: "memories" }, { background: true }));
-  const told = useTold<BrainMemoryRead>(api, `/brain/memories/${id}`, onLocked, { keepAlive: keep, quiet: (d) => d.memory.kind === "project" && d.memory.weight !== undefined });
+  // A member's own read tells no one, so only the people a linked name belongs to (#1850) are kept seeing it.
+  const memberRead = (d: BrainMemoryRead) => d.memory.kind === "project" && d.memory.weight !== undefined;
+  const keepAll = async () => {
+    const d = told.data;
+    if (!d) return;
+    if (!memberRead(d)) await keep();
+    // Each is sent though another fails, so one person who is gone does not stop the rest being kept told.
+    await Promise.allSettled((d.alsoTold ?? []).map((a) =>
+      api("POST", a.scope === "person" ? `/brain/people/${a.id}/reading` : `/brain/projects/${a.id}/reading`, { what: a.scope === "person" ? "name" : "memory-name" }, { background: true })));
+  };
+  const told = useTold<BrainMemoryRead>(api, `/brain/memories/${id}`, onLocked, { keepAlive: keepAll, quiet: (d) => memberRead(d) && !d.alsoTold });
+  const targets = targetsOf(Object.entries(told.data?.linkNames ?? {}).map(([linked, name]) => ({ id: linked, name })));
   const [removing, setRemoving] = useState<"delete" | "purge" | null>(null);
   const opener = useRef<Element | null>(null);
 
@@ -129,18 +149,25 @@ export function AdminMemoryPage(props: { api: AdminApi; id: string; name: string
             id="memory-confirm"
             title={`Open ${props.name}?`}
             text={
-              scope.kind === "person" ? (
+              told.need.quiet ? (
                 <>
-                  This is {owner.name}'s memory. <b>{owner.name} is told</b> that you opened it{told.need.flagReason ? ", including why it was flagged" : ""}. The Admin log records it, never the text.
+                  {scope.kind === "person" ? "This is your own memory." : `You read ${owner.name}'s memory as a maintainer.`}
+                  <AlsoSentences also={told.need.also ?? []} /> The Admin log records it, never the text.
+                </>
+              ) : scope.kind === "person" ? (
+                <>
+                  This is {owner.name}'s memory. <b>{owner.name} is told</b> that you opened it{told.need.flagReason ? ", including why it was flagged" : ""}.
+                  <AlsoSentences also={told.need.also ?? []} /> The Admin log records it, never the text.
                 </>
               ) : (
                 <>
-                  <b>{toldSentence(told.need, told.need.flagReason ? "that you opened this memory, including why it was flagged" : "that you opened this memory")}</b> The Admin log records it, never the text.
+                  <b>{toldSentence(told.need, told.need.flagReason ? "that you opened this memory, including why it was flagged" : "that you opened this memory")}</b>
+                  <AlsoSentences also={told.need.also ?? []} /> The Admin log records it, never the text.
                 </>
               )
             }
             confirm={told.need}
-            yes={scope.kind === "person" ? `Open and tell ${owner.name}` : "Open and tell them"}
+            yes={yesWords(told.need, scope.kind === "person" ? owner.name : null)}
             onYes={told.confirm}
             onClose={props.onBack}
           />
@@ -183,15 +210,22 @@ export function AdminMemoryPage(props: { api: AdminApi; id: string; name: string
     : member
       ? "You read this as a maintainer. It is logged, and nobody is told. Clearing the flag keeps each one in the project's log."
       : "Maintainers and Admins who read this memory see it. Members see only the count. You cannot clear a flag.";
+  // Those told because a linked memory's name is theirs (#1850) are named too, to a member Admin as well.
+  const also = data.alsoTold ?? [];
+  const alsoWords = also
+    .filter((a) => a.names.length > 0)
+    .map((a) => ` ${toldNames(a)} ${a.names.length + a.more < 2 ? "is" : "are"} told you saw the name of ${a.scope === "person" ? "one of their memories" : `a memory of ${a.whose}`}.`)
+    .join("");
+  const quietRead = member || (person && data.told?.names.length === 0);
+  const primary =
+    data.told && (person || data.told.names.length > 0)
+      ? `${person ? owner.name : toldNames(data.told)} ${person || data.told.names.length + data.told.more < 2 ? "is" : "are"} told while you read, in the console and in their session${also.length > 0 ? "." : ", and a line stays afterward."}`
+      : "The Admin log records it.";
   const stopLine =
-    person || !member ? (
+    person || !member || also.length > 0 ? (
       <ReadBanner
-        words={bannerWords}
-        who={
-          data.told && (person || data.told.names.length > 0)
-            ? `${person ? owner.name : toldNames(data.told)} ${person || data.told.names.length + data.told.more < 2 ? "is" : "are"} told while you read, in the console and in their session, and a line stays afterward.`
-            : "The Admin log records it."
-        }
+        words={member ? `Reading ${owner.name}'s memories as a maintainer. You cannot add or edit.` : bannerWords}
+        who={also.length > 0 ? `${quietRead ? "" : primary}${alsoWords} A line stays for each.`.trim() : primary}
         onStop={props.onStop}
       />
     ) : null;
@@ -282,11 +316,7 @@ export function AdminMemoryPage(props: { api: AdminApi; id: string; name: string
           <Section id="sec-text" title="Text">
             <Panel>
               <div className="mm-pad mm-body" data-testid="memory-body">
-                {(m.body ?? "").split(/\n{2,}/).map((p, i) => (
-                  <p key={i} className="mm-text0">
-                    {p}
-                  </p>
-                ))}
+                <Md text={m.body ?? ""} targets={targets} plain />
               </div>
               <div className="mm-acts mm-meta">
                 <span className="hint">{(m.body ?? "").length.toLocaleString("en-US")} characters</span>
@@ -304,7 +334,9 @@ export function AdminMemoryPage(props: { api: AdminApi; id: string; name: string
                         <span className="mm-rname">{r.name}</span>
                         <span className="sub">{r.description}</span>
                       </div>
-                      <div className="mm-rbody mm-text">{r.content}</div>
+                      <div className="mm-rbody mm-body">
+                        <Md text={r.content} targets={targets} plain />
+                      </div>
                     </li>
                   ))}
                 </ul>

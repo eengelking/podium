@@ -5,7 +5,7 @@
 // - A read that ended is Info, and its X tells the server it was seen.
 // - A delete or a purge of one of the person's memories is Critical until the person closes it with its X: a purge cannot be undone.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CLEARS, liveGroups, useClockAt } from "./AccessNotices";
+import { CLEARS, isNameSeen, liveGroups, useClockAt } from "./AccessNotices";
 import { useCornerNotices, type CornerNotice } from "./components/noticeStore";
 import { hashOf } from "./memoriesView";
 import type { MemoryActNotice, MemoryNoticesApi, MemoryNoticesRead, MemoryReadNotice } from "./respondApi";
@@ -66,7 +66,7 @@ export function MemoryReadNotices({ api, on, rev }: { api: MemoryNoticesApi; on:
     const live = held.live.filter((r) => r.until > now).map((r: MemoryReadNotice) => ({ ...r, since: r.startedAt }));
     for (const g of liveGroups(live, () => "memories")) {
       out.push({
-        id: "memory-read|live",
+        id: isNameSeen(g.text) ? "memory-read|seen" : "memory-read|live",
         at: g.since,
         severity: "crit",
         name: g.text,

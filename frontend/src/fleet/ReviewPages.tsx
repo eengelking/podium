@@ -17,8 +17,9 @@ import { diffOf, TextDiff } from "./requestParts";
 import { Md, targetsOf } from "./MemoryText";
 import { memoriesApi, type ReviewApi, type ReviewChange, type ReviewPreview, type ReviewProposal, type ReviewProposalDetail, type ReviewProposalList, type ReviewRun, type ReviewState } from "./respondApi";
 
+/** The names the server sent for a text's links, as `Md` reads them. */
+const linksOf = (names: Record<string, string> = {}) => targetsOf(Object.entries(names).map(([id, name]) => ({ id, name })));
 /** The most characters of a rejection's reason the server takes. */
-const NO_LINKS = targetsOf([]);
 const REASON_MAX = 200;
 const SETTINGS_HASH = hashOf({ view: "reviewer" });
 
@@ -600,7 +601,7 @@ function ProposalDetail({ api, row, maintainer, projectName, onDecided, onGone }
           {row.change === "delete" && d?.current && (
             <div className="mm-quote mm-clamp" tabIndex={0} role="region" aria-label="The memory's text" /* NOSONAR S6845: a focusable scroll region, by design */>
               <div className="mm-body">
-                <Md text={d.current.content.body} targets={NO_LINKS} />
+                <Md text={d.current.content.body} targets={linksOf(d.linkNames)} plain />
               </div>
             </div>
           )}

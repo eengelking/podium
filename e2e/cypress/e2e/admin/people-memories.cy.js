@@ -342,6 +342,29 @@ describe('admin: People\'s memories, and every read told', () => {
     alexOpensConsole(() => danaPings(`/brain/projects/${pid}/reading`, { what: 'memories' }));
     inList(`Dana (an Admin, not a member) is reading ${PROJECT}’s memories`, { timeout: 20000 }).should('have.attr', 'data-severity', 'crit').within(() => cy.get('button.x').should('exist'));
   });
+
+  it('draws a memory\'s text as Markdown, names a link into a project and tells that project\'s maintainer of it too', () => {
+    cy.signIn('Alex');
+    cy.request({ method: 'POST', url: `${BRAIN}/projects/${pid}/memories`, headers: H, body: { type: 'project', name: 'project_release-order', description: 'The order of a release', body: 'Changelog, then dist.' } }).then((res) => {
+      expect(res.status, JSON.stringify(res.body)).to.eq(201);
+      // An agent's save, so the link is by ID as a save stores it.
+      save('feedback_release-table', `**Only** when green. See [[id:${res.body.memoryId}]].\n\n| Suite | Command |\n|---|---|\n| Server | \`npm test\` |`);
+    });
+    openPeople();
+    readButton('Alex').click();
+    confirmRead();
+    cy.then(() => cy.tid(`memory-open-${memory['feedback_release-table']}`).click());
+    cy.get('[role=alertdialog]').should('contain.text', 'Alex is told that you opened it.').and('contain.text', `It links to a memory of ${PROJECT}, so Alex is told that you saw its name.`);
+    cy.tid('read-confirm-yes').should('have.text', 'Open and tell them').click();
+    cy.tid('memory-body').should('contain.text', 'See project_release-order.').within(() => {
+      cy.contains('strong', 'Only');
+      cy.contains('table td', 'npm test');
+      cy.get('button, a').should('not.exist');
+    });
+    cy.tid('read-banner').should('contain.text', `Alex is told you saw the name of a memory of ${PROJECT}.`);
+    alexOpensConsole();
+    inList(`Dana (an Admin, not a member) saw the name of a memory of ${PROJECT}`, { timeout: 20000 });
+  });
 });
 
 /** Dana reads the shop's memories through the route, with the page's yes, so the maintainer is told. */
