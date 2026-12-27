@@ -145,3 +145,26 @@ describe("a memory's Markdown (#1840)", () => {
     expect(c.textContent).toContain("![chart](https://192.0.2.1/c.png) <script>x</script>");
   });
 });
+
+describe("a memory's Markdown at its edges (#1840)", () => {
+  const draw = (text: string) => render(<Md text={text} targets={targets} />).container;
+
+  it("leaves ** globs as written", () => {
+    const text = "src/**/*.ts and test/**/*.ts\n**/dist and **/node_modules";
+    const c = draw(text);
+    expect(c.querySelector("strong, em")).toBeNull();
+    expect(c.textContent).toBe(text.replace("\n", ""));
+  });
+
+  it("ends a table at a list, a heading or a quote that follows it with no blank line", () => {
+    const c = draw("| a | b |\n|---|---|\n| 1 | 2 |\n- run `x | y`\n\n| a |\n|---|\n# x | y\n\n| a |\n|---|\n> x | y");
+    expect(c.querySelectorAll("tbody tr")).toHaveLength(1);
+    expect(c.querySelector("li")).toHaveTextContent("run x | y");
+    expect(c.querySelector("h3")).toHaveTextContent("x | y");
+    expect(c.querySelector("blockquote")).toHaveTextContent("x | y");
+  });
+
+  it("names a card's cell without a header link's address", () => {
+    expect(draw("| [Docs](https://192.0.2.1/a) |\n|---|\n| x |").querySelector("td")).toHaveAttribute("data-l", "Docs");
+  });
+});

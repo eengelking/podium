@@ -11,8 +11,8 @@ const SAFE_HREF = /^(https?:\/\/|mailto:)/i;
 
 // code span | bold | italic (* or _), and `[[ref]]` for a caller that draws it. Each run cannot cross its own
 // closing marker, so a match never backtracks far (#362). A `*` that closes italic follows a non-space, so
-// two globs on a line (`*.ts and *.md`) stay as written. Links are found by findLink below.
-const MARKS = /`([^`\n]+)`|\*\*((?!\*)(?:[^*\n]|\*(?!\*))+)\*\*|__([^_\n]+)__|(?<!\/)\*([^\s*](?:[^*\n]*[^\s*/])?)\*|(?<![A-Za-z0-9])_([^\s_][^_\n]*)_(?![A-Za-z0-9])/;
+// two globs on a line (`*.ts and *.md`, `src/**/*.ts`) stay as written. Links are found by findLink below.
+const MARKS = /`([^`\n]+)`|(?<!\/)\*\*(?![*/])((?:[^*\n]|\*(?!\*))+)\*\*(?!\/)|__([^_\n]+)__|(?<!\/)\*([^\s*/](?:[^*\n]*[^\s*/])?)\*|(?<![A-Za-z0-9])_([^\s_][^_\n]*)_(?![A-Za-z0-9])/;
 const INLINE = new RegExp(MARKS.source, "g");
 const INLINE_WIKI = new RegExp(`${MARKS.source}|\\[\\[([^[\\]\\n]+)\\]\\]`, "g");
 
@@ -202,7 +202,7 @@ function table(head: string[], rows: string[][], key: number, draw: Draw): React
           <tr key={r}>
             {/* A row with more cells than the header keeps them all, in the last column: nothing of the text is hidden. */}
             {(row.length > head.length ? [...row.slice(0, head.length - 1), row.slice(head.length - 1).join(" | ")] : row).map((c, i) => (
-              <td key={i} data-l={head[i]!.replace(/[`*]/g, "").slice(0, COLUMN_NAME)}>
+              <td key={i} data-l={labelOf(head[i]!)}>
                 {inline(c, `td${key}-${r}-${i}`, draw)}
               </td>
             ))}
@@ -212,6 +212,17 @@ function table(head: string[], rows: string[][], key: number, draw: Draw): React
     </table>
   );
 }
+
+// A line that starts another block ends a table, a `|` in it or not.
+const startsBlock = (line: string): boolean => headingOf(line) !== undefined || orderedItemOf(line) !== undefined || bulletItemOf(line) !== undefined || /^\s*(>|`{3})/.test(line);
+
+// A header's words for a card's label: a link is its text, and marks are dropped. Cut first, so the match stays short.
+const labelOf = (head: string): string =>
+  head
+    .slice(0, 500)
+    .replace(/\[([^[\]]*)\]\([^()\s]*\)/g, "$1")
+    .replace(/[`*]/g, "")
+    .slice(0, COLUMN_NAME);
 
 interface Props extends Draw {
   source: string;
@@ -317,7 +328,7 @@ export function Markdown({ source, breaks, headingFrom, wiki, text }: Props) {
     } else if (head) {
       flushText();
       const rows: string[][] = [];
-      for (at += 2; at < lines.length && lines[at]!.includes("|"); at++) rows.push(cellsOf(lines[at]!));
+      for (at += 2; at < lines.length && lines[at]!.includes("|") && !startsBlock(lines[at]!); at++) rows.push(cellsOf(lines[at]!));
       at--;
       blocks.push(table(head, rows, k++, draw));
     } else if ((item = orderedItemOf(line)) !== undefined) {
