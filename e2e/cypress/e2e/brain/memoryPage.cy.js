@@ -23,7 +23,7 @@ const told = (title, text) => {
   cy.closeNotices();
 };
 const section = (title) => cy.contains('section h2', new RegExp(`^${title}$`)).closest('section');
-const GUIDE = '# Deploy guide\n\nRun **carefully**.\n\n- Build with `npm run build`\n- Ship it\n\n<script>window.hacked = true</script>\n\n| Step | Command |\n|---|---|\n| Tag | the release tag |';
+const GUIDE = '# Deploy guide\n\nRun **carefully**.\n\n- Build with `npm run build`\n- Ship it\n  - to the registry\n\n<script>window.hacked = true</script>\n\n| Step | Command |\n|---|---|\n| Tag | the release tag |';
 
 describe("a memory's page", () => {
   before(() => {
@@ -50,7 +50,8 @@ describe("a memory's page", () => {
     cy.get('[data-testid=memory-body]').within(() => {
       cy.get('h3, h4, h5').should('have.text', 'Deploy guide');
       cy.get('strong').should('have.text', 'carefully');
-      cy.get('ul li').should('have.length', 2);
+      cy.get('ul li').should('have.length', 3);
+      cy.get('li.md-sub').should('have.css', 'margin-left', '20px');
       cy.get('code').should('have.text', 'npm run build');
       cy.contains('<script>window.hacked = true</script>').should('exist');
       cy.get('script').should('not.exist');
