@@ -885,7 +885,7 @@ export function writeRollups(storage: Storage, now: number, cost: CostOf, p: Rol
       const wanted = (day: string): boolean => day >= fromDay || left.has(day) || (day === cutoffDay && !written.has(day));
       // Build only from the earliest day that will be written, so an ordinary run does not read the whole retained history.
       const buildFrom = cutoffDay < fromDay && !written.has(cutoffDay) ? (cutoffDay > firstDay ? cutoffDay : firstDay) : fromDay;
-      const built = await buildRollups(db, cost, dayStart([buildFrom, ...left].sort()[0]!));
+      const built = await buildRollups(db, cost, dayStart([buildFrom, ...left].sort((a, b) => a.localeCompare(b))[0]!));
       const peaks = await peakLiveByDay(db);
       await db.deleteRollupsFrom(fromDay);
       for (const day of left) if (day < fromDay) await db.deleteRollupsOn(day);
