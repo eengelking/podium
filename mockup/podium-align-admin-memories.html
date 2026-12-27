@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Podium: Admin &gt; Memories alignment board</title>
-<meta name="claude:search" content="An alignment board for the Podium Admin &gt; Memories screen, about how an Admin reads the free-text reason an agent gave when it flagged a memory (issue 1586). The maintainer reads sections with two diagrams and app-look frames, answers open questions each with a recommendation, flags anything wrong, and copies the answers to paste into the chat. It is in light or dark, and made-up data only.">
+<meta name="claude:search" content="An alignment board for the Podium Admin &gt; Memories screen, about how an Admin reads the free-text reason an agent gave when it flagged a memory (issue 1586), and about drawing a memory's text as Markdown and telling people whose linked memory names an Admin sees (issue 1850). The maintainer reads sections with two diagrams and app-look frames, answers open questions each with a recommendation, flags anything wrong, and copies the answers to paste into the chat. It is in light or dark, and made-up data only.">
 
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -162,6 +162,8 @@ html, body { margin: 0; }
 .al-app .al-reason { margin: 6px 0 0; max-width: 74ch; overflow-wrap: anywhere; }
 .al-app .al-reason.al-none { color: var(--muted); }
 .al-app .al-gap { margin-top: 12px; }
+.al-app .adminv .mm-rows .mm-body ol > li { list-style: decimal; } /* proposed (A7): the app's row rule takes the numbers off today */
+.al-app .adminv .mm-rows .mm-body ul > li { list-style: disc; }
 .al-app .al-mark { margin-top: 40px; } /* room for the ring's label above it */
 .al-two > div { min-width: 0; }
 /* A tip drawn open, in place: the app's .tipbox is fixed and hidden until hover, and a board cannot hover for the maintainer. */
@@ -209,7 +211,7 @@ html, body { margin: 0; }
 <main class="al-main">
 <header class="al-hero" id="top">
   <h1>Admin &gt; Memories: an Admin reads why a memory was flagged</h1>
-  <p class="al-lede">For issue #1586 (part of epic #1032; spec 13.3, 13.11 and 13.13, DECISIONS 82). An agent can flag a memory with a reason of up to 500 characters (<code>podium_brain_flag</code>). This board draws the Admin side: the confirmation an Admin who is not a member sees before opening a flagged memory, the memory while it is read, the member Admin who reads as a maintainer, the permanent record and Admin log lines with no text, and what the person or the maintainers are told. The person's own side is on the My memories board. This page is not the spec. Nothing here is built. Names, projects and data are made up.</p>
+  <p class="al-lede">For issue #1586 (part of epic #1032; spec 13.3, 13.11 and 13.13, DECISIONS 82). An agent can flag a memory with a reason of up to 500 characters (<code>podium_brain_flag</code>). This board draws the Admin side: the confirmation an Admin who is not a member sees before opening a flagged memory, the memory while it is read, the member Admin who reads as a maintainer, the permanent record and Admin log lines with no text, and what the person or the maintainers are told. The person's own side is on the My memories board. Sections 8 and 9 are for issue #1850: a memory's text drawn as Markdown, and who is told about the linked names. This page is not the spec. Nothing here is built. Names, projects and data are made up.</p>
   <div class="al-tallies" id="tallies" aria-label="Where this board stands"></div>
   <div class="al-ctl">
     <span>Theme <span class="al-seg" id="c-theme" role="group" aria-label="Theme"><button type="button" data-v="dark" aria-pressed="true">Dark</button><button type="button" data-v="light" aria-pressed="false">Light</button></span></span>
@@ -445,6 +447,86 @@ html, body { margin: 0; }
   <div data-slot="s7"></div>
 </section>
 
+<!-- ============ 8. the text as Markdown ============ -->
+<section class="al-sec" id="s8" data-sec="s8" data-title="The memory's text, as Markdown">
+  <header><span class="num">8</span><h2>The memory's text, as Markdown</h2><span class="grow"></span><button type="button" class="al-btn sm" data-flag="s8" aria-pressed="false">Flag this section</button></header>
+  <div class="al-flagpanel" data-flagpanel="s8" hidden><label for="fl-s8">What is wrong or missing in section 8?</label><textarea id="fl-s8" rows="2"></textarea></div>
+  <p class="al-look"><b>What you are looking at.</b> The Text and Resources cards of the Admin's memory page (issue #1850). Today both show the text as typed, so a table is raw pipes. Proposed: they are drawn as on the owner's page since #1840 (My memories board, section 36). The banner, the confirmation, the log and the buttons do not change, and the read tells the same people the same things.</p>
+  <div class="al-states" data-states>
+    <div class="al-seg" role="group" aria-label="State"></div>
+    <div class="al-state" data-name="Today" data-chg="Text is split at blank lines into paragraphs, and a resource is shown as typed."><div class="al-frame"><span class="tag">App look today: Admin &gt; Memories, one memory</span><div class="al-app podium"><div class="adminv al-stack">
+      <div class="panel"><div class="mm-pad mm-body"><p class="mm-text0">Release **only** when every test passes. See [[id:7c1f0a2e-1111-4222-8333-944455556666]].</p><p class="mm-text0">| Suite | Command |
+|---|---|
+| Server | `npm run test:db` |
+| Browser | `npm run e2e:fast` |</p></div></div>
+      <div class="panel"><ul class="mm-rows"><li><div class="mm-rmain"><span class="mm-rname">release-steps</span><span class="sub">The order of a release.</span></div><div class="mm-rbody mm-text">## Order
+1. Assemble the changelog
+2. Rebuild `dist/`</div></li></ul></div>
+    </div></div></div></div>
+    <div class="al-state" data-name="Proposed" data-chg="Table, bold, code, headings and lists are drawn. A link to another memory shows its name, as plain text and not a button (Q13)."><div class="al-frame al-new"><span class="tag">Proposed: the same memory</span><div class="al-app podium"><div class="adminv al-stack">
+      <div class="panel"><div class="mm-pad mm-body"><p>Release <strong>only</strong> when every test passes. See feedback_release-checklist.</p><table class="md-table"><thead><tr><th>Suite</th><th>Command</th></tr></thead><tbody><tr><td data-l="Suite">Server</td><td data-l="Command"><code>npm run test:db</code></td></tr><tr><td data-l="Suite">Browser</td><td data-l="Command"><code>npm run e2e:fast</code></td></tr></tbody></table></div></div>
+      <div class="panel"><ul class="mm-rows"><li><div class="mm-rmain"><span class="mm-rname">release-steps</span><span class="sub">The order of a release.</span></div><div class="mm-rbody mm-body"><h4>Order</h4><ol><li>Assemble the changelog</li><li>Rebuild <code>dist/</code></li></ol></div></li></ul></div>
+    </div></div></div></div>
+    <div class="al-state" data-name="Long and unsafe" data-chg="A long path wraps and never scrolls. HTML and an image stay as their text. At phone width a table row becomes a card."><div class="al-frame al-new"><span class="tag">Proposed: the cases that need care</span><div class="al-app podium"><div class="adminv">
+      <div class="panel"><div class="mm-pad mm-body"><pre><code>PODIUM_TEST_ONLY=sqlite npm run test:db -- --db sqlite --scope adapters -- server/src/storage/adapters.test.ts</code></pre><p>HTML stays as text: &lt;script&gt;alert(1)&lt;/script&gt;. An image too: ![chart](https://192.0.2.10/c.png).</p></div></div>
+    </div></div></div></div>
+  </div>
+  <div data-items="s8"></div>
+  <div data-slot="s8"></div>
+</section>
+
+<!-- ============ 9. a link to someone else's memory ============ -->
+<section class="al-sec" id="s9" data-sec="s9" data-title="A link to someone else's memory">
+  <header><span class="num">9</span><h2>A link to someone else's memory</h2><span class="grow"></span><button type="button" class="al-btn sm" data-flag="s9" aria-pressed="false">Flag this section</button></header>
+  <div class="al-flagpanel" data-flagpanel="s9" hidden><label for="fl-s9">What is wrong or missing in section 9?</label><textarea id="fl-s9" rows="2"></textarea></div>
+  <p class="al-look"><b>What you are looking at.</b> A linked memory's name is shown (Q13). A name from the same person or the same project as the opened memory is part of that read, and the dialog stays as today. A link that crosses to another person or project also tells them, and the one dialog says so before anything is read.</p>
+  <div class="al-states" data-states>
+    <div class="al-seg" role="group" aria-label="State"></div>
+    <div class="al-state" data-name="Two are told" data-chg="Priya's memory links to a garden-api memory, and Dana is not a member of garden-api. One dialog, one yes. Each group has its own notice words.">
+      <div class="al-frame al-new"><span class="tag">Proposed: the dialog for a personal memory that links into garden-api</span>
+        <div class="al-app podium"><div class="adminv">
+          <div class="modal sm" role="dialog" aria-modal="true" aria-labelledby="dlg-t9">
+            <div class="mh"><div class="ttl"><h2 id="dlg-t9">Open feedback_release-steps?</h2></div><button type="button" class="x" aria-label="Close (Esc)">✕</button></div>
+            <div class="sbody">
+              <div class="al-mark" data-label="New: the second sentence"><div class="callout al-ask"><svg class="i wicon" data-i="warn"></svg><p>This is Priya Raman's memory. <b>Priya Raman is told</b> that you opened it. It links to a memory of garden-api, so <b>Sam Okafor and Ines Duarte are told</b> that you saw its name. The Admin log records it, never the text.</p></div></div>
+              <h3 class="mm-h3">What they see</h3>
+              <div class="mm-quote"><dl class="kv">
+                <div class="kvrow"><dt>In the console</dt><dd>A red notice while you read. Priya Raman: <b>Dana (an Admin) is reading your memories.</b> Sam Okafor and Ines Duarte: <b>Dana (an Admin, not a member) saw the name of a memory of garden-api.</b> A record line stays afterward, with no memory text.</dd></div>
+                <div class="kvrow"><dt>In their session</dt><dd>podium-reporter shows each of them the same words. The agent never gets this message.</dd></div>
+                <div class="kvrow"><dt>With no session</dt><dd>They see it the next time they open the console or start a session.</dd></div>
+              </dl></div>
+            </div>
+            <div class="sfoot"><button type="button" class="btn pri">Open and tell them</button><button type="button" class="btn">Cancel</button></div>
+          </div>
+        </div></div></div></div>
+    <div class="al-state" data-name="A member Admin" data-chg="Dana is a member of podium, so opening its memory asks nothing today. This one links to Priya's own memory, so it now asks.">
+      <div class="al-frame al-new"><span class="tag">Proposed: a podium memory that links to Priya's own memory (Dana, a member of podium)</span>
+        <div class="al-app podium"><div class="adminv">
+          <div class="modal sm" role="dialog" aria-modal="true" aria-labelledby="dlg-t10">
+            <div class="mh"><div class="ttl"><h2 id="dlg-t10">Open project_release-order?</h2></div><button type="button" class="x" aria-label="Close (Esc)">✕</button></div>
+            <div class="sbody">
+              <div class="al-mark" data-label="New: a dialog where there was none"><div class="callout al-ask"><svg class="i wicon" data-i="warn"></svg><p>You read podium's memory as a maintainer. It links to a memory of Priya Raman's, so <b>Priya Raman is told</b> that you saw its name. The Admin log records it, never the text.</p></div></div>
+              <h3 class="mm-h3">What they see</h3>
+              <div class="mm-quote"><dl class="kv">
+                <div class="kvrow"><dt>In the console</dt><dd>A red notice while you read: <b>Dana (an Admin) saw the name of one of your memories.</b> A record line stays afterward, with no memory text.</dd></div>
+                <div class="kvrow"><dt>In their session</dt><dd>podium-reporter shows them: <b>Dana (an Admin) saw the name of one of your memories.</b> The agent never gets this message.</dd></div>
+                <div class="kvrow"><dt>With no session</dt><dd>They see it the next time they open the console or start a session.</dd></div>
+              </dl></div>
+            </div>
+            <div class="sfoot"><button type="button" class="btn pri">Open and tell Priya Raman</button><button type="button" class="btn">Cancel</button></div>
+          </div>
+        </div></div></div></div>
+    <div class="al-state" data-name="While reading" data-chg="The red line names everyone who is told, and it shows for a member Admin too when a link crossed.">
+      <div class="al-frame al-new"><span class="tag">Proposed: the memory while Dana reads it</span>
+        <div class="al-app podium"><div class="adminv al-stack">
+          <div class="read-notes above"><div class="ch-nav ro crit" role="status"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" data-i-raw="eye"></svg><span><b>Reading Priya Raman's memories as an Admin. You cannot add or edit.</b> Priya Raman is told while you read, in the console and in their session. Sam Okafor and Ines Duarte are told you saw the name of a memory of garden-api. A line stays for each.</span><button type="button" class="btn sm">Stop reading</button></div></div>
+          <div class="panel"><div class="mm-pad mm-body"><p>Release <strong>only</strong> when every test passes. The cache is in reference_ci-cache-keys.</p></div></div>
+        </div></div></div></div>
+  </div>
+  <div data-items="s9"></div>
+  <div data-slot="s9"></div>
+</section>
+
 <!-- ============ THE REGISTER ============ -->
 <section class="al-sec" id="register" data-sec="register" data-title="Register">
   <header><h2>Register</h2></header>
@@ -531,7 +613,17 @@ html, body { margin: 0; }
       opts: [["One row that says “including why it was flagged”", "One entry per open, which is what was asked in the dialog and what the person was told."], ["Two rows, the open and then the reason", "Splits one action into two lines, and the second can be missed."], ["One row with no mention of the reason", "An auditor cannot tell a read of the reason from a read of the text."]],
       rec: 0, recWhy: "It matches the dialog and the notice, so the three say the same thing, and it needs no second row.", dec: 0, decNote: "Decided by the maintainer on 2026-12-16." },
     { id: "G2", st: "gap", sec: "s6", t: "The Admin log screen has no board", x: "Only the three entries are drawn, as rows. The Admin log's own look belongs to its board, which does not exist yet. The orchestrator decides whether to make it." },
-    { id: "A5", st: "assumed", sec: "s7", t: "A maintainer's notice follows the project's told list", x: "Each maintainer is told. With no maintainer, the members and the other Admins are (as today in Admin > Memories)." }
+    { id: "A5", st: "assumed", sec: "s7", t: "A maintainer's notice follows the project's told list", x: "Each maintainer is told. With no maintainer, the members and the other Admins are (as today in Admin > Memories)." },
+    { id: "A6", st: "assumed", chg: true, sec: "s8", t: "One renderer, one look", x: "Text and resources are drawn by the same component as the owner's page (My memories Q17 to Q19): single line breaks kept, a table row is a card at phone width. It stands unless you object." },
+    { id: "A7", st: "assumed", chg: true, sec: "s8", t: "A resource's list keeps its numbers and bullets", x: "Today a row's style takes the marker off every list item inside it, so a list in a resource would have none. Proposed: only the rows themselves lose it, here and on the owner's page." },
+    { id: "Q13", chg: true, sec: "s8", t: "A link to another memory", q: "What does the Admin see where the text links to another memory?", why: "A saved link holds the other memory's ID, and the Admin's read does not send its name. Review's delete proposal has the same gap and, since #1844, wrongly says “a memory that was deleted” there.",
+      opts: [["The words “a linked memory”", "Plain text on the Admin's page and on Review's delete proposal. No new data is read."], ["The linked memory's name", "The server sends the names with the read, so the Admin sees the titles of memories they did not open. A wider read, and the notice must cover it."], ["The link as typed", "[[id:…]] as today. Exact, and hard to read."]],
+      rec: 0, recWhy: "It is true whether or not the other memory exists, and it widens no Admin read.", dec: 1, decNote: "Decided by the maintainer on 2026-12-27. A link that crosses to another person or project is named too, and they are told (section 9)." },
+    { id: "A8", st: "assumed", chg: true, sec: "s9", t: "Same person or same project needs nothing new", x: "Their names are part of the read the dialog already asks about. A deleted memory, or one in Recently deleted, is not named (“a memory that was deleted”) and tells no one." },
+    { id: "A9", st: "assumed", chg: true, sec: "s9", t: "Cancel opens nothing", x: "There is no way to open the memory and leave the names out. Review's delete proposal shows names the person can already read, so it needs no dialog." },
+    { id: "Q14", chg: true, sec: "s9", t: "What a linked person is told", q: "What does the notice say to someone whose memory was only linked to?", why: "Today's words say the Admin is reading your memories. Here only one memory's name was shown.",
+      opts: [["“saw the name of one of your memories”", "Exactly what happened. It is a new kind of line in the record, beside the two there are."], ["Today's words, “is reading your memories”", "No new kind of record, and it says more than happened."]],
+      rec: 0, recWhy: "The person should be able to tell a name from a read of their text." }
   ];
   var ST_ORDER = ["open", "decided", "assumed", "changed", "prove", "gap"];
   var ST_LABEL = { open: "○ Open", decided: "✓ Decided", assumed: "≈ Assumed", changed: "Δ Changed this round", prove: "▲ Prove first", gap: "◇ Gap left" };

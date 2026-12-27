@@ -746,3 +746,14 @@ describe("the routes the page asks", () => {
     vi.unstubAllGlobals();
   });
 });
+
+describe("a delete proposal's links (#1850)", () => {
+  it("shows the linked memory's name the server sent, as plain text, and not a button", async () => {
+    const id = "aaaaaaaa-0000-4000-8000-000000000001";
+    const p = proposal({ change: "delete" });
+    const d = detail(p, { current: { version: "v1", content: { type: "feedback", name: "prefer-tabs", description: "d", body: `See [[id:${id}]].`, tags: [] } }, linkNames: { [id]: "release checklist" } });
+    render(<ReviewPage api={fakeReview({ proposals: vi.fn(async () => list([p])), proposal: vi.fn(async () => d) })} rev={0} now={NOW} projects={PROJECTS} selected={null} />);
+    expect(await screen.findByText(/See release checklist\./)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "release checklist" })).toBeNull();
+  });
+});

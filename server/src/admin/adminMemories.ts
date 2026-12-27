@@ -39,6 +39,8 @@ export interface BrainAdminDeps {
   adminMemorySearch(who: Toucher, projectId: number, reader: BrainReader, req: SearchRequest, typed: string): Promise<SearchPage>;
   /** One memory with its current text, and its versions (who wrote each and when, no text). One `open` in the memory log, with the Admin as the toucher. */
   adminMemoryOpen(who: Toucher, id: string): Promise<{ view: MemoryView | undefined; versions: VersionRow[] }>;
+  /** One memory with its current text, with no entry in the memory log: what the links of a memory the Admin has not yet said yes to are found in (#1850). Nothing of it is sent but what a recorded read allows. */
+  adminMemoryPeek(id: string): Promise<MemoryView | undefined>;
   /** A memory's weight now, as the index holds it. */
   weightAt(id: string): number;
   /** Writes the memory log's held entries, so a log read shows what was just done. */
@@ -73,6 +75,8 @@ const PEOPLE_SORTS = ['name', 'memories', 'trashed'] as const;
 const SEARCH_MAX = 100;
 /** The most tags one search may name with `#`. */
 const SEARCH_TAGS_MAX = 5;
+/** A link to another memory in a memory's text, by its id (SPEC 13.2). */
+const MEMORY_LINK = /\[\[id:([0-9a-f-]+)\]\]/g;
 
 const round2 = (n: number): number => Math.round(n * 100) / 100;
 
@@ -189,10 +193,13 @@ export function mountMemoryAdminRoutes(d: MemoryAdminDeps): void {
    * The confirmation before a told read (SPEC 13.8): it names who will be told and what they will see, and the read is not made until the request carries `confirm=1`. An Admin who reads as a maintainer, or their own, is
    * not asked.
    */
-  const confirmed = (req: Request<NamedParams>, a: MemoryAudience, what: string, flagReason = false): void => {
-    if (a.quiet || req.query.confirm === '1') return;
+  const confirmed = (req: Request<NamedParams>, a: MemoryAudience, what: string, flagReason = false, also: unknown[] = []): void => {
+    if ((a.quiet && also.length === 0) || req.query.confirm === '1') return;
     throw new Refusal(409, 'confirm', `${what} is a read the people it belongs to are told of. Send the request again with confirm=1 once the Admin has said yes.`, {
-      confirm: { who: toldWords(a), console: `${a.console}.`, reporter: a.reporter, sessions: a.sessions, empty: a.empty, noSession: a.people.length > 0 && a.sessions === 0, ...(flagReason ? { flagReason: true } : {}) },
+      confirm: {
+        who: toldWords(a), console: `${a.console}.`, reporter: a.reporter, sessions: a.sessions, empty: a.empty, noSession: a.people.length > 0 && a.sessions === 0, ...(flagReason ? { flagReason: true } : {}),
+        ...(a.quiet ? { quiet: true } : {}), ...(also.length > 0 ? { also } : {}),
+      },
     });
   };
 
@@ -338,7 +345,9 @@ export function mountMemoryAdminRoutes(d: MemoryAdminDeps): void {
   router.post('/brain/people/:personId/reading', run(async (req, res) => {
     const me = await named(req);
     const owner = await personOf(req.params.personId);
-    if (me.personId !== owner.id) await brain.memoryReads.readPersonal(me, owner, 'list', true);
+    const what = (req.body as { what?: unknown } | undefined)?.what ?? 'list';
+    if (what !== 'list' && what !== 'name') throw new Refusal(400, 'invalid', 'what is list or name');
+    if (me.personId !== owner.id) await brain.memoryReads.readPersonal(me, owner, what, true);
     res.json({ ok: true });
   }));
 
@@ -356,6 +365,57 @@ export function mountMemoryAdminRoutes(d: MemoryAdminDeps): void {
     return { kind: 'project', project: { id: project.id, name: project.name } };
   };
 
+  /** A memory's linked memories that someone other than the opened memory's own people owns: who they are, what was linked and when it last changed. */
+  interface OtherOwner {
+    owner: MemoryOwner;
+    ids: string[];
+    newest: number;
+  }
+  const ownerKey = (o: MemoryOwner): string => (o.kind === 'personal' ? `person:${o.owner.id}` : `project:${o.project.id}`);
+
+  /**
+   * The names of the memories a text links to (`[[id:…]]`, #1850), and whose they are when they are not the opened memory's own people's, whom the read of it already tells. A memory that is gone, or in Recently
+   * deleted, is not named: the page says it was deleted, as the owner's does, and no one is told. Nothing here is a touch of a memory, and nothing is sent before the read is recorded.
+   */
+  const linksOf = async (admin: number, opened: MemoryOwner, selfId: string, view: MemoryView | undefined): Promise<{ names: Record<string, string>; others: OtherOwner[] }> => {
+    const names: Record<string, string> = {};
+    const others = new Map<string, OtherOwner>();
+    const c = view?.current?.content;
+    if (!c) return { names, others: [] };
+    const b = brain.brainFor({ personId: admin });
+    const ids = new Set([c.body, ...c.resources.map((r) => r.content)].flatMap((t) => [...t.matchAll(MEMORY_LINK)].map((m) => m[1]!)));
+    ids.delete(selfId);
+    for (const id of ids) {
+      if (!MEMORY_ID.test(id)) continue;
+      const header = await b.memoryHeader(id);
+      if (!header || header.state === 'trashed' || header.state === 'deleted') continue;
+      let owner: MemoryOwner;
+      try {
+        owner = await ownerOfMemory(header);
+      } catch (err) {
+        if (err instanceof Refusal) continue;
+        throw err;
+      }
+      const linked = await brain.adminMemoryPeek(id);
+      if (!linked?.current) continue;
+      names[id] = linked.current.content.name;
+      const key = ownerKey(owner);
+      if (key === ownerKey(opened)) continue;
+      const other = others.get(key) ?? { owner, ids: [], newest: 0 };
+      other.ids.push(id);
+      other.newest = Math.max(other.newest, linked.updatedAt);
+      others.set(key, other);
+    }
+    return { names, others: [...others.values()] };
+  };
+  /** Who each other owner's read tells, without the ones no one is told of (the Admin's own, or a project the Admin is a member of). */
+  const audiencesOf = async (me: ChatViewer, others: OtherOwner[]) => {
+    const all = await Promise.all(others.map(async (o) => ({ ...o, audience: await brain.memoryReads.nameAudience(me, o.owner) })));
+    return all.filter((o) => !o.audience.quiet);
+  };
+  const whoseOf = (o: MemoryOwner): { scope: 'person' | 'project'; id: number; whose: string } =>
+    o.kind === 'personal' ? { scope: 'person', id: o.owner.id, whose: o.owner.name } : { scope: 'project', id: o.project.id, whose: o.project.name };
+
   router.get('/brain/memories/:id', run(async (req, res) => {
     const me = await named(req);
     const id = memoryIdOf(req.params.id);
@@ -371,7 +431,11 @@ export function mountMemoryAdminRoutes(d: MemoryAdminDeps): void {
     const flaggers = await b.flaggers(id);
     const withReason = flaggers.length > 0;
     const audience = await brain.memoryReads.audience(me, target, withReason);
-    confirmed(req, audience, withReason ? 'Opening this memory, including why it was flagged,' : 'Opening this memory', withReason);
+    // A link into another person's or project's memories tells them too (#1850), in the one confirmation, made before anything is sent.
+    const others = await audiencesOf(me, (await linksOf(me.personId, target, id, await brain.adminMemoryPeek(id))).others);
+    confirmed(req, audience, withReason ? 'Opening this memory, including why it was flagged,' : 'Opening this memory', withReason, others.map((o) => ({
+      ...whoseOf(o.owner), who: toldWords(o.audience), console: `${o.audience.console}.`, reporter: o.audience.reporter, sessions: o.audience.sessions, empty: o.audience.empty, noSession: o.audience.people.length > 0 && o.audience.sessions === 0,
+    })));
     // The memory is read before the record and sent only after it, so the record is made from what is served: nothing is answered when it cannot be made.
     // Another memory is a read of something else and is told again; this one again is not, unless it was edited or flagged since (DECISIONS 98).
     const { view, versions } = await brain.adminMemoryOpen({ personId: me.personId }, id);
@@ -380,6 +444,15 @@ export function mountMemoryAdminRoutes(d: MemoryAdminDeps): void {
     else await recorded(() => brain.projectReads.note(me, target.project.id, withReason ? { kind: 'flag-reason' } : { kind: 'memories' }, false, read));
     if (!view?.current) throw new Refusal(404, 'not-found', 'No such memory');
     const c = view.current.content;
+    // The names are those of the text being served, and each owner of one is recorded before any is sent.
+    const links = await linksOf(me.personId, target, id, view);
+    for (const o of links.others) {
+      const seen = { items: o.ids.map((x) => `m:${x}`), newest: o.newest };
+      const owner = o.owner;
+      if (owner.kind === 'personal') await recorded(() => brain.memoryReads.readPersonal(me, owner.owner, 'name', false, seen));
+      else await recorded(() => brain.projectReads.note(me, owner.project.id, { kind: 'memory-name' }, false, seen));
+    }
+    const alsoTold = (await audiencesOf(me, links.others)).map((o) => ({ ...whoseOf(o.owner), ...toldWords(o.audience) }));
     // A maintainer (an Admin who is a member) sees what a maintainer sees; anyone else sees no weight or votes (SPEC 13.8).
     const maintainer = target.kind === 'project' && audience.quiet;
     res.json({
@@ -395,6 +468,9 @@ export function mountMemoryAdminRoutes(d: MemoryAdminDeps): void {
       versions: versions.map((v) => ({ id: v.id, t: v.t, authorKind: v.authorKind, authorName: v.authorName, current: v.id === view.versionId })),
       // Why each flagger flagged it, to an Admin who has confirmed the read (or reads as a maintainer): the full text, never logged (#1586, SPEC 13.11). Absent for a memory nobody flagged.
       ...(withReason ? { flaggedBy: flaggers.map((x) => ({ personId: x.personId, person: x.personName, at: x.t, reason: x.reason })) } : {}),
+      // The names of the memories the text links to (#1850), and who besides the people above was told because one of them is theirs.
+      linkNames: links.names,
+      ...(alsoTold.length > 0 ? { alsoTold } : {}),
       told: toldWords(audience),
     });
   }));
@@ -523,7 +599,7 @@ export function mountMemoryAdminRoutes(d: MemoryAdminDeps): void {
     const me = await named(req);
     const project = await projectOf(req.params.id);
     const what = (req.body as { what?: unknown } | undefined)?.what ?? 'log';
-    if (what !== 'log' && what !== 'memory-log' && what !== 'memories') throw new Refusal(400, 'invalid', 'what is log, memory-log or memories');
+    if (what !== 'log' && what !== 'memory-log' && what !== 'memories' && what !== 'memory-name') throw new Refusal(400, 'invalid', 'what is log, memory-log, memory-name or memories');
     await brain.projectReads.note(me, project.id, { kind: what }, true);
     res.json({ ok: true });
   }));

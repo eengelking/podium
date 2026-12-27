@@ -868,3 +868,54 @@ describe("a flagged memory's reason (#1586)", () => {
     expect(JSON.stringify(await w.logged())).not.toContain('PRIVATE-REASON-WORDS');
   });
 });
+
+describe("linked memories' names (#1850)", () => {
+  const link = (id: string): string => `[[id:${id}]]`;
+  const note = (w: World, owner: number | null, name: string, over: Partial<BrainContentIn> = {}) =>
+    w.storage.brain.createMemory(owner === null ? { kind: 'project', projectId: w.shop.id, content: text(name, 'project', over), author: AGENT } : { kind: 'personal', ownerId: owner, projectId: null, content: text(name, 'feedback', over), author: AGENT }, NOW + 20);
+
+  it('names a link of the same person with the read it is part of, and names nothing deleted', async () => {
+    const w = await setup();
+    const gone = await note(w, w.eve.person.id, 'thrown away');
+    await w.storage.brain.trashMemory(gone.id, { kind: 'person', id: String(w.eve.person.id), name: 'Eve' }, NOW + 21);
+    const from = await note(w, w.eve.person.id, 'from', { body: `see ${link(w.evens.id)} and ${link(gone.id)}`, resources: [{ name: 'r', description: '', content: `and ${link(w.evens.id)}` } as never] });
+    const ask = await w.admin.dana.get(`${A}/memories/${from.id}`);
+    expect(ask.status).toBe(409);
+    expect(ask.body.confirm.also).toBeUndefined();
+    const got = await w.admin.dana.get(`${A}/memories/${from.id}?confirm=1`);
+    expect(got.body.linkNames).toEqual({ [w.evens.id]: 'eves own' });
+    expect(got.body.alsoTold).toBeUndefined();
+  });
+
+  it('asks first about a link into a project the Admin is not in, then tells its maintainers that a name was seen', async () => {
+    const w = await setup();
+    const from = await note(w, w.eve.person.id, 'from', { body: `see ${link(w.shared.id)}` });
+    const ask = await w.admin.dana.get(`${A}/memories/${from.id}`);
+    expect(ask.status).toBe(409);
+    expect(ask.body.confirm.also).toEqual([expect.objectContaining({ scope: 'project', whose: 'shop', who: { names: ['Kim', 'Rita'], more: 0 }, console: 'Dana (an Admin, not a member) saw the name of a memory of shop.' })]);
+    expect(JSON.stringify(ask.body)).not.toContain('shared deploy');
+    expect((await feed(w, 'kim')).live).toEqual([]);
+    const got = await w.admin.dana.get(`${A}/memories/${from.id}?confirm=1`);
+    expect(got.body.linkNames).toEqual({ [w.shared.id]: 'shared deploy' });
+    expect(got.body.alsoTold).toEqual([{ scope: 'project', id: w.shop.id, whose: 'shop', names: ['Kim', 'Rita'], more: 0 }]);
+    expect((await w.fleet.projectReads.readsOf(w.kim.person.id)).live.map((r) => r.text)).toEqual(['Dana (an Admin, not a member) saw the name of a memory of shop.']);
+    expect((await w.logged()).map((l) => l[1])).toContain('Dana saw the name of a memory of shop, not being a member');
+    expect((await w.admin.dana.post(`${A}/projects/${w.shop.id}/reading`).set(HA).send({ what: 'memory-name' })).status).toBe(200);
+    noText(ask.body, got.body);
+  });
+
+  it("asks a member Admin too about a link to a person's memory, and tells that person only that a name was seen", async () => {
+    const w = await setup();
+    const from = await note(w, null, 'release order', { body: `see ${link(w.evens.id)}` });
+    const ask = await w.admin.rita.get(`${A}/memories/${from.id}`);
+    expect(ask.status).toBe(409);
+    expect(ask.body.confirm).toMatchObject({ quiet: true, also: [{ scope: 'person', whose: 'Eve', console: 'Rita (an Admin) saw the name of one of your memories.' }] });
+    expect((await feed(w, 'eve')).live).toEqual([]);
+    const got = await w.admin.rita.get(`${A}/memories/${from.id}?confirm=1`);
+    expect(got.body.linkNames).toEqual({ [w.evens.id]: 'eves own' });
+    expect((await feed(w, 'eve')).live).toEqual([expect.objectContaining({ text: 'Rita (an Admin) saw the name of one of your memories.', thread: `pmr:${w.eve.person.id}:name` })]);
+    expect((await w.logged()).map((l) => l[1])).toContain('Rita saw the name of a memory of Eve’s');
+    expect((await w.fleet.memoryReads.recordRows()).map((r) => r.text)).toContain('Rita (an Admin) saw the name of one of Eve’s memories');
+    expect((await w.admin.rita.post(`${A}/people/${w.eve.person.id}/reading`).set(HA).send({ what: 'name' })).status).toBe(200);
+  });
+});

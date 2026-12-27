@@ -326,7 +326,7 @@ export class BrainReviewService {
   }
 
   /** One proposal of the person's own, with the new text it proposes (an edit) and the memory's current text to read it against. Reading it is the person reading their own run's words and a memory they may read. */
-  async detail(a: Actor, id: string): Promise<{ proposal: ProposalView; proposed: BrainContentIn | null; current: { version: string; content: Pick<BrainContentIn, 'type' | 'name' | 'description' | 'body' | 'tags'> } | null; target: { id: string; name: string } | null }> {
+  async detail(a: Actor, id: string): Promise<{ proposal: ProposalView; proposed: BrainContentIn | null; current: { version: string; content: Pick<BrainContentIn, 'type' | 'name' | 'description' | 'body' | 'tags'> } | null; target: { id: string; name: string } | null; linkNames: Record<string, string> }> {
     const p = await this.reach(a, id, true);
     const [view] = await this.proposalViews(a, [p]);
     const brain = this.fleet.brainFor(a.toucher);
@@ -341,7 +341,10 @@ export class BrainReviewService {
       const t = await brain.memoryHeader(p.targetMemory);
       if (t && alive(t) && (await this.readable(a, t))) target = { id: t.id, name: (await brain.memoryView(t.id))?.current?.content.name ?? '' };
     }
-    return { proposal: view!, proposed: p.content, current, target };
+    // The names of what the current text links to (#1850), read under the person's own access: a link to a memory they may not read, or one that is gone, has no name.
+    const linked = [...new Set([...(current?.content.body ?? '').matchAll(/\[\[id:([0-9a-f-]+)\]\]/g)].map((m) => m[1]!))];
+    const linkNames = Object.fromEntries((await this.fleet.brainSearch.summaries(a.reader, linked)).map((m) => [m.id, m.name]));
+    return { proposal: view!, proposed: p.content, current, target, linkNames };
   }
 
   /**

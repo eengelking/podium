@@ -17,7 +17,7 @@ export function readerWho(name: string): string {
 export const PROJECT_READ_PREFIX = 'pm:';
 
 /** What was read: the project's memory log, its memories (a list or one), the log of one of its memories, or a person's session that was shown its memories (by the kind of read, a replay included). */
-export type ProjectWhat = { kind: 'log' } | { kind: 'memories' } | { kind: 'memory-log' } | { kind: 'requests' } | { kind: 'search'; query: string } | { kind: 'flag-reason' } | { kind: 'session'; read: ProjectSessionRead; sessionId: string };
+export type ProjectWhat = { kind: 'log' } | { kind: 'memories' } | { kind: 'memory-log' } | { kind: 'requests' } | { kind: 'search'; query: string } | { kind: 'flag-reason' } | { kind: 'memory-name' } | { kind: 'session'; read: ProjectSessionRead; sessionId: string };
 
 /** The most characters of a search's words a thread holds once they are percent-encoded: the thread is a key in every database, and the words are the part of it that varies. */
 const SEARCH_THREAD_MAX = 200;
@@ -36,14 +36,14 @@ export const SEARCH_LOG_KIND = 'project_memory_search';
 export const redactSearchLog = (detail: string): string => detail.replace(/ for “.*”(?=, (?:not being a member|as a maintainer))/s, '');
 
 export const projectThread = (projectId: number, w: ProjectWhat): string =>
-  `${PROJECT_READ_PREFIX}${projectId}:${w.kind === 'session' ? `s:${w.read}:${w.sessionId}` : w.kind === 'search' ? `q:${encodeURIComponent(fitSearch(w.query))}` : w.kind === 'memories' ? 'mem' : w.kind === 'flag-reason' ? 'why' : w.kind === 'memory-log' ? 'mlog' : w.kind === 'requests' ? 'req' : 'log'}`;
+  `${PROJECT_READ_PREFIX}${projectId}:${w.kind === 'session' ? `s:${w.read}:${w.sessionId}` : w.kind === 'search' ? `q:${encodeURIComponent(fitSearch(w.query))}` : w.kind === 'memories' ? 'mem' : w.kind === 'flag-reason' ? 'why' : w.kind === 'memory-log' ? 'mlog' : w.kind === 'requests' ? 'req' : w.kind === 'memory-name' ? 'mn' : 'log'}`;
 
 const SESSION_READS: readonly string[] = ['ask', 'activity', 'text', 'live', 'replay', 'messages'];
 
 /** The project and what was read from a thread of these reads; null for any other thread. */
 export function parseProjectThread(thread: string): { projectId: number; what: ProjectWhat } | null {
   if (!thread.startsWith(PROJECT_READ_PREFIX)) return null;
-  const m = /^(\d{1,12}):(log|mem|why|mlog|req|q:([^:]{1,200})|s:([a-z]+):(.{1,200}))$/.exec(thread.slice(PROJECT_READ_PREFIX.length));
+  const m = /^(\d{1,12}):(log|mem|why|mlog|mn|req|q:([^:]{1,200})|s:([a-z]+):(.{1,200}))$/.exec(thread.slice(PROJECT_READ_PREFIX.length));
   if (!m) return null;
   const projectId = Number(m[1]);
   if (m[2] === 'log') return { projectId, what: { kind: 'log' } };
@@ -51,6 +51,7 @@ export function parseProjectThread(thread: string): { projectId: number; what: P
   if (m[2] === 'mem') return { projectId, what: { kind: 'memories' } };
   if (m[2] === 'why') return { projectId, what: { kind: 'flag-reason' } };
   if (m[2] === 'mlog') return { projectId, what: { kind: 'memory-log' } };
+  if (m[2] === 'mn') return { projectId, what: { kind: 'memory-name' } };
   if (m[3] !== undefined) {
     try {
       return { projectId, what: { kind: 'search', query: decodeURIComponent(m[3]) } };
@@ -87,6 +88,8 @@ export function projectPhrase(w: ProjectWhat, n: ProjectWords, live: boolean): s
   // With no words (`query` empty), as the record every Admin reads has it: who searched and what, and not what for.
   if (w.kind === 'search') return `${live ? 'is searching' : 'searched'} ${p} memories${w.query === '' ? '' : ` for “${w.query}”`}`;
   if (w.kind === 'memory-log') return `${live ? 'is reading' : 'read'} the log of one of ${p} memories`;
+  // A name shown to the Admin because a memory they opened links to it (#1850): the words say a name was seen and no more, live and after.
+  if (w.kind === 'memory-name') return `saw the name of a memory of ${n.project}`;
   const shown = n.shown === undefined ? `memories of ${n.project}` : `${n.shown} ${n.shown === 1 ? 'memory' : 'memories'} of ${n.project}`;
   return `${VERBS[w.read][live ? 0 : 1]} ${OF[w.read]} ${n.owner ?? 'someone'}’s session ${n.session ?? ''}, which was shown ${shown}`.replace(/ ,/, ',');
 }

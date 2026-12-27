@@ -1105,3 +1105,18 @@ describe('the console is told, with a counter and nothing else, when the review 
     expect(calls).toEqual([1, 1]);
   });
 });
+
+describe('the linked names of a proposal (#1850)', () => {
+  it('names the memories the current text links to that the person may read, and no other', async () => {
+    const w = await setup();
+    await w.running();
+    const seen = await w.shared('deploys');
+    const hidden = await w.mine(w.mara.person.id, 'maras own');
+    const from = await w.mine(w.dana.person.id, 'danas note');
+    await w.storage.brain.saveMemory(from.id, { version: from.versionId!, content: text('danas note', { type: 'feedback', body: `see [[id:${seen.id}]] and [[id:${hidden.id}]]` }), author: AGENT }, w.now(), await w.storage.brain.brainLimits());
+    const now = (await w.storage.brain.memoryHeader(from.id))!;
+    const made = await w.propose(w.agents.dana, { memoryId: from.id, version: now.versionId, change: 'delete', reason: 'old' });
+    const detail = await w.as.dana.get(`${WEB}/review/proposals/${made.body.proposal.id}`);
+    expect(detail.body.linkNames).toEqual({ [seen.id]: 'deploys' });
+  });
+});

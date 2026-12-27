@@ -1,14 +1,14 @@
 // The told reads of Admin > Memories (#1403, SPEC 13.8, PROJECT.md "An Admin Never Reads in Silence", mockup/podium-admin-memories.html "told reads"): a read of a person's memories, or of a project's the Admin is not a
 // member of, is refused with a 409 `confirm` until the Admin has said yes to who will be told and what they see. `useTold` makes that read: it asks, shows the confirmation the server's words build, asks again with
 // `confirm=1`, and while the page is open pings the server every 15 seconds so the people keep seeing it is being read. A member Admin reads as a maintainer: the server asks nothing and tells no one.
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { ChEye } from "../components/ChatIcons";
 import { IconWarn } from "../components/Icons";
 import { Modal } from "../components/Modal";
 import { dropNotice, raiseNotice } from "../components/noticeStore";
 import { useReadPingMs } from "../readPing";
 import { AdminError, type AdminApi } from "./adminApi";
-import { confirmOf, toldNames, type ReadConfirm } from "./brainAdmin";
+import { confirmOf, toldNames, type AlsoConfirm, type ReadConfirm } from "./brainAdmin";
 
 export interface Told<T> {
   data: T | null;
@@ -73,17 +73,40 @@ export function useTold<T>(api: AdminApi, path: string | null, onLocked: () => v
 }
 
 /** The sentence about who is told, for the confirmation: the people by name, or that no one else is on it. */
-export function toldSentence(c: ReadConfirm, what: string): string {
+export function toldSentence(c: Pick<ReadConfirm, "who" | "empty">, what: string): string {
   if (c.who.names.length === 0) return "Nobody else is on this project to tell. The Admin log still records it.";
   const names = toldNames(c.who);
   const many = c.who.names.length + c.who.more > 1;
   return `${names}${c.empty ? " (no maintainer, so its members and the other Admins)" : ""} ${many ? "are" : "is"} told ${what}.`;
 }
 
+/** Who else a read tells, since the memory links to one of theirs and its name is shown (#1850): a sentence each, for the confirmation. */
+export function AlsoSentences({ also }: { also: readonly AlsoConfirm[] }) {
+  return also.map((a) => {
+    const many = a.who.names.length + a.who.more > 1;
+    return (
+      <Fragment key={`${a.scope}:${a.whose}`}>
+        {" "}
+        It links to a memory of {a.scope === "person" ? `${a.whose}'s` : a.whose}, so{" "}
+        <b>
+          {toldNames(a.who)}
+          {a.empty ? " (no maintainer, so its members and the other Admins)" : ""} {many ? "are" : "is"} told
+        </b>{" "}
+        that you saw its name.
+      </Fragment>
+    );
+  });
+}
+
 /** The confirmation before a told read: who is told, what they see in the console and in the reporter, and what the Admin log keeps. */
 export function ConfirmReadDialog(props: { id: string; title: ReactNode; text: ReactNode; confirm: ReadConfirm; yes: string; /** What the record line never holds: "memory text" unless the read is of something else, such as "request text". */ noun?: string; /** The project-requests board draws Cancel first, at the right; the Admin board draws the answer first. */ cancelFirst?: boolean; onYes: () => void; onClose: () => void }) {
   const cancel = useRef<HTMLButtonElement>(null);
   const c = props.confirm;
+  // Everyone told, with the words each sees: the opened memory's own people, unless that read tells no one, then each owner of a linked name (#1850).
+  const groups = [...(c.quiet ? [] : [c]), ...(c.also ?? [])];
+  const one = groups.length === 1 ? groups[0]! : null;
+  const record = `A record line stays afterward, with no ${props.noun ?? "memory text"}.`;
+  const later = "they see it the next time they open the console or start a session.";
   const no = (
     <button ref={cancel} type="button" className="btn" onClick={props.onClose}>
       Cancel
@@ -101,20 +124,40 @@ export function ConfirmReadDialog(props: { id: string; title: ReactNode; text: R
           <dl className="kv">
             <div className="kvrow">
               <dt>In the console</dt>
-              <dd>
-                A red notice while you read: <b>{c.console}</b> A record line stays afterward, with no {props.noun ?? "memory text"}.
-              </dd>
+              {one ? (
+                <dd>
+                  A red notice while you read: <b>{one.console}</b> {record}
+                </dd>
+              ) : (
+                <dd>
+                  A red notice while you read.
+                  {groups.map((g) => (
+                    <Fragment key={g.console + toldNames(g.who)}>
+                      {" "}
+                      {toldNames(g.who)}: <b>{g.console}</b>
+                    </Fragment>
+                  ))}{" "}
+                  {record}
+                </dd>
+              )}
             </div>
             <div className="kvrow">
               <dt>In their session</dt>
               <dd>
-                <code>podium-reporter</code> shows them: <b>{c.reporter}</b> The agent never gets this message.
-                {c.sessions > 0 && ` ${c.sessions === 1 ? "1 live session shows" : `${c.sessions} live sessions show`} it now.`}
+                <code>podium-reporter</code>{" "}
+                {one ? (
+                  <>
+                    shows them: <b>{one.reporter}</b> The agent never gets this message.
+                    {one.sessions > 0 && ` ${one.sessions === 1 ? "1 live session shows" : `${one.sessions} live sessions show`} it now.`}
+                  </>
+                ) : (
+                  "shows each of them the same words. The agent never gets this message."
+                )}
               </dd>
             </div>
             <div className="kvrow">
               <dt>With no session</dt>
-              <dd>{c.noSession ? "None of them has a session open now, so they see it the next time they open the console or start a session." : "They see it the next time they open the console or start a session."}</dd>
+              <dd>{one?.noSession ? `None of them has a session open now, so ${later}` : `${later[0]!.toUpperCase()}${later.slice(1)}`}</dd>
             </div>
           </dl>
         </div>
