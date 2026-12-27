@@ -16,7 +16,7 @@ import { REASON_MAX } from '../fleet/memoryReadWords.js';
 import type { MemoryAudience, MemoryOwner, MemoryReads, RecordRow } from '../fleet/memoryReads.js';
 import type { ProjectReads } from '../fleet/projectReads.js';
 import { secretPatternNames } from '../fleet/secretPatterns.js';
-import type { AuditedBrain, Toucher } from '../brain/memoryLog.js';
+import { linkIdsIn, type AuditedBrain, type Toucher } from '../brain/memoryLog.js';
 import { IndexingError, PAGE_MAX, type SearchPage, type SearchRequest } from '../brain/brainSearch.js';
 import { BRAIN_LIMIT_RANGES, brainLimitError, flagReasonTip, limitsOf, trashEndsAt, type BrainActor, type BrainLimits, type BrainReader, type ListSort, type ListedMemory, type LogEntry, type MemoryRow, type MemoryView, type ReadableList, type VersionRow } from '../storage/brainRows.js';
 import type { PageIn, Paged } from '../storage/rows.js';
@@ -39,8 +39,6 @@ export interface BrainAdminDeps {
   adminMemorySearch(who: Toucher, projectId: number, reader: BrainReader, req: SearchRequest, typed: string): Promise<SearchPage>;
   /** One memory with its current text, and its versions (who wrote each and when, no text). One `open` in the memory log, with the Admin as the toucher. */
   adminMemoryOpen(who: Toucher, id: string): Promise<{ view: MemoryView | undefined; versions: VersionRow[] }>;
-  /** One memory with its current text, with no entry in the memory log: what the links of a memory the Admin has not yet said yes to are found in (#1850). Nothing of it is sent but what a recorded read allows. */
-  adminMemoryPeek(id: string): Promise<MemoryView | undefined>;
   /** A memory's weight now, as the index holds it. */
   weightAt(id: string): number;
   /** Writes the memory log's held entries, so a log read shows what was just done. */
@@ -75,8 +73,6 @@ const PEOPLE_SORTS = ['name', 'memories', 'trashed'] as const;
 const SEARCH_MAX = 100;
 /** The most tags one search may name with `#`. */
 const SEARCH_TAGS_MAX = 5;
-/** A link to another memory in a memory's text, by its id (SPEC 13.2). */
-const MEMORY_LINK = /\[\[id:([0-9a-f-]+)\]\]/g;
 
 const round2 = (n: number): number => Math.round(n * 100) / 100;
 
@@ -377,15 +373,13 @@ export function mountMemoryAdminRoutes(d: MemoryAdminDeps): void {
    * The names of the memories a text links to (`[[id:…]]`, #1850), and whose they are when they are not the opened memory's own people's, whom the read of it already tells. A memory that is gone, or in Recently
    * deleted, is not named: the page says it was deleted, as the owner's does, and no one is told. Nothing here is a touch of a memory, and nothing is sent before the read is recorded.
    */
-  const linksOf = async (admin: number, opened: MemoryOwner, selfId: string, view: MemoryView | undefined): Promise<{ names: Record<string, string>; others: OtherOwner[] }> => {
+  const linksOf = async (admin: number, opened: MemoryOwner, selfId: string, selfName: string, linked: string[]): Promise<{ names: Record<string, string>; others: OtherOwner[] }> => {
     const names: Record<string, string> = {};
     const others = new Map<string, OtherOwner>();
-    const c = view?.current?.content;
-    if (!c) return { names, others: [] };
     const b = brain.brainFor({ personId: admin });
-    const ids = new Set([c.body, ...c.resources.map((r) => r.content)].flatMap((t) => [...t.matchAll(MEMORY_LINK)].map((m) => m[1]!)));
+    const ids = new Set(linked);
     // Its own link is its own name, part of the read of it.
-    if (ids.delete(selfId)) names[selfId] = c.name;
+    if (ids.delete(selfId)) names[selfId] = selfName;
     for (const id of ids) {
       if (!MEMORY_ID.test(id)) continue;
       const header = await b.memoryHeader(id);
@@ -397,14 +391,15 @@ export function mountMemoryAdminRoutes(d: MemoryAdminDeps): void {
         if (err instanceof Refusal) continue;
         throw err;
       }
-      const linked = await brain.adminMemoryPeek(id);
-      if (!linked?.current) continue;
-      names[id] = linked.current.content.name;
+      if (!header.versionId) continue;
+      const { name } = await b.memoryLabel(id, header.versionId);
+      if (name === '') continue;
+      names[id] = name;
       const key = ownerKey(owner);
       if (key === ownerKey(opened)) continue;
       const other = others.get(key) ?? { owner, ids: [], newest: 0 };
       other.ids.push(id);
-      other.newest = Math.max(other.newest, linked.updatedAt);
+      other.newest = Math.max(other.newest, header.updatedAt);
       others.set(key, other);
     }
     return { names, others: [...others.values()] };
@@ -433,7 +428,7 @@ export function mountMemoryAdminRoutes(d: MemoryAdminDeps): void {
     const withReason = flaggers.length > 0;
     const audience = await brain.memoryReads.audience(me, target, withReason);
     // A link into another person's or project's memories tells them too (#1850), in the one confirmation, made before anything is sent.
-    const others = await audiencesOf(me, (await linksOf(me.personId, target, id, await brain.adminMemoryPeek(id))).others);
+    const others = await audiencesOf(me, (await linksOf(me.personId, target, id, '', await b.linkedIds(id))).others);
     confirmed(req, audience, withReason ? 'Opening this memory, including why it was flagged,' : 'Opening this memory', withReason, others.map((o) => ({
       ...whoseOf(o.owner), who: toldWords(o.audience), console: `${o.audience.console}.`, reporter: o.audience.reporter, sessions: o.audience.sessions, empty: o.audience.empty, noSession: o.audience.people.length > 0 && o.audience.sessions === 0,
     })));
@@ -446,7 +441,7 @@ export function mountMemoryAdminRoutes(d: MemoryAdminDeps): void {
     if (!view?.current) throw new Refusal(404, 'not-found', 'No such memory');
     const c = view.current.content;
     // The names are those of the text being served, and each owner of one is recorded before any is sent.
-    const links = await linksOf(me.personId, target, id, view);
+    const links = await linksOf(me.personId, target, id, c.name, linkIdsIn([c.body, ...c.resources.map((r) => r.content)]));
     for (const o of links.others) {
       const seen = { items: o.ids.map((x) => `m:${x}`), newest: o.newest };
       const owner = o.owner;

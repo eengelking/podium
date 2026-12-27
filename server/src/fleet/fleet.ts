@@ -425,7 +425,6 @@ export class Fleet {
       brainFor: (who) => this.brainFor(who),
       adminMemoryList: (who, reader, q, page, weightOf) => this.brainFor(who).listReadable(reader, q, page, weightOf),
       adminMemorySearch: (who, projectId, reader, req, typed) => this.searchProjectForAdmin(who, projectId, reader, req, typed),
-      adminMemoryPeek: (id) => storage.brain.memoryView(id),
       adminMemoryOpen: async (who, id) => {
         const b = this.brainFor(who);
         const view = await b.memoryView(id);

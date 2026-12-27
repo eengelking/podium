@@ -232,11 +232,6 @@ export const ADMIN_READS: AdminReadEntry[] = [
     'admin/adminMemories.test.ts',
     'tells a person when an Admin opens one of their memories, and the maintainers when an Admin who is not a member opens a project memory',
   ]),
-  // The links of an opened memory (#1850): the text is looked at before the yes to find whose memories it names, and nothing of it is sent; a name is sent after the read is recorded, and whose memory it is, when not the opened one's people, is told a name was seen.
-  told({ call: 'adminMemoryPeek', files: ['admin/adminMemories.ts'], what: "the name of each memory an opened memory links to (#1850); its owner or its project's maintainers are told a name was seen when they are not the opened memory's own, after the confirmation" }, 'memoryReads.readPersonal', [
-    'admin/adminMemories.test.ts',
-    "asks a member Admin too about a link to a person's memory, and tells that person only that a name was seen",
-  ]),
   // The requests to a project's maintainers (#1404, SPEC 13.3 and 13.13): they hold proposed text, so reading one is reading the project's memories. A member who sent a request reads their own; a maintainer reads every one of the project's
   // (an Admin who is a member among them, logged and told to no one, DECISIONS 82); an Admin who is not a member reads only after a confirmation, recorded before anything is answered, with the maintainers told while it is open.
   told({ call: 'requests.list', files: ['fleet/brainRequestRoutes.ts'], what: "a project's requests with the names of the memories, the senders' reasons and the maintainers' reasons for a rejection (#1404)" }, 'projectReads.note', [
