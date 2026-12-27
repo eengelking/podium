@@ -3,6 +3,8 @@
 // injected so the lifecycle tests can move time without waiting.
 import { ROLLUP_KEEP_MS, SAME_USAGE, BRAIN, ACTIVITY_FEED, ACTIVITY_OUTPUT, BACKGROUND_OUTPUT, FILE_DIFF, PEER_MESSAGING, RESPOND, SESSION_RECORDING, UPDATE_CHECK, type AgentRow, type BlowoutRow, type CostOf, type RetentionPolicy, type SampleRow, type SessionRow, type SessionMeta } from '../storage/rows.js';
 import { costFn, localDay, writeRollups } from './rollups.js';
+import { redact } from './secretPatterns.js';
+import { scrubStored } from '../logging/redact.js';
 import type { ActivityHistoryApi, FleetStore, PeerStoreApi, SessionRecordingsApi, Storage } from '../storage/types.js';
 import { activityView, computeKpis, family, isUnused, repriced, sessionStatus, sessionView, shortenHome, staleAfterFor, startOfDay, type DeriveConfig } from './derive.js';
 import { serverBuild, serverNightly } from './build.js';
@@ -348,10 +350,13 @@ export class Fleet {
         add: (sid, loop, ref, e, delivery) => {
           // The feed, the history and the recordings are the reporter's activityFeed option's to fill (#1051): a reporter that has it off, or has not said, gets no Podium entry.
           if (this.activity.feedOn(sid) !== true) return;
-          this.activity.addPodium(sid, loop ?? MAIN_LOOP, ref, e);
+          // What is shown and stored is redacted, whole and before any cut (#1818); what the session is handed stays as it was typed.
+          // Podium's own credentials go first, then the reporter's rules.
+          const kept = { ...e, text: redact(scrubStored(e.text, history.secret ? [history.secret] : [], false)) };
+          this.activity.addPodium(sid, loop ?? MAIN_LOOP, ref, kept);
           this.historySafely('add', sid, async () => {
             const meta = await this.historyMeta(sid);
-            if (meta) await this.activityHistory.addPodium(sid, loop ?? MAIN_LOOP, ref, e, meta);
+            if (meta) await this.activityHistory.addPodium(sid, loop ?? MAIN_LOOP, ref, kept, meta);
           });
           // A message's prompt entry, when it arrives from the mod, gets the sender as its marker (#353), when its text matches exactly. An answer, an
           // approval, a permission decision and /clear and /compact are recorded by the mod itself, where it takes them. A Chat message has no text here to match.

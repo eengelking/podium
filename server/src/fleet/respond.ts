@@ -24,6 +24,7 @@ import {
   type RespondLimit,
 } from './protocol.js';
 import { nameKey } from '../storage/rows.js';
+import { redact } from './secretPatterns.js';
 
 /** How long a closed ask stays readable, unless the session's next ask opens first. */
 export const CLOSED_KEEP_MS = 10 * 60_000;
@@ -133,7 +134,8 @@ function toolShort(ask: Ask): string {
   const t = ask.tool;
   if (!t) return 'the tool';
   const cmd = t.input.command;
-  if (t.name === 'Bash' && typeof cmd === 'string') return cmd.replace(/\s+/g, ' ').trim().slice(0, 120);
+  // Redacted before it is cut, so a secret across the cut leaves no half of itself (#1818).
+  if (t.name === 'Bash' && typeof cmd === 'string') return redact(cmd).replace(/\s+/g, ' ').trim().slice(0, 120);
   return t.name;
 }
 

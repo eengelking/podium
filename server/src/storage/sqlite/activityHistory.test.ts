@@ -227,10 +227,10 @@ describe('Podium entries', () => {
     expect(off.h.totals().entries).toBe(0);
 
     const { h, db } = setup();
-    h.addPodium('s', MAIN_LOOP, 'd1', { at: T0, text: 'x'.repeat(400), by: 'Ed', note: null }, META);
+    h.addPodium('s', MAIN_LOOP, 'd1', { at: T0, text: 'x'.repeat(LIMITS.podiumText + 100), by: 'Ed', note: null }, META);
     h.updatePodium('s', 'd1', 'the session took it');
     expect(h.page('s', MAIN_LOOP, null, 20).entries[0]).toMatchObject({ note: 'the session took it' });
-    expect((db.prepare('SELECT length(text) AS n FROM entries').get() as { n: number }).n).toBe(300);
+    expect((db.prepare('SELECT length(text) AS n FROM entries').get() as { n: number }).n).toBe(LIMITS.podiumText);
     h.removePodium('s', 'other');
     expect(h.totals().entries).toBe(1);
     h.removePodium('s', 'd1');

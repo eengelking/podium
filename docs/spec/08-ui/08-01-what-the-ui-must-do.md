@@ -834,10 +834,13 @@ a map of it.
 **The feed**
 - An answer, message or command sent from Podium is a feed entry: "You, from Podium:" for the signed-in
   person's own, "`<Name>`, from Podium:" (for example "Alex, from Podium:") for someone else's, with the
-  mockup's notes, such as "(queued until the session is idle)".
+  mockup's notes, such as "(queued until the session is idle)". The entry keeps the whole message, up to the
+  message limit of 20,000 characters, in the live feed and in the Activity history alike (#1818); only the
+  entries the reporter sends are cut to 300 characters. The server redacts the entry before showing or keeping it
+  ([6.4](../06-reporter-protocol/06-04-failure-and-excerpt-rules.md)); the session gets the message as typed.
 - The server adds these entries to the loop's in-memory feed ([6.4](../06-reporter-protocol/06-04-failure-and-excerpt-rules.md)) when it
-  takes the delivery and updates them when the mod reports its result. They follow the feed's lease rules and
-  are never stored.
+  takes the delivery and updates them when the mod reports its result. In that feed they follow the feed's lease
+  rules. When the Admin keeps the Activity history (#432), they are stored in it with the other entries.
 
 **Settings**
 - Admin > Settings > Feature flags has the **Respond from Podium** row ([7.7](../07-server/07-07-hardening.md)), off by default.

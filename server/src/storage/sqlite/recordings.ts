@@ -12,6 +12,7 @@
 // Activity history's turn-taking. The text of an entry is never logged and never leaves this file except through the read route.
 import type { DatabaseSync, StatementSync } from 'node:sqlite';
 import { scrubStored } from '../../logging/redact.js';
+import { redactBounded } from '../../../../plugin/core/diffRedact.js';
 import type { StoredActivityList, StoredFilter, StoredSessionRow } from '../../fleet/activityHistoryTypes.js';
 import { HOUR_MS, MB } from './recordingSettings.js';
 import {
@@ -535,7 +536,7 @@ export class SessionRecordings {
   }
 
   /**
-   * A message delivered from Podium to a recorded loop is remembered (loop, time, sender, text as redacted here), not stored. The
+   * A message delivered from Podium to a recorded loop is remembered (loop, time, sender, text redacted as the mod redacts its copy, #1818), not stored. The
    * mod records every prompt of the loop and cannot tell where one came from, so when its matching `prompt` entry arrives in
    * `ingest` the server adds the sender to that entry. A delivery no entry ever matches stores nothing, and an entry no delivery matches exactly stays unmarked.
    * Only a message becomes a prompt: an answer, an approval, a permission decision and /clear and /compact are recorded by the
@@ -548,7 +549,7 @@ export class SessionRecordings {
     if (!r?.loops.includes(loop)) return;
     const now = this.opts.now();
     const kept = (this.deliveries.get(sessionId) ?? []).filter((d) => now - d.at <= PODIUM_PROMPT_MATCH_MS);
-    kept.push({ loop, at: e.at, by: e.by, ref, text: squash(scrubStored(e.text.slice(0, RECORDING_LIMITS.text), this.opts.secrets?.() ?? [], true)) });
+    kept.push({ loop, at: e.at, by: e.by, ref, text: squash(scrubStored(redactBounded(e.text.slice(0, RECORDING_LIMITS.text)).text, this.opts.secrets?.() ?? [], false)) });
     this.deliveries.set(sessionId, kept);
   }
 
