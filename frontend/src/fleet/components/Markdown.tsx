@@ -300,8 +300,9 @@ export function Markdown({ source, breaks, headingFrom, wiki, text }: Props) {
   };
 
   const lines = source.replace(/\r\n?/g, "\n").split("\n");
-  for (let at = 0; at < lines.length; at++) {
-    const line = lines[at]!;
+  let at = 0; // the next line to read: a table takes several at once
+  while (at < lines.length) {
+    const line = lines[at++]!;
     if (fence !== null) {
       // A fence closes only on backticks alone on the line, at least as many as opened it (#274).
       const close = /^\s*(`{3,})\s*$/.exec(line);
@@ -319,7 +320,7 @@ export function Markdown({ source, breaks, headingFrom, wiki, text }: Props) {
     let m: RegExpExecArray | null;
     let item: string | undefined;
     const heading = headingOf(line);
-    const head = heading ? undefined : tableHeadOf(line, lines[at + 1]);
+    const head = heading ? undefined : tableHeadOf(line, lines[at]);
     if (heading) {
       flushText();
       const level = headingFrom ? Math.min(headingFrom + heading.level - 1, 5) : heading.level;
@@ -328,8 +329,8 @@ export function Markdown({ source, breaks, headingFrom, wiki, text }: Props) {
     } else if (head) {
       flushText();
       const rows: string[][] = [];
-      for (at += 2; at < lines.length && lines[at]!.includes("|") && !startsBlock(lines[at]!); at++) rows.push(cellsOf(lines[at]!));
-      at--;
+      at++; // past the delimiter line
+      while (at < lines.length && lines[at]!.includes("|") && !startsBlock(lines[at]!)) rows.push(cellsOf(lines[at++]!));
       blocks.push(table(head, rows, k++, draw));
     } else if ((item = orderedItemOf(line)) !== undefined) {
       addItem(true, item, line);
