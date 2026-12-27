@@ -162,7 +162,7 @@ With the `activityFeed` option on, the mod can send a loop's recent work.
   (#1818), with its control characters other than tab and line break replaced. The server redacts it, whole and
   before any cut: Podium's own credentials first, then the reporter's own rules (the `redact` that an Activity
   entry goes through on the machine, imported from `plugin/core/`). The live window and the history hold that
-  redacted text, and the session is handed the message as it was typed. It is best effort, as on the machine. The overlapping 20-entry snapshots the mod resends are stored once.
+  redacted text (cut at 20,100 characters, which only a message near the limit that redaction made longer could reach), and the session is handed the message as it was typed. It is best effort, as on the machine. The overlapping 20-entry snapshots the mod resends are stored once.
 - It is not a complete record. The mod keeps 20 entries per loop and one report carries 60,000 characters, so
   a busy session can lose entries or a whole loop's feed between two reports, and nothing is replayed after
   an outage. Capture starts when the server first lists the loop.
