@@ -271,3 +271,45 @@ describe('parseMentions on a mistyped address (#1761)', () => {
     expect(Date.now() - t0).toBeLessThan(1000);
   });
 });
+
+// #1834: `@Name@` followed by quotes or formatting read as no mention, so a Direct Message went to everyone.
+describe('parseMentions on quotes or formatting after the second @ (#1834)', () => {
+  const KNOWN = ['Maya Kim@console', 'Tester@box', 'Say ready@mac'];
+  const addr = (name: string, location: string) => ({ kind: 'address', name, location, id: null, typed: `${name}@${location}` });
+
+  it('reads it as an address that names nobody', () => {
+    for (const text of ['@Tester@"box"', '**@Tester@**', '@Tester@(box)', "@Tester@'box'", '@Tester@“box”', '@Tester@**box**', '@Tester@[box]', '@Tester@<box>', '@Tester@~~box~~', '@Tester@`box`', '@Tester@#1', '@Tester@/x', '"@Tester@"', '*@Tester@*']) {
+      expect(parseMentions(`${text} go`, KNOWN), text).toEqual([addr('Tester', '')]);
+    }
+    expect(parseMentions('@group@"x"')).toEqual([addr('group', '')]);
+    // A mention after a bracket is still its own.
+    expect(parseMentions('@Tester@(@group)')).toEqual([addr('Tester', ''), { kind: 'group', typed: 'group' }]);
+  });
+
+  it('reads a known spaced name the same way, never as its first word', () => {
+    for (const [name, after] of [['Say ready', '"mac"'], ['Say ready', '**'], ['Say ready', '(mac)'], ['Say ready', '-@mac'], ['Maya Kim', '"console"']] as const) {
+      expect(parseMentions(`@${name}@${after} go`, KNOWN), after).toEqual([addr(name, '')]);
+    }
+  });
+
+  it('reads an unknown spaced name as naming nobody where a place, or nothing, is wrapped', () => {
+    for (const after of ['"box"', '**', '(box)', '**box**', '"ci-9"', '“', "')"]) {
+      expect(parseMentions(`@Tester 2@${after} go`, KNOWN), after).toEqual([addr('Tester 2', '')]);
+    }
+  });
+
+  it('still takes prose as prose', () => {
+    const plain = [{ kind: 'plain', name: 'Tester', typed: 'Tester' }];
+    for (const text of ['@Tester 2@"nowhere"', '@Tester pin react@^18', '@Tester use pkg@{upstream}', '@Tester mail ed@"the box"']) {
+      expect(parseMentions(text, KNOWN), text).toEqual(plain);
+    }
+    expect(parseMentions('mail ed@example.com, "ed"@ and @@ -1 +1 @@', KNOWN)).toEqual([]);
+  });
+
+  it('still reads a whole address inside quotes or bold', () => {
+    for (const text of ['"@Tester@box"', '**@Tester@box**', '(@Tester@box)', "'@Tester@box'"]) {
+      expect(parseMentions(text, KNOWN), text).toEqual([addr('Tester', 'box')]);
+    }
+    expect(parseMentions('**@Say ready@mac**', KNOWN)).toEqual([addr('Say ready', 'mac')]);
+  });
+});
