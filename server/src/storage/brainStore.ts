@@ -753,13 +753,13 @@ export function brainStoreOver(db: BrainDb): BrainStore {
     }
   }
 
-  /** Makes each of these memories a tombstone, in one transaction. */
-  const tombstoneAll = async (ids: string[], reason: BrainDeleteReason, now: number): Promise<number> => {
+  /** Makes each of these memories a tombstone, in one transaction. `due` is asked of each row inside it, for a list that was read before it and may be out of date. */
+  const tombstoneAll = async (ids: string[], reason: BrainDeleteReason, now: number, due: (row: DbMemory) => boolean = () => true): Promise<number> => {
     const n = await db.tx(async () => {
       let n = 0;
       for (const id of ids) {
         const row = await db.memoryRow(id);
-        if (row && row.state !== 'deleted') {
+        if (row && row.state !== 'deleted' && due(row)) {
           await tombstone(row, reason, null, now);
           n++;
         }
@@ -1417,7 +1417,10 @@ export function brainStoreOver(db: BrainDb): BrainStore {
       const size = { batch: Math.max(1, o?.batch ?? 100), maxBatches: Math.max(1, o?.maxBatches ?? 50) };
       // A change of the half-life that did not finish (the server stopped) goes on here.
       const faded = await finishFade(size.batch, size.maxBatches);
-      const trashed = await batches((n) => db.trashedIdsBefore(now - limits.trashDays * DAY_MS, n), (ids) => tombstoneAll(ids, 'expired', now), size);
+      const expiredBefore = now - limits.trashDays * DAY_MS;
+      // Asked again as each row goes: one restored since the list was read stays.
+      const stillExpired = (row: DbMemory): boolean => row.state === 'trashed' && Number(row.trashed_at) < expiredBefore;
+      const trashed = await batches((n) => db.trashedIdsBefore(expiredBefore, n), (ids) => tombstoneAll(ids, 'expired', now, stillExpired), size);
       const ownerless = await batches((n) => db.orphanedPersonalIds(n), (ids) => tombstoneAll(ids, 'person', now), size);
       let logged = 0;
       const tombstones = await batches(
@@ -1641,12 +1644,15 @@ export function brainStoreOver(db: BrainDb): BrainStore {
     async editSyncUploadItem(id, pos, input, editor, now, limits) {
       checkTime(now);
       const l = await limitsFor(limits);
-      const row = (await db.uploadItemRows(id)).find((i) => i.pos === pos);
-      if (!row) throw new BrainError('not-found', 'No such file in the upload');
-      if (row.scan !== null || row.origin_json !== null && (JSON.parse(row.origin_json) as SyncOrigin).by !== 'edit') throw new BrainError('invalid', 'Only a file that is to be uploaded can be edited');
-      const current = JSON.parse(row.content_json) as BrainContent;
-      const content = checkedContent({ ...input, name: current.name, resources: current.resources }, l, current);
-      await db.updateUploadItemContent(id, pos, JSON.stringify(content), JSON.stringify({ by: 'edit', name: cleanText(editor).slice(0, 255), at: now } satisfies SyncOrigin));
+      // One transaction, so that a list cannot be settled between the check and the write.
+      await db.tx(async () => {
+        const row = (await db.uploadItemRows(id)).find((i) => i.pos === pos);
+        if (!row) throw new BrainError('not-found', 'No such file in the upload');
+        if (row.scan !== null || row.origin_json !== null && (JSON.parse(row.origin_json) as SyncOrigin).by !== 'edit') throw new BrainError('invalid', 'Only a file that is to be uploaded can be edited');
+        const current = JSON.parse(row.content_json) as BrainContent;
+        const content = checkedContent({ ...input, name: current.name, resources: current.resources }, l, current);
+        await db.updateUploadItemContent(id, pos, JSON.stringify(content), JSON.stringify({ by: 'edit', name: cleanText(editor).slice(0, 255), at: now } satisfies SyncOrigin));
+      });
     },
 
     deleteSyncUpload: (id) => db.deleteUploadRow(id),
@@ -2471,10 +2477,12 @@ export function brainStoreOver(db: BrainDb): BrainStore {
       for (;;) {
         const ids = await db.shownSessionsBefore(now - SHOWN_GRACE_MS, after, SHOWN_BATCH);
         for (const id of ids) {
-          // Asked again just before the rows go: a session that reported in between keeps them.
-          if (await exists(id)) continue;
-          await db.deleteShownOf(id);
-          dropped++;
+          // Asked and removed in one transaction: what a session that reports in meanwhile is shown is written after it, and stays.
+          await db.tx(async () => {
+            if (await exists(id)) return;
+            await db.deleteShownOf(id);
+            dropped++;
+          });
         }
         if (ids.length < SHOWN_BATCH) return dropped;
         after = ids[ids.length - 1]!;

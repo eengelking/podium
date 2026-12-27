@@ -3,6 +3,7 @@
 // secret leaves no text in any offer of the memory. The expected values are written out, so each runs on every adapter on its own (`onEachAdapter`).
 import { expect } from 'vitest';
 import { onEachAdapter, type Openers } from './contractSame.js';
+import { GAPS, interleaved } from './contractTx.js';
 import { DAY_MS, type BrainActor, type BrainContentIn, type MemoryView } from './brainRows.js';
 import { OFFER_DAYS, OFFER_KEEP_DAYS, OFFERS_OPEN_MAX, type NewOffer } from './brainOfferRows.js';
 import type { Storage } from './types.js';
@@ -257,6 +258,23 @@ export function brainOffersCases(o: Openers): void {
     expect(await s.brainOffers.getOffer(waits.id)).toBeUndefined();
     expect(await s.brainOffers.getOffer(hidden.id)).toBeUndefined();
     expect((await s.brainOffers.sent(ed.id)).rows.map((r) => r.id)).toEqual([young.id]);
+  });
+
+  onEachAdapter(o, 'an offer answered just before it lapsed stays answered when a sweep had already listed it (#1833)', async (s) => {
+    const ed = await person(s, 'ed');
+    const dana = await person(s, 'dana');
+    const alpha = await s.projects.create('alpha', T0);
+    const m = await own(s, ed.id, alpha.id);
+    for (let gap = 0; gap < GAPS; gap++) {
+      const t = T0 + gap;
+      const offer = await s.brainOffers.createOffer(offerOf(m, ed, dana, alpha.id), t);
+      const lapses = t + OFFER_DAYS * DAY_MS;
+      const [swept, answered] = await interleaved(s, gap, () => s.brainOffers.sweep(lapses), () => s.brainOffers.decide(offer.id, 'accepted', lapses - 1));
+      const state = (await s.brainOffers.getOffer(offer.id))!.state;
+      const told = swept.status === 'fulfilled' ? swept.value.expired.map((e) => e.id) : swept.reason;
+      // Answered first: it stays accepted and nobody is told it lapsed. Swept first: it cannot be answered.
+      expect([state, told], `gap ${gap}`).toEqual(answered.status === 'fulfilled' ? ['accepted', []] : ['expired', [offer.id]]);
+    }
   });
 
   onEachAdapter(o, 'a purge for an exposed secret leaves no text in any offer of the memory, and voids those that waited (#1405, SPEC 13.9)', async (s) => {

@@ -94,7 +94,7 @@ export async function openPostgresStorage(target: string, now: number = Date.now
     projects,
     accessNotices: notices.api,
     brain,
-    brainAccess: brainAccessStoreOver(pgBrainAccessDb(main)),
+    brainAccess: brainAccessStoreOver(pgBrainAccessDb(main), tx),
     brainReview: brainReviewStoreOver(pgBrainReviewDb(main)),
     brainOffers: brainOffersStoreOver(pgBrainOffersDb(main)),
     accessAlerts: accessAlertStoreOver(pgAccessAlertDb(main)),

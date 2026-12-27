@@ -132,7 +132,7 @@ export function openSqliteStorage(file: string, now: number = Date.now(), option
     projects,
     accessNotices: notices.api,
     brain,
-    brainAccess: brainAccessStoreOver(sqliteBrainAccessDb(db, lock)),
+    brainAccess: brainAccessStoreOver(sqliteBrainAccessDb(db, lock), tx),
     brainReview: brainReviewStoreOver(sqliteBrainReviewDb(db, lock)),
     brainOffers: brainOffersStoreOver(sqliteBrainOffersDb(db, lock)),
     accessAlerts: accessAlertStoreOver(sqliteAccessAlertDb(db, lock)),

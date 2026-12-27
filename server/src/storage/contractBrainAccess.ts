@@ -64,6 +64,16 @@ export function brainAccessCases(o: Openers): void {
     await expect(s.brainAccess.setAccess(ed.id, '', 'read', T0)).rejects.toBeInstanceOf(RangeError);
   });
 
+  onEachAdapter(o, 'of two identical changes made at once, one reports a change (#1833)', async (s) => {
+    const ed = await person(s, 'ed');
+    const shop = await s.projects.create('shop', T0);
+    const twice = async (call: () => Promise<boolean>) => (await Promise.all([call(), call()])).sort();
+    expect(await twice(() => s.brainAccess.setAgentMayAct(ed.id, 'laptop', shop.id, true, T0))).toEqual([false, true]);
+    expect(await twice(() => s.brainAccess.setAgentMayAct(ed.id, 'laptop', shop.id, false, T0))).toEqual([false, true]);
+    expect(await twice(() => s.brainAccess.setStatus(ed.id, 'laptop', { line: 'brain live', copy: null, waiting: 1, outbox: [] }, T0))).toEqual([false, true]);
+    expect(await twice(() => s.brainAccess.clearStatus('laptop'))).toEqual([false, true]);
+  });
+
   onEachAdapter(o, 'a maintainer\'s permission for a reporter\'s agents is off until given, per reporter and project, and goes with the project (#1395)', async (s) => {
     const ed = await person(s, 'ed');
     const shop = await s.projects.create('shop', T0);
