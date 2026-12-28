@@ -21,7 +21,7 @@ All hook inputs are plain frozen data. Do not mutate them.
 | `agent.spawn` | An agent is about to start (the hook also covers `$.agent.spawn`) | `tool_use_id`, `prompt`, `description`, `subagentType`, `model?`, `parentModel`, `parentAgentId?` (absent = main loop), `background`, `fork` (true for a fork), `isTeammate?`, `name?`, `cwd?`, `provider` |
 | `tool.call` | Any tool call, main loop or agent | `tool`, `tool_use_id`, the tool's own arguments (`e.command` for Bash, etc.), `agentId?` (set inside an agent) |
 | `tool.check` | The permission check of a call, before any dialog (#206) | `tool`, `input`, `agentId?`, the call's id |
-| `turn.start` | Main loop turn starts (a subagent's run raises none) | `text`, `turnId` |
+| `turn.start` | A turn starts, in the main loop or in an agent's run; a woken agent raises it again (Verified on 2.1.358) | `text`, `turnId`, `agentId?` (set inside an agent) |
 | `turn.step` | One model request of a turn, in any loop | `turnId`, `index`, `model`, `effort?`, `messageCount`, `agentId?` |
 | `turn.complete` | A loop's turn ends | `answer`, `durationMs`, `isAborted`, `turnId`, `agentId?`, `usage?`, `reason` (`answer` \| `aborted` \| `refusal` \| `error`), `refusal?` when `reason` is `refusal` |
 | `session.compact` | Compaction runs, main or in an agent's own transcript | `trigger` (`manual` \| `auto` \| `plugin` \| `precompute`), `agentId?`, `instructions?`, `messages` |

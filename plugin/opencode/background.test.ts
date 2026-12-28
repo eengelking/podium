@@ -10,7 +10,7 @@ import type { FetchLike } from '../core/transport.ts';
 import { optionsOf } from './options.ts';
 import { buildReport } from './report.ts';
 import { Reporter } from './reporter.ts';
-import { apply, EVENT_TYPES, loopChain, newStore, setWatched, setWatchedBackground, sweep, type BusEvent } from './state.ts';
+import { apply, EVENT_TYPES, loopChain, newStore, setBackground, setWatched, setWatchedBackground, sweep, type BusEvent } from './state.ts';
 import { VERSION } from './version.ts';
 
 let n = 0;
@@ -363,6 +363,40 @@ describe('a child waiting on its own shell (#1267)', () => {
     expect(kidOf(s)).not.toHaveProperty('background');
     expect(report(s).session.status).toBe('waiting');
     expect(s.roots.get(ROOT)!.events.filter((e) => e.agentId === KID && e.kind === 'done')).toHaveLength(1);
+  });
+
+  // Seen live on OpenCode 2.2.5: the woken child's run cleared what the orchestrator was idle on, and its card read "needs you".
+  it('leaves what the orchestrator waits on when a child is woken and ends its turn', () => {
+    const s = begin();
+    run(s, ev('session.execution.started', { sessionID: ROOT }, 3));
+    run(s, created(ROOT, 'sh0', 'sleep 120', null, 4));
+    run(s, ev('session.execution.started', { sessionID: KID }, 5));
+    run(s, created(KID, 'sh1', 'sleep 20', null, 6));
+    run(s, ev('session.execution.succeeded', { sessionID: KID }, 7));
+    setBackground(s.roots.get(ROOT)!, [{ kind: 'shell', shellID: 'sh0', command: 'sleep 120' }]);
+    run(s, ev('session.execution.succeeded', { sessionID: ROOT }, 8));
+    run(s, exited('sh1', 900, 0));
+    run(s, ev('session.execution.started', { sessionID: KID }, 902));
+    run(s, ev('session.execution.succeeded', { sessionID: KID }, 950));
+    expect(report(s).session).toMatchObject({ status: 'waiting', waitReason: null, background: { tasks: [{ type: 'shell', description: 'sleep', status: 'running' }], wakeAt: null } });
+  });
+
+  // OpenCode's idle list holds the shells of the whole tree, and it asks again only when the orchestrator next goes idle.
+  it('takes a child’s shell off what the orchestrator waits on when it ends', () => {
+    const s = waiting();
+    setBackground(s.roots.get(ROOT)!, [{ kind: 'shell', shellID: 'sh0', command: 'sleep 120' }, { kind: 'shell', shellID: 'sh1', command: 'make all' }]);
+    run(s, exited('sh1', 900, 0));
+    expect(s.roots.get(ROOT)!.background!.tasks.map((t) => t.description)).toEqual(['sleep']);
+  });
+
+  it('is waiting on the person once a child’s shell was all the orchestrator waited on and the woken child is done', () => {
+    const s = waiting();
+    setBackground(s.roots.get(ROOT)!, [{ kind: 'shell', shellID: 'sh1', command: 'make all' }]);
+    run(s, exited('sh1', 900, 0));
+    run(s, ev('session.execution.started', { sessionID: KID }, 902));
+    run(s, ev('session.execution.succeeded', { sessionID: KID }, 950));
+    expect(report(s).session).toMatchObject({ status: 'waiting', waitReason: 'input' });
+    expect(report(s).session).not.toHaveProperty('background');
   });
 
   it('is not waiting while it runs again, and a root with a running shell is not ended for being quiet', () => {

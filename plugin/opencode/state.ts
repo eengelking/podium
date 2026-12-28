@@ -203,6 +203,8 @@ export interface Root {
   storedName: string | null;
   /** What the root is idle on, as `experimental.idle` last listed it (#987); null while it works again, and when nothing is running. */
   background: BackgroundWait | null;
+  /** The list `background` was made from, the shells of the whole tree with their ids, so a child's shell that ends can be taken off it (#1267). */
+  idleJobs: readonly IdleJob[];
   /** The folder `place` was read for, so a root that moves is read again. */
   placeFor: string | null;
   /** What OpenCode sent this root: each event that ran and the fields the reporter reads from it, as counts (#724). */
@@ -276,7 +278,7 @@ function newRoot(id: string, cwd: string | null, at: number): Root {
   recorder.begin(id);
   return {
     id, cwd, startedAt: at, lastAt: at, sessions: new Map([[id, newSess(id, null, at)]]), children: [], plan: emptyPlan,
-    asks: new Map(), compacting: false, compactions: 0, done: false, endReason: null, git: null, place: null, storedName: null, background: null, placeFor: null, signals: {}, files: null, gitBase: null, events: [], seq: 0, dirty: true,
+    asks: new Map(), compacting: false, compactions: 0, done: false, endReason: null, git: null, place: null, storedName: null, background: null, idleJobs: [], placeFor: null, signals: {}, files: null, gitBase: null, events: [], seq: 0, dirty: true,
     watched: [], watchedOutput: [], watchedBackground: [], recorder, sentFromPodium: [], podiumCompact: null, podiumAnswered: new Set(),
   };
 }
@@ -578,6 +580,8 @@ function applyShell(store: Store, ev: BusEvent, at: number): Root | null {
   sh.exitCode = typeof info.exit === 'number' && Number.isInteger(info.exit) ? info.exit : null;
   sh.settled = false;
   pruneShells(store, owner);
+  // A child's shell does not wake the orchestrator, so it is taken off what the orchestrator waits on here (#1267). Its own shell's end wakes it, and that run drops the list.
+  if (owner.id !== root.id && root.idleJobs.some((j) => j.shellID === id)) setBackground(root, root.idleJobs.filter((j) => j.shellID !== id));
   // The last shell a waiting child held ends its wait (#1267). It is done only if it is not woken for the result (`sweep`).
   if (owner.waitSummary && !noteChildWait(root, owner, sh.endedAt) && owner.end === 'done') owner.settling = sh.endedAt;
   root.dirty = true;
@@ -642,11 +646,8 @@ export function apply(store: Store, ev: BusEvent, at: number): Root | null {
       s.swept = false;
       s.waitSummary = null;
       s.settling = null;
-      // The list was true when the session went idle; a new run makes it stale.
-      if (root.background) {
-        root.background = null;
-        root.dirty = true;
-      }
+      // The list was true when the orchestrator went idle; a new run of its own makes it stale. A child's run is its own: what the orchestrator waits on stays (#1267).
+      if (s.id === root.id) setBackground(root, []);
       s.end = 'running';
       s.endedAt = null;
       // A new run starts its own count: compactions of an earlier run do not make this run's failure a spent window.
@@ -913,9 +914,10 @@ export function endQuiet(store: Store, now: number, reason: string): Root[] {
   return out;
 }
 
-/** One job `experimental.idle` lists: a shell has a `command`, a subagent a `description`. */
+/** One job `experimental.idle` lists: a shell has a `command` and a `shellID`, a subagent a `description`. */
 export interface IdleJob {
   kind: string;
+  shellID?: string;
   command?: string;
   description?: string;
 }
@@ -931,6 +933,7 @@ function firstWord(command: string | undefined): string {
 
 /** The work an idle root still runs, as a background wait: a shell by its first word, never its command. */
 export function setBackground(root: Root, jobs: readonly IdleJob[]): void {
+  root.idleJobs = jobs;
   const tasks: BackgroundWait['tasks'] = jobs.slice(0, MAX_BACKGROUND_TASKS).map((j) => {
     if (j.kind === 'shell') return { type: 'shell', description: clip(firstWord(j.command), 60), status: 'running' };
     if (j.kind === 'subagent') return { type: 'agent', description: excerpt(j.description, 120) || 'subagent', status: 'running' };
