@@ -183,7 +183,16 @@ describe("anchorLines", () => {
   });
 
   it("has nothing to look for in plain prose", () => {
-    expect(anchorLines("listens on the socket", SOURCE)).toBeNull();
+    for (const text of ["listens on the socket", "class of its own", "403 refused", "HTTP only", "RETAIN_* settings"]) expect(anchorLines(text, SOURCE)).toBeNull();
+  });
+
+  it.each([
+    ["sweepNow does it", [1]],
+    ["RETAIN_MS settings", [2]],
+    ["sweep() ticks", [3]],
+    ["sweep", [3]],
+  ])("takes the name %j starts with", (text, lines) => {
+    expect(anchorLines(text, "const sweepNow = 1;\nconst RETAIN_MS = 1;\nfunction sweep() {}")).toEqual(lines);
   });
 
   it("falls back to a use of the name, never an import or a comment", () => {

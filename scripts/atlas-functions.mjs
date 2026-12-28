@@ -108,7 +108,22 @@ export function findStale(rows, root = REPO) {
 const METHOD = /^(GET|POST|PUT|PATCH|DELETE) (\/[^\s,;]*[^\s,;:.])/;
 const MIGRATION = /^(?:migration|step) (\d+)\b/;
 const ON = /\bon\('([\w.]+)'/;
-const IDENT = /^(?:class )?([A-Za-z_]\w*)(?=\(\)|:|$)|^([A-Za-z_]*[a-z]\w*[A-Z]\w*|[A-Z][A-Z0-9]*_[A-Z0-9_]+)\b/;
+const LEAD = /^(class )?([A-Za-z_]\w*)/;
+
+/** The name a reference's text starts with: "name: ...", "name()", or a first word that is camelCase or CONSTANT_CASE. Null for prose. */
+function leadingName(text) {
+  const lead = LEAD.exec(text);
+  if (!lead) return null;
+  const [all, classWord, word] = lead;
+  const rest = text.slice(all.length);
+  if (rest === '' || rest.startsWith(':') || rest.startsWith('()')) return word;
+  if (classWord) return null;
+  const lower = word.search(/[a-z]/);
+  const camel = lower >= 0 && /[A-Z]/.test(word.slice(lower + 1));
+  // An underscore with something after it: "RETAIN_*" names a family of settings and not a constant.
+  const constant = word.slice(0, -1).includes('_') && word === word.toUpperCase() && /^[A-Z]/.test(word);
+  return camel || constant ? word : null;
+}
 
 /** The 1-based lines of `source` a reference's text can point at, best kind first. Null when the text names nothing to look for. */
 export function anchorLines(text, source) {
@@ -133,9 +148,8 @@ export function anchorLines(text, source) {
   }
   const on = ON.exec(text);
   if (on) return where((l) => l.includes(`on('${on[1]}'`));
-  const ident = IDENT.exec(text);
-  if (!ident) return null;
-  const name = ident[1] ?? ident[2];
+  const name = leadingName(text);
+  if (name === null) return null;
   const declared = new RegExp(`^\\s*(export\\s+)?(default\\s+)?(declare\\s+)?(abstract\\s+)?(async\\s+)?(function\\*?|const|let|class|interface|type|enum)\\s+${name}\\b`);
   const member = new RegExp(`^\\s*((public|private|protected|static|readonly|async|get|set)\\s+)*${name}\\??\\s*(<[^>]*>)?(\\(.*\\{\\s*$|\\($|:|=(?!=))`);
   const word = new RegExp(`\\b${name}\\b`);
