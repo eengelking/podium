@@ -1,6 +1,6 @@
 ---
 name: podium-release
-description: What is specific to Podium when cutting a release or a hotfix - starting a release cycle (the version bump), merging a hotfix back, the files that carry the version, the release-candidate gate for this repo, what publishing means here, and the Haiku release check. Load this alongside /eengelking:github-release when the maintainer says to release or prepare a version, when you open a release-prep, release or hotfix branch, start the next milestone after a release, when a milestone's version issue is filed or started, when you need the list of files a version bump touches, and when versions.test.ts or mod-version-check fails. Do not start a release unprompted; this skill is only for when the maintainer has decided one.
+description: What is specific to Podium when cutting a release or a hotfix - starting a release cycle (the version bump), merging a hotfix back, the files that carry the version, the release-candidate gate for this repo, what publishing means here, and the Haiku release check. Load this alongside /eengelking:github-release when the maintainer says to release or prepare a version, when you open a release-prep, release or hotfix branch, start the next milestone after a release, when a milestone's version issue is filed or started, when you need the list of files a version bump touches, and when versions.test.ts or mod-version-check fails. Do not start a release unprompted: releasing is the maintainer's decision.
 ---
 
 # Releasing Podium
@@ -40,7 +40,7 @@ Each milestone tracks this with its first issue, filed from `resources/issue-sta
 2. `npm install --package-lock-only`.
 3. Grep for the old version string and look at every hit.
 4. Leave `dist/` and `CHANGELOG.md` alone: `dist/` holds the last release's build until release-prep. Add no changelog fragment.
-5. `npm test`, `npm run build`, `node scripts/atlas-functions.mjs --check`, and what `PROJECT.md` and `/podium-db-test-loop` require for the folders the change touches (`plugin/` and `server/` both hold a version). `npm test` warns of each deprecation removal now due; each needs its removal PR before this cycle's release-prep.
+5. `npm test`, `npm run build`, `node scripts/atlas-functions.mjs --check`, and what `PROJECT.md` and `/podium-db-test-loop` require for the folders the change touches (`plugin/`, `server/` and `frontend/` all hold a version). `npm test` warns of each deprecation removal now due; each needs its removal PR before this cycle's release-prep.
 
 ## The version table
 
@@ -65,7 +65,7 @@ Then grep the repo for the old version string and look at every hit before assum
 
 All in the same PR, never as a follow-up after the tag.
 
-- **The version, only if it must.** A release that is the cycle's minor changes none. A patch or a major (a cycle started as 1.20.0 released as 2.0.0) changes every row of the version table, then the lockfile and the grep. A patch released from `development` works the same way. Until 1.8.0 is out, no 1.7 patch is cut from `development`: 1.8 is the brain's floor, so a 1.7 fix is a hotfix from `main`.
+- **The version, only if it must.** A release with the cycle's number changes none. One with another number, a patch or a major (a cycle started as 1.20.0 released as 2.0.0) changes every row of the version table, then the lockfile and the grep. A patch released from `development` works the same way. Until 1.8.0 is out, no 1.7 patch is cut from `development`: 1.8 is the brain's floor, so a 1.7 fix is a hotfix from `main`.
 - **The changelog.** First run `node scripts/changelog-assemble.mjs`: it appends each fragment to its subsection of `[Unreleased]` and deletes the file, so the rest of the release-prep reads the whole section (DECISIONS 67; `--check` validates the fragments without changing anything). Commit the result, then rename `[Unreleased]` to `[X.Y.Z] - YYYY-MM-DD` and add a fresh empty `[Unreleased]` above it. Update the two links at the bottom (`[Unreleased]` compares `vX.Y.Z...HEAD`; `[X.Y.Z]` points at the release).
 - **The atlas** line counts and date (`/podium-atlas-update`), and the standards when there are `standards` entries.
 - **Last, `dist/`.** `npm run plugin:build:release` (it empties `dist/` first) and commit: the built reporter that the marketplace installs. `plugin-dist-check` fails the PR into `main` if it is stale, and a commit that lands on `development` afterwards makes it stale again.

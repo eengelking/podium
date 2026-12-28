@@ -36,5 +36,5 @@ The first issue of milestone v<X.Y>. Every versioned file carries one number, se
 - [ ] The previous release is merged into `main` and tagged
 - [ ] The steps of `podium-release`, "Starting a release cycle", done
 - [ ] Checks in Validation pass, with what could not run named in the PR
-- [ ] PR merged into `development` before any other v<X.Y> code
+- [ ] PR merged into `development` before any other v<X.Y> change
 - [ ] `documentation-sync` pass completed (Definition of Done)

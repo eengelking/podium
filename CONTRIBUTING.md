@@ -375,8 +375,8 @@ So a development or nightly build carries the number of the release it precedes,
 
 On a new minor or major, the same change also moves `max` in both entries of `REPORTER_SUPPORT` (`podium-reporter-claudecode` and
 `podium-reporter-opencode`, in `server/src/fleet/compat.ts`), or the server tells every up-to-date mod it is newer than the server
-supports, and appends the line to `RELEASE_LINES` (`server/src/fleet/releaseLines.ts`), which the brain's version window counts in
-(SPEC 13.7). Raise `min` only when the server stops reading older reports correctly. SPEC 6.8 has the rule.
+supports. `RELEASE_LINES` (`server/src/fleet/releaseLines.ts`), which the brain's version window counts in (SPEC 13.7), changes as
+the version table in `/podium-release` says. Raise `min` only when the server stops reading older reports correctly. SPEC 6.8 has the rule.
 
 The maintainer decides when `development` is ready to release. A release-prep PR into `development` assembles the changelog
 fragments, renames `[Unreleased]` and rebuilds `dist/`. It changes the version only when the release turns out to be a patch or a
