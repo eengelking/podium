@@ -1194,10 +1194,23 @@ async function waitForAnswer($: Engine, a: OpenAsk, wanted: (d: Delivery) => boo
 }
 
 /**
- * Waits `ms` on the engine's clock. False when the sleep fails: its dispatch was aborted or let go, so the engine
- * behind this wait is gone, and a loop that went round again would never wait at all.
+ * Waits `ms` inside a hook that is waiting for an answer. A hook has a budget of its own time, and a `$.clock.sleep`
+ * spends it, where a `$` call of any other kind in flight does not (HookBudget): a backoff slept through a long outage
+ * got the PermissionRequest hook dropped, and the ask that came back answered nothing (#1564). So the wait is a process
+ * that does nothing for that long, and the engine's clock only where none can be run. False when that sleep fails: the
+ * hook's dispatch was aborted or let go, so the engine behind this wait is gone, and a loop that went round again would
+ * never wait at all.
  */
 async function pause($: Engine, ms: number): Promise<boolean> {
+  const node = link?.node;
+  if (node) {
+    try {
+      const run = await $.process.run([node, '-e', `setTimeout(() => {}, ${ms})`], { env: { NODE_OPTIONS: '' }, timeoutMs: ms + 10_000 });
+      if (run.exitCode === 0) return true;
+    } catch {
+      // slept on the clock below
+    }
+  }
   try {
     await $.clock.sleep(ms);
     return true;
