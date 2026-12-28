@@ -103,6 +103,17 @@ evaluates to the result)
 - Main loop: status `waiting` (waiting on the user).
 - Agent: `answer` gives `done`; `aborted` gives `aborted`; `refusal` or `error` gives `failed` with a failure
   record.
+- Except (#1267): an agent or fork that answers while a shell or monitor **its own call started** still runs is not done. It
+  stays `running` with no `endedAt`, and the report carries `background` on it ([6.2](../06-reporter-protocol/06-02-the-report.md)):
+  its own running shells and monitors, never a wake-up, a workflow or a child agent. A task only a hook's list named has no
+  known owner and holds nothing. The wait adds one `wait` event with the agent's `agentId`, "waiting on background: 1 shell",
+  and another each time what it waits on changes. The agent's next `turn.start`, `tool.call` or later `turn.complete` ends it.
+  When the last task ends, the event of its end ("Background shells and monitors", below) drops `background` at once; the agent
+  wakes and finishes. One that never wakes is ended by `$.agent.list()` calling it `completed`, or by the lost-stop rule
+  below. This is read from no option: it holds with `activityFeed` off.
+- The OpenCode reporter does the same for a child session whose execution succeeded while a shell it started runs (from
+  `shell.created` and `shell.exited`); the root then reads `running`, and a root with a running shell is not ended for being
+  quiet.
 
 **`session.compact`** (result: `{ messages, tokensBefore?, tokensAfter?, usage? }` or `{ skip }`)
 - Await `next(e)`.
@@ -154,13 +165,14 @@ evaluates to the result)
 - Not hooked. Would be reconciliation only. `agent.spawn` and `turn.complete` are primary.
 
 **`classic.SubagentStop`** (#897)
-- Hooked with the activity feed on, for its `background_tasks` and `scratchpad_dir` only: a shell or monitor not seen starting is listed under the agent whose hook it is.
+- Read for its `background_tasks` and, with the activity feed on, its `scratchpad_dir` only: a shell or monitor not seen starting is listed under the agent whose hook it is.
   `agent_id` names that agent. Nothing else of the event is read.
 
 **Background shells and monitors** (#897)
-- With the `activityFeed` option on, a `Bash` call with `run_in_background` and a `Monitor` call are recorded when their result carries the task's id
-  (`backgroundTaskId`, `taskId`), under the loop whose call it was (`agentId`; none for the orchestrator). The Stop and SubagentStop hooks' `background_tasks`
-  add a task not seen starting, and end one a Stop no longer lists.
+- A `Bash` call whose result carries `backgroundTaskId` (asked for with `run_in_background`, or moved there by Claude Code) and a `Monitor` call whose result
+  carries `taskId` are recorded under the loop whose call it was (`agentId`; none for the orchestrator), with the call's `description`. The Stop and SubagentStop
+  hooks' `background_tasks` add a task not seen starting, and end one a Stop no longer lists. They are held whatever the options say, because an agent that
+  stops on one is not done (#1267); what is sent of them as items needs `activityFeed`, and reading their output files does too.
 - A task that ends is also known from the conversation (#1552), which is the only word of a subagent's shell ending while that subagent waits: no hook lists the
   finished task, and an idle orchestrator fires no Stop. The `session.append` hook (doors `queue`, `prompt` and `delivery`, the row passed on unchanged) reads
   Claude Code's `<task-notification>` row: a queue row of origin `engine`, written when the task ends even while its owner is busy, or a row of origin

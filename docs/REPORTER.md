@@ -583,6 +583,9 @@ Data goes only to the server your reporter config file names, and only the items
 - When a session is idle on background work or a scheduled wake-up: each task's type (shell, agent, monitor,
   workflow, wake-up), a short description of at most 120 characters, its status and when the wake-up fires.
   A shell's command is never sent.
+- When a subagent or fork has stopped while a shell or monitor of its own still runs: the same type, description and status for each, sent whether or not anyone
+  is watching and whatever the options, so it does not show as done (#1267). A description is the one the call gave, else the command's first word, with secrets
+  it recognizes replaced.
 - Short activity lines ("spawned Explore (Haiku low): Map call sites").
 - Whether `activityFeed` is on, and whether `peers` is on (always off in a `claude -p` run).
 

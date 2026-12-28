@@ -48,11 +48,12 @@ describe("the model chip with a long name (#975)", () => {
     }
   });
 
+  // 56px for the Model track and 16px for the Status track, which shows "waiting on monitor" in full (#1267).
   it("raises the table's minimum width by the same 56px", () => {
-    expect(rule(".podium .trow")).toMatch(/min-width:\s*calc\(948px /);
-    expect(rule(".podium .trow.no-eff")).toMatch(/min-width:\s*calc\(886px /);
-    expect(rule(".podium .trow.no-ctx")).toMatch(/min-width:\s*calc\(796px /);
-    expect(rule(".podium .trow.no-eff.no-ctx")).toMatch(/min-width:\s*calc\(734px /);
+    expect(rule(".podium .trow")).toMatch(/min-width:\s*calc\(964px /);
+    expect(rule(".podium .trow.no-eff")).toMatch(/min-width:\s*calc\(902px /);
+    expect(rule(".podium .trow.no-ctx")).toMatch(/min-width:\s*calc\(812px /);
+    expect(rule(".podium .trow.no-eff.no-ctx")).toMatch(/min-width:\s*calc\(750px /);
   });
 });
 

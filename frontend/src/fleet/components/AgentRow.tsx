@@ -1,7 +1,7 @@
 import { forwardRef } from "react";
 import { fmtDur, fmtPct, fmtTok } from "../format";
 import { agentElapsedSec, agentTokens, COST_HINT_AGENT, TOKENS_HINT, type Guide } from "../logic";
-import type { AgentView } from "../types";
+import type { AgentView, BackgroundWait } from "../types";
 import { BlowBadge, Cost, ContextBar, cssVar, EffortMeter, FAMILY_COLOR, ModelChip, StatusChip } from "./Chips";
 
 function Indent({ guides }: { guides: Guide[] }) {
@@ -24,11 +24,13 @@ export const AgentRow = forwardRef<HTMLButtonElement, {
   selected: boolean;
   flash: boolean;
   delegating?: string;
+  /** What the agent waits on once its turn has ended on work of its own (#1267), from `agentWait`. */
+  waiting?: BackgroundWait | undefined;
   /** Whether the session's harness reports a context size and an effort level (#944); false leaves that column out of the row. */
   context?: boolean;
   effort?: boolean;
   onSelect: (id: string) => void;
-}>(function AgentRow({ a, guides, now, selected, flash, delegating, context = true, effort = true, onSelect }, ref) {
+}>(function AgentRow({ a, guides, now, selected, flash, delegating, waiting, context = true, effort = true, onSelect }, ref) {
   return (
     <button
       ref={ref}
@@ -71,7 +73,7 @@ export const AgentRow = forwardRef<HTMLButtonElement, {
       <div className="num" title={COST_HINT_AGENT}><Cost usd={a.costUsdEst} family={a.modelFamily} /></div>
       <div className="num">{fmtDur(agentElapsedSec(a, now))}</div>
       <div className="cell">
-        <StatusChip status={a.status} delegating={delegating} />
+        <StatusChip status={a.status} delegating={delegating} background={waiting} />
       </div>
     </button>
   );

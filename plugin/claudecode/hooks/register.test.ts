@@ -1502,6 +1502,25 @@ describe('podium-reporter end to end', () => {
       expect(subItems(w)![0]).toMatchObject({ id: 'bg1', state: 'running' })
     })
 
+    // #1267: an agent that ends its turn on a shell of its own is not done, with every option off.
+    test('a subagent that ends its turn on its own shell is sent running and waiting, then plain once the notification ends the shell (#1267)', async ($, on) => {
+      const w = await begun($, on, [])
+      await shellsOf($, w, 'bg1')
+      await $.classic.SubagentStop({ stop_hook_active: false, agent_id: 'a-sub', background_tasks: [{ id: 'bg1', type: 'shell', status: 'running', description: 'make bg1' }] } as never)
+      await $.turn.complete({ answer: 'waiting', durationMs: 900, isAborted: false, turnId: 'ta', agentId: 'a-sub', reason: 'answer' })
+      await w.clock.advance(5000)
+      const sub = () => last(w).agents.find((a) => a.id === 'a-sub')!
+      expect(sub()).toMatchObject({ status: 'running', endedAt: null, background: { tasks: [{ type: 'shell', description: 'make', status: 'running' }] } })
+      expect(sub()).not.toHaveProperty('backgroundItems')
+      await appended($, ended('bg1', 'completed', 'Background command "x" completed (exit code 0)'))
+      await w.clock.advance(5000)
+      expect(sub()).not.toHaveProperty('background')
+      await $.turn.start({ text: '', turnId: 'tb', agentId: 'a-sub' } as never)
+      await $.turn.complete({ answer: 'it finished', durationMs: 900, isAborted: false, turnId: 'tb', agentId: 'a-sub', reason: 'answer' })
+      await w.clock.advance(5000)
+      expect(sub().status).toBe('done')
+    })
+
     test('a shell the subagent stops with TaskStop is exited, for which Claude Code sends no notification (#1552)', FEED, async ($, on) => {
       const w = await begun($, on)
       await shellsOf($, w, 'bg1')

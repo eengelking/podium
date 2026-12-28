@@ -26,6 +26,7 @@ import {
   compaction,
   drainEvents,
   measure,
+  noteAgentWaits,
   newSession,
   notification,
   permissionRequest,
@@ -630,7 +631,8 @@ function toastVersionOnce($: Engine, r: Runtime): void {
 
 /** Moves queued events to the transport and posts one report if one is due (or `force`). */
 async function flushOnce($: Engine, r: Runtime, now: number, force: boolean): Promise<void> {
-  const [st, events] = drainEvents(r.state);
+  // A shell that ended since the last flush changes what a stopped agent waits on (#1267).
+  const [st, events] = drainEvents(noteAgentWaits(r.state, now));
   r.state = st;
   r.transport.enqueue(events);
   if (!force && !r.transport.due(now, r.state.dirty)) return;
@@ -2429,7 +2431,7 @@ export const register: Register = (on, rawOptions) => {
   on('turn.start', async ($, e, next) => {
     seen('turn.start', e);
     safe('turn.start', (r) => {
-      r.state = turnStart(r.state);
+      r.state = turnStart(r.state, e.agentId);
       recorder.prompt(recLoop(e.agentId), e.agentId ? e.text : unframeSent(e.text, sentFromPodium), nowMs());
     });
     return next(e);
@@ -2652,17 +2654,17 @@ export const register: Register = (on, rawOptions) => {
         if (held) Object.assign(held, patch);
         else r.state = finishActivity(r.state, e.agentId, e.tool_use_id, patch);
       }
-      // A shell started in the background, or a monitor, belongs to the loop whose call it was (#897). Only with the feed on.
-      if (opts.activityFeed) {
-        const started = backgroundStartOf(tool, input, (res ?? {}) as Record<string, unknown>);
-        if (started) {
-          const { tasksDir, ...task } = started;
-          r.state = setTasksDir(bgStarted(r.state, { ...task, agentId: e.agentId, now: nowMs() }), tasksDir, true);
-        }
-        // A task the model stops itself gets no notification (#1552).
-        const stopped = tool === 'TaskStop' && !result.isError ? (res as { result?: { task_id?: unknown } } | undefined)?.result?.task_id : undefined;
-        if (typeof stopped === 'string') r.state = bgEnded(r.state, { id: stopped, exitCode: null }, nowMs());
+      // A shell started in the background, or a monitor, belongs to the loop whose call it was (#897). Held whatever the options say, because an
+      // agent that ends its turn on one is not done (#1267); what goes out of it is the feed's business (report.ts).
+      const started = backgroundStartOf(tool, input, (res ?? {}) as Record<string, unknown>);
+      if (started) {
+        const { tasksDir, ...task } = started;
+        r.state = bgStarted(r.state, { ...task, agentId: e.agentId, now: nowMs() });
+        if (opts.activityFeed) r.state = setTasksDir(r.state, tasksDir, true);
       }
+      // A task the model stops itself gets no notification (#1552).
+      const stopped = tool === 'TaskStop' && !result.isError ? (res as { result?: { task_id?: unknown } } | undefined)?.result?.task_id : undefined;
+      if (typeof stopped === 'string') r.state = bgEnded(r.state, { id: stopped, exitCode: null }, nowMs());
       recorder.outcome(recLoop(e.agentId), tool, input, callSeq, res, nowMs());
       if (e.tool_use_id) callSeqs.delete(e.tool_use_id);
     });
@@ -2811,11 +2813,9 @@ export const register: Register = (on, rawOptions) => {
       const crons = (e.session_crons ?? []).map((c) => ({ ...c, nextAt: nextCronAt(c.schedule, now) }));
       r.state = setBackground(r.state, { tasks: e.background_tasks ?? [], crons }, now);
       // The same list holds the session's shells and monitors, whoever started them (#897).
-      if (opts.activityFeed) {
-        r.state = setTasksDir(r.state, tasksDirOf((e as { scratchpad_dir?: unknown }).scratchpad_dir));
-        // A Stop with no list at all says nothing about the tasks; only a list that omits a task means it ended.
-        r.state = bgListed(r.state, e.background_tasks ?? [], null, Array.isArray(e.background_tasks), now);
-      }
+      if (opts.activityFeed) r.state = setTasksDir(r.state, tasksDirOf((e as { scratchpad_dir?: unknown }).scratchpad_dir));
+      // A Stop with no list at all says nothing about the tasks; only a list that omits a task means it ended.
+      r.state = bgListed(r.state, e.background_tasks ?? [], null, Array.isArray(e.background_tasks), now);
     });
     return next(e);
   }).catch(($, e, next) => next(e));
@@ -2824,7 +2824,7 @@ export const register: Register = (on, rawOptions) => {
   on('session.append', { door: ['queue', 'prompt', 'delivery'] }, async ($, e, next) => {
     seen('session.append', e);
     safe('session.append', (r) => {
-      const end = opts.activityFeed ? taskEndOf(e) : null;
+      const end = taskEndOf(e);
       if (end) r.state = bgEnded(r.state, end, nowMs());
     });
     return next(e);
@@ -2834,8 +2834,7 @@ export const register: Register = (on, rawOptions) => {
   on('classic.SubagentStop', async ($, e, next) => {
     seen('classic.SubagentStop', e);
     safe('classic.SubagentStop', (r) => {
-      if (!opts.activityFeed) return;
-      r.state = setTasksDir(r.state, tasksDirOf((e as { scratchpad_dir?: unknown }).scratchpad_dir));
+      if (opts.activityFeed) r.state = setTasksDir(r.state, tasksDirOf((e as { scratchpad_dir?: unknown }).scratchpad_dir));
       r.state = bgListed(r.state, e.background_tasks ?? [], e.agent_id ?? null, false, nowMs());
     });
     return next(e);

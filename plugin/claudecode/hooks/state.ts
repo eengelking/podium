@@ -18,7 +18,8 @@ import { compactWindowFor, costOf, shortName, windowOf } from './models.ts';
 import { effectiveWindow } from '../../core/contextFill.ts';
 import { assignOwners, emptyPlan, setTitle, taskCreate, taskUpdate, todoWrite, type PlanState } from '../../core/plan.ts';
 import { askEndedEvent, bumpStat, callEndedEvent, copyStats, MAX_TOOL_NAMES } from '../../core/toolStats.ts';
-import { backgroundSummary, MAIN_LOOP, type ToolStat, type ActivityEntry, type ActivityEvent, type AgentStatus, type BackgroundKind, type BackgroundTask, type BackgroundWait, type Effort, type Failure, type FilesReport, type GitInfo, type ModelUsage, type RateLimit } from '../../core/protocol.ts';
+import { waitOf } from '../../core/background.ts';
+import { backgroundSummary, MAIN_LOOP,type ToolStat, type ActivityEntry, type ActivityEvent, type AgentStatus, type BackgroundKind, type BackgroundTask, type BackgroundWait, type Effort, type Failure, type FilesReport, type GitInfo, type ModelUsage, type RateLimit } from '../../core/protocol.ts';
 
 const BLOWOUT_DEDUP_MS = 2000;
 /** An automatic compaction counts as a blowout only when the context was at least this full (#803). Claude Code also compacts early, after a quiet stretch. */
@@ -155,6 +156,10 @@ export interface AgentState extends LoopStats {
   answerSent: boolean;
   failure: Failure | null;
   toolUseId: string | null;
+  /** Its turn ended while a shell or monitor of its own ran, and it has not worked since (#1267). It stays `running`. */
+  stopped?: boolean;
+  /** What the last feed row for that wait said it waits on ("1 shell"); null or absent when there is none. */
+  waitSummary?: string | null;
 }
 
 interface PendingSpawn {
@@ -174,6 +179,10 @@ export interface BgTask {
   agentId: string | null;
   /** The whole command as Claude Code gave it (a Monitor's command, for a monitor). */
   command: string;
+  /** The call's or the hook's description of the task; absent when neither gave one. */
+  description?: string;
+  /** A call of `agentId`'s loop started it, so the owner is known and not guessed from a hook's session-wide list: only such a task holds an agent (#1267). */
+  owned?: boolean;
   /** When the reporter first saw it: Claude Code reports no start time. */
   startedAt: number;
   exited: boolean;
@@ -457,9 +466,40 @@ export function setAttached(s: SessionState, attached: boolean): SessionState {
 
 // ---- turns --------------------------------------------------------------------------------------
 
-export function turnStart(s: SessionState): SessionState {
+export function turnStart(s: SessionState, agentId?: string): SessionState {
   // A new turn means the background work (or the wake-up) that woke it is no longer what the session waits on.
-  return withStatus({ ...s, mainIdle: false, background: null, waitReason: s.waitReason === 'permission' ? 'permission' : null });
+  return withStatus(agentResumed({ ...s, mainIdle: false, background: null, waitReason: s.waitReason === 'permission' ? 'permission' : null }, agentId));
+}
+
+/** An agent that had stopped on its own work is working again (#1267). */
+function agentResumed(s: SessionState, agentId: string | undefined): SessionState {
+  const a = agentId ? s.agents[agentId] : undefined;
+  if (!a?.stopped) return s;
+  return { ...s, agents: { ...s.agents, [a.id]: { ...a, stopped: false, waitSummary: null } }, dirty: true };
+}
+
+/**
+ * What a stopped agent or fork waits on: its own running shells and monitors (#1267); null when it is working, is over, or nothing of its own runs.
+ * The orchestrator's wait is `s.background`, which the Stop hook lists.
+ */
+export function agentWait(s: SessionState, a: AgentState): BackgroundWait | null {
+  if (!a.stopped || a.status !== 'running') return null;
+  return waitOf(s.bg.filter((t) => t.agentId === a.id && t.owned && !t.exited));
+}
+
+/** One feed row, naming the agent, each time what a stopped agent waits on changes (#1267), as the orchestrator's wait has (#119). */
+export function noteAgentWaits(s: SessionState, now: number): SessionState {
+  let out = s;
+  for (const id of s.order) {
+    const a = out.agents[id];
+    if (!a?.stopped) continue;
+    const wait = agentWait(out, a);
+    const summary = wait ? backgroundSummary(wait) : null;
+    if (summary === (a.waitSummary ?? null)) continue;
+    out = { ...out, agents: { ...out.agents, [id]: { ...a, waitSummary: summary } } };
+    if (summary) out = addEvent(out, 'wait', id, `waiting on background: ${summary}`, now);
+  }
+  return out;
 }
 
 export interface BackgroundInput {
@@ -672,6 +712,11 @@ export function turnComplete(s: SessionState, i: CompleteInput, now: number): Se
     if (a && i.answer) return { ...s, agents: { ...s.agents, [a.id]: { ...a, answerExcerpt: excerpt(i.answer), ...answerText(i.answer) } }, dirty: true };
     return s;
   }
+  // A subagent or fork that answers while its own shell or monitor runs is not done (#1267): Claude Code lists it as waiting and wakes it when the work ends.
+  if (i.reason === 'answer' && s.bg.some((t) => t.agentId === a.id && t.owned && !t.exited)) {
+    const waiting: AgentState = { ...a, status: 'running', stopped: true, endedAt: null, answerExcerpt: i.answer ? excerpt(i.answer) : a.answerExcerpt, ...(i.answer ? answerText(i.answer) : {}), candidate: null, failure: null };
+    return noteAgentWaits(withStatus({ ...s, agents: { ...s.agents, [a.id]: waiting } }), now);
+  }
   const cls = classify({ reason: i.reason, candidate: a.candidate, stopReason: a.lastStopReason, blowouts: a.blowouts, now });
   let next: AgentState;
   if (i.reason === 'answer') {
@@ -751,6 +796,7 @@ export function agentSpawned(s: SessionState, i: SpawnInput, now: number): Sessi
     effort: prev?.effortSource === 'observed' && !i.fork ? prev.effort : effort,
     effortSource: prev?.effortSource === 'observed' && !i.fork ? 'observed' : effortSource,
     status: 'running',
+    stopped: false,
     startedAt: prev?.startedAt ?? now,
     promptExcerpt: excerpt(i.prompt),
     promptText: fullText(i.prompt) || null,
@@ -787,6 +833,8 @@ export function reconcile(s: SessionState, list: readonly ListedAgent[], now: nu
   let agents = s.agents;
   let order = s.order;
   let changed = false;
+  // Agents that waited on their own work and that the list now calls completed (#1267): their finished row was held back when they stopped.
+  const finished: string[] = [];
   for (const l of list) {
     const a = agents[l.id];
     const status: AgentStatus | null =
@@ -813,6 +861,7 @@ export function reconcile(s: SessionState, list: readonly ListedAgent[], now: nu
     if (!final && status && status !== a.status && status !== 'running') {
       const failure = status === 'failed' && !a.failure ? buildFailure('Unknown', a.candidate, evidence({ blowoutTimes: a.blowTimes, failedCalls: a.failedCalls, reads: a.reads, denyText: null }), now) : a.failure;
       agents = { ...agents, [l.id]: { ...a, status, endedAt: status === 'queued' ? null : a.endedAt ?? now, failure } };
+      if (a.stopped && status === 'done') finished.push(l.id);
       changed = true;
     } else if (!final && a.status === 'queued' && status === 'running') {
       agents = { ...agents, [l.id]: { ...a, status: 'running' } };
@@ -839,12 +888,10 @@ export function reconcile(s: SessionState, list: readonly ListedAgent[], now: nu
       changed = true;
     }
   }
-  if (unlisted !== s.unlisted) {
-    let out: SessionState = { ...s, agents, order, unlisted };
-    for (const id of lostIds) out = addEvent(out, 'done', id, `finished: ${agents[id]!.description}`, now);
-    return withStatus(out);
-  }
-  return changed ? withStatus({ ...s, agents, order }) : s;
+  if (unlisted === s.unlisted && !changed) return s;
+  let out: SessionState = { ...s, agents, order, unlisted };
+  for (const id of [...finished, ...lostIds]) out = addEvent(out, 'done', id, `finished: ${agents[id]!.description}`, now);
+  return withStatus(out);
 }
 
 function omit(rec: Record<string, number>, id: string): Record<string, number> {
@@ -858,7 +905,7 @@ function omit(rec: Record<string, number>, id: string): Record<string, number> {
 export function toolStarted(s: SessionState, agentId: string | undefined, tool: string, now: number | null = null): SessionState {
   const loop = loopOf(s, agentId);
   if (!loop) return s;
-  let next = putLoop(s, agentId, { ...loop, lastTool: cap(tool, 120), lastActiveAt: now ?? loop.lastActiveAt });
+  let next = agentResumed(putLoop(s, agentId, { ...loop, lastTool: cap(tool, 120), lastActiveAt: now ?? loop.lastActiveAt }), agentId);
   if (next.waitReason === 'permission' && (!agentId || agentId === next.waitAgentId)) next = withStatus({ ...next, waitReason: null, waitNote: null });
   // A tool call in the main loop means it is working. A background agent's report wakes an idle loop with no new
   // prompt, so turnStart never runs; without this the session keeps saying "waiting" through the whole turn (#997).

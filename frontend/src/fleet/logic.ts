@@ -1,6 +1,6 @@
 // Pure presentation logic: sorting, filtering, plan progress, agent counts and the agent tree.
 import { MAIN_LOOP } from "../../../plugin/core/protocol";
-import type { AgentView, Effort, ModelFamily, Plan, PlanStep, PlanStepView, PlanView, SessionView } from "./types";
+import type { AgentView, BackgroundWait, Effort,ModelFamily, Plan, PlanStep, PlanStepView, PlanView, SessionView } from "./types";
 
 export const EFFORTS: readonly Effort[] = ["low", "medium", "high", "xhigh", "max"];
 
@@ -273,6 +273,15 @@ export function waitingOnByRow(s: Pick<SessionView, "status" | "agents">): Map<s
     out.set(p, list);
   }
   return out;
+}
+
+/**
+ * What a running agent or fork waits on (#1267): its own background work, once its turn has ended. None while an agent it launched runs, which reads as
+ * delegating. Display-only: it stays `running` in every filter, count and sort.
+ */
+export function agentWait(agents: readonly AgentView[], a: AgentView): BackgroundWait | undefined {
+  if (a.status !== "running" || !a.background) return undefined;
+  return agents.some((c) => c.parentId === a.id && c.id !== a.id && c.status === "running") ? undefined : a.background;
 }
 
 /** The tooltip and screen-reader detail for a delegating row. A string, so memoised rows stay equal between renders. */

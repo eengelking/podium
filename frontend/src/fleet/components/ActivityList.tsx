@@ -39,7 +39,14 @@ export function ActivityList(props: {
   const shown = list.slice(0, props.shown);
   // Newest event time per session, built once so each wait row is an O(1) lookup instead of a scan of every event.
   const latest: Record<string, number> = {};
-  for (const o of props.events) if (!(o.t <= (latest[o.sessionId] ?? -Infinity))) latest[o.sessionId] = o.t;
+  // The same per agent, for an agent's own wait (#1267), which is that agent's news and not the orchestrator's.
+  const latestOfAgent = new Map<string, number>();
+  for (const o of props.events) {
+    const key = `${o.sessionId}\n${o.agentId ?? ""}`;
+    if (o.agentId && !(o.t <= (latestOfAgent.get(key) ?? -Infinity))) latestOfAgent.set(key, o.t);
+    if (o.agentId && o.kind === "wait" && parseBackgroundEvent(o.text)) continue;
+    if (!(o.t <= (latest[o.sessionId] ?? -Infinity))) latest[o.sessionId] = o.t;
+  }
   return (
     <>
       <div className="sh">
@@ -53,7 +60,13 @@ export function ActivityList(props: {
             const wait = e.kind === "wait" ? parseWaitEvent(e.text) : null;
             const bg = e.kind === "wait" ? parseBackgroundEvent(e.text) : null;
             // Like a wait on you, a background wait is tinted only while it is the session's latest news and the session still waits on it.
-            const bgOpen = !!bg && !!live && idleOnBackground(live) && !(latest[e.sessionId] > e.t);
+            // An agent's (#1267): while that agent still waits and this is its latest news. The row names it, as the mockup draws.
+            const waiter = bg && e.agentId ? live?.agents.find((a) => a.id === e.agentId) : undefined;
+            const bgOpen =
+              !!bg &&
+              (e.agentId
+                ? waiter?.status === "running" && !!waiter.background && !((latestOfAgent.get(`${e.sessionId}\n${e.agentId}`) ?? -Infinity) > e.t)
+                : !!live && idleOnBackground(live) && !(latest[e.sessionId] > e.t));
             // A wait stays yellow only while it is the session's latest news and the session is still waiting.
             const plain = wait || bg ? null : readableEvent(e);
             const open = !!wait && live?.status === "waiting" && !(latest[e.sessionId] > e.t);
@@ -86,6 +99,7 @@ export function ActivityList(props: {
                   ) : (
                     e.text
                   )}
+                  {waiter && <span className="by"> · {waiter.description}</span>}
                   {by && <span className="by"> · launched by {by}</span>}
                   <span className="go">
                     {live && <IconJump />}

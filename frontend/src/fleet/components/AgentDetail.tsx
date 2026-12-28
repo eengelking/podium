@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { fmtDur, fmtPct, fmtTok, fmtUsd } from "../format";
-import { agentElapsedSec, agentTokens, branchTotals, COST_HINT_AGENT, parentOf, reporterBelow, TOKENS_HINT } from "../logic";
+import { agentElapsedSec, agentTokens, agentWait,branchTotals, COST_HINT_AGENT, parentOf, reporterBelow, TOKENS_HINT } from "../logic";
 import type { AgentView, SessionView } from "../types";
 import { BlowoutBox } from "./BlowoutBox";
 import { BlowBadge, Cost, ContextBar, cssVar, EffortMeter, FAMILY_COLOR, ModelChip, StatusChip } from "./Chips";
@@ -94,7 +94,7 @@ export function AgentDetail(props: { s: SessionView; a: AgentView; now: number; 
       <div className="det">
         <h3>{a.description}</h3>
         <div>
-          <StatusChip status={a.status} />
+          <StatusChip status={a.status} background={agentWait(s.agents, a)} />
         </div>
         {a.failure && <FailureBox f={a.failure} />}
         <BlowoutBox a={a} log={s.blowouts.log} />

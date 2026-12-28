@@ -819,8 +819,15 @@ function agent(v: unknown, path: string, version: ReportVersion): AgentReport {
     ...(o.answerText === undefined || o.answerText === null ? {} : { answerText: text(o.answerText, `${path}.answerText`, LIMITS.fullText) }),
     ...activity(o.activity, `${path}.activity`),
     ...backgroundItems(o.backgroundItems, `${path}.backgroundItems`),
+    ...agentBackground(o.background, `${path}.background`),
     failure: failure(o.failure, `${path}.failure`),
   };
+}
+
+/** What a stopped agent waits on (#1267), checked as a session's wait is; absent stays absent. */
+function agentBackground(v: unknown, path: string): { background?: BackgroundWait } {
+  const bg = background(v, path);
+  return bg ? { background: bg } : {};
 }
 
 function event(v: unknown, path: string): ActivityEvent {

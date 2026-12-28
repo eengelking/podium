@@ -2,7 +2,9 @@ import { describe, it, expect, afterEach } from "vitest";
 import { render, cleanup, fireEvent } from "@testing-library/react";
 import { FleetView } from "./FleetApp";
 import { SessionCard } from "./components/SessionCard";
-import { makeEvent, makeSession } from "./fixtures";
+import { makeAgent, makeEvent, makeSession } from "./fixtures";
+import { filterMembers, membersOf } from "./components/ChatMembers";
+import type { ChatOverview } from "./chatData";
 import { stateFrom } from "./testState";
 import { backgroundLead, backgroundTitle } from "./waiting";
 
@@ -120,5 +122,80 @@ describe("the activity feed", () => {
     const { container } = render(<FleetView state={stateFrom({ sessions: [makeSession({ status: "running" })], events })} />);
     const li = [...container.querySelectorAll(".side .ev li")].find((l) => l.textContent?.includes("background shell"))!;
     expect(li.className).not.toContain("bgw");
+  });
+});
+
+// An agent or fork that has stopped on work of its own stays running and reads as waiting (#1267, mockup/podium-align-orchestrator.html sections 5 to 10).
+describe("an agent waiting on its own background work", () => {
+  const wait = { tasks: [task("shell", "Run the e2e specs")], wakeAt: null };
+  const waiting = () => makeAgent({ id: "a1", description: "Update the e2e suite", status: "running", endedAt: null, background: wait });
+  const other = () => makeAgent({ id: "a2", description: "Review the storage layer", status: "running", endedAt: null });
+  const session = (agents = [waiting(), other()]) => makeSession({ status: "running", agents });
+  const view = (s = session(), events: ReturnType<typeof makeEvent>[] = []) => {
+    const r = render(<FleetView state={stateFrom({ sessions: [s], events })} />);
+    fireEvent.click(r.container.querySelector(".wall .card")!);
+    return r;
+  };
+  const row = (c: HTMLElement, id: string) => c.querySelector<HTMLElement>(`[data-agent="${id}"]`)!;
+
+  it("its tree row says waiting on shell in blue, with the sentence as tooltip and a solid running square; the orchestrator reads delegating", () => {
+    const { container } = view();
+    const chip = row(container, "a1").querySelector(".st")!;
+    expect(chip.className).toBe("st bg");
+    expect(chip.textContent).toBe("waiting on shell. Not waiting on you.");
+    expect(chip.getAttribute("title")).toBe("Waiting for 1 background shell to finish. Not waiting on you. shell: Run the e2e specs");
+    expect(row(container, "a1").querySelector(".nm .a")!.className).toBe("a running");
+    expect(container.querySelector(".trow.root .st")!.className).toBe("st deleg");
+  });
+
+  it("its panel shows the status chip only, no band", () => {
+    const { container } = view();
+    fireEvent.click(row(container, "a1"));
+    const panel = container.querySelector(".side .det")!;
+    expect(panel.querySelector(".st.bg")!.textContent).toBe("waiting on shell. Not waiting on you.");
+    expect(panel.querySelector(".band")).toBeNull();
+  });
+
+  it("with a running child of its own its row reads delegating, and the child’s row carries the wait", () => {
+    const kid = makeAgent({ id: "k", parentId: "a1", description: "Run the slow tests", status: "running", endedAt: null, background: wait });
+    const { container } = view(session([waiting(), kid]));
+    expect(row(container, "a1").querySelector(".st")!.className).toBe("st deleg");
+    expect(row(container, "k").querySelector(".st")!.className).toBe("st bg");
+  });
+
+  it("its card square says so on hover, and the counts still say running", () => {
+    const { container } = render(<SessionCard s={session()} now={2_000_000} config={CFG} entering={false} leaving={false} onOpen={() => {}} />);
+    const titles = [...container.querySelectorAll(".crew .a")].map((a) => a.getAttribute("title"));
+    expect(titles).toEqual(["Update the e2e suite · waiting on shell", "Review the storage layer · running"]);
+    expect(container.querySelector(".crew .cnt")!.textContent).toContain("3 running");
+  });
+
+  const waitRow = (t = 1_000_000) => makeEvent({ id: "w", t, kind: "wait", agentId: "a1", text: "waiting on background: 1 shell" });
+  const feedRow = (c: HTMLElement) => [...c.querySelectorAll(".side .ev li")].find((l) => l.textContent?.includes("background shell"))!;
+
+  it("its wait is a feed row naming the agent, blue while it waits, though others report news after it", () => {
+    const events = [makeEvent({ id: "n", t: 1_000_001, kind: "spawn", agentId: "a2", text: "spawned" }), waitRow()];
+    const { container } = render(<FleetView state={stateFrom({ sessions: [session()], events })} />);
+    const li = feedRow(container);
+    expect(li.querySelector(".lead")!.textContent).toBe("Waiting for 1 background shell to finish.");
+    expect(li.querySelector(".tool")!.textContent).toBe("shell");
+    expect(li.querySelector(".by")!.textContent).toBe(" · Update the e2e suite");
+    expect(li.querySelector(".go")!.textContent).toContain("Open agent");
+    expect(li.className).toContain("bgw");
+  });
+
+  it("goes plain, in the past tense, once the agent stops waiting", () => {
+    const { container } = render(<FleetView state={stateFrom({ sessions: [session([other(), makeAgent({ id: "a1", description: "Update the e2e suite", status: "done" })])], events: [waitRow()] })} />);
+    const li = feedRow(container);
+    expect(li.querySelector(".lead")!.textContent).toBe("Waited for 1 background shell to finish.");
+    expect(li.className).not.toContain("bgw");
+  });
+
+  it("reads Idle in Chat’s Members list and stays under Running", () => {
+    const o = { me: { name: "Ed", admin: false, person: true }, people: [], agents: [{ sessionId: "s1", name: "api-refactor", status: "running", machine: "m" }] } as unknown as ChatOverview;
+    const { members } = membersOf(o, { s1: session() }, { group: true, person: "Ed", mine: true });
+    const m = members.find((x) => x.name === "Update the e2e suite")!;
+    expect([m.state, m.word]).toEqual(["bg", "Idle"]);
+    expect(filterMembers(members, "", "running").map((x) => x.name)).toContain("Update the e2e suite");
   });
 });
