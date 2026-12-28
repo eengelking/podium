@@ -123,7 +123,7 @@ export function bgEnded(s: SessionState, end: TaskEnd, now: number): SessionStat
   return bgFile(s, t.id, { exited: true, endedAt: t.exited ? t.endedAt : now, exitCode: end.exitCode, settled: false });
 }
 
-export type BgFilePatch =Partial<Pick<BgTask, 'exited' | 'endedAt' | 'exitCode' | 'lastOutputAt' | 'output' | 'outputCutAtStart' | 'settled'>>;
+export type BgFilePatch = Partial<Pick<BgTask, 'exited' | 'endedAt' | 'exitCode' | 'lastOutputAt' | 'output' | 'outputCutAtStart' | 'settled'>>;
 
 /** What reading a task's output file found. Nothing changes, and the session is not dirtied, when it is what is already held. */
 export function bgFile(s: SessionState, id: string, patch: BgFilePatch): SessionState {
