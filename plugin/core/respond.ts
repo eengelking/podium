@@ -176,9 +176,10 @@ export class Responder {
    * helper's 502 naming the failed connection (#1157). Each try in a row that fails waits the report's backoff (SPEC 6.7: 1, 2, 5, then 10 s),
    * and a reply from the server starts it over. Then a restarted server's 404 announces the ask again. A refusal that waiting does
    * not change (a certificate, the server's name, a route the helper does not carry) ends the wait; a connection closed after the
-   * handshake is tried once more, and ends it the second time in a row.
+   * handshake is tried once more, and ends it the second time in a row. `lasting` is told when a reply ended the wait that asking
+   * again would not change; a server error or a 429 ends this wait and is not one.
    */
-  async wait(sessionId: string, ask: Ask, active: () => boolean, wanted: (d: Delivery) => boolean, extra: { other?: (d: Delivery) => void; skip?: (d: Delivery) => boolean } = {}): Promise<Delivery | null> {
+  async wait(sessionId: string, ask: Ask, active: () => boolean, wanted: (d: Delivery) => boolean, extra: { other?: (d: Delivery) => void; skip?: (d: Delivery) => boolean; lasting?: () => void } = {}): Promise<Delivery | null> {
     let closedRun = 0;
     let failures = 0;
     /** Waits out one more failure in a row; false when the sleep was cut short. */
@@ -205,7 +206,11 @@ export class Responder {
       failures = 0;
       if (res.status === 204) continue;
       const d = deliveryOf(res);
-      if (!d) return null;
+      if (!d) {
+        // A 502 here is the link's refusal (a certificate, the name, a route); any other 5xx is the server's and can pass.
+        if (res.status === 502 || (res.status < 500 && res.status !== 429)) extra.lasting?.();
+        return null;
+      }
       if (d.askId === ask.id && extra.skip?.(d)) {
         if (!(await this.clock.sleep(500))) return null;
         continue;

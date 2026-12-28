@@ -626,6 +626,28 @@ describe('Reporter answering (#858)', () => {
     await vi.waitFor(() => expect(server.bodies['POST /api/fleet/sessions/ses_root/asks/per_1/close']).toMatchObject({ outcome: 'terminal' }));
   });
 
+  it('a server error ends one wait, not the ask: it stays listed and a later report waits for it again (#1764)', async () => {
+    const { host } = fakeHost();
+    const server = podium();
+    const real = server.fetch;
+    let asked = 0;
+    server.fetch = async (url, init) => {
+      if (!url.includes('/answer')) return real(url, init);
+      asked++;
+      return { status: 500, ok: false, text: JSON.stringify({ ok: false, error: 'internal error' }) };
+    };
+    const { r, t } = rig(host, true, true, server);
+    r.handle(permission());
+    await r.tick();
+    await vi.waitFor(() => expect(asked).toBe(1));
+    for (let i = 0; i < 4; i++) {
+      t.now += 6000;
+      await r.tick();
+    }
+    await vi.waitFor(() => expect(asked).toBeGreaterThan(1));
+    expect(last(server).session.asks!.map((a) => a.id)).toEqual(['per_1']);
+  });
+
   it('denies a permission from Podium as a rejection, never as always', async () => {
     const { host, calls } = fakeHost();
     const { r, server } = rig(host);

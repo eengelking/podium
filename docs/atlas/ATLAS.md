@@ -118,7 +118,7 @@ is logged and never passed on, so a bug in Podium cannot fail a tool call.
 | Location | Item | Description |
 |---|---|---|
 | Reporter | `session.start` | Runs after Claude Code starts a session. Builds the session state, starts the TLS helper if configured, registers `/podium` and the `plan` tool, and starts the flush and git timers. |
-| Reporter | `tool.call` | The main hook. Records each tool call's start and result for the cards and the feed, and a Bash call with `run_in_background` or a Monitor call as a background task (#897). For `AskUserQuestion` and `ExitPlanMode` it can let an answer from Podium beat the terminal's dialog. |
+| Reporter | `tool.call` | The main hook. Records each tool call's start and result for the cards and the feed, and a Bash call that went to the background or a Monitor call as a background task (#897), which keeps the agent that started it from reading done while it runs (#1267). For `AskUserQuestion` and `ExitPlanMode` it can let an answer from Podium beat the terminal's dialog. |
 | Reporter | `session.end` | Marks the session ended and sends one final report within a 1 s deadline, then stops the timers. After `/clear` it keeps them, because the process goes on under a new id. In `sync` mode a courtesy sync of the memory files runs first, in the first 500 ms of that one bound (#1409), stops its calls 200 ms before those run out and says nothing, so the final report keeps the rest; a `/clear` runs none. |
 | Reporter | Flush timer | A timer that ticks every second. Each tick refreshes usage and agents and posts a report if something changed or the 5 s heartbeat is due. It keeps the card alive. |
 | Reporter | `turn.step` | Records each step's usage and stop reason. When the activity feed or a recording is on, it also reads the text as it streams past and passes every chunk on unchanged. |
@@ -141,6 +141,8 @@ is logged and never passed on, so a bug in Podium cannot fail a tool call.
 | Reporter | `classic.Notification`, `classic.Stop` | A notification from Claude Code, and the list of background work and scheduled wake-ups still running when a turn stops. The same list feeds the Background tab (#897): its shells and monitors, with the folder their output files are in. |
 | Reporter | `classic.PostToolUse`, `classic.PostToolUseFailure` | The main loop's tool result is the boundary where a message handed over mid-turn is read (#1264): what the reporter holds rides on it as `additionalContext` and is reported `took`. A subagent's result takes nothing. A turn that ends first submits the held message from `turn.complete`. |
 | Reporter | `classic.SubagentStop` | A subagent's stop lists the same session-wide background tasks (#897); one it started that was not seen starting is kept against that subagent. |
+| Reporter | `session.append` | Reads Claude Code's own task notification row for the end of a background shell or monitor, which no other hook says while a subagent waits (#1552). The row is passed on unchanged. |
+| Reporter | `command.run` (any command) | Has the next report read the compaction window again, since `/autocompact` and `/model` can move it (#1561). |
 | Reporter | Background timer | A timer every 3 s (`BACKGROUND_POLL_MS`, #897) that reads the output files of the background tasks of a watched loop and of every agent under it (#1242), through `$.fs`, for when each last printed, the exit code its last line states and, with the option and the Admin flag on and a viewer on the Background tab, its newest output. |
 
 ### Server

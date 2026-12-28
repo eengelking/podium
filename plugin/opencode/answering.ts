@@ -106,11 +106,12 @@ export class Answering {
     try {
       await this.responder.announce(root.id, shown);
       const open = (): boolean => root.asks.has(ask.id) && transport.respond && !root.done;
-      const d = await this.responder.wait(root.id, shown, open, (x) => TAKES[ask.kind].includes(x.kind));
+      let lasting = false;
+      const d = await this.responder.wait(root.id, shown, open, (x) => TAKES[ask.kind].includes(x.kind), { lasting: () => (lasting = true) });
       if (d) await this.answer(root, ask, d);
       else if (!root.asks.has(ask.id)) this.closed(root, ask.id);
-      // Still open and still wanted, yet the wait ended: waiting would change nothing, so as on Claude Code it is not started again.
-      else if (open()) {
+      // Refused in a way waiting would not change, so as on Claude Code the wait is not started again. After a server error a later report starts one.
+      else if (lasting && open()) {
         this.refused.set(ask.id, root);
         root.dirty = true;
       }

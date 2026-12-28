@@ -467,8 +467,10 @@ export function setAttached(s: SessionState, attached: boolean): SessionState {
 // ---- turns --------------------------------------------------------------------------------------
 
 export function turnStart(s: SessionState, agentId?: string): SessionState {
+  // A subagent's turn is its own: what the orchestrator waits on stays (#1267).
+  if (agentId) return withStatus(agentResumed(s, agentId));
   // A new turn means the background work (or the wake-up) that woke it is no longer what the session waits on.
-  return withStatus(agentResumed({ ...s, mainIdle: false, background: null, waitReason: s.waitReason === 'permission' ? 'permission' : null }, agentId));
+  return withStatus({ ...s, mainIdle: false, background: null, waitReason: s.waitReason === 'permission' ? 'permission' : null });
 }
 
 /** An agent that had stopped on its own work is working again (#1267). */

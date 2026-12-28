@@ -1007,6 +1007,18 @@ describe('an agent waiting on its own background work (#1267)', () => {
     expect(agentOf(s)).not.toHaveProperty('background')
   })
 
+  test('a subagent’s own turn leaves what the idle orchestrator waits on', () => {
+    let s = stops(shell(spawned()))
+    s = setBackground(s, { tasks: [{ type: 'shell', status: 'running', description: 'the build' }], crons: [] }, T0 + 4)
+    s = turnComplete(s, { reason: 'answer' }, T0 + 4)
+    const waits = s.background
+    expect(waits).not.toBeNull()
+    s = turnStart(s, 'a')
+    expect(s.mainIdle).toBe(true)
+    expect(s.background).toEqual(waits)
+    expect(agentOf(s)).not.toHaveProperty('background')
+  })
+
   test('the list calling it completed ends it, with its finished row (it never woke)', () => {
     let s = reconcile(stops(shell(spawned())), [{ id: 'a', description: 'd', type: 'general-purpose', status: 'waiting' }], T0 + 4)
     expect(agentOf(s).status).toBe('running')

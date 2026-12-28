@@ -30,7 +30,7 @@ All hook inputs are plain frozen data. Do not mutate them.
 | `classic.PermissionRequest` | A permission dialog is about to show (Verified hookable on 2.1.301, #206; it fires as the dialog opens, and the terminal draws the dialog while the hook waits) | `tool_name`, `tool_input`, `permission_mode`, and inside a subagent `agent_id`, `agent_type`. No `tool_use_id` |
 | `classic.Notification` | Claude Code raises a notification (needs permission, idle for input) | `message`, `title?`, `notification_type` |
 | `classic.Stop` | The main loop stops and waits (#119) | `background_tasks?` (`{ id, type, status, description, command? }`), `session_crons?` (`{ id, schedule, recurring, prompt }`) |
-| `classic.SubagentStart`, `classic.SubagentStop` | Subagent lifecycle (`SubagentStart` is not hooked by the Claude Code reporter; `SubagentStop` is hooked with `activityFeed` on, for `background_tasks` and `scratchpad_dir` only, #897) | `agent_id`, `agent_type`, plus on stop `last_assistant_message?`, `agent_transcript_path` |
+| `classic.SubagentStart`, `classic.SubagentStop` | Subagent lifecycle (`SubagentStart` is not hooked by the Claude Code reporter; `SubagentStop` is hooked for `background_tasks` and, with `activityFeed` on, `scratchpad_dir` only, #897) | `agent_id`, `agent_type`, plus on stop `last_assistant_message?`, `agent_transcript_path` |
 | `session.append` | A row joins a conversation; hooked on the `queue`, `prompt` and `delivery` doors, for a background task's end (#1552) | `door`, `origin.kind`, `message.content` |
 | `classic.PreCompact`, `classic.PostCompact` | Compaction (not hooked) | `trigger`, `compact_summary` (PostCompact) |
 | `classic.TaskCreated`, `classic.TaskCompleted` | Task tool lifecycle (not hooked) | `task_id`, `task_subject`, `teammate_name?` |
@@ -82,7 +82,8 @@ All hook inputs are plain frozen data. Do not mutate them.
   hooks run here (see [Responding](#responding-from-podium)).
 
 **`turn.start`**
-- Mark the orchestrator `running` and remember `turnId`.
+- Mark the orchestrator `running` and remember `turnId`. One that names an `agentId` is that agent's turn and leaves what the
+  orchestrator waits on as it is (#1267).
 
 **`turn.step`** (a streaming event: the hook must be an `async function*`, and `yield* next(e)` forwards and
 evaluates to the result)
