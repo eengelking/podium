@@ -90,7 +90,7 @@ export function windowOf(model: string | null | undefined): number | null {
  * that same model has it (a `[1m]`-style suffix does not count) and one on another model keeps its own window.
  */
 export function compactWindowFor(model: string | null | undefined, mainModel: string | null | undefined, compactWindow: number | null | undefined): number | null {
-  const bare = (m: string | null | undefined) => (m ?? '').toLowerCase().replace(/\[[^\]]*\]$/, '');
+  const bare = (m: string | null | undefined) => (m ?? '').toLowerCase().replace(/\[[^[\]]*\]$/, '');
   return compactWindow && bare(model) === bare(mainModel) ? compactWindow : null;
 }
 
