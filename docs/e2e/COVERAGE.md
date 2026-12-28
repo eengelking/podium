@@ -344,7 +344,7 @@ version in three places; another version is untested. The maintainer has run the
   are not converted: the contract is where the databases are compared, and the Cypress run below covers the routes on each.
 - **The Cypress suite on each database** (`E2E_DB=postgres` or `mariadb`, the `databases` input of `e2e.yml`, default
   `sqlite postgres mariadb`) runs in CI in the nightly on `development`, on every pull request into `main` and on a manual dispatch
-  (DECISIONS 93). A pull request into `development` runs SQLite only. It uses `postgres:17-alpine` and `mariadb:11.4.13`, pinned. A run
+  (DECISIONS 93). A pull request into `development` runs SQLite only. It uses `postgres:17-alpine` and `mariadb:11.4.14`, pinned. A run
   covers every database in that list, and `E2E summary` fails when the job fails, and on a PR into `main` also when it is skipped. The local
   gate runs the suite on SQLite only, so the nightly and the release PR are where a change meets PostgreSQL and MariaDB in a browser: a
   fault only one of them shows is found the morning after the merge, not on its PR. The run on the 1.6 release PR (2026-11-12) ran all three databases one after another and took about 66 minutes;

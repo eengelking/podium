@@ -130,7 +130,7 @@ describe("db-adapters.mjs", () => {
     expect(plan("postgres", "test").image).toBe("docker.io/library/postgres:17");
     expect(plan("mariadb", "test", {}, { image: "x/y:1" }).image).toBe("x/y:1");
     const e = plan("mariadb", "e2e", { password: "pw", user: "podium", db: "podium_e2e", host: "db" }, { env: {} });
-    expect(e).toMatchObject({ image: "docker.io/library/mariadb:11.4.13", url: "mariadb://podium:pw@db:3306/podium_e2e" });
+    expect(e).toMatchObject({ image: "docker.io/library/mariadb:11.4.14", url: "mariadb://podium:pw@db:3306/podium_e2e" });
     expect(e.reset.join(" ")).not.toContain("pw");
     expect(plan("postgres", "e2e", {}, { env: { E2E_PG_IMAGE: "x/pg:13" } }).image).toBe("x/pg:13");
     expect(() => plan("sqlite", "test")).toThrow(/sqlite has no test container/);

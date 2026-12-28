@@ -21,7 +21,7 @@ const RESERVED_INSTANCES = ['data', 'net', 'postgres', 'mariadb', 'test', 'e2e']
  * The pinned image of each managed database. podiumctl may be copied on its own and cannot import scripts/db-adapters.mjs, so it carries
  * its own; scripts/podiumctl.test.ts holds them to the tested versions there (PostgreSQL 17, MariaDB the e2e image's exact patch).
  */
-export const DB_IMAGES = { postgres: 'docker.io/library/postgres:17.12-alpine', mariadb: 'docker.io/library/mariadb:11.4.13' };
+export const DB_IMAGES = { postgres: 'docker.io/library/postgres:17.12-alpine', mariadb: 'docker.io/library/mariadb:11.4.14' };
 /**
  * The settings a managed database runs with: only what measured a gain, or is kept for memory or reliability (#1624, measured against the
  * image's defaults; DECISIONS 92, "What was measured"). None is for speed. Durability settings are never in this list. docs/SERVER.md's

@@ -63,7 +63,7 @@ Environment:
                     a tmpfs too, so a restart does not wait on the disk (#1621); a database with no dataTmpfs uses a named volume.
   E2E_PG_IMAGE      The PostgreSQL image for E2E_DB=postgres (default docker.io/library/postgres:17-alpine, the tested version 17;
                     another version is untested, and needs 13 or newer for DROP DATABASE ... WITH (FORCE)).
-  E2E_MARIADB_IMAGE The MariaDB image for E2E_DB=mariadb (default docker.io/library/mariadb:11.4.13, the tested version 11.4,
+  E2E_MARIADB_IMAGE The MariaDB image for E2E_DB=mariadb (default docker.io/library/mariadb:11.4.14, the tested version 11.4,
                     pinned; another version is untested).
   E2E_HANG_S        Seconds with nothing printed by Cypress after which the run counts as hung (default 360, scripts/e2e-watchdog.mjs, #1461).
                     The run's own Cypress container is then stopped, the message names the spec and the test, and --out gets hang.txt (the

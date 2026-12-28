@@ -52,8 +52,8 @@
     "@vitest/coverage-v8": "^5.1.2",
     "concurrently": "^10.1.0",
     "esbuild": "0.28.2",
-    "knip": "^6.58.0",
-    "vitest": "^5.1.1"
+    "knip": "^6.59.0",
+    "vitest": "^5.1.2"
   },
   "bin": {
     "podiumctl": "bin/podiumctl"
