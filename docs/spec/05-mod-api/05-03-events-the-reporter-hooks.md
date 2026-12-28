@@ -250,8 +250,12 @@ Otherwise every hook below observes exactly as before, and the mod announces not
   closes, or the hook's race ends.
   - `$.http.fetch` gives up on a request after 30 seconds ("no complete answer within 30000ms", verified), so
     a hold is never longer than 20 seconds.
-  - The hook's 10-second budget stops while it awaits `next(e)` or any `$` call, so it can wait as long as the
-    dialog is up.
+  - The hook's 10-second budget stops while it awaits `next(e)` or any `$` call, a `$.clock` wait excepted, so
+    it can wait as long as the dialog is up.
+  - So the pause between two tries is not `$.clock.sleep`: it is a `$.process.run` of `node` that does nothing
+    for that long, and `$.clock.sleep` only where that cannot be run. Slept on the clock, an outage of about
+    40 seconds got the `PermissionRequest` hook dropped, and the ask announced after the restart answered
+    nothing (#1564, seen live on 2.1.358).
   - A 204 asks again. A 404 (a restarted server) announces again and asks again. A 410 stops. A network
     failure waits out the transport's backoff ([6.7](../06-reporter-protocol/06-07-reporting-cadence.md)) and asks again.
   - `$.http.fetch` takes no abort signal, so a held request can outlive the race it was for. Whatever it

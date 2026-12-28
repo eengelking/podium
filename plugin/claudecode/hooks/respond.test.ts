@@ -49,6 +49,10 @@ interface World {
   stopServer: () => void
   /** The server is back and has forgotten every ask: an answer request for an ask not announced since is a 404 (SPEC 7.1). */
   restart: () => void
+  /** The waits held by a process of the reporter's own, in ms, in order (#1564). */
+  held: number[]
+  /** Makes that process fail, as a node that cannot be run does. */
+  holdFails: { value: boolean }
 }
 
 function world(on: On): World {
@@ -97,7 +101,17 @@ function world(on: On): World {
     if (t !== undefined) return { value: t }
     throw new Error('ENOENT')
   })
-  on('process.run', (_$, e) => tlsRun(e.argv) ?? { value: { exitCode: 1, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
+  const held: number[] = []
+  const holdFails = { value: false }
+  const ran = (exitCode: number) => ({ value: { exitCode, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
+  on('process.run', async (_$, e) => {
+    const wait = /^setTimeout\(\(\) => \{\}, (\d+)\)$/.exec(e.argv[2] ?? '')
+    if (!wait) return tlsRun(e.argv) ?? ran(1)
+    if (holdFails.value) return ran(1)
+    held.push(Number(wait[1]))
+    await clock.sleep(Number(wait[1]))
+    return ran(0)
+  })
   on('http.fetch', (_$, e) => {
     const url = new URL(e.url)
     const method = e.init?.method ?? 'GET'
@@ -161,6 +175,8 @@ function world(on: On): World {
     checkDecision,
     onDialog,
     resultStatus,
+    held,
+    holdFails,
     deliver: (d) => {
       const all = holds.splice(0)
       if (!all.length) waiting = d
@@ -587,6 +603,42 @@ describe('respond: a tool permission', () => {
     expect(puts(w).filter((a) => a.id === ask.id)).toHaveLength(2)
     expect(w.posts.at(-1)!.session.asks).toEqual([expect.objectContaining({ id: ask.id, kind: 'permission' })])
     expect(w.holding()).toBe(1)
+    w.deliver(by('allow-once', ask.id))
+    expect(await pr).toEqual({ decision: { behavior: 'allow' } })
+    w.toolRun.resolve!({ result: { stdout: 'ok' }, text: 'ok' })
+    await call
+  })
+
+  // A hook has a budget of its own time, and a `$.clock.sleep` spends it where any other `$` call does not. A backoff slept that
+  // way through an outage of about 40 s got the PermissionRequest hook dropped: the ask came back after the restart and its answer
+  // went nowhere (seen live on 2.1.358).
+  test('a long outage while the prompt is up: each backoff is a $ call, which does not spend the hook’s budget (#1564)', { options: ON }, async ($, on) => {
+    const w = world(on)
+    await started($, w)
+    const { call, pr, ask } = await prompt($, w)
+    w.stopServer()
+    await settle(w)
+    for (let i = 0; i < 90; i++) await w.clock.advance(1000)
+    expect(w.held.length).toBeGreaterThanOrEqual(85)
+    expect(new Set(w.held)).toEqual(new Set([1000]))
+    w.restart()
+    for (let i = 0; i < 12; i++) await w.clock.advance(1000)
+    w.deliver(by('allow-once', ask.id))
+    expect(await pr).toEqual({ decision: { behavior: 'allow' } })
+    w.toolRun.resolve!({ result: { stdout: 'ok' }, text: 'ok' })
+    await call
+  })
+
+  test('a backoff whose process cannot be run is slept on the clock, and the wait goes on (#1564)', { options: ON }, async ($, on) => {
+    const w = world(on)
+    await started($, w)
+    const { call, pr, ask } = await prompt($, w)
+    w.holdFails.value = true
+    w.stopServer()
+    await settle(w)
+    for (let i = 0; i < 5; i++) await w.clock.advance(1000)
+    w.restart()
+    for (let i = 0; i < 12; i++) await w.clock.advance(1000)
     w.deliver(by('allow-once', ask.id))
     expect(await pr).toEqual({ decision: { behavior: 'allow' } })
     w.toolRun.resolve!({ result: { stdout: 'ok' }, text: 'ok' })
