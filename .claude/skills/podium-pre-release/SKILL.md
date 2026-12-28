@@ -9,6 +9,8 @@ The release is the end of a milestone `vX.Y`. The last issues of the milestone a
 
 ## The closing issues of a milestone
 
+A milestone opens with its version issue, filed from `podium-release`'s `resources/issue-start-cycle.md`, and its code waits for that one.
+
 Every milestone ends with these, in this order. Each one is a GitHub issue with the milestone `vX.Y`, the label `vX.Y` and the label named in the table.
 
 | Order | Issue | Label | Template | Done when |

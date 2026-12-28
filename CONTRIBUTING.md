@@ -368,7 +368,7 @@ Do not bump the version in a feature or fix PR, including one that changes the m
 version files alone.
 
 The version is set when a release cycle starts (DECISIONS 84). After a release merges to `main`, the first change of the next
-milestone sets the next minor in `plugin/claudecode/.claude-plugin/plugin.json` (and in the version file of any other harness
+milestone sets the next minor (a planned patch milestone, its patch number) in `plugin/claudecode/.claude-plugin/plugin.json` (and in the version file of any other harness
 that has one), `VERSION` in `plugin/claudecode/hooks/register.ts`, the three `package.json` files, `plugin/opencode/package.json`
 and `plugin/opencode/version.ts`, the lockfile (`npm install --package-lock-only`) and the atlas; a test checks that they match.
 So a development or nightly build carries the number of the release it precedes, and committed versions are always `X.Y.Z`.

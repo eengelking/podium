@@ -32,9 +32,11 @@ The generic gate, made concrete. On the tip of `development`:
 
 ## Starting a release cycle
 
-After a release PR has merged into `main` (and its tag is made), the first change of the next milestone sets the version, in its own branch and PR into `development`, before the milestone's other work merges. After 1.7.2 that is 1.8.0; after a patch release it is the next minor again. A patch release or hotfix does not start a cycle by itself.
+After a release PR has merged into `main` (and its tag is made), the first change of the next milestone sets the version, in its own branch and PR into `development`, before the milestone's other work merges. After 1.7.2 that is 1.8.0; after a patch release it is the next minor again. A patch release or hotfix does not start a cycle by itself. A patch milestone the maintainer plans (1.8.1, 1.8.2) is the exception: its cycle starts the same way, at its own patch number.
 
-1. Change every row of the version table below to the next minor's `X.Y.0`.
+Each milestone tracks this with its first issue, filed from `resources/issue-start-cycle.md` when the milestone is planned.
+
+1. Change every row of the version table below to the new version: the next minor's `X.Y.0`, or a patch milestone's number.
 2. `npm install --package-lock-only`.
 3. Grep for the old version string and look at every hit.
 4. Leave `dist/` and `CHANGELOG.md` alone: `dist/` holds the last release's build until release-prep.
