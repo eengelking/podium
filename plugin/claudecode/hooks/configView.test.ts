@@ -1,6 +1,6 @@
 // What the `/podium config` pane shows in Claude Code (#1001), from the engine's `/config` rows.
 import { describe, test, expect } from 'claude-code/testing'
-import { changeable, engineValue, paneHeight, paneRows, rowFor, type EngineRow } from './configView.ts'
+import { changeable, engineValue, paneHeight, paneRows, pins, rowFor, type EngineRow } from './configView.ts'
 
 const ROWS: EngineRow[] = [
   { key: 'podium-reporter@eengelking-marketplace.respond', value: 'questions', isLocked: false },
@@ -51,8 +51,18 @@ describe('the pane rows (#1001)', () => {
     expect(engineValue(by.server!, 'http://elsewhere')).toEqual({ ok: false, reason: 'Server cannot be changed here.' })
   })
   test('the pane asks for room for every line and the longest list', () => {
-    // 8 rows, 4 groups, the connection and context hints, 2 footer lines, and the 4 choices of Respond.
-    expect(paneHeight(paneRows(ROWS, LIVE))).toBe(8 + 4 + 2 + 2 + 4)
-    expect(paneHeight([])).toBe(2)
+    // 8 rows, 4 groups, the connection and context hints, the footer's 6 rows, and the 4 choices of Respond.
+    expect(paneHeight(paneRows(ROWS, LIVE))).toBe(8 + 4 + 2 + 6 + 4)
+    expect(paneHeight([])).toBe(6)
+  })
+  test('the key line is pinned only in a terminal with 8 rows, from the first version seen to take the scrolling Box', () => {
+    expect(pins('terminal', 8, '2.1.354')).toBe(true)
+    expect(pins('terminal', 8, '2.2.0')).toBe(true)
+    expect(pins('terminal', 8, '3.0.0-dev')).toBe(true)
+    expect(pins('terminal', 7, '2.1.354')).toBe(false)
+    expect(pins('terminal', 8, '2.1.353')).toBe(false)
+    expect(pins('terminal', 8, '2.0.999')).toBe(false)
+    expect(pins('terminal', 8, undefined)).toBe(false)
+    expect(pins('desktop', 8, '2.1.358')).toBe(false)
   })
 })

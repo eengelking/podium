@@ -174,6 +174,14 @@ export class Reporter {
   readonly store: Store = newStore();
   readonly transports = new Map<string, Transport>();
   private readonly named = new Set<string>();
+  /**
+   * The server is one and the roots are many, and a root that has ended reports no more (the launch placeholder first of all), so what is said of the
+   * server comes from the newest reply and never from the first transport (#1462). `answered` took the last accepted report: its reply has the live
+   * count and the server's version. `heard` had the last word on the connection, which the footer shows. A refusal of one session alone (another
+   * owner's, another harness's) is not one, so it cannot make the footer flap with the other sessions' answers.
+   */
+  private answered: Transport | null = null;
+  private heard: Transport | null = null;
   private readonly gitAt = new Map<string, number>();
   /** Branch reads in flight: a final flush waits for them (within its time limit) so a short-lived run still reports its branch. */
   private readonly gitPending = new Set<Promise<void>>();
@@ -303,7 +311,8 @@ export class Reporter {
 
   /** The line a status view may show: the connection's state, led by what is wrong with the secure connection when something is (#948). Null before any report. */
   statusText(): string | null {
-    const t = this.transports.values().next().value as Transport | undefined;
+    // Before any reply there is only a connection being tried.
+    const t = this.heard ?? (this.transports.values().next().value as Transport | undefined);
     return t ? t.statusText(this.deps.problem?.()?.status) : null;
   }
 
@@ -311,14 +320,17 @@ export class Reporter {
   summary(): Summary {
     const ts = [...this.transports.values()];
     const notices = new Set<string>();
-    for (const t of ts) for (const n of [t.refusalNotice(), t.rejectNotice(), t.ownerNotice(), t.versionNotice(), t.updateNotice()]) if (n) notices.add(n);
+    for (const t of ts) for (const n of [t.refusalNotice(), t.rejectNotice(), t.ownerNotice()]) if (n) notices.add(n);
+    // The version notices name the server's version, so only the newest reply gives them.
+    const last = this.answered;
+    for (const n of [last?.versionNotice(), last?.updateNotice()]) if (n) notices.add(n);
     const sum = (f: (t: Transport) => number): number => ts.reduce((a, t) => a + f(t), 0);
     return {
       online: ts.some((t) => t.online === false) ? false : ts.some((t) => t.online === true) ? true : null,
-      liveSessions: ts.find((t) => t.liveSessions !== null)?.liveSessions ?? null,
-      serverVersion: ts.find((t) => t.serverVersion)?.serverVersion ?? null,
-      serverBuild: ts.find((t) => t.serverVersion)?.serverBuild ?? null,
-      serverNightly: ts.find((t) => t.serverVersion)?.serverNightly ?? null,
+      liveSessions: last?.liveSessions ?? null,
+      serverVersion: last?.serverVersion ?? null,
+      serverBuild: last?.serverBuild ?? null,
+      serverNightly: last?.serverNightly ?? null,
       sent: sum((t) => t.sent),
       failed: sum((t) => t.failed),
       rejected: sum((t) => t.rejected),
@@ -435,12 +447,14 @@ export class Reporter {
       // A report that did not get through must go again, and so must one held back for being a large one that only counted (#752).
       if (outcome === 'failed' || outcome === 'refused' || outcome === 'rejected' || outcome === 'held') root.dirty = true;
       if (outcome === 'ok') this.accepted(root, t, texts);
+      if (outcome === 'ok' || outcome === 'failed' || outcome === 'refused' || (outcome === 'rejected' && t.rejectReason === 'version')) this.heard = t;
     });
   }
 
   /** What a report the server took changes: the texts that went out are not sent again, and its reply names the loops watched and the recording's grant. */
   private accepted(root: Root, t: Transport, texts: Record<string, { promptText?: string; answerText?: string }>): void {
     const o = this.opts;
+    this.answered = t;
     for (const [id, sent] of Object.entries(texts)) {
       const s = root.sessions.get(id);
       if (!s) continue;

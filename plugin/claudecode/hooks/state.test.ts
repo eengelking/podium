@@ -138,6 +138,16 @@ describe('blowout counting', () => {
       expect(s.main.blowouts).toBe(1)
       expect(s.events.find((e) => e.kind === 'blow')!.data).toMatchObject({ kind: 'auto-compact', percent: 80 })
     })
+    test('the fill is read against the compaction window, for the main loop and an agent on its model (#1561)', () => {
+      const at400 = { ...withWindow(), compactWindow: 400_000 }
+      const main = compaction(at400, { trigger: 'auto', tokensBefore: 367_000, tokensAfter: 40_000 }, T0 + 60_000)
+      expect(main.main.blowouts).toBe(1)
+      expect(main.events.find((e) => e.kind === 'blow')!.data).toMatchObject({ window: 400_000, percent: 92 })
+      expect(main.events.find((e) => e.kind === 'blow')!.text).toContain('compacted to 10%')
+      const early = compaction(at400, { trigger: 'auto', tokensBefore: 200_000, tokensAfter: 40_000 }, T0 + 60_000)
+      expect(early.main.blowouts).toBe(0)
+      expect(early.events.find((e) => e.kind === 'compact')!.data).toMatchObject({ window: 400_000, percent: 50 })
+    })
     test('with the fill unknown it counts, as before', () => {
       expect(compaction(base(), { trigger: 'auto', tokensBefore: 50_000 }, T0).main.blowouts).toBe(1)
       expect(compaction(withWindow(), { trigger: 'auto' }, T0 + 60_000).main.blowouts).toBe(1)

@@ -31,6 +31,7 @@ All hook inputs are plain frozen data. Do not mutate them.
 | `classic.Notification` | Claude Code raises a notification (needs permission, idle for input) | `message`, `title?`, `notification_type` |
 | `classic.Stop` | The main loop stops and waits (#119) | `background_tasks?` (`{ id, type, status, description, command? }`), `session_crons?` (`{ id, schedule, recurring, prompt }`) |
 | `classic.SubagentStart`, `classic.SubagentStop` | Subagent lifecycle (`SubagentStart` is not hooked by the Claude Code reporter; `SubagentStop` is hooked with `activityFeed` on, for `background_tasks` and `scratchpad_dir` only, #897) | `agent_id`, `agent_type`, plus on stop `last_assistant_message?`, `agent_transcript_path` |
+| `session.append` | A row joins a conversation; hooked on the `queue`, `prompt` and `delivery` doors, for a background task's end (#1552) | `door`, `origin.kind`, `message.content` |
 | `classic.PreCompact`, `classic.PostCompact` | Compaction (not hooked) | `trigger`, `compact_summary` (PostCompact) |
 | `classic.TaskCreated`, `classic.TaskCompleted` | Task tool lifecycle (not hooked) | `task_id`, `task_subject`, `teammate_name?` |
 | `classic.SessionStart`, `classic.UserPromptSubmit` | Claude Code's own session start and a submitted prompt | `session_title`, `cwd` (the name rules in [6.6](../06-reporter-protocol/06-06-session-display-name.md)) |
@@ -160,6 +161,13 @@ evaluates to the result)
 - With the `activityFeed` option on, a `Bash` call with `run_in_background` and a `Monitor` call are recorded when their result carries the task's id
   (`backgroundTaskId`, `taskId`), under the loop whose call it was (`agentId`; none for the orchestrator). The Stop and SubagentStop hooks' `background_tasks`
   add a task not seen starting, and end one a Stop no longer lists.
+- A task that ends is also known from the conversation (#1552), which is the only word of a subagent's shell ending while that subagent waits: no hook lists the
+  finished task, and an idle orchestrator fires no Stop. The `session.append` hook (doors `queue`, `prompt` and `delivery`, the row passed on unchanged) reads
+  Claude Code's `<task-notification>` row: a queue row of origin `engine`, written when the task ends even while its owner is busy, or a row of origin
+  `task-notification`. It takes `<task-id>` and `<status>` from before the `<summary>`, and the exit code from the summary's end (`(exit code N)` or
+  `failed with exit code N`); `completed`, `failed` and `stopped` were seen on 2.1.358. A row from a person, a tool or the model is not read, a monitor's event
+  names no status, and nothing else of the row is kept or sent. A task the model ends with `TaskStop` gets no notification: the call's result names it
+  (`task_id`). A task is never marked exited for being quiet or for being left out of a SubagentStop's list.
 - Output files: Claude Code writes each task's output to `<folder>/tasks/<id>.output`, one `tasks` folder for the session's shells and monitors. The mod
   learns the folder from a background `Bash` call's result first (#1157): the record's `backgroundOutputPath`, or the text the model reads, "Output is being
   written to: `<folder>/tasks/<id>.output`" (both seen on 2.1.357, where the record field is typed `@internal`). Only a plain absolute path to a `tasks`
@@ -250,8 +258,12 @@ Otherwise every hook below observes exactly as before, and the mod announces not
   closes, or the hook's race ends.
   - `$.http.fetch` gives up on a request after 30 seconds ("no complete answer within 30000ms", verified), so
     a hold is never longer than 20 seconds.
-  - The hook's 10-second budget stops while it awaits `next(e)` or any `$` call, so it can wait as long as the
-    dialog is up.
+  - The hook's 10-second budget stops while it awaits `next(e)` or any `$` call, a `$.clock` wait excepted, so
+    it can wait as long as the dialog is up.
+  - So the pause between two tries is not `$.clock.sleep`: it is a `$.process.run` of `node` that does nothing
+    for that long, and `$.clock.sleep` only where that cannot be run. Slept on the clock, an outage of about
+    40 seconds got the `PermissionRequest` hook dropped, and the ask announced after the restart answered
+    nothing (#1564, seen live on 2.1.358).
   - A 204 asks again. A 404 (a restarted server) announces again and asks again. A 410 stops. A network
     failure waits out the transport's backoff ([6.7](../06-reporter-protocol/06-07-reporting-cadence.md)) and asks again.
   - `$.http.fetch` takes no abort signal, so a held request can outlive the race it was for. Whatever it

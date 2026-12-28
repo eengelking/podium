@@ -12,7 +12,7 @@ import { StartError } from '../core/tls/config.mjs';
 import { createTlsClient, type TlsClient } from '../core/tls/client.mjs';
 import { findConfig, readEnv, type ConfigSource, type FoundConfig } from '../core/tls/findConfig.ts';
 import { configProblemFor, nameMismatchProblem, NO_CONFIG_PROBLEM, problemFor, refusedProblem, type Problem } from '../core/tls/problems.ts';
-import type { FetchLike } from '../core/transport.ts';
+import { linkError, type FetchLike } from '../core/transport.ts';
 
 type Env = Readonly<Record<string, string | undefined>>;
 
@@ -180,7 +180,8 @@ function makeLink(i: LinkInputs, file: FoundConfig, say: (p: Problem | null) => 
         problem = p;
         say(p);
       }
-      throw new Error(scrub(p?.text ?? (err instanceof Error ? err.message : String(err))));
+      // With the code, so an answer wait ends on a refusal that waiting cannot change (#1764).
+      throw linkError(scrub(p?.text ?? (err instanceof Error ? err.message : String(err))), code);
     }
   };
   return { serverUrl, user: headers.user, context, configPath: file.path, fetch, problem: () => problem, start: () => client.start(), stop: () => client.stop() };

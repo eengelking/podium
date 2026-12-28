@@ -87,6 +87,8 @@ const stampKey = (path: string) => (path.endsWith('/.claude-plugin/dev-build.jso
 let hostTokens = 120_000
 /** The cost the stubbed host answers `session.usage` with; world() resets it. */
 let hostCost = 1.25
+/** The compaction window a breakdown answers with (`rawMaxTokens`, #1561); null: the harness gives no breakdown; 'refuse': asking for one fails. world() resets it. */
+let hostCompactWindow: number | 'refuse' | null = null
 
 function world(on: On, store: Record<string, unknown> = {}, files: Record<string, string> = {}, tls = true): World {
   const posts: Report[] = []
@@ -128,6 +130,7 @@ function world(on: On, store: Record<string, unknown> = {}, files: Record<string
   const hosts: World['hosts'] = { hostname: 'Devs-MBP.local\n', local: null }
   hostTokens = 120_000
   hostCost = 1.25
+  hostCompactWindow = null
   const agents: World['agents'] = { value: null }
   const statuses: World['statuses'] = []
   const serverBuild: World['serverBuild'] = { value: null }
@@ -147,7 +150,10 @@ function world(on: On, store: Record<string, unknown> = {}, files: Record<string
   on('session.root', () => ({ value: place.root }))
   on('session.repo', () => ({ value: place.repo }))
   on('session.version', () => ({ value: { version: '2.1.296' } }))
-  on('session.usage', () => ({ value: { startedAt: 1_800_000_000_000, context: { tokens: hostTokens, window: 1_000_000, percent: 12 }, rateLimits: [], cost: { usd: hostCost } } }))
+  on('session.usage', (_$, e) => {
+    if (e.breakdown && hostCompactWindow === 'refuse') throw new Error('no session bound')
+    return { value: { startedAt: 1_800_000_000_000, context: { tokens: hostTokens, window: 1_000_000, percent: 12, ...(e.breakdown && hostCompactWindow !== null ? { breakdown: { rawMaxTokens: hostCompactWindow } as never } : {}) }, rateLimits: [], cost: { usd: hostCost } } }
+  })
   on('session.surfaces', () => {
     if (surfaces.fail) throw new Error('no roster')
     return { value: surfaces.value }
@@ -209,6 +215,7 @@ function world(on: On, store: Record<string, unknown> = {}, files: Record<string
   on('tool.call', async (_$, e) => {
     toolUseId = e.tool_use_id
     if (e.tool === 'Monitor') return { result: { taskId: 'mon1' }, text: 'Monitor started' } as never
+    if (e.tool === 'TaskStop') return { result: { message: 'Successfully stopped task', task_id: (e as { task_id?: string }).task_id, task_type: 'local_bash' }, text: 'stopped' } as never
     if (e.tool === 'TaskCreate') return { result: { task: { id: '1', subject: e.subject } } }
     if (e.tool === 'TaskUpdate') return { result: { success: true, taskId: e.taskId, updatedFields: ['status'] } }
     if (e.tool === 'Bash') {
@@ -989,6 +996,68 @@ describe('podium-reporter end to end', () => {
     expect(w.posts.at(-1)!.session.context.tokens).toBe(5_000)
   })
 
+  test('the window sent is the one Claude Code compacts at, not the model\'s maximum, and follows a change of it (#1561)', async ($, on) => {
+    const w = world(on)
+    hostCompactWindow = 400_000
+    hostTokens = 260_000
+    await $.session.start({ cwd: CWD, surface: 'terminal', isInteractive: true })
+    await w.clock.advance(1000)
+    expect(w.posts.at(-1)!.session.context).toEqual({ tokens: 260_000, window: 400_000, percent: 65 })
+    // the measure event carries the model's figures: they do not undo the compaction window
+    await $.session.measure({ changed: ['context'], context: { tokens: 300_000, window: 1_000_000, percent: 30 }, rateLimits: [] })
+    hostTokens = 300_000
+    await w.clock.advance(1000)
+    expect(w.posts.at(-1)!.session.context).toEqual({ tokens: 300_000, window: 400_000, percent: 75 })
+    // /autocompact 1M, then back
+    hostCompactWindow = 1_000_000
+    await w.clock.advance(10_000)
+    expect(w.posts.at(-1)!.session.context).toEqual({ tokens: 300_000, window: 1_000_000, percent: 12 })
+    hostCompactWindow = 400_000
+    await w.clock.advance(10_000)
+    expect(w.posts.at(-1)!.session.context).toEqual({ tokens: 300_000, window: 400_000, percent: 75 })
+  })
+
+  test('a command has the compaction window read again at the next flush, not a heartbeat later (#1561)', async ($, on) => {
+    const w = world(on)
+    hostCompactWindow = 400_000
+    await $.session.start({ cwd: CWD, surface: 'terminal', isInteractive: true })
+    await w.clock.advance(1000)
+    hostCompactWindow = 600_000
+    await w.clock.advance(1000)
+    expect(w.posts.at(-1)!.session.context.window).toBe(400_000)
+    await $.command.run(podium(''))
+    await w.clock.advance(1000)
+    expect(w.posts.at(-1)!.session.context.window).toBe(600_000)
+  })
+
+  test('a host that refuses the breakdown still gives the status line figures (#1561)', async ($, on) => {
+    const w = world(on)
+    hostCompactWindow = 'refuse'
+    await $.session.start({ cwd: CWD, surface: 'terminal', isInteractive: true })
+    await w.clock.advance(1000)
+    expect(w.posts.at(-1)!.session.context).toEqual({ tokens: 120_000, window: 1_000_000, percent: 12 })
+  })
+
+  test('a subagent on the main loop\'s model has the compaction window too, one on another model keeps its own (#1561)', async ($, on) => {
+    const w = world(on)
+    hostCompactWindow = 400_000
+    await $.session.start({ cwd: CWD, surface: 'terminal', isInteractive: true })
+    await $.agent.spawn(spawnInput({ tool_use_id: 'tu-f', fork: true }))
+    await $.agent.spawn(spawnInput({ tool_use_id: 'tu-s' }))
+    await w.clock.advance(1000)
+    const window = (id: string) => w.posts.at(-1)!.agents.find((a) => a.id === id)!.context.window
+    expect(window('a-fork')).toBe(400_000)
+    expect(window('a-sub')).toBe(1_000_000)
+  })
+
+  test('with no compaction window to read, the model\'s own window is sent (#1561)', async ($, on) => {
+    const w = world(on)
+    hostTokens = 260_000
+    await $.session.start({ cwd: CWD, surface: 'terminal', isInteractive: true })
+    await w.clock.advance(1000)
+    expect(w.posts.at(-1)!.session.context).toEqual({ tokens: 260_000, window: 1_000_000, percent: 12 })
+  })
+
   test('a session id change without session.end still closes the old id', async ($, on) => {
     const w = world(on)
     await $.session.start({ cwd: CWD, surface: 'terminal', isInteractive: true })
@@ -1382,6 +1451,63 @@ describe('podium-reporter end to end', () => {
       await w.clock.advance(1000)
       for (const i of mainItems(w)!) expect(i).not.toHaveProperty('output')
       expect(JSON.stringify(w.posts)).not.toContain(SECRET)
+    })
+
+    // #1552: as Claude Code 2.1.358 does it. A subagent that waits on its shells ends its turn (its SubagentStop omits nothing yet), the orchestrator sits idle
+    // and fires no Stop, and the one thing said when a shell ends is the engine's notification row.
+    const ended = (id: string, status: string, summary: string) =>
+      `<task-notification>\n<task-id>${id}</task-id>\n<tool-use-id>toolu_1</tool-use-id>\n<output-file>${TASKS}/${id}.output</output-file>\n<status>${status}</status>\n<summary>${summary}</summary>\n</task-notification>`
+    const appended = ($: Engine, text: string, row: { door?: string; origin?: object; agentId?: string } = {}) =>
+      $.session.append({ message: { type: 'user', role: 'user', content: [{ type: 'text', text }] }, door: 'queue', origin: { kind: 'engine' }, uuid: `u-${text.length}`, ...row } as never)
+    const shellsOf = async ($: Engine, w: World, ...ids: string[]) => {
+      for (const id of ids) {
+        w.bash.results[`make ${id}`] = { result: { stdout: '', stderr: '', interrupted: false, backgroundTaskId: id }, text: 'running' }
+        await $.tool.call({ tool: 'Bash', command: `make ${id}`, run_in_background: true, agentId: 'a-sub' } as never)
+      }
+    }
+
+    test('a subagent’s shell that ends while the subagent waits is exited from the engine’s notification, with the code it states (#1552)', FEED, async ($, on) => {
+      const w = await begun($, on)
+      await shellsOf($, w, 'bg1', 'bg2', 'bg3')
+      const listed = ['bg1', 'bg2', 'bg3'].map((id) => ({ id, type: 'shell', status: 'running', description: 'make' }))
+      await $.classic.SubagentStop({ stop_hook_active: false, agent_id: 'a-sub', background_tasks: listed } as never)
+      await appended($, ended('bg1', 'completed', 'Background command "Run A" completed (exit code 0)'))
+      await appended($, ended('bg2', 'failed', 'Background command "Run B" failed with exit code 3'))
+      await w.clock.advance(1000)
+      expect(subItems(w)).toMatchObject([{ id: 'bg1', state: 'exited', exitCode: 0 }, { id: 'bg2', state: 'exited', exitCode: 3 }, { id: 'bg3', state: 'running' }])
+      expect(subItems(w)![0]!.endedAt).toBeGreaterThan(0)
+      expect(mainItems(w)![0]).toMatchObject({ id: 'bg1', state: 'exited', ownerId: 'a-sub' })
+    })
+
+    test('a notification delivered to the subagent’s own loop ends the shell too, one the person stopped with no code (#1552)', FEED, async ($, on) => {
+      const w = await begun($, on)
+      await shellsOf($, w, 'bg1')
+      const preamble = '[SYSTEM NOTIFICATION - NOT USER INPUT]\nThis is an automated background-task event.\n\n'
+      await appended($, preamble + ended('bg1', 'stopped', 'Task "Run C" was stopped by the user'), { door: 'prompt', origin: { kind: 'task-notification' }, agentId: 'a-sub' })
+      await w.clock.advance(1000)
+      expect(subItems(w)![0]).toMatchObject({ id: 'bg1', state: 'exited' })
+      expect(subItems(w)![0]).not.toHaveProperty('exitCode')
+    })
+
+    test('the same words from a person, a tool or a model end nothing, and neither does a monitor’s event with no status (#1552)', FEED, async ($, on) => {
+      const w = await begun($, on)
+      await shellsOf($, w, 'bg1')
+      const text = ended('bg1', 'completed', 'Background command "x" completed (exit code 0)')
+      await appended($, text, { door: 'prompt', origin: { kind: 'composer' } })
+      await appended($, text, { door: 'queue', origin: { kind: 'composer' } })
+      await appended($, text, { door: 'tool-result', origin: { kind: 'tool', tool: 'Bash' }, agentId: 'a-sub' })
+      await appended($, text, { door: 'response', origin: { kind: 'model', model: 'm' }, agentId: 'a-sub' })
+      await appended($, '<task-notification>\n<task-id>bg1</task-id>\n<summary>Monitor event: "x"</summary>\n<event><status>completed</status></event>\n</task-notification>')
+      await w.clock.advance(1000)
+      expect(subItems(w)![0]).toMatchObject({ id: 'bg1', state: 'running' })
+    })
+
+    test('a shell the subagent stops with TaskStop is exited, for which Claude Code sends no notification (#1552)', FEED, async ($, on) => {
+      const w = await begun($, on)
+      await shellsOf($, w, 'bg1')
+      await $.tool.call({ tool: 'TaskStop', task_id: 'bg1', agentId: 'a-sub' } as never)
+      await w.clock.advance(1000)
+      expect(subItems(w)![0]).toMatchObject({ id: 'bg1', state: 'exited' })
     })
 
     test('a Stop with no list of tasks does not end the shells it never listed', FEED, async ($, on) => {
