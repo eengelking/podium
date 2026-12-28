@@ -1677,3 +1677,71 @@ describe('Reporter: the launch announce (#1112)', () => {
     expect(r.sessionIds()).toEqual([ROOT]);
   });
 });
+
+// ---- the newest reply wins (#1462) ----
+
+describe('what /podium and the footer say of the server is the newest reply', () => {
+  const reply = (liveSessions: number, extra: Record<string, unknown> = {}) => ({ status: 200, ok: true, text: JSON.stringify({ liveSessions, serverVersion: VERSION, reporterCompat: 'ok', ...extra }) });
+  const old = reply(2);
+  const rebuilt = reply(6, { serverBuild: '9f8e7d6c', serverNightly: '20261226' });
+
+  /** A reporter whose first transport is the launch placeholder (#1112), ended by the first real session, with the server replaced in between. */
+  async function restarted(after: () => Promise<{ status: number; ok: boolean; text: string }>, first = old) {
+    let server = async () => first;
+    const { r, t } = reporter(async () => server());
+    r.announce('/work/project');
+    await r.tick();
+    r.handle(ev('session.created', { sessionID: ROOT }, t.now));
+    await r.tick();
+    server = after;
+    t.now += DEFAULTS.heartbeatMs;
+    await r.tick();
+    return { r, t };
+  }
+
+  it('reads the version, build, nightly day and live count of the root still reporting, not of the first transport', async () => {
+    const { r } = await restarted(async () => rebuilt);
+    expect(r.summary()).toMatchObject({ liveSessions: 6, serverVersion: VERSION, serverBuild: '9f8e7d6c', serverNightly: '20261226' });
+    expect(r.statusText()).toMatch(/● 6 live$/);
+  });
+
+  it('takes the newest reply between two open roots, whichever was made first', async () => {
+    let n = 0;
+    const { r, t } = reporter(async (_u, init) => (JSON.parse(String(init?.body)).session.id === ROOT ? (n ? rebuilt : old) : old));
+    r.handle(ev('session.created', { sessionID: 'ses_other' }, t.now));
+    r.handle(ev('session.created', { sessionID: ROOT }, t.now));
+    await r.tick();
+    n = 1;
+    r.handle(ev('session.execution.started', { sessionID: ROOT }, t.now));
+    await r.tick();
+    expect(r.summary()).toMatchObject({ liveSessions: 6, serverBuild: '9f8e7d6c' });
+  });
+
+  it('shows offline once the root still reporting cannot reach the server', async () => {
+    const { r } = await restarted(async () => { throw new Error('refused'); });
+    expect(r.statusText()).toMatch(/○ offline$/);
+  });
+
+  it('says the server is too old once it stops reading the report version', async () => {
+    const { r } = await restarted(async () => ({ status: 400, ok: false, text: '{"path":"$.v"}' }));
+    expect(r.statusText()).toMatch(/○ server too old for this reporter$/);
+  });
+
+  it('drops a version notice the newest reply no longer gives', async () => {
+    const { r } = await restarted(async () => rebuilt, reply(2, { serverVersion: '1.0.0', reporterCompat: 'newer' }));
+    expect(r.summary().notices).toEqual([]);
+  });
+
+  it('keeps the footer on the connection when one session alone is refused as someone else’s', async () => {
+    let refuse = false;
+    const { r, t } = reporter(async (_u, init) => (refuse && JSON.parse(String(init?.body)).session.id === 'ses_other' ? { status: 409, ok: false, text: '{}' } : old));
+    r.handle(ev('session.created', { sessionID: ROOT }, t.now));
+    r.handle(ev('session.created', { sessionID: 'ses_other' }, t.now));
+    await r.tick();
+    refuse = true;
+    t.now += DEFAULTS.heartbeatMs;
+    await r.tick();
+    expect(r.statusText()).toMatch(/● 2 live$/);
+    expect(r.summary().notices.join(' ')).toContain('belongs to someone else');
+  });
+});
