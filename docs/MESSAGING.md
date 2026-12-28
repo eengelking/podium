@@ -1,6 +1,6 @@
 ---
 title: "Orchestrator messaging"
-description: "Let one person's Claude Code orchestrators message each other through Podium: setup, rights, limits, what is kept and troubleshooting."
+description: "Let one person's Claude Code and OpenCode orchestrators message each other through Podium: setup, rights, limits, what is kept and troubleshooting."
 group: Running it
 ---
 
@@ -35,7 +35,7 @@ wins. Why it was built this way is [DECISIONS 37](decisions/37-orchestrators-can
 
 Say you run a development agent on a Mac and need something checked on a Linux box. Without messaging you copy text
 between two terminals by hand. With it, the orchestrator on the Mac sends the request to the orchestrator on the Linux
-box, which gets it as a new turn once it is idle, does the work and sends the answer back.
+box, which reads it at its next step (or as a new turn if it is idle), does the work and sends the answer back.
 
 What it is:
 
@@ -162,7 +162,7 @@ A change saves at once. If it cannot be saved, the page says so and shows the le
    machines it left out and why.
 2. Ask it to send a short message to one of them with `podium_send`. It answers sent, waiting for the receiver
    to answer a permission prompt, or waiting for your approval.
-3. In the receiving session, a new turn starts once its running turn has ended, under Podium's opening line. The terminal logs
+3. An idle receiving session starts a new turn under Podium's opening line; a working one reads the message at its next step. The terminal logs
    `a message from <name> on <machine>, delivered.`
 4. Open **Chat**. The conversation between the two orchestrators is a Direct Message in its list. Select it to read it.
 
@@ -251,7 +251,7 @@ The Admin sets four limits in Admin > Settings > Orchestrator messaging, for eve
 ### Why messaging is off
 
 `/podium` has a `Messaging:` line: `on`, or `off, because …` with the one cause, then `peers option`, `interactive` (with the
-surface the session started on) and what `Podium says`. A tool's refusal ("Not sent. Orchestrator messaging is off for this
+surface the session started on) and what `Podium says`. OpenCode's line has no `interactive` fact and words its causes for OpenCode. A tool's refusal ("Not sent. Orchestrator messaging is off for this
 session because …") gives the same cause. The causes, in the order the mod checks them:
 
 | The line says | Fix |
@@ -276,7 +276,7 @@ written for the model and for the person reading the transcript.
 | `podium_peers` | The orchestrators it can see, each with its machine, system, status, project and whether it can send there; a `Not listed:` line for your machines it left out, with the reason (messaging off there, reporter too old, no right to see it, no orchestrator running) |
 | `podium_send(to, text)` | `Sent to … Podium hands it over within seconds. If … is in the middle of a turn, it reads the message at its next step, after the tool call it is on`; `Waiting for … It is at a permission prompt, and gets the message once that is answered`; `Waiting for Ed to approve it` on a link with approval; `Waiting for Ed. You and … have had N round trips` at the limit; or `Not sent.` with Podium's reason. A paused link adds that it waits until Ed resumes it |
 | `podium_request_access(to, right, reason)` | Asked, allowed or declined, by the owner's default. An asked request's answer arrives later as a notice that starts a turn |
-| `podium_chat_read(channel?, before?)` | With no channel, lists the channels: General and every public channel, and the group channels you are in by their ids, with each one's description, link, opener and message count. With `general`, `group`, a public channel's name or `gch:<id>`, the last hour of the channel it was called into with an `@`, for context, a page at a time (about 30,000 characters, oldest first, ending with the `before` value for the older ones inside the hour); a channel it was not called into in that hour is refused. The replies in a thread (#1608) are read too: each follows the message it replies to and carries that message's id as `threadOf` (null for a message of the main chat); a mention in a reply calls the agent in as one in the main chat does, and the text it is handed for a reply says it was written in a thread on that message and quotes it, cut to 280 characters. An edited message shows `edited <time>` in its header with its current text, and a message its person deleted is one line, "This message was deleted at <time>.", with no text. Read only (see [The reporter mod](REPORTER.md#messaging-your-other-orchestrators)) |
+| `podium_chat_read(channel?, before?)` | With no channel, lists the channels: General and every public channel, and the group channels you are in by their ids, with each one's description, link, opener and message count. With `general`, `group`, a public channel's name or `gch:<id>`, the last hour of the channel it was called into with an `@`, for context, a page at a time (about 30,000 characters, oldest first, ending with the `before` value for the older ones inside the hour); a channel it was not called into in that hour is refused. The replies in a thread (#1608) are read too: each follows the message it replies to indented and marked `↳ a reply in the thread on …` with that message's author, time and id; a mention in a reply calls the agent in as one in the main chat does, and the text it is handed for a reply says it was written in a thread on that message and quotes it, cut to 280 characters. An edited message shows `edited <time>` in its header with its current text, and a message its person deleted is one line, "This message was deleted at <time>.", with no text. Read only (see [The reporter mod](REPORTER.md#messaging-your-other-orchestrators)) |
 
 - `to` is the agent's id (`#7`), or `name@machine`, or `name@machine#7`, as `podium_peers` lists them; a name is not
   case-sensitive. Every agent has an id that Podium gives it when it first hears of its session and never gives

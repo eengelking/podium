@@ -1,8 +1,10 @@
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { LOCATIONS, buildTables, findStale, main, readRefs, readRows, render } from "./atlas-functions.mjs";
+import { LOCATIONS, anchorLines, buildTables, findStale, main, readRefs, readRows, render, repin } from "./atlas-functions.mjs";
+import { gitBin } from "./git-bin.mjs";
 
 const ROOT = path.join(__dirname, "..");
 const read = (p: string) => fs.readFileSync(path.join(ROOT, p), "utf8");
@@ -144,5 +146,132 @@ describe("the command line", () => {
     expect(main([], d)).toBe(0);
     expect(fs.readFileSync(doc, "utf8")).toBe(fs.readFileSync(path.join(ROOT, "docs/atlas/ATLAS.md"), "utf8"));
     expect(log.mock.calls[0]![0]).toMatch(/^wrote \d+ key functions/);
+  });
+});
+
+describe("anchorLines", () => {
+  const SOURCE = [
+    "import { Hub } from './x';", // 1
+    "// Hub is described here", // 2
+    "new Hub();", // 3
+    "export class Hub {", // 4
+    "  private sweep(now: number) {", // 5
+    "    version: 7,", // 6
+    "router.get('/state', h);", // 7
+    "  on('tool.call', h);", // 8
+  ].join("\n");
+
+  it.each([
+    ["class Hub: the streams", [4]],
+    ["sweep: ticks", [5]],
+    ["migration 7: a table", [6]],
+    ["step 7: a table, as migration 7", [6]],
+    ["GET /api/fleet/state: the fleet", [7]],
+    ["on('tool.call'), the main hook", [8]],
+    ["gone: not there", []],
+    ["GET /nowhere", []],
+  ])("places %j", (text, lines) => {
+    expect(anchorLines(text, SOURCE)).toEqual(lines);
+  });
+
+  it("does not take a longer route that ends the same way for one that is gone", () => {
+    expect(anchorLines("DELETE /people/:id: gone", "r.delete('/tags/:id', h);")).toEqual([]);
+  });
+
+  it("matches a route parameter by its place, not its name", () => {
+    expect(anchorLines("GET /brain/projects/:id/record: x", "r.get('/brain/projects/:projectId/record', h);")).toEqual([1]);
+  });
+
+  it("has nothing to look for in plain prose", () => {
+    expect(anchorLines("listens on the socket", SOURCE)).toBeNull();
+  });
+
+  it("falls back to a use of the name, never an import or a comment", () => {
+    expect(anchorLines("Hub: x", "import { Hub } from './x';\n// Hub\nnew Hub();")).toEqual([3]);
+  });
+});
+
+describe("repin", () => {
+  const page = `const COMMIT="aaaaaaa";\nconst pM="m/",pS="s/",pSF="sf/",pF="f/";\nconst REFS={\n a:[[pM+"x.ts",9,"f: does"],["y.ts",2,"some prose"]],\n};`;
+  const files: Record<string, string> = { "m/x.ts": "\nfunction f() {}", "y.ts": "one\ntwo" };
+
+  it("moves each link to its line and points the page at the commit", () => {
+    const out = repin(page, "bbbbbbb", (f: string) => files[f] ?? null);
+    expect(out.problems).toEqual([]);
+    expect(out.html).toContain('const COMMIT="bbbbbbb"');
+    expect(out.html).toContain('[pM+"x.ts",2,"f: does"],["y.ts",2,"some prose"]');
+  });
+
+  it("reports a file the commit lacks, a name that is gone and a line past the end", () => {
+    expect(repin(page, "bbbbbbb", () => null).problems).toHaveLength(2);
+    expect(repin(page, "bbbbbbb", () => "x").problems).toEqual([
+      'm/x.ts: nothing in bbbbbbb matches "f: does"',
+      "y.ts:2: past the end of the file (some prose)",
+    ]);
+  });
+
+  it("fails on a page with no pinned commit", () => {
+    expect(() => repin("nothing", "bbbbbbb", () => null)).toThrow(/pinned commit/);
+  });
+});
+
+describe("--pin", () => {
+  const dirs: string[] = [];
+  afterEach(() => {
+    vi.restoreAllMocks();
+    for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true });
+  });
+  const quiet = () => ({ log: vi.spyOn(console, "log").mockImplementation(() => {}), err: vi.spyOn(console, "error").mockImplementation(() => {}) });
+  const page = (commit: string, line: number) => `const COMMIT="${commit}";\nconst pM="m/",pS="s/",pSF="sf/",pF="f/";\nconst REFS={\n a:[["x.ts",${line},"f: does"]],\n};`;
+  // Its own repository, so the test needs no history of this one (CI clones are shallow).
+  const repo = () => {
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), "atlas-pin-"));
+    dirs.push(d);
+    const git = (...args: string[]) => execFileSync(gitBin(), ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", ...args], { cwd: d, encoding: "utf8" }).trim();
+    git("init", "-q");
+    fs.writeFileSync(path.join(d, "x.ts"), "\nfunction f() {}\n");
+    git("add", "x.ts");
+    git("commit", "-q", "-m", "x");
+    fs.mkdirSync(path.join(d, "docs/atlas"), { recursive: true });
+    const file = path.join(d, "docs/atlas/podium-atlas.html");
+    fs.writeFileSync(file, page("aaaaaaa", 9));
+    return { d, file, head: git("rev-parse", "HEAD") };
+  };
+
+  it("pins the page, and --check-pin then passes", () => {
+    quiet();
+    const { d, file, head } = repo();
+    expect(main(["--pin", head], d)).toBe(0);
+    expect(fs.readFileSync(file, "utf8")).toBe(page(head, 2));
+    expect(main(["--check-pin"], d)).toBe(0);
+  });
+
+  it("--check-pin fails on a link off its line and writes nothing", () => {
+    const { err } = quiet();
+    const { d, file, head } = repo();
+    fs.writeFileSync(file, page(head, 9));
+    expect(main(["--check-pin"], d)).toBe(1);
+    expect(err.mock.calls[0]![0]).toContain("off their lines");
+    expect(fs.readFileSync(file, "utf8")).toBe(page(head, 9));
+  });
+
+  it("changes nothing for a commit the repository does not have", () => {
+    const { err } = quiet();
+    const { d, file } = repo();
+    expect(main(["--pin", "deadbee"], d)).toBe(1);
+    expect(err.mock.calls[0]![0]).toContain("not in this repository");
+    expect(fs.readFileSync(file, "utf8")).toBe(page("aaaaaaa", 9));
+  });
+
+  it("refuses anything but a commit id", () => {
+    const { err } = quiet();
+    expect(main(["--pin", "--oops"])).toBe(1);
+    expect(err.mock.calls[0]![0]).toContain("needs a commit");
+  });
+
+  it("refuses an unknown argument rather than writing the document", () => {
+    const { err } = quiet();
+    expect(main(["--pin=deadbee"])).toBe(1);
+    expect(err.mock.calls[0]![0]).toContain("unknown argument");
   });
 });

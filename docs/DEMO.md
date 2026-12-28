@@ -231,8 +231,8 @@ These come from the known issues in `docs/architecture/`.
   written to avoid that. If you edit it, keep the two in sync.
 - An idle interactive session counts as "waiting on you", so a session sitting at the prompt shows a waiting
   callout. That is correct, but it can look like an error.
-- The status line and a few interactive paths have only been exercised in tests and headless runs, not in a
-  long interactive session. Do the dry run.
+- A few paths (a subagent's own compaction, a teammate, `/clear` in an interactive session) have only been
+  exercised in tests and headless runs. Do the dry run.
 - Cost for agents is an estimate from token counts and a price table. Do not call it a bill.
 
 ## Clean up after the take

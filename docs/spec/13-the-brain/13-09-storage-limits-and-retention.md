@@ -11,7 +11,7 @@ order: 9
 The brain reaches its database only through `Storage` ([DECISIONS 48](../../decisions/48-storage-sits-behind-async-interfaces-with-sqlite-as-the-only-adapter.md)).
 Every query is a method on a store interface in `server/src/storage/types.ts`, every table is made in SQLite, PostgreSQL and
 MariaDB with its own migration, and every method has a case in `contract.ts` that passes on all three. The names below describe
-the data the build needs. The column names are not fixed until the schema lands. Search is not here: it is an index in the server
+the data that is stored. The column names are those of each adapter's schema. Search is not here: it is an index in the server
 ([13.4](13-04-search-and-weight.md)), fed by store methods.
 
 ## 13.9 What the store holds
@@ -50,7 +50,7 @@ exposed secret removes every copy (versions, including those a mirror names, req
 index, and offline copies at their next contact) and outranks every retention rule.
 
 Membership comes from groups, and a person in more than one group is a change to the existing people tables, not a brain table
-([13.3](13-03-who-can-read-and-write.md), [7.2](../07-server/07-02-database.md#several-groups-per-person-1390)). It ships on its own before project memories.
+([13.3](13-03-who-can-read-and-write.md), [7.2](../07-server/07-02-database.md#several-groups-per-person-1390)). It shipped on its own before project memories.
 
 ## 13.9 Before any route exists
 
@@ -244,7 +244,7 @@ the brain. The steps are in [Back up and restore](../../user-guide/12-back-up-an
 - After a restore, mirrors reconcile in full ([13.5](13-05-sync-with-local-memory-files.md)), and the index is rebuilt with its banner
   ([13.4](13-04-search-and-weight.md)).
 
-This is a separate issue from the brain's own tables, and it ships before the first release that holds memories.
+This was a separate issue from the brain's own tables, and it shipped before the first release that holds memories.
 
 ## 13.9 What every issue must carry
 

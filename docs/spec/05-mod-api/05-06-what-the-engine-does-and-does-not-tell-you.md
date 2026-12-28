@@ -17,8 +17,8 @@ Read this before designing.
 | Subagent model | `agent.spawn` result `model`, `turn.step.model` | Resolved alias, may be a full id. Map to a family (section 6.5). |
 | Subagent effort | `tool.call` Agent input `effort` (requested), then `turn.step.effort` for that `agentId` (observed, wins) | `agent.spawn` has no effort. Fork: copy the parent's. Record `effortSource`. |
 | Skills loaded | `tool.call` with `tool === "Skill"` (per loop via `agentId`), `skill.prompt` (no loop) | An agent definition may preload skills; that is not visible. Report what was observed. |
-| Context fill, main loop | `$.session.usage().context.percent`, `session.measure` | `tokens` may be absent before the first response. |
-| Context fill, an agent | `turn.step` result `usage` (input + cache read + cache creation tokens) over the model's window | No per-agent window API. Use the table in 6.5. Clamp to 100. Unknown window (non-Claude model): percent is `null`. |
+| Context fill, main loop | `$.session.usage().context.percent`, `session.measure` | `tokens` may be absent before the first response. Measured against the compaction window where it applies, else the model's, and the engine's `percent` is used only when that is the model's window (#1561). |
+| Context fill, an agent | `turn.step` result `usage` (input + cache read + cache creation tokens) over the compaction window where it applies, else the model's (#1561) | No per-agent window API. Use the table in 6.5. Clamp to 100. Unknown window (non-Claude model): percent is `null`. |
 | Tokens, as shown (issue #96) | The same `usage` as context fill (see "Tokens as shown" below) | A running total of all four counters reads about 100 times too large. |
 | Blowouts | `session.compact` (auto) and `turn.step` `stopReason` | If the build lacks `session.compact` for agents, fall back to the `stopReason` signal and note it. |
 | Cost, session | `$.session.usage().cost.usd` | Real ledger. Includes every agent, those launched by other agents too (verified with a three-level run, #101). |

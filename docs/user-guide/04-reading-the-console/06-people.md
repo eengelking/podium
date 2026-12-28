@@ -7,9 +7,9 @@ order: 6
 
 # People
 
-When several people report to one Podium with their own tokens (see [Admin](../05-admin/README.md)), the console groups their sessions.
-Nothing changes until a session reports with a person's token. Sessions sent with the admin secret, or to a server with
-no token, keep the plain wall.
+When several people report to one Podium, each with their own reporter config (see [Admin](../05-admin/README.md)), the console groups their sessions.
+Nothing changes until a session reports with a person's certificate. Sessions on a server with no token, and rows kept from
+before 1.8 that used the admin secret, keep the plain wall.
 
 The row with the filters then gains a **People** group:
 
@@ -22,7 +22,7 @@ The row with the filters then gains a **People** group:
 ## Who you are
 
 Podium knows who you are from your sign-in (the **Sign in** button in the top bar, the same one you use to respond).
-Signing in is offered when a feature that needs it is on: responding, File diff, My usage, orchestrator messaging, session recording or stored activity.
+Signing in is offered whenever authentication is on.
 
 - Signed in as a person, your band is marked "you" (your group's band "your group") and comes first under Needs
   attention, and **Me** is offered.

@@ -5,7 +5,7 @@ propose a change, and how it gets merged.
 
 ## What belongs in this repo
 
-Podium shows every Claude Code and OpenCode session on one machine in one browser tab. This repo holds the whole thing:
+Podium shows every Claude Code and OpenCode session on your machine, or your whole team's, in one browser tab. This repo holds the whole thing:
 the reporters (`plugin/claudecode/` and `plugin/opencode/`, with the code every reporter shares in `plugin/core/`), the server (`server/`), the UI (`frontend/`), `podiumctl` and the
 container image.
 
@@ -16,7 +16,7 @@ A change fits if it makes Podium better at watching sessions. Some things are ou
   session's permission rules. It can answer a session that waits on its person, but only where the Admin and
   the session's owner both turn that on.
 - **One server you run.** No hosted service, accounts or cloud sync. Several people can report to it, each
-  with their own token.
+  with their own reporter certificate.
 - **No billing accuracy.** Cost is an estimate and the UI says so.
 
 If your idea needs one of those, open an issue and say why before writing code.
@@ -100,7 +100,7 @@ that is reached some way knip cannot follow (a path in a manifest, a module load
 private container network beside the pinned `cypress/included` container, seeds it with fixed data, runs every spec and removes every container,
 network and volume it made; no port opens on your machine and Cypress is never installed (the first run pulls the image, about 2.5 GB). `npm run e2e:fast` is the same suite split into shards that run side by side, and the run to use: the count is chosen from your machine and the number of databases (at most 3, at most the engine's CPUs divided by the databases, at most its memory in GB divided by 2 times the databases; it prints the count and why, and `--shards N` overrides it), and `--db "sqlite postgres mariadb"` runs several databases at once. Keep the serial `npm run e2e` for a failure that only shows sharded or a machine too small to shard. Run
 one spec with `npm run e2e:fast -- --db sqlite --shards 1 -- --spec "cypress/e2e/wall/**"`. In CI the `E2E` workflow (`.github/workflows/e2e.yml`) runs on a PR into `development` that changes an app, mod or e2e file, or `e2e.yml`, on every PR into `main` (a release or a hotfix), in the nightly and on a manual "Run workflow". A PR into `development` runs the whole suite on SQLite only, as the local gate does. PostgreSQL and MariaDB get the whole suite in the nightly on `development` and on a PR into `main`, with no run on a push to `main` (DECISIONS 93; `.claude/skills/podium-db-test-loop/SKILL.md`). A multi-database run takes about 30 minutes (`docs/e2e/COVERAGE.md`, "Read a CI failure", says how to read a failing shard). To read a failure, find the spec and test title in the Cypress output, and look at the screenshots in `e2e/results/` (CI's run uploads an `e2e-failure` artifact (a screenshot per failure and the server log with the admin secret scrubbed; kept 7
-days). A change to a feature comes with its specs: `docs/e2e/COVERAGE.md` maps every feature to its spec, explains how to add one and the
+days)). A change to a feature comes with its specs: `docs/e2e/COVERAGE.md` maps every feature to its spec, explains how to add one and the
 test-id convention, and the `/podium-e2e-update` skill does the update. `npm test` fails when that map names a file, route or test id that no longer exists.
 
 **The tests of the adapters that need a database server** (PostgreSQL in `server/src/storage/postgres/`, decision 53; MariaDB in `server/src/storage/mariadb/`, #823) run against the server each one's variable names (`PODIUM_TEST_PG`, `PODIUM_TEST_MARIADB`), and so does the storage contract that every adapter passes (`server/src/storage/adapters.test.ts`, #1008). Without a variable `npm test` fails and says which adapter has no server, because a run that leaves one out is not a pass. To run without one on purpose, set `PODIUM_TEST_ONLY` to the kinds to run (for example `sqlite,postgres`): the run then prints which adapters were NOT RUN, and that is not a pass for a pull request. If a variable is set and no server answers, the run fails.
@@ -171,8 +171,7 @@ and is not mistaken for the release of the same number (DECISIONS 84). A nightly
 update notice still point at the newest `vX.Y.Z` release.
 
 To try it, download the tarball from the [Releases page](https://github.com/eengelking/podium/releases) (the one marked
-Pre-release), unpack it, and run `npm ci --ignore-scripts && npm run build`, or `podiumctl build` for the container. The
-`schedule:` trigger only runs from the default branch, so the workflow starts running when it reaches `main` with a release.
+Pre-release), unpack it, and run `npm ci --ignore-scripts && npm run build`, or `podiumctl build` for the container.
 
 When you fix a bug in code, add a test that fails for the right reason first, then fix it.
 
@@ -350,7 +349,7 @@ reporter (#855, DECISIONS 56). They are installed from a built folder, not from 
   no harness empties the output folder first, so nothing from an earlier build stays. `--with-tests` keeps the test files, `--out <dir>` builds
   elsewhere, `--check` only checks a folder already built, and `--dev-stamp` writes the commit into the folder and builds into `dist-dev/`
   unless `--out` says otherwise (`npm run plugin:build`, `npm run plugin:dev` and the nightly add it; a release and `npm run plugin:build:release` never do).
-- `scripts/plugin-dev.mjs` is behind `npm run plugin:dev`, `plugin:dev:claudecode`, `plugin:dev:opencode` and `plugin:dev:cleanup` (see "Trying the mod" above; `--help` lists the options). It finds `git` through `scripts/git-bin.mjs`, as the other plugin scripts do, and `cleanup` deletes only the three ignored folders below, and only when git reports them ignored.
+- `scripts/plugin-dev.mjs` is behind `npm run plugin:dev`, `plugin:dev:claudecode`, `plugin:dev:opencode` and `plugin:dev:cleanup` (see "Setting up" above; `--help` lists the options). It finds `git` through `scripts/git-bin.mjs`, as the other plugin scripts do, and `cleanup` deletes only the three ignored folders below, and only when git reports them ignored.
 - `dist-dev/` (a developer's stamped build), `.build-test/` (where each `npm run test:mod:<harness>` builds) and `dist-zips/` (where the release job puts the archive) are git-ignored build output. `dist/` is not: it is tracked, holds the release build, and a feature PR never changes it.
 - `scripts/podium-reporter-zip.mjs` zips `dist/claudecode/` into `podium-reporter-<version>.zip`, and with `--harness opencode` zips `dist/opencode/` into `podium-opencode-<version>.zip` (#857). Each harness's version is read from its own manifest: `.claude-plugin/plugin.json`, or `package.json` for opencode. It refuses a folder with the dev stamp, except with `--dev-stamped`, which only the nightly passes (DECISIONS 84).
 - `scripts/plugin-dist-check.mjs` (`npm run plugin:dist:check`) rebuilds in memory and fails unless `dist/` is exactly that build: the same

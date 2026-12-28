@@ -48,7 +48,9 @@ The brain's routes, for reporters, the browser and the Admin API, are listed in 
 - 404 if the server holds neither. Needs a sign-in as the session's owner or an Admin (#1082): 401 with no sign-in, 403 for anyone else, so the text is never sent to them, and with no token configured nobody can sign in (403 `authentication is off`), so the route is refused there too. An Admin who reads another person's agent is recorded before the text is sent (a failure stops the read), the owner is told in the console and in `podium-reporter`, and the Admin log keeps `text_admin_read` (who, whose and when, never the text). The owner's own read, and a session nobody owns, tell no one.
 
 **`GET /api/fleet/sessions/:id/agents/:agentId/activity?every=`**
-- Body: `{ entries: (ActivityEntry & { seq })[], since, live, enabled, serverTime }`. `@orchestrator` is the main
+- Body: `{ entries: (ActivityEntry & { seq })[], background: BackgroundItem[], since, live, enabled, serverTime }`. `background`
+  is the loop's background shells and monitors (#897), oldest first, their command and output only while the Admin's
+  `background-output` flag is on. `@orchestrator` is the main
   loop. `seq` numbers entries in the order the server took them. An entry may carry the Bash fields of
   [6.2](../06-reporter-protocol/06-02-the-report.md) (`id`, `command`, `output`, `done`, `exitCode`, `failed` and the cut flags, #431); `output`
   only while the Admin's `activity-output` flag is on. `done`, `exitCode` and `failed` are not output and are served
@@ -227,6 +229,12 @@ Every route except `GET /respond/me` needs the browser's respond session ([7.7](
 
 **`POST /api/fleet/respond/sign-out`**
 - Ends this browser's respond session. `200 { ok: true }`.
+
+**`GET /api/fleet/respond/credentials?page=&pageSize=`** (#1434)
+- The signed-in person's own record of replaced credentials ([13.13](../13-the-brain/13-13-the-record.md)). Read-only, and it holds no credential.
+- `{ ok: true, serverTime, notices: [{ id, kind, at, byName, personName, mine, firstUsedAt, firstUsedDetail, projects }], history: { total, page, pageSize, rows: [{ id, kind, at, byName, firstUsedAt, firstUsedDetail }] } }`.
+  `notices` are the ones the person is owed: their own, and those of people in the projects they maintain.
+- `401` with no sign-in. `403` for the admin secret, which has no credentials of its own.
 
 **`GET /api/fleet/respond/usage/:report`** (#726)
 - A signed-in person's own figures, for the My usage page ([8.1](../08-ui/08-01-what-the-ui-must-do.md)). `:report` is `spend`, `sessions`, `failures` or `tools`; any
@@ -426,7 +434,8 @@ the channels, the direct messages, and what an agent may do with its reporter's 
 `peer_messages` row, and no direct-message route returns a channel message. A public channel's messages are in the public audience's table
 beside General's, keyed by the channel, so no route of a public channel can return a group's or a Direct Message's text (DECISIONS 69).
 
-- **Group channels (#1391, [DECISIONS 88](../../decisions/88-an-admin-group-has-a-private-channel-that-an-admin-reads-only-by-name-and-with-every-member-told.md)).** Each Admin group of two or more has a private channel kept in its own tables and routes, a fifth side beside the three above, and no route of it returns a channel, `peer_messages` or conversation row. It is addressed by its own id, never by its name, since a rename or a reused name must not move it, and its link to the group is null once the group is deleted. A member reads and posts; anyone else, an Admin who is not a member included, gets `404` until the Admin's warned read, which needs a named Admin (the admin secret is refused) and tells every current member ([7.7](07-07-hardening.md#chat-1034)).- `GET /api/fleet/respond/chat`: what the page opens with, counts and names and never a message's text. `{ enabled: true,
+- **Group channels (#1391, [DECISIONS 88](../../decisions/88-an-admin-group-has-a-private-channel-that-an-admin-reads-only-by-name-and-with-every-member-told.md)).** Each Admin group of two or more has a private channel kept in its own tables and routes, a fifth side beside the three above, and no route of it returns a channel, `peer_messages` or conversation row. It is addressed by its own id, never by its name, since a rename or a reused name must not move it, and its link to the group is null once the group is deleted. A member reads and posts; anyone else, an Admin who is not a member included, gets `404` until the Admin's warned read, which needs a named Admin (the admin secret is refused) and tells every current member ([7.7](07-07-hardening.md#chat-1034)).
+- `GET /api/fleet/respond/chat`: what the page opens with, counts and names and never a message's text. `{ enabled: true,
   serverTime, me: { id, name, actor, admin, person }, settings: { maxChars, perMinute, retainDays, graceHours, everyone },
   channels, directs, agents, people, approvals }`. `channels` has General, then every public channel by name, then My group for a person: each `{ id: "general" |
   "group" | <a public channel's name>, kind: "public" | "group", name, description, link, openedBy, thread, unread, mentions, messages, paused, pausedByAdmin, pausedForEveryone, disconnected,
@@ -598,7 +607,9 @@ receives from a channel begins "From Podium Chat, <channel>, <name> wrote:".
 
 A name with spaces that the conversation does not have (`@Tester 2@box`) is read whole, so it never reaches the agent called by its
 first word (#1761, #1834). Words of up to 80 characters from an `@` to a later `@`, none of them ending a sentence, are one such
-address when what follows the second `@` is a machine the conversation knows (or `console`), nothing, or a hyphenated machine name.
+address when what follows the second `@` is a machine the conversation knows (or `console`), nothing, or a hyphenated machine name,
+also when that stands inside quotes, brackets or formatting marks. An `@name@` with no machine typed after the second `@` (nothing,
+or a quote, a bracket or formatting first) names no one, and never falls back to everyone the message is for (#1834).
 It names no one: a Direct Message refuses it and a channel shows it as not delivered. So `@Tester run ssh admin@db-1` addresses no
 one, while `@Tester, run ssh admin@db-1` and `@Tester mail ed@example.com` reach Tester. Words that begin `group` or `everyone` are
 never read this way.
@@ -980,7 +991,8 @@ The `/api/admin/*` routes ([7.7](07-07-hardening.md)):
       remove (counts by index, bytes from each session's average entry size), and `sessions` is the number of sessions
       that would lose at least one entry. For `default`, it is what is stored now, with `stopsCapturing` true when
       anything is stored. `bytes` is always the estimate of the entries' size, never the file's.
-    - `GET stored-activity?page=&pageSize=&q=&loop=&project=&owner=&olderThanDays=&from=&to=`: the stored sessions
+    - `GET stored-activity?page=&pageSize=&q=&loop=&project=&owner=&olderThanDays=&from=&to=&source=` (`source` is
+      `activity`, the default, or `recordings`, which lists the recordings in the same shape): the stored sessions
       (`{ total, page, pageSize, rows, totals, match, projects, owners }`; a row is `{ sessionId, name, project, owner,
       live, entries, bytes, oldestAt }`). `loop` is `all`, `main` or `agents`; `from` and `to` are epoch
       milliseconds on the server's clock. `match` is what the filter matches, for "Delete all N that match". When a

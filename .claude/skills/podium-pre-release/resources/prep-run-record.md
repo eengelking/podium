@@ -7,7 +7,7 @@ Squash-merge into `development`. The `development` to `main` release PR follows,
 
 ### What changes
 - <the version: "unchanged, <X.Y.0> since the cycle started", or each versioned file that moved for a patch or major>
-- <the atlas date and line counts>
+- <the atlas date, line counts and pinned commit>
 - `CHANGELOG.md`: `[Unreleased]` is now `[<X.Y.0>] - <date>`, with a fresh empty `[Unreleased]` above it and the links updated. `changelog.d/` holds only its README.
 - `dist/claudecode/` and `dist/opencode/` rebuilt with `npm run plugin:build:release`.
 - <`docs/standards/` regenerated with `podium-standards-update`, or "no standards fragments">
@@ -22,7 +22,7 @@ Squash-merge into `development`. The `development` to `main` release PR follows,
 | 4 | Version confirmed (set when the cycle started), or changed for a patch or major with the lockfile and old-version grep | | |
 | 5 | `podium-standards-check`; `podium-standards-update` if needed; `npm run standards:parity` | | |
 | 6 | `podium-patterns-check` | | |
-| 7 | `podium-atlas-update`; `node scripts/atlas-functions.mjs --check` | | |
+| 7 | `podium-atlas-update`; `node scripts/atlas-functions.mjs --check` and `--check-pin` | | |
 | 8 | `podium-docs-site`: `node site/scripts/build.mjs` | | |
 | 9 | `podium-live-test` (model and harnesses), or "no harness-contract change" | | |
 | 10 | `podium-e2e-update`; latest nightly green on `development`'s tip (`gh run list --workflow nightly.yml --limit 1 --json status,conclusion,headSha,createdAt,url`, `headSha` against `git rev-parse origin/development`; when they differ, ask the maintainer for a nightly); the nightly's artifacts checked for `e2e-flaky-spec` as `/podium-db-test-loop` says ("When a step fails", item 6); `node scripts/e2e-map.mjs` | | |

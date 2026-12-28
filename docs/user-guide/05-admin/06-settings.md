@@ -42,7 +42,7 @@ These settings apply to every browser and stay after a restart.
 - **Brain** (`brain`) is off by default. Changing it asks first ("Turn the brain on?" or "Turn the brain off?"), here and in Admin > Memories > Memory settings, and Cancel changes nothing. It needs authentication on. The brain is memories that follow the work; this switch is the Admin's say that people may use
   it. A session has the brain only when this switch, its machine's `brain` option (`off`, `sync` or `memory`) and its person's mode for that machine on
   [My reporters](../04-reading-the-console/14-my-reporters.md) all allow it, and it does the lowest of the last two (`off`, then `sync`, then `memory`). A session with
-  no person behind it, such as one that reports with the admin secret, never has the brain. Turned off, every brain call is refused at once and nothing is deleted:
+  no person behind it, such as one on a server with no sign-in, never has the brain. Turned off, every brain call is refused at once and nothing is deleted:
   people's choices and every memory are kept. Turned on, nothing changes for a machine until its option and its person say so.
 - **Release check** (`update-check`) is on by default. About once a day the server asks GitHub for the latest Podium
   release, and when it is newer than the one running, the wall shows a notice with both versions and a link to the

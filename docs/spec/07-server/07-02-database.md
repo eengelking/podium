@@ -14,13 +14,13 @@ The server reaches the database through async storage interfaces, and SQLite is 
 
 The Activity history (#432) is a second file, `activity.sqlite`, in the same folder (`:memory:` when the main
 database is). It has its own schema version in `PRAGMA user_version`, WAL, `synchronous=NORMAL` and incremental
-auto-vacuum (schema version 5), and holds these tables and the recording tables `rec_sessions` and `rec_entries` (below), which nothing in the main database references:
+auto-vacuum (schema version 5), and holds these tables and the recording tables `rec_sessions` and `rec_entries` (what a recording keeps is in [6.4](../06-reporter-protocol/06-04-failure-and-excerpt-rules.md#session-recording-opt-in-353); they are not printed here), which nothing in the main database references:
 
 ```sql
 CREATE TABLE entries (id INTEGER PRIMARY KEY, session_id TEXT NOT NULL, loop TEXT NOT NULL, seq INTEGER NOT NULL,
   at INTEGER NOT NULL, t INTEGER NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL, "by" TEXT, note TEXT, ref TEXT,
   command TEXT, command_cut INTEGER);  -- command and command_cut hold a Bash row's command and whether it was cut (schema version 5, #431)
-  -- unique (session_id, loop, seq); indexes on t and on (session_id, ref); `at` is the entry's own time, `t` the same
+  -- unique (session_id, loop, seq); indexes on t, on (session_id, ref) and `entries_session_t` on (session_id, t, loop); `at` is the entry's own time, `t` the same
   -- instant on the server's clock; "by", note and ref are set only for an entry sent from Podium
 CREATE TABLE stored_sessions (session_id TEXT PRIMARY KEY, name TEXT NOT NULL, project TEXT, owner TEXT,
   first_t INTEGER NOT NULL, last_t INTEGER NOT NULL,
@@ -464,7 +464,7 @@ ALTER TABLE people DROP COLUMN token_last4;
 
 ## The messaging and Chat tables as they are now (#1296)
 
-The sections below follow the order the migrations came in, so a table is printed first as the migration that made it left it and changed in a later paragraph. This is each of them after migration 61 (PostgreSQL and MariaDB main step 36), read from the schema. Later migrations add `chat_admin_reads.detail` (62), `thread_of` on the message tables (91, below) and `chat_admin_reads.covered` (100, `TEXT NOT NULL DEFAULT ''`: what the reading has included, below). PostgreSQL and MariaDB carry the same columns, keys and indexes; only SQLite lays three tables out without a `rowid` ([Physical layout](../../architecture/02-components/19-storage.md#physical-layout)).
+The sections below follow the order the migrations came in, so a table is printed first as the migration that made it left it and changed in a later paragraph. This is each of them after migration 61 (PostgreSQL and MariaDB main step 36), read from the schema. Later migrations add `chat_admin_reads.detail` (62), `thread_of` on the message tables (91, above) and `chat_admin_reads.covered` (100, `TEXT NOT NULL DEFAULT ''`: what the reading has included, below). PostgreSQL and MariaDB carry the same columns, keys and indexes; only SQLite lays three tables out without a `rowid` ([Physical layout](../../architecture/02-components/19-storage.md#physical-layout)).
 
 ```
 agent_ids              (id PK autoincrement, session_id UNIQUE)
@@ -573,7 +573,7 @@ CREATE TABLE chat_admin_reads (   -- one row per Admin and thread and reading se
   PRIMARY KEY (thread, admin_key, started_at)
 );
 CREATE INDEX chat_admin_reads_seen ON chat_admin_reads(last_seen_at);
-ALTER TABLE chat_admin_reads ADD COLUMN kind TEXT NOT NULL DEFAULT 'read';   -- migration 34: 'read', 'cleared', 'paused', 'resumed', 'disconnected', 'reconnected', or (#1078, on an `act:<name>` thread, no migration) 'recording_stopped', 'recording_deleted', 'activity_deleted', 'session_deleted', 'access_revoked', 'person_deleted', 'reporter_removed', (#1487) 'group_renamed' or (#1251) 'respond_refused', or (#1328, with its words in `detail`) 'links_paused', 'links_resumed', 'link_removed', 'channel_edited' or 'channel_removed'
+ALTER TABLE chat_admin_reads ADD COLUMN kind TEXT NOT NULL DEFAULT 'read';   -- migration 34: 'read', 'cleared', 'paused', 'resumed', 'disconnected', 'reconnected', or (#1078, on an `act:<name>` thread, no migration) 'recording_stopped', 'recording_deleted', 'activity_deleted', 'session_deleted', 'access_revoked', 'person_deleted', 'reporter_removed', (#1487) 'group_renamed' or (#1251) 'respond_refused', or (#1328, with its words in `detail`) 'links_paused', 'links_resumed', 'link_removed', 'channel_edited', 'channel_removed', 'pin_removed' or 'pins_assigned', or 'memory_deleted' or 'memory_purged'
 ```
 
 Migration 35 (#1051; PostgreSQL and MariaDB main step 11) keeps a record until each person it names has seen it:
