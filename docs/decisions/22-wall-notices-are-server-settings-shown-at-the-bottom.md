@@ -10,6 +10,8 @@ order: 22
 
 # 22. Wall notices are server settings, shown at the bottom, with one switch each in Admin
 
+*Amended by 88 rule 14 (#1506): wall notices are in the lower-right notice; the X and the Admin switch stay.*
+
 **Decision.** Informational notes about the wall (today, the background-sessions note) sit in one stack at
 the bottom of the wall.
 

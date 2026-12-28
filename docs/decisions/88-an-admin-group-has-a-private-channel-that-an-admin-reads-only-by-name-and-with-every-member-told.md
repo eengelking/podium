@@ -10,6 +10,8 @@ order: 88
 
 # 88. An Admin group has a private channel, and an Admin reads it only by name and with every member told (#1391)
 
+*Since built: rule 14, the lower-right notice, in #1506.*
+
 *Decided with the maintainer on 2026-12-03 and checked by two second-opinion agents, and written down in #1484 before any code. Amends 61 (what an Admin may do to a group, and the audiences), 74 (an Admin may read a conversation of people alone in one case) and 7.7 of the spec (a membership change no longer tells nobody). Builds on 69 (the call-in and one-hour rule), 77 (binding by id) and 82 (a read is told and logged). Relies on #1434, which closes "an Admin rotates a person's token and reads as them". Two points that were open are settled below, and the two departures from PROJECT.md are approved for now.*
 
 ## Context

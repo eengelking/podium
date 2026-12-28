@@ -8,6 +8,8 @@ status: "accepted"
 order: 21
 ---
 
+*Amended by 89: a person can be in several groups, and spend counts in the one held longest.*
+
 # 21. People are shown from the token's owner, grouped in the browser, and machines carry a random id
 
 *Amended by 55 (#967): the machine id is read from the reporter's own file, then its store, then the shared `~/.podium/machine-id`, and the winner is written to the shared file. The pinned machine name is shared the same way, in `~/.podium/machine-name`.*

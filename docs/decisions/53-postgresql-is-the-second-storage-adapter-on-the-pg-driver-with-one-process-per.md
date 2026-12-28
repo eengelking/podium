@@ -10,6 +10,8 @@ order: 53
 
 # 53. PostgreSQL is the second storage adapter, on the pg driver, with one server per database (#822)
 
+*Amended by 92: `podiumctl` can run the database and back it up.*
+
 **Context.** [Decision 48](48-storage-sits-behind-async-interfaces-with-sqlite-as-the-only-adapter.md) put the server's storage behind async interfaces and left SQLite as the only adapter. #314 asked whether to add PostgreSQL and MariaDB. #822 builds the PostgreSQL adapter and the groundwork a MariaDB adapter (#823) would share. SQLite stays the default, and a database from the previous release opens as before.
 
 **Decision.** `PODIUM_DB=postgres://user:pass@host:5432/dbname` selects a `postgres` kind in the registry in `storage/index.ts`. `postgresql://` is accepted as an alias. The adapter is in `server/src/storage/postgres/`, and nothing outside it imports `pg`. The choices below are the ones the issue listed, plus the ones the work forced.

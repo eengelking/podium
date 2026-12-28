@@ -10,6 +10,8 @@ order: 30
 
 # 30. Admin opens from the console's sign-in, with a name and a token
 
+*Amended by 86 (#684): sign-in no longer depends on a feature, so the Admin button shows with responding off.*
+
 **Context.** Admin and the console had two sign-ins that did not know about each other. An Administrator
 signed in to respond still typed a token again to open Admin, the Admin button showed to everyone, and Admin
 took a token alone (#215).

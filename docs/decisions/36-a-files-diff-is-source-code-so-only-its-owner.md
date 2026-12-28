@@ -8,6 +8,8 @@ status: "accepted"
 order: 36
 ---
 
+*Amended by 77: the owner is matched by id, never by name.*
+
 # 36. A file's diff is source code, so only its owner can open it (#319)
 
 *Amended by 47 (#631): with `fileDiffPreload` on (the default once `fileDiff` is on), the diffs of every changed file are read while the owner has the page open, so a file is read before it is opened.*
