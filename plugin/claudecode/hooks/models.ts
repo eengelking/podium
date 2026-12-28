@@ -76,13 +76,22 @@ export function priceOf(model: string | null | undefined): Price | null {
 
 /**
  * Context window in tokens, or `null` for a non-Claude model. Every current family has a 1M window; Haiku 4.5 (and older Haiku and
- * Claude 3 ids) have 200K. For the main loop prefer `$.session.usage().context.window`.
+ * Claude 3 ids) have 200K. It is the model's maximum, not the window Claude Code compacts at: that one comes from the harness (#1561).
  */
 export function windowOf(model: string | null | undefined): number | null {
   const m = (model ?? '').toLowerCase();
   if (family(m) === 'other') return null;
   if (/haiku-4|haiku-3|claude-3/.test(m)) return 200_000;
   return 1_000_000;
+}
+
+/**
+ * The compaction window that applies to a loop on `model` (#1561). The harness tells it for the main loop's model only, so a loop on
+ * that same model has it (a `[1m]`-style suffix does not count) and one on another model keeps its own window.
+ */
+export function compactWindowFor(model: string | null | undefined, mainModel: string | null | undefined, compactWindow: number | null | undefined): number | null {
+  const bare = (m: string | null | undefined) => (m ?? '').toLowerCase().replace(/\[[^\]]*\]$/, '');
+  return compactWindow && bare(model) === bare(mainModel) ? compactWindow : null;
 }
 
 /** Estimated cost in USD: Σ tokens × price / 1e6. `null` when the model has no price. */

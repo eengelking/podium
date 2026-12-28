@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'claude-code/testing'
-import { costOf, family, PRICES_AS_OF, priceOf, shortName, windowOf } from './models.ts'
+import { compactWindowFor, costOf, family,PRICES_AS_OF, priceOf, shortName, windowOf } from './models.ts'
 
 describe('models', () => {
   test('maps aliases and full ids to families', () => {
@@ -18,6 +18,12 @@ describe('models', () => {
     expect(windowOf('haiku')).toBe(1_000_000)
     expect(windowOf('claude-haiku-5-5')).toBe(1_000_000)
     expect(windowOf('claude-haiku-4-5')).toBe(200_000)
+  })
+
+  test('the compaction window applies to a loop on the main loop\'s model only (#1561)', () => {
+    expect(compactWindowFor('claude-opus-5-5[1m]', 'claude-opus-5-5', 400_000)).toBe(400_000)
+    expect(compactWindowFor('claude-sonnet-5-5', 'claude-opus-5-5', 400_000)).toBeNull()
+    expect(compactWindowFor('claude-opus-5-5', 'claude-opus-5-5', null)).toBeNull()
   })
 
   test('prices per family and for older ids, dated', () => {
