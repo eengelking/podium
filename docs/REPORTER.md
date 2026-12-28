@@ -261,12 +261,16 @@ Limits found so far:
   (Claude Code 2.1.319) the keys reached the pane with no click when the person waited about a second with an empty composer; a key typed in
   the first moment went to the composer and the pane never took the keyboard. `ctrl+x`, then `Tab`, moves the keyboard into the pane at any time.
   The footer also names `/plugin configure podium-reporter`.
+- **Claude Code keys.** A line under a rule says which keys work: Tab and Shift+Tab move between settings, Up and Down pick a value in the
+  list you are on, Enter saves and Esc closes. In a terminal where the pane has 8 rows or more (Claude Code 2.1.354 or later) the line
+  stays at the bottom and the settings scroll above it; PageDown reaches what follows the last control. With fewer rows, as in a short
+  terminal, or on an older version, the line follows the last setting.
 - **When a change takes effect.** Claude Code reloads the mod when one of its options changes. That was seen to apply the report interval,
   but not shown for a consent option, so the window promises only the next start. The OpenCode reporter reads its settings at its start only.
 - **Desktop and web apps.** The Claude desktop app and OpenCode's desktop and web apps have not been checked (#1122).
 - **Narrow terminals.** Below 60 columns both windows use short labels (`Respond`, `Peers`). An OpenCode dialog cuts a long line rather
-  than wrapping it. At 50 columns Claude Code draws the pane as a bottom pane of about 14 rows that does not scroll, so the last rows and the
-  footer are cut off; `/plugin configure podium-reporter` shows them all.
+  than wrapping it. Claude Code wraps the key line. In a narrow terminal it draws the pane above the prompt, a few rows high, and the
+  settings scroll in it; `/plugin configure podium-reporter` shows them all.
 - **Environment variables in Claude Code.** Of the plugin's [options](#options), Claude Code takes only `userName` from the environment, as
   `PODIUM_USER`, at a session's first start, where it wins over the option (see
   [more than one login](user-guide/02-set-it-up.md#more-than-one-login-on-one-machine)). It also reads three variables that are not options:

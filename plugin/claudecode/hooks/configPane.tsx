@@ -6,7 +6,7 @@
 import { atom, read, update } from 'claude-code'
 import type { ElementTable, EngineInterface, On, RenderChildren } from 'claude-code'
 import { CLAUDE_CONFIGURE, hintOf, isConfigArgs, isNarrow, labelOf, LOCKED_NOTE, lockedBy, NEXT_START, NEXT_START_NOTE, noWindowText, SETTING_GROUPS, shownValue, WINDOW_TITLE } from '../../core/settingsWindow.ts'
-import { changeable, engineValue, paneHeight, paneRows, type Live, type PaneRow } from './configView.ts'
+import { changeable, engineValue, paneHeight, paneRows, pins, type Live, type PaneRow } from './configView.ts'
 
 type Engine = EngineInterface
 
@@ -17,6 +17,12 @@ const FOCUS_RETRY_MS = 150
 const revision = atom({ plugin: 'podium-reporter', key: 'configRev' } as const, 0, { shape: 'config-rev-1' })
 
 const SWITCH = [{ value: 'false', label: 'off' }, { value: 'true', label: 'on' }]
+
+/** The line that says which keys work, cut so that every second piece is a key's name. A Select keeps Up, Down and Enter for itself
+ * (#1555), so Tab is the key that leaves it. */
+const KEY_LINE = ['', 'Tab', ' and ', 'Shift+Tab', ' move between settings, ', 'Up/Down', ' picks a value, ', 'Enter', ' saves, ', 'Esc', ' closes.']
+/** The rule's width where the pane does not say its own. */
+const RULE_COLUMNS = 40
 
 /** The first control the pane draws: where the keyboard lands. */
 const firstControl = (rows: readonly PaneRow[]): string | undefined => rows.find(changeable)?.setting.id
@@ -112,6 +118,29 @@ function drawRow(t: ElementTable, r: PaneRow, narrow: boolean, autoFocus: boolea
   )
 }
 
+/** The engine's version, to know whether it takes a scrolling Box; unknown when it will not say. */
+async function engineVersion($: Engine): Promise<string | undefined> {
+  try {
+    const v = await $.session.version()
+    return v.base ?? v.version
+  } catch {
+    return undefined
+  }
+}
+
+/** The rule and the key line under the settings, the key names bold in the theme's accent color. */
+function drawKeys(t: ElementTable, columns: number | undefined): RenderChildren {
+  const { Box, Text } = t
+  return (
+    <Box flexDirection="column">
+      <Text dimColor>{'─'.repeat(columns || RULE_COLUMNS)}</Text>
+      <Text>
+        {KEY_LINE.map((piece, i) => (i % 2 ? <Text bold color="suggestion">{piece}</Text> : piece))}
+      </Text>
+    </Box>
+  )
+}
+
 /** Registers the command's `config` word and the pane. `live` is what the reporter holds now: its server, the name and the context. */
 export function registerConfigPane(on: On, live: () => Live): void {
   on('command.run', { command: 'podium' }, async ($, e, next) => (isConfigArgs(e.args) ? openPane($, live) : next(e)))
@@ -121,24 +150,42 @@ export function registerConfigPane(on: On, live: () => Live): void {
     const { Box, Text } = t
     await read($, revision)
     const rows = paneRows(await $.config.list(), live())
-    const narrow = isNarrow((e.props as { bodyColumns?: number }).bodyColumns)
+    const props = e.props as { bodyColumns?: number; scroll?: { bodyRows?: number } }
+    const narrow = isNarrow(props.bodyColumns)
+    const pinned = pins(e.surface, props.scroll?.bodyRows ?? 0, await engineVersion($))
     const first = firstControl(rows)
-    return (
+    const settings = SETTING_GROUPS.map((g) => {
+      const mine = rows.filter((r) => r.setting.group === g.id)
+      if (!mine.length) return null
+      return (
+        <Box flexDirection="column">
+          <Text bold>{narrow ? g.short : g.title}</Text>
+          {mine.map((r) => drawRow(t, r, narrow, r.setting.id === first, (raw) => void save($, r, raw)))}
+          {g.id === 'connection' || g.id === 'context' ? <Text dimColor>{hintOf(mine[0]!.setting, 'claudecode')}</Text> : null}
+        </Box>
+      )
+    })
+    const notes = (
       <Box flexDirection="column">
-        {SETTING_GROUPS.map((g) => {
-          const mine = rows.filter((r) => r.setting.group === g.id)
-          if (!mine.length) return null
-          return (
-            <Box flexDirection="column">
-              <Text bold>{narrow ? g.short : g.title}</Text>
-              {mine.map((r) => drawRow(t, r, narrow, r.setting.id === first, (raw) => void save($, r, raw)))}
-              {g.id === 'connection' || g.id === 'context' ? <Text dimColor>{hintOf(mine[0]!.setting, 'claudecode')}</Text> : null}
-            </Box>
-          )
-        })}
-        {/* A Select keeps Up, Down and Enter for itself (#1555), so Tab is the key that leaves it. */}
-        <Text dimColor>{narrow ? NEXT_START_NOTE : `${NEXT_START_NOTE} Tab and Shift+Tab move between settings, Up/Down picks a value, Enter saves, Esc closes.`}</Text>
+        <Text dimColor>{NEXT_START_NOTE}</Text>
         <Text dimColor>No keyboard here? Click the pane, or use {CLAUDE_CONFIGURE}.</Text>
+      </Box>
+    )
+    const keys = drawKeys(t, props.bodyColumns)
+    // Pinned, the settings and notes scroll and the key line stays under them; else it ends the settings, ahead of the notes.
+    return pinned ? (
+      <Box flexDirection="column">
+        <Box flexDirection="column" overflowY="scroll">
+          {settings}
+          {notes}
+        </Box>
+        {keys}
+      </Box>
+    ) : (
+      <Box flexDirection="column">
+        {settings}
+        {keys}
+        {notes}
       </Box>
     )
   })
