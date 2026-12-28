@@ -302,6 +302,17 @@ describe('the Admin callout is never lost to another toast, because the host sho
     expect(shown.map((s) => s.message)).toEqual([admin().message, 'one', 'two', admin().message]);
   });
 
+  it('never brings back the "is reading" toast an ended read replaced (#1460)', () => {
+    const { k, shown, advance } = keeper();
+    k.offer(admin('is reading'));
+    advance(20_000);
+    k.offer({ ...admin('read'), id: 'rd-1-end', replaces: 'rd-1', duration: 1000 });
+    advance(2000);
+    k.offer({ message: 'status', variant: 'info' });
+    advance(6000);
+    expect(shown.map((s) => s.message)).toEqual(['is reading', 'read', 'status']);
+  });
+
   it('a second Admin toast replaces the first as the one shown again', () => {
     const { k, shown, advance } = keeper();
     k.offer(admin('first'));
@@ -476,5 +487,15 @@ describe('the Admin board: the lines that stay where the host has no transcript 
     b.add('an-more-2-a', '2 more notices are in the console.', 2);
     b.add('gn-more-3-b', '3 more group notices are in the console.', 3);
     expect(b.lines(10)).toEqual(['2 more notices are in the console.', '3 more group notices are in the console.']);
+  });
+});
+
+describe('the board above the prompt after a read ended (#1460)', () => {
+  it('puts the "read on" line in the place of the "is reading" one, and keeps the other lines', () => {
+    const b = new AdminBoard(600_000);
+    b.add('rq-1', 'Root (an Admin) is reading why Tester asks to see ed-mbp.', 0, 'critical');
+    b.add('an-2', 'Root (an Admin) is reading your Podium group.', 1);
+    b.add('rq-1-end', 'Root (an Admin) read why Tester asked to see ed-mbp on Nov 30 at 14:02 UTC.', 2, undefined, 'rq-1');
+    expect(b.lines(3)).toEqual(['Root (an Admin) is reading your Podium group.', 'Root (an Admin) read why Tester asked to see ed-mbp on Nov 30 at 14:02 UTC.']);
   });
 });

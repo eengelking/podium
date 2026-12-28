@@ -212,14 +212,26 @@ describe('an Admin reading the words of a request (#1389)', () => {
     expect(await s.records()).toHaveLength(1);
   });
 
-  it('tells a later session in the past tense with the date, under the same id, until the person has seen the record', async () => {
+  it('sends the ended line under an id of its own that names the live one, so a session that showed "is reading" shows "read" too (#1460)', async () => {
+    const s = await held();
+    await s.read(s.admin, s.messageId);
+    const [live] = await s.told(s.dev());
+    s.tick(31_000);
+    const [ended] = await s.told(s.dev());
+    expect(ended).toEqual({ id: `${live!.id}-end`, replaces: live!.id, at: expect.any(Number), text: `Admin secret (an Admin) read ${HELD} on ${READ_AT}.` });
+    // The id is the record's, so every later report carries the same one and a reporter shows it once.
+    s.tick(10_000);
+    expect(await s.told(s.dev())).toEqual([ended]);
+  });
+
+  it('tells a later session in the past tense with the date, until the person has seen the record', async () => {
     const s = await held();
     await s.read(s.admin, s.messageId);
     const live = await s.told(s.dev());
     s.tick(3 * 86_400_000);
     await s.dev();
     const later = await s.told(s.post(report('Ed', 'sess-new', 'later', MAC)));
-    expect(later).toEqual([{ id: live[0]!.id, at: expect.any(Number), text: `Admin secret (an Admin) read ${HELD} on ${READ_AT}.` }]);
+    expect(later).toEqual([{ id: `${live[0]!.id}-end`, replaces: live[0]!.id, at: expect.any(Number), text: `Admin secret (an Admin) read ${HELD} on ${READ_AT}.` }]);
     // Seeing it in the console ends what is owed.
     const edBrowser = await signedIn(s, 'Ed', s.ed.token);
     expect((await edBrowser.post('/api/fleet/respond/request-reads/seen').set(H).send({ ids: [live[0]!.id, 'rq-unknown'] })).body).toEqual({ ok: true, seen: 1 });

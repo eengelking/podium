@@ -17,7 +17,7 @@ export type RequestSubject =
 
 /** One record as the person's console shows it. `doing` and `did` are the words after the Admin's name, the same ones the reporter callout uses. */
 export interface RequestReadRecord {
-  /** The callout's id too, so a session shows a read once, live or later. */
+  /** The live callout's id too. The callout of the ended read has `-end` after it (`requestNotices`). */
   id: string;
   requestId: string;
   admin: string;
@@ -93,10 +93,11 @@ const requestLine =(r: RequestReadRecord): string => (r.live ? `${r.admin} (an A
 
 /**
  * The callouts of a person's reads, one for each, oldest first as every `adminNotices` list is. A read is never folded into a count (#1686, PROJECT.md "An Admin Never Reads in Silence"). A live one
- * is critical, as the console's red notice is.
+ * is critical, as the console's red notice is. The line of an ended read has an id of its own, so a session that showed "is reading" is shown "read" too, and names the live
+ * one it takes the place of (#1460). Both ids are the record's, so each line is shown once however many reports carry it.
  */
 export function requestNotices(records: RequestReadRecord[]): AdminNotice[] {
   return [...records]
     .sort((a, b) => a.startedAt - b.startedAt || a.id.localeCompare(b.id))
-    .map((r) => ({ id: r.id, at: r.startedAt, text: requestLine(r), ...(r.live ? { severity: 'critical' as const } : {}) }));
+    .map((r) => ({ ...(r.live ? { id: r.id, severity: 'critical' as const } : { id: `${r.id}-end`, replaces: r.id }), at: r.startedAt, text: requestLine(r) }));
 }

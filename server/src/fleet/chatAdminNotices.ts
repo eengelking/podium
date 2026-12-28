@@ -7,6 +7,8 @@ export interface AdminNotice {
   id: string;
   at: number;
   text: string;
+  /** The id of an earlier line this one takes the place of (#1460): a read's "read on" line names its "is reading" one. A reporter that does not know it shows both. */
+  replaces?: string;
   /** Where a time is in `text`, for a reporter that tells it in its own local time (#1434): `text.slice(span[0], span[1])` is the time as the server told it, in UTC. A reporter that does not know it shows `text` as it is. */
   span?: [number, number];
   /** How the console grades the notice. Only `info` may fold into a count, here or on a reporter's board (#1686). Absent (an Admin's stop, a read that ended): it never folds. */

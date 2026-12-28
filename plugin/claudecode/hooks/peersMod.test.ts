@@ -834,6 +834,28 @@ describe('the callout an Admin\'s reading shows the person (#1034)', () => {
     for (const n of [info, warning, CALL, critical]) expect(w.logs.filter((l) => l === n.text)).toHaveLength(1)
     expect(w.submitted).toEqual([])
   })
+  test('a read that ended adds its "read on" line after the "is reading" one, once, and the live line is not said again after it (#1460)', async ($, on) => {
+    const live: AdminNotice = { id: 'rq-1', at: NOW, text: 'Root (an Admin) is reading why Tester asks to see ed-mbp.', severity: 'critical' }
+    const ended: AdminNotice = { id: 'rq-1-end', replaces: 'rq-1', at: NOW, text: 'Root (an Admin) read why Tester asked to see ed-mbp on Nov 30 at 14:02 UTC.' }
+    const second: AdminNotice = { id: 'rq-2-end', replaces: 'rq-2', at: NOW, text: 'Root (an Admin) read why Tester asked to see arm64 on Nov 30 at 14:05 UTC.' }
+    const w = world(on)
+    const lines = () => w.logs.filter((l) => l.includes('(an Admin)'))
+    w.server.adminNotices = [live]
+    await started($, w)
+    await nextReply(w)
+    w.server.adminNotices = [ended]
+    await nextReply(w)
+    await nextReply(w)
+    expect(lines()).toEqual([live.text, ended.text])
+    expect(w.toasts.filter((t) => t.includes(ended.text))).toHaveLength(1)
+    // A session that only hears of the end is told of it, and a live line of that read still on its way is stale: not said.
+    w.server.adminNotices = [second]
+    await nextReply(w)
+    w.server.adminNotices = [{ id: 'rq-2', at: NOW, text: 'Root (an Admin) is reading why Tester asks to see arm64.' }]
+    await nextReply(w)
+    expect(lines()).toEqual([live.text, ended.text, second.text])
+    expect(w.submitted).toEqual([])
+  })
   test('is a toast and a transcript line for the person, once, with the peers option off, and nothing reaches the model', async ($, on) => shownOnce($, on))
   test('is the same with the peers option on', { options: ON }, async ($, on) => shownOnce($, on))
 
