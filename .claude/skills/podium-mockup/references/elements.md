@@ -2,7 +2,7 @@
 
 ## The elements
 
-One board per element. An element is one screen or modal family a person opens, at the level of a route. A tab belongs to the board of its screen (Settings > Notifications is a section of the Settings board). The one element that is not a console screen is `podiumctl`: its board draws flows, tables and sample terminal output in the board's shell, and the app frames of rules 3 and 4 apply only where it shows the console. The maintainer's list:
+One board per element. An element is one screen or modal family a person opens, at the level of a route. A tab belongs to the board of its screen (Settings > Notifications is a section of the Settings board). Two elements are not console screens, `podiumctl` and the `/podium config` settings window: their boards draw flows, tables and terminal stand-ins (`.al-term`), and the app frames of rules 3 and 4 apply only where they show the console. The maintainer's list:
 
 | Element | Board file | Covers |
 |---|---|---|
