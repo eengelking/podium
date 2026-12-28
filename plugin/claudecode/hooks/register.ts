@@ -226,7 +226,7 @@ interface Runtime {
   storedName: string | null;
   /** Claude Code's own name for a session, from a hook's `session_title`, with the id it was taken under; null until a hook carries one (#322). It counts only while that id is the session being reported, so a /clear or resume never inherits it. The hook's own `session_id` is not used: the reporter keys everything on `$.session.id()`. */
   claudeName: { id: string; name: string } | null;
-  /** The title the Claude desktop app shows for the session, from `claude agents --json`, with the id it was read under (#595). It names the session only while no hook has carried a `session_title` for that id: a Team or Enterprise login has Claude Code's guard skip those hooks. */
+  /** The name `claude agents --json` lists for the session (the title the desktop app shows), with the id it was read under (#595). It names the session while no hook has carried a `session_title` for that id (a Team or Enterprise login has Claude Code's guard skip those hooks), and a change in it is a rename, which replaces the hook's title (#1503). */
   appName: { id: string; name: string } | null;
   /** Git polls run so far; the app's title is read on the first and every APP_TITLE_EVERY-th after it. */
   polls: number;
@@ -773,15 +773,16 @@ async function findBuild($: Engine): Promise<string | null> {
   });
 }
 
-/** Take the title the desktop app shows for the session (#595). A failed read keeps the last title; a rename shows from the next read. */
+/** Read the name Claude Code lists for the session (#595). A failed read keeps the last one. No hook fires for a rename, so a name that changed here is newer than the title a hook carried, and that title is dropped (#1503). */
 async function pollAppTitle($: Engine, r: Runtime): Promise<void> {
   const id = r.state.id;
-  if (r.claudeName?.id === id) return; // a hook's title outranks the app's, so the process is not worth running
   const name = await readAppTitle(async (argv) => {
     const res = await $.process.run(argv, { timeoutMs: 5000 });
     return { exitCode: res.exitCode, stdout: res.stdout };
   }, id);
-  if (!name || r.state.id !== id || (r.appName?.id === id && r.appName.name === name)) return;
+  const before = r.appName?.id === id ? r.appName.name : null;
+  if (!name || r.state.id !== id || before === name) return;
+  if (before !== null) r.claudeName = null;
   r.appName = { id, name };
   r.state = { ...r.state, dirty: true };
 }
