@@ -768,10 +768,36 @@ export interface SpawnInput {
   fork: boolean;
   isTeammate?: boolean;
   name?: string;
+  /** The event carried `resume`: this run continues an agent, and `prompt` is the message that woke it. */
+  resumed?: boolean;
+}
+
+/**
+ * A resumed run of an agent already seen (#1267): it is running again, on the model this run has. What its launch said (prompt, parent,
+ * kind, name, description, effort, start) stays, and it adds no spawn event.
+ */
+function agentRespawned(s: SessionState, prev: AgentState, i: SpawnInput): SessionState {
+  const model = i.model ?? prev.model;
+  const a: AgentState = {
+    ...prev,
+    model,
+    window: model === prev.model ? prev.window : windowOf(model),
+    status: 'running',
+    stopped: false,
+    waitSummary: null,
+    endedAt: null,
+    candidate: null,
+    failure: null,
+  };
+  return withStatus(resolveOwners({ ...s, agents: { ...s.agents, [a.id]: a }, pending: omit(s.pending, i.toolUseId), dirty: true }));
 }
 
 /** An agent started. Effort: requested at the Agent call; a fork inherits its parent's. */
 export function agentSpawned(s: SessionState, i: SpawnInput, now: number): SessionState {
+  const prev = s.agents[i.agentId];
+  // Claude Code raises agent.spawn again for a resumed run. An entry with no `toolUseId` is a placeholder, not an earlier spawn.
+  const spawnedBefore = prev !== undefined && prev.toolUseId !== null;
+  if (spawnedBefore) return agentRespawned(s, prev, i);
   const pending = s.pending[i.toolUseId];
   const parent = i.parentAgentId ? s.agents[i.parentAgentId] : undefined;
   const parentLoop: LoopStats = parent ?? s.main;
@@ -786,7 +812,6 @@ export function agentSpawned(s: SessionState, i: SpawnInput, now: number): Sessi
     effort = pending.effort;
     effortSource = 'requested';
   }
-  const prev = s.agents[i.agentId];
   const a: AgentState = {
     ...(prev ?? placeholderAgent(i.agentId, now)),
     parentId: i.parentAgentId ?? null,
@@ -800,14 +825,13 @@ export function agentSpawned(s: SessionState, i: SpawnInput, now: number): Sessi
     status: 'running',
     stopped: false,
     startedAt: prev?.startedAt ?? now,
-    promptExcerpt: excerpt(i.prompt),
-    promptText: fullText(i.prompt) || null,
-    promptSent: false,
+    // A resumed run of an agent not seen before has no task to show: its prompt is only the message that woke it.
+    ...(i.resumed ? { endedAt: null } : { promptExcerpt: excerpt(i.prompt), promptText: fullText(i.prompt) || null, promptSent: false }),
     toolUseId: i.toolUseId,
     window: windowOf(model),
   };
-  const { [i.toolUseId]: _used, ...rest } = s.pending;
-  let out: SessionState = { ...s, agents: { ...s.agents, [a.id]: a }, order: prev ? s.order : [...s.order, a.id], pending: rest };
+  let out: SessionState = { ...s, agents: { ...s.agents, [a.id]: a }, order: prev ? s.order : [...s.order, a.id], pending: omit(s.pending, i.toolUseId), dirty: true };
+  if (i.resumed) return withStatus(resolveOwners(out));
   const desc = i.fork ? `fork (inherits ${shortName(a.model)}${a.effort ? ` ${a.effort}` : ''})` : `${a.type} (${shortName(a.model)}${a.effort ? ` ${a.effort}` : ''})`;
   out = addEvent(out, 'spawn', a.id, `${i.fork ? 'forked' : 'spawned'} ${desc}: ${a.description}`, now, { kind });
   // Match plan steps while the agent runs, so a step keeps its owner after the agent finishes.
@@ -896,7 +920,7 @@ export function reconcile(s: SessionState, list: readonly ListedAgent[], now: nu
   return withStatus(out);
 }
 
-function omit(rec: Record<string, number>, id: string): Record<string, number> {
+function omit<T>(rec: Record<string, T>, id: string): Record<string, T> {
   const { [id]: _gone, ...rest } = rec;
   return rest;
 }

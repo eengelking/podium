@@ -1041,3 +1041,53 @@ describe('an agent waiting on its own background work (#1267)', () => {
     expect(agentOf(s)).not.toHaveProperty('background')
   })
 })
+
+// Claude Code raises agent.spawn again when it resumes an agent; `prompt` is then the message that woke it (#1267).
+describe('a resumed run raises agent.spawn again (#1267)', () => {
+  const meta = { version: '0.0.0', engineVersion: null, hostSurface: null, now: T0 + 100, storedName: null, optionName: null }
+  const WOKE = '<task-notification><task-id>b1</task-id><status>completed</status></task-notification>'
+  const first = { toolUseId: 't1', agentId: 'a', model: 'claude-sonnet-5-5', subagentType: 'general-purpose', description: 'Update the e2e suite', prompt: 'Start one shell.', fork: false, parentAgentId: 'p', name: 'e2e' }
+  const again = { toolUseId: '', agentId: 'a', model: 'claude-sonnet-5-5', subagentType: 'general-purpose', description: 'Resumed', prompt: WOKE, fork: false, resumed: true }
+  const start = (over: Partial<typeof first> = {}) => agentSpawned(newSession({ id: 's', cwd: '/x', startedAt: T0, model: 'claude-opus-5-5' }), { ...first, ...over }, T0 + 1)
+  const spawns = (s: ReturnType<typeof start>) => s.events.filter((e) => e.kind === 'spawn')
+
+  test('it keeps the first prompt, parent, name and start, adds no spawn event, and sends the prompt no second time', () => {
+    let s = toolStarted(start(), 'a', 'Bash', T0 + 2)
+    s = markTextSent(s)
+    const before = s.agents.a!
+    s = agentSpawned(s, again, T0 + 50)
+    expect(s.agents.a).toMatchObject({ promptExcerpt: 'Start one shell.', promptText: 'Start one shell.', promptSent: true, parentId: 'p', name: 'e2e', description: 'Update the e2e suite', toolUseId: 't1', startedAt: T0 + 1, steps: before.steps })
+    expect(buildReport(s, [], { ...meta, fullText: true }).agents[0]).not.toHaveProperty('promptText')
+    expect(spawns(s)).toHaveLength(1)
+    expect(s.order).toEqual(['a'])
+  })
+
+  test('a finished or failed agent runs again, with no end time or failure, on the model it now runs on', () => {
+    let s = turnComplete(start(), { agentId: 'a', reason: 'error' }, T0 + 3)
+    expect(s.agents.a!.status).toBe('failed')
+    s = agentSpawned(s, { ...again, model: 'claude-haiku-4-5' }, T0 + 50)
+    expect(s.agents.a).toMatchObject({ status: 'running', stopped: false, endedAt: null, failure: null, model: 'claude-haiku-4-5' })
+    expect(s.status).toBe('running')
+  })
+
+  test('a fork keeps the effort and model it started with, not what its parent has now', () => {
+    let s = step(newSession({ id: 's', cwd: '/x', startedAt: T0, model: 'claude-opus-5-5' }), { model: 'claude-opus-5-5', effort: 'high', usage: null, stopReason: null }, T0)
+    s = agentSpawned(s, { ...first, fork: true, parentAgentId: undefined, model: 'claude-opus-5-5' }, T0 + 1)
+    s = step(s, { model: 'claude-haiku-4-5', effort: 'low', usage: null, stopReason: null }, T0 + 2)
+    s = agentSpawned(s, { ...again, fork: true, model: 'claude-opus-5-5' }, T0 + 50)
+    expect(s.agents.a).toMatchObject({ kind: 'fork', model: 'claude-opus-5-5', effort: 'high', effortSource: 'inherited' })
+  })
+
+  test('an id already spawned is a resumed run even with no mark on the event', () => {
+    const s = agentSpawned(start(), { ...again, resumed: false }, T0 + 50)
+    expect(s.agents.a!.promptExcerpt).toBe('Start one shell.')
+    expect(spawns(s)).toHaveLength(1)
+  })
+
+  test('a resume of an agent this reporter never saw start shows it, without the waking message as its task', () => {
+    const s = agentSpawned(newSession({ id: 's', cwd: '/x', startedAt: T0 }), again, T0 + 50)
+    expect(s.agents.a).toMatchObject({ status: 'running', description: 'Resumed', promptExcerpt: '', promptText: null })
+    expect(s.order).toEqual(['a'])
+    expect(spawns(s)).toHaveLength(0)
+  })
+})

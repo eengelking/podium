@@ -18,7 +18,7 @@ All hook inputs are plain frozen data. Do not mutate them.
 |---|---|---|
 | `session.start` | Session ready; also after every hot reload | `cwd`, `surface` (null for `-p`/SDK), `isInteractive` |
 | `session.end` | Session ends, including `/clear` | `reason` (the classic SessionEnd reason, includes `clear`), `sessionId`, `resume.id` |
-| `agent.spawn` | An agent is about to start (the hook also covers `$.agent.spawn`) | `tool_use_id`, `prompt`, `description`, `subagentType`, `model?`, `parentModel`, `parentAgentId?` (absent = main loop), `background`, `fork` (true for a fork), `isTeammate?`, `name?`, `cwd?`, `provider` |
+| `agent.spawn` | An agent is about to start (the hook also covers `$.agent.spawn`); a resumed run raises it again | `tool_use_id`, `prompt`, `description`, `subagentType`, `model?`, `parentModel`, `parentAgentId?` (absent = main loop), `background`, `fork` (true for a fork), `isTeammate?`, `resume?` (`{ agentId }`; `prompt` is then the resuming message), `name?`, `cwd?`, `provider` |
 | `tool.call` | Any tool call, main loop or agent | `tool`, `tool_use_id`, the tool's own arguments (`e.command` for Bash, etc.), `agentId?` (set inside an agent) |
 | `tool.check` | The permission check of a call, before any dialog (#206) | `tool`, `input`, `agentId?`, the call's id |
 | `turn.start` | A turn starts, in the main loop or in an agent's run; a woken agent raises it again (Verified on 2.1.358) | `text`, `turnId`, `agentId?` (set inside an agent) |
@@ -56,6 +56,10 @@ All hook inputs are plain frozen data. Do not mutate them.
 - Create an agent record. The result of `next(e)` is `{ model, agentId, teammateId? }` or `{ deny }`. Key the
   agent by `agentId`.
 - Effort is **not** on this event.
+- A resumed run raises it again, a subagent woken by its own shell included (Verified on 2.1.358): `resume` is set, or
+  the `agentId` was already spawned. The agent is `running` again, with no `endedAt` or failure, on the model this run
+  has; its first prompt, parent, kind, name, description, effort and start stay, and no `spawn` event is added. The
+  waking message is never taken as its task (#1267).
 
 **`tool.call`** (result: `{ result, text, isError? }` or `{ deny }`)
 1. For `tool: "Agent"`, read the requested `effort`, `model`, `subagent_type`, `description` and `name`, and key

@@ -503,6 +503,17 @@ describe('podium-reporter end to end', () => {
     expect('promptText' in a).toBe(false)
   })
 
+  test('a resumed run keeps the first prompt and adds no second spawn event (#1267)', async ($, on) => {
+    const w = world(on)
+    await $.session.start({ cwd: CWD, surface: null, isInteractive: false })
+    await $.agent.spawn(spawnInput({ tool_use_id: 'f1', prompt: 'Start one shell.' }))
+    await w.clock.advance(3000)
+    await $.agent.spawn(spawnInput({ tool_use_id: '', prompt: '<task-notification>done</task-notification>', resume: { agentId: 'a-sub' } }))
+    await w.clock.advance(12_000)
+    expect(w.posts.at(-1)!.agents[0]!.promptExcerpt).toBe('Start one shell.')
+    expect(w.posts.flatMap((p) => p.events).filter((e) => e.kind === 'spawn')).toHaveLength(1)
+  })
+
   test('fullPrompts on: the whole prompt goes out once, then not again', { options: { fullPrompts: true } }, async ($, on) => {
     const w = world(on)
     await $.session.start({ cwd: CWD, surface: null, isInteractive: false })

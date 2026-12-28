@@ -7,7 +7,7 @@ export const CLAUDE_FIELDS: Readonly<Record<string, readonly string[]>> = {
   'session.append': ['door', 'message', 'origin'],
   'session.compact': ['agentId', 'trigger'],
   'session.measure': ['context', 'cost', 'rateLimits'],
-  'agent.spawn': ['description', 'fork', 'isTeammate', 'model', 'name', 'parentAgentId', 'prompt', 'subagentType', 'tool_use_id'],
+  'agent.spawn': ['description', 'fork', 'isTeammate', 'model', 'name', 'parentAgentId', 'prompt', 'resume', 'subagentType', 'tool_use_id'],
   'tool.call': ['agentId', 'tool', 'tool_use_id'],
   'tool.check': ['input', 'tool', 'tool_use_id'],
   'skill.prompt': ['skill'],

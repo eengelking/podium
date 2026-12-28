@@ -2584,6 +2584,7 @@ export const register: Register = (on, rawOptions) => {
           fork: e.fork,
           isTeammate: e.isTeammate === true,
           name: e.name ?? res.teammateId,
+          resumed: e.resume !== undefined,
         },
         nowMs(),
       );
