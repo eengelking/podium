@@ -1337,6 +1337,32 @@ describe('podium-reporter end to end', () => {
       expect(subItems(w)).toEqual([])
     })
 
+    // #1643: a console opened on a finished subagent asks for about 15 s only, so the items cannot wait for a second heartbeat.
+    test('the background items of a loop the reply newly lists go at the next flush, not a heartbeat later, with no output option (#1643)', FEED, async ($, on) => {
+      const w = await begun($, on, [])
+      w.bash.results['make'] = { result: { stdout: '', stderr: '', interrupted: false, backgroundTaskId: 'bg1' }, text: 'Command running in background with ID: bg1' }
+      await $.tool.call({ tool: 'Bash', command: 'make', run_in_background: true, agentId: 'a-sub' } as never)
+      await w.clock.advance(1000)
+      w.watch.value = ['a-sub']
+      // The next report, a heartbeat at most, is the one whose reply names the loop.
+      const before = w.posts.length
+      for (let i = 0; i < 6 && w.posts.length === before; i++) await w.clock.advance(1000)
+      expect(subItems(w)).toBeUndefined()
+      await w.clock.advance(1000)
+      expect(subItems(w)).toMatchObject([{ id: 'bg1', state: 'running' }])
+    })
+
+    // #1643: a Stop that lists a subagent's shell before the call's result does must not leave it with the orchestrator (fixed with #1267).
+    test('a shell a Stop listed first goes to the subagent whose call started it (#1643)', FEED, async ($, on) => {
+      const w = await begun($, on)
+      w.bash.results['make'] = { result: { stdout: '', stderr: '', interrupted: false, backgroundTaskId: 'bg1' }, text: 'Command running in background with ID: bg1' }
+      await stop($, [{ id: 'bg1', type: 'shell', status: 'running', description: 'x', command: 'make' }])
+      await $.tool.call({ tool: 'Bash', command: 'make', run_in_background: true, agentId: 'a-sub' } as never)
+      await w.clock.advance(1000)
+      expect(mainItems(w)).toMatchObject([{ id: 'bg1', ownerId: 'a-sub' }])
+      expect(subItems(w)).toMatchObject([{ id: 'bg1' }])
+    })
+
     test('Stop lists a shell not seen starting under the orchestrator, SubagentStop one under its agent, and a Stop that omits it ends it', FEED, async ($, on) => {
       const w = await begun($, on)
       await stop($, [{ id: 'old1', type: 'shell', status: 'running', description: 'x', command: 'make all' }, { id: 'sub', type: 'subagent', status: 'running', description: 'an agent' }])

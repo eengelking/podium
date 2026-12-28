@@ -185,6 +185,15 @@ describe('what a report carries', () => {
     expect(items.find((i) => i.id === 'sh3')).not.toHaveProperty('exitCode');
   });
 
+  // #1643: a console asks a finished loop for about 15 s only, so its shells cannot wait for a heartbeat.
+  it('has the next report go at once when a loop is newly listed and a shell is held', () => {
+    const s = setup();
+    const root = s.roots.get(ROOT)!;
+    root.dirty = false;
+    setWatched(root, [KID]);
+    expect(root.dirty).toBe(true);
+  });
+
   it('sends nothing with the feed off', () => {
     const s = setup();
     const root = s.roots.get(ROOT)!;
