@@ -76,7 +76,54 @@ export function bgListed(s: SessionState, tasks: readonly ListedTask[], owner: s
   return bg === s.bg ? s : { ...s, bg, dirty: true };
 }
 
-export type BgFilePatch = Partial<Pick<BgTask, 'exited' | 'endedAt' | 'exitCode' | 'lastOutputAt' | 'output' | 'outputCutAtStart' | 'settled'>>;
+/** How a background task ended, as Claude Code's notification says it: the task's id, and the exit code its summary states, null when it states none. */
+export interface TaskEnd {
+  id: string;
+  exitCode: number | null;
+}
+
+const NOTICE = '<task-notification>';
+
+/**
+ * The end of a task that a conversation row (`session.append`) tells of; null for any other row (#1552). It is the one signal Claude Code gives when a
+ * subagent's shell ends while the subagent waits: no hook lists the finished task, and the orchestrator may sit idle with no Stop. Only the engine's own rows
+ * are read: the queue row, written when the task ends even while the owner is busy, and a `task-notification` row, written when a loop is handed it. The same
+ * words from a person, a tool or the model are not. Only the tags before the summary are trusted to name the task and its status (a monitor's event and an
+ * agent's result follow it, and are not Claude Code's words); a monitor's event names no status and ends nothing.
+ */
+export function taskEndOf(row: { door?: unknown; origin?: unknown; message?: unknown }): TaskEnd | null {
+  const origin = (row.origin as { kind?: unknown } | undefined)?.kind;
+  const queued = row.door === 'queue' && origin === 'engine';
+  if (!queued && origin !== 'task-notification') return null;
+  const content = (row.message as { content?: unknown } | undefined)?.content;
+  if (!Array.isArray(content)) return null;
+  const text = content.map((b) => (b as { text?: unknown }).text).filter((t) => typeof t === 'string').join('\n');
+  // A queue row is the notification alone; a delivered one may have the engine's preamble before it.
+  const at = queued ? (text.startsWith(NOTICE) ? 0 : -1) : text.indexOf(NOTICE);
+  if (at < 0) return null;
+  const summaryAt = text.indexOf('<summary>', at);
+  if (summaryAt < 0) return null;
+  const head = text.slice(at, summaryAt);
+  const id = /<task-id>([A-Za-z0-9_-]{1,64})<\/task-id>/.exec(head)?.[1];
+  const status = /<status>([A-Za-z]{1,20})<\/status>/.exec(head)?.[1];
+  if (!id || !status || !TASK_DONE.test(status)) return null;
+  const summaryEnd = text.indexOf('</summary>', summaryAt);
+  // The code ends the summary, after the command's own description, so a description cannot state one.
+  const code = summaryEnd < 0 ? null : /(?:\(exit code (-?\d{1,10})\)|failed with exit code (-?\d{1,10}))$/.exec(text.slice(summaryAt, summaryEnd));
+  return { id, exitCode: code ? Number(code[1] ?? code[2]) : null };
+}
+
+/**
+ * A held task ended. A task not held is left alone: a subagent's and a workflow's notifications name no shell. One already exited keeps its end time and
+ * takes a code it did not have. `settled` is cleared so its output file is read once more.
+ */
+export function bgEnded(s: SessionState, end: TaskEnd, now: number): SessionState {
+  const t = s.bg.find((x) => x.id === end.id);
+  if (!t || (t.exited && (t.exitCode !== null || end.exitCode === null))) return s;
+  return bgFile(s, t.id, { exited: true, endedAt: t.exited ? t.endedAt : now, exitCode: end.exitCode, settled: false });
+}
+
+export type BgFilePatch =Partial<Pick<BgTask, 'exited' | 'endedAt' | 'exitCode' | 'lastOutputAt' | 'output' | 'outputCutAtStart' | 'settled'>>;
 
 /** What reading a task's output file found. Nothing changes, and the session is not dirtied, when it is what is already held. */
 export function bgFile(s: SessionState, id: string, patch: BgFilePatch): SessionState {

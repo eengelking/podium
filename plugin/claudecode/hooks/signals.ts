@@ -4,6 +4,7 @@ export const CLAUDE_FIELDS: Readonly<Record<string, readonly string[]>> = {
   'turn.start': ['agentId', 'text'],
   'turn.step': ['agentId', 'effort', 'model'],
   'turn.complete': ['agentId', 'answer', 'reason'],
+  'session.append': ['door', 'message', 'origin'],
   'session.compact': ['agentId', 'trigger'],
   'session.measure': ['context', 'cost', 'rateLimits'],
   'agent.spawn': ['description', 'fork', 'isTeammate', 'model', 'name', 'parentAgentId', 'prompt', 'subagentType', 'tool_use_id'],

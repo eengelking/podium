@@ -215,6 +215,7 @@ function world(on: On, store: Record<string, unknown> = {}, files: Record<string
   on('tool.call', async (_$, e) => {
     toolUseId = e.tool_use_id
     if (e.tool === 'Monitor') return { result: { taskId: 'mon1' }, text: 'Monitor started' } as never
+    if (e.tool === 'TaskStop') return { result: { message: 'Successfully stopped task', task_id: (e as { task_id?: string }).task_id, task_type: 'local_bash' }, text: 'stopped' } as never
     if (e.tool === 'TaskCreate') return { result: { task: { id: '1', subject: e.subject } } }
     if (e.tool === 'TaskUpdate') return { result: { success: true, taskId: e.taskId, updatedFields: ['status'] } }
     if (e.tool === 'Bash') {
@@ -1450,6 +1451,63 @@ describe('podium-reporter end to end', () => {
       await w.clock.advance(1000)
       for (const i of mainItems(w)!) expect(i).not.toHaveProperty('output')
       expect(JSON.stringify(w.posts)).not.toContain(SECRET)
+    })
+
+    // #1552: as Claude Code 2.1.358 does it. A subagent that waits on its shells ends its turn (its SubagentStop omits nothing yet), the orchestrator sits idle
+    // and fires no Stop, and the one thing said when a shell ends is the engine's notification row.
+    const ended = (id: string, status: string, summary: string) =>
+      `<task-notification>\n<task-id>${id}</task-id>\n<tool-use-id>toolu_1</tool-use-id>\n<output-file>${TASKS}/${id}.output</output-file>\n<status>${status}</status>\n<summary>${summary}</summary>\n</task-notification>`
+    const appended = ($: Engine, text: string, row: { door?: string; origin?: object; agentId?: string } = {}) =>
+      $.session.append({ message: { type: 'user', role: 'user', content: [{ type: 'text', text }] }, door: 'queue', origin: { kind: 'engine' }, uuid: `u-${text.length}`, ...row } as never)
+    const shellsOf = async ($: Engine, w: World, ...ids: string[]) => {
+      for (const id of ids) {
+        w.bash.results[`make ${id}`] = { result: { stdout: '', stderr: '', interrupted: false, backgroundTaskId: id }, text: 'running' }
+        await $.tool.call({ tool: 'Bash', command: `make ${id}`, run_in_background: true, agentId: 'a-sub' } as never)
+      }
+    }
+
+    test('a subagent’s shell that ends while the subagent waits is exited from the engine’s notification, with the code it states (#1552)', FEED, async ($, on) => {
+      const w = await begun($, on)
+      await shellsOf($, w, 'bg1', 'bg2', 'bg3')
+      const listed = ['bg1', 'bg2', 'bg3'].map((id) => ({ id, type: 'shell', status: 'running', description: 'make' }))
+      await $.classic.SubagentStop({ stop_hook_active: false, agent_id: 'a-sub', background_tasks: listed } as never)
+      await appended($, ended('bg1', 'completed', 'Background command "Run A" completed (exit code 0)'))
+      await appended($, ended('bg2', 'failed', 'Background command "Run B" failed with exit code 3'))
+      await w.clock.advance(1000)
+      expect(subItems(w)).toMatchObject([{ id: 'bg1', state: 'exited', exitCode: 0 }, { id: 'bg2', state: 'exited', exitCode: 3 }, { id: 'bg3', state: 'running' }])
+      expect(subItems(w)![0]!.endedAt).toBeGreaterThan(0)
+      expect(mainItems(w)![0]).toMatchObject({ id: 'bg1', state: 'exited', ownerId: 'a-sub' })
+    })
+
+    test('a notification delivered to the subagent’s own loop ends the shell too, one the person stopped with no code (#1552)', FEED, async ($, on) => {
+      const w = await begun($, on)
+      await shellsOf($, w, 'bg1')
+      const preamble = '[SYSTEM NOTIFICATION - NOT USER INPUT]\nThis is an automated background-task event.\n\n'
+      await appended($, preamble + ended('bg1', 'stopped', 'Task "Run C" was stopped by the user'), { door: 'prompt', origin: { kind: 'task-notification' }, agentId: 'a-sub' })
+      await w.clock.advance(1000)
+      expect(subItems(w)![0]).toMatchObject({ id: 'bg1', state: 'exited' })
+      expect(subItems(w)![0]).not.toHaveProperty('exitCode')
+    })
+
+    test('the same words from a person, a tool or a model end nothing, and neither does a monitor’s event with no status (#1552)', FEED, async ($, on) => {
+      const w = await begun($, on)
+      await shellsOf($, w, 'bg1')
+      const text = ended('bg1', 'completed', 'Background command "x" completed (exit code 0)')
+      await appended($, text, { door: 'prompt', origin: { kind: 'composer' } })
+      await appended($, text, { door: 'queue', origin: { kind: 'composer' } })
+      await appended($, text, { door: 'tool-result', origin: { kind: 'tool', tool: 'Bash' }, agentId: 'a-sub' })
+      await appended($, text, { door: 'response', origin: { kind: 'model', model: 'm' }, agentId: 'a-sub' })
+      await appended($, '<task-notification>\n<task-id>bg1</task-id>\n<summary>Monitor event: "x"</summary>\n<event><status>completed</status></event>\n</task-notification>')
+      await w.clock.advance(1000)
+      expect(subItems(w)![0]).toMatchObject({ id: 'bg1', state: 'running' })
+    })
+
+    test('a shell the subagent stops with TaskStop is exited, for which Claude Code sends no notification (#1552)', FEED, async ($, on) => {
+      const w = await begun($, on)
+      await shellsOf($, w, 'bg1')
+      await $.tool.call({ tool: 'TaskStop', task_id: 'bg1', agentId: 'a-sub' } as never)
+      await w.clock.advance(1000)
+      expect(subItems(w)![0]).toMatchObject({ id: 'bg1', state: 'exited' })
     })
 
     test('a Stop with no list of tasks does not end the shells it never listed', FEED, async ($, on) => {

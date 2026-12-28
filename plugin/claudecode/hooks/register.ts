@@ -10,7 +10,7 @@
 import { modBuild, modNightly } from '../../core/build.ts';
 import { versionsLine } from '../../core/versionLabel.ts';
 import type { OutputFs, OutputStat } from '../../core/background.ts';
-import { backgroundStartOf, bgFile, bgListed, bgStarted, readBackground, setTasksDir, setWatchedBackground, tasksDirOf } from './background.ts';
+import { backgroundStartOf, bgEnded, bgFile, bgListed, bgStarted, taskEndOf, readBackground, setTasksDir, setWatchedBackground, tasksDirOf } from './background.ts';
 import type { EngineInterface, Register } from 'claude-code';
 import { lastSegment, readChanges, readGitState } from '../../core/git.ts';
 import { readAppTitle } from './agentName.ts';
@@ -2659,6 +2659,9 @@ export const register: Register = (on, rawOptions) => {
           const { tasksDir, ...task } = started;
           r.state = setTasksDir(bgStarted(r.state, { ...task, agentId: e.agentId, now: nowMs() }), tasksDir, true);
         }
+        // A task the model stops itself gets no notification (#1552).
+        const stopped = tool === 'TaskStop' && !result.isError ? (res as { result?: { task_id?: unknown } } | undefined)?.result?.task_id : undefined;
+        if (typeof stopped === 'string') r.state = bgEnded(r.state, { id: stopped, exitCode: null }, nowMs());
       }
       recorder.outcome(recLoop(e.agentId), tool, input, callSeq, res, nowMs());
       if (e.tool_use_id) callSeqs.delete(e.tool_use_id);
@@ -2813,6 +2816,16 @@ export const register: Register = (on, rawOptions) => {
         // A Stop with no list at all says nothing about the tasks; only a list that omits a task means it ended.
         r.state = bgListed(r.state, e.background_tasks ?? [], null, Array.isArray(e.background_tasks), now);
       }
+    });
+    return next(e);
+  }).catch(($, e, next) => next(e));
+
+  // A shell or monitor that ends is told to the conversation, a waiting subagent's too, where no hook says it (#1552). The row is read and passed on as it is.
+  on('session.append', { door: ['queue', 'prompt', 'delivery'] }, async ($, e, next) => {
+    seen('session.append', e);
+    safe('session.append', (r) => {
+      const end = opts.activityFeed ? taskEndOf(e) : null;
+      if (end) r.state = bgEnded(r.state, end, nowMs());
     });
     return next(e);
   }).catch(($, e, next) => next(e));
