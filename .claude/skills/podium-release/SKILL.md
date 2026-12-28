@@ -1,6 +1,6 @@
 ---
 name: podium-release
-description: What is specific to Podium when cutting a release or a hotfix - starting a release cycle (the version bump), merging a hotfix back, the files that carry the version, the release-candidate gate for this repo, what publishing means here, and the Haiku release check. Load this alongside /eengelking:github-release when the maintainer says to release or prepare a version, when you open a release-prep, release or hotfix branch, start the next milestone after a release, when you need the list of files a version bump touches, and when versions.test.ts or mod-version-check fails. Do not start a release unprompted; this skill is only for when the maintainer has decided one.
+description: What is specific to Podium when cutting a release or a hotfix - starting a release cycle (the version bump), merging a hotfix back, the files that carry the version, the release-candidate gate for this repo, what publishing means here, and the Haiku release check. Load this alongside /eengelking:github-release when the maintainer says to release or prepare a version, when you open a release-prep, release or hotfix branch, start the next milestone after a release, when a milestone's version issue is filed or started, when you need the list of files a version bump touches, and when versions.test.ts or mod-version-check fails. Do not start a release unprompted; this skill is only for when the maintainer has decided one.
 ---
 
 # Releasing Podium
@@ -9,7 +9,7 @@ The general sequence is `/eengelking:github-release`, read with its `resources/d
 
 Where this repo differs from the generic skill:
 
-- **The version is set when a cycle starts, not in release-prep** ("Starting a release cycle" below). Release-prep changes it only for a patch or a major.
+- **The version is set when a cycle starts, not in release-prep** ("Starting a release cycle" below). Release-prep changes it only when the release turns out to have another number than the cycle's (a patch or a major).
 - **A hotfix is always cut from `main`, and `main` is merged back into `development`.** Ignore the generic skill's two hotfix paths and its cherry-pick ("Hotfixes" below).
 - **Publish is the docs site, the tracked `dist/` and the reporter archive.** There is no package registry and no container registry; users build the image with `podiumctl build`. The site deploys itself when `main` moves (`.github/workflows/docs-site.yml`), so the generic publish step has nothing to run. The reporter is published by the release PR itself: `dist/claudecode/` and `dist/opencode/` are committed on `main` and `eengelking-marketplace` points at `dist/claudecode` with no `ref` (DECISIONS 60), so merging the release PR is what makes a new version installable. Nothing else publishes it and there is no `plugin-dist` branch. There are two archives: `podium-reporter-<version>.zip` (#835), zipped from the tracked `dist/claudecode/`, and `podium-opencode-<version>.zip` (#857), zipped from `dist/opencode/` with `--harness opencode` (its manifest is `package.json`). `scripts/podium-reporter-zip.mjs` makes them and `.github/workflows/release.yml` attaches them when the `vX.Y.Z` tag is pushed. `release.yml` first runs `scripts/plugin-dist-check.mjs`, fails if the mod's version is not the tag's, and runs `scripts/plugin-dist-compare.mjs`, which fails unless each zip's files and bytes equal its `dist/<harness>/` in the tag's checkout. The nightly prerelease carries its own copy, built with the dev stamp into `dist-dev/` in its throwaway checkout, zipped with `--dev-stamped` (DECISIONS 84; a release never passes it) and never touching the tracked `dist/`, named `podium-reporter-<version>-nightly-<date>.zip` and `podium-opencode-<version>-nightly-<date>.zip`.
 - **The marketplace pointer moves with the release.** The entry in `eengelking/skills` changes from `mod/podium-reporter` to `dist/claudecode` (no `ref`, no `sha`). The maintainer updates it at the moment the release PR merges, so a new install fails for seconds at most. After the merge check that `dist/claudecode/.claude-plugin/plugin.json` on `main` has the release's version and that an install from the marketplace works.
@@ -39,8 +39,8 @@ Each milestone tracks this with its first issue, filed from `resources/issue-sta
 1. Change every row of the version table below to the new version: the next minor's `X.Y.0`, or a patch milestone's number.
 2. `npm install --package-lock-only`.
 3. Grep for the old version string and look at every hit.
-4. Leave `dist/` and `CHANGELOG.md` alone: `dist/` holds the last release's build until release-prep.
-5. `npm test` and `npm run build`. `npm test` warns of each deprecation removal now due; each needs its removal PR before this cycle's release-prep.
+4. Leave `dist/` and `CHANGELOG.md` alone: `dist/` holds the last release's build until release-prep. Add no changelog fragment.
+5. `npm test`, `npm run build`, `node scripts/atlas-functions.mjs --check`, and what `PROJECT.md` and `/podium-db-test-loop` require for the folders the change touches (`plugin/` and `server/` both hold a version). `npm test` warns of each deprecation removal now due; each needs its removal PR before this cycle's release-prep.
 
 ## The version table
 
@@ -54,7 +54,7 @@ Every file that carries the version, in one commit. `scripts/versions.test.ts` f
 | `plugin/claudecode/hooks/register.ts` | `VERSION`, equal to `plugin.json` |
 | `plugin/opencode/package.json` and `plugin/opencode/version.ts` | `version` and `VERSION`, the same number (`scripts/versions.test.ts` fails if they differ from each other or from the root) |
 | `docs/atlas/podium-atlas.html` | The version in the rail ("Reads from the repo at vX.Y.Z") and in the footer ("at version X.Y.Z"). The line counts under "How much is tested", the chart and its table, and the "Counted from the repository on" date, change in release-prep, when the release changed much code (`/podium-atlas-update`) |
-| `server/src/fleet/releaseLines.ts` | `RELEASE_LINES`, the order the brain's version window counts in (DECISIONS 84), ends at the version's line. A new minor appends it; a major replaces the last entry; a patch release of the previous minor removes it; a hotfix changes nothing |
+| `server/src/fleet/releaseLines.ts` | `RELEASE_LINES`, the order the brain's version window counts in (DECISIONS 84), ends at the version's line. A new minor appends it; a major replaces the last entry; a patch release of the previous minor removes it; a patch of the current minor changes nothing; a hotfix changes nothing |
 | `server/src/fleet/compat.ts` | On a new **minor or major** only: `max` in both entries of `REPORTER_SUPPORT` (`podium-reporter-claudecode` and `podium-reporter-opencode`) moves to the version's `MAJOR.MINOR.0`, or the server tells every up-to-date reporter it is newer than the server supports (SPEC 6.8; `scripts/versions.test.ts` fails for either) |
 
 Then grep the repo for the old version string and look at every hit before assuming the table is complete. Known hits that are sample data and do not change: `docs/fixtures/report.sample.json`, the fixtures in `server/src/fleet/*.test.ts`, `docs/gotchas/`, `plugin/claudecode/hooks/scripted.ts`, the simulator's `0.1.0-sim`, and the manifest example in `docs/spec/`.

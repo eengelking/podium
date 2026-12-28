@@ -12,17 +12,14 @@ The first issue of milestone v<X.Y>. Every versioned file carries one number, se
 
 ## Requirements
 
-- Start only after the release of <OLD> has merged into `main` and its tag is made.
-- Merge this before any other v<X.Y> code.
-- Change every row of the version table to <X.Y.0>, run `npm install --package-lock-only`, then grep for <OLD> and look at every hit.
-- `releaseLines.ts` and `compat.ts` change only as their rows say: a new minor or major moves them, a patch does not (a patch that drops a line from `RELEASE_LINES` is in the row too).
-- Leave `dist/` and `CHANGELOG.md` alone, and add no changelog fragment.
-- One PR into `development`, on its own branch.
+- Start only after the release before this one has merged into `main` and its tag is made. <OLD> was right when this was filed: check what `development` carries when you start.
+- Merge this before any other v<X.Y> change.
+- Do the steps of `podium-release`, "Starting a release cycle", in order.
 
 ## Definition of Done
 
 - The PR is merged into `development` and every versioned file there carries <X.Y.0>.
-- `npm test` and `npm run build` pass, and each deprecation removal `npm test` warns of has an issue in this milestone.
+- The checks in Validation pass, and each deprecation removal `npm test` warns of has an issue in this milestone.
 - A `documentation-sync` pass has run against every commit in this issue's branch (stale, invalid, or missing doc coverage) — see the `documentation-sync` skill.
 
 ## Out of Scope
@@ -32,16 +29,12 @@ The first issue of milestone v<X.Y>. Every versioned file carries one number, se
 
 ## Validation
 
-- `npm test` (`scripts/versions.test.ts` fails when the versions differ)
-- `npm run build`
-- `node scripts/atlas-functions.mjs --check`
-- A change under `plugin/` runs the reporter checks and the live test (`.claude/PROJECT.md`): the version is part of what a reporter sends.
+- The checks in the last step of `podium-release`, "Starting a release cycle".
 
 ## Checklist
 
-- [ ] <OLD> released and tagged
-- [ ] Every row of the version table says <X.Y.0>, and the lockfile follows
-- [ ] Every hit for <OLD> looked at
+- [ ] The previous release is merged into `main` and tagged
+- [ ] The steps of `podium-release`, "Starting a release cycle", done
 - [ ] Checks in Validation pass, with what could not run named in the PR
 - [ ] PR merged into `development` before any other v<X.Y> code
 - [ ] `documentation-sync` pass completed (Definition of Done)

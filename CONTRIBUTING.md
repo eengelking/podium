@@ -373,7 +373,7 @@ that has one), `VERSION` in `plugin/claudecode/hooks/register.ts`, the three `pa
 and `plugin/opencode/version.ts`, the lockfile (`npm install --package-lock-only`) and the atlas; a test checks that they match.
 So a development or nightly build carries the number of the release it precedes, and committed versions are always `X.Y.Z`.
 
-The same change moves `max` in both entries of `REPORTER_SUPPORT` (`podium-reporter-claudecode` and
+On a new minor or major, the same change also moves `max` in both entries of `REPORTER_SUPPORT` (`podium-reporter-claudecode` and
 `podium-reporter-opencode`, in `server/src/fleet/compat.ts`), or the server tells every up-to-date mod it is newer than the server
 supports, and appends the line to `RELEASE_LINES` (`server/src/fleet/releaseLines.ts`), which the brain's version window counts in
 (SPEC 13.7). Raise `min` only when the server stops reading older reports correctly. SPEC 6.8 has the rule.
