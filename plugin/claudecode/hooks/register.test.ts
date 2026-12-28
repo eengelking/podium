@@ -769,6 +769,23 @@ describe('podium-reporter end to end', () => {
     expect(w.posts.at(-1)!.session.name).toBe('explicit')
   })
 
+  test("a rename shows without a prompt after a hook has carried the old name (#1503)", async ($, on) => {
+    const w = world(on)
+    w.agents.value = [{ sessionId: SID, name: 'Fix the login redirect' }]
+    await $.session.start({ cwd: CWD, surface: 'terminal', isInteractive: true })
+    await $.classic.UserPromptSubmit({ prompt: 'hi', session_title: 'Fix the login redirect' })
+    await w.clock.advance(11_000)
+    expect(w.posts.at(-1)!.session.name).toBe('Fix the login redirect')
+    // `/rename` while the session waits: no hook carries a title, only the list has the new name
+    w.agents.value = [{ sessionId: SID, name: 'Billing export rewrite' }]
+    await w.clock.advance(31_000)
+    expect(w.posts.at(-1)!.session.name).toBe('Billing export rewrite')
+    // and a later prompt's title is newer than the list again
+    await $.classic.UserPromptSubmit({ prompt: 'more', session_title: 'Invoice CSV import' })
+    await w.clock.advance(31_000)
+    expect(w.posts.at(-1)!.session.name).toBe('Invoice CSV import')
+  })
+
   test("a failing or unlisted `claude agents --json` leaves the name alone, and the app's title does not carry over to a new id (#595)", async ($, on) => {
     const w = world(on)
     await $.session.start({ cwd: CWD, surface: 'desktop', isInteractive: true })

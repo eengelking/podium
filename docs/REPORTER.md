@@ -206,9 +206,10 @@ off the wall, because Claude Code's background daemon also runs idle twins and s
 - `/podium config` opens the settings window, in Claude Code and in OpenCode (see [The settings window](#the-settings-window)).
 - `/podium review` (OpenCode only, #1407) asks the session to run the memory review, as your own request. It works only where the brain's tools are offered and a run was started for this session in the console (see [The brain's tools](#the-brains-tools)). Claude Code has the `podium-brain-reviewer` agent instead.
 - `/podium name <text>` gives the session a display name. OpenCode keeps it in its plugin storage, so it survives a restart, and it wins over the title OpenCode gives the session and the `sessionName` option. OpenCode sends no title when a session is resumed, so the reporter keeps the title it was given and shows it again after a resume. Without one, a name you gave the session in Claude
-  Code (for example with `/rename`) is its name in Podium, picked up from the next prompt. The title the Claude
-  desktop app shows for the session comes next, read from `claude agents --json` about every 30 seconds (#595); it is
-  the only source on a Team or Enterprise login, where Claude Code skips the mod's `classic.*` hooks (see
+  Code (for example with `/rename`) is its name in Podium. A rename shows within about 30 seconds, with no prompt,
+  and a prompt shows it at once. The title the Claude desktop app shows for the session comes next, read from
+  `claude agents --json` about every 30 seconds (#595); it is the only source on a Team or Enterprise login, where
+  Claude Code skips the mod's `classic.*` hooks (see
   [My session's name is the folder](gotchas/session-name-is-the-folder-and-classic-hooks-are-skipped.md)). The
   `sessionName` option and the worktree or folder name come after.
 - Effort is read from each model request, so a change made with `/effort` shows after the session's next
