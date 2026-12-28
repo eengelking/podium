@@ -1036,8 +1036,9 @@ export function setWatched(s: SessionState, ids: readonly string[]): SessionStat
   for (const [id, a] of Object.entries(s.agents)) {
     if (!keep.has(id) && a.activity.length) agents = { ...agents, [id]: { ...a, activity: [] } };
   }
-  // A loop that is no longer watched has no output lease either.
-  return setWatchedOutput({ ...s, watched: next, main, agents }, s.watchedOutput.filter((id) => keep.has(id)));
+  // A shell started before the viewer came is listed with the next report, not a heartbeat later (#1643): a console asks a finished loop
+  // for about 15 s only. A loop that is no longer watched has no output lease either.
+  return setWatchedOutput({ ...s, watched: next, main, agents, dirty: s.bg.length > 0 ? true : s.dirty }, s.watchedOutput.filter((id) => keep.has(id)));
 }
 
 /** Whether the server last said a viewer has this loop's feed open (no agent id: the main loop): its Bash output may be read (#431). */
