@@ -2,7 +2,7 @@
 // server how a delivery ended and how an ask closed, and remembering which deliveries were acted on. Everything it needs from the
 // outside (the HTTP call, the clock, a sleep) is passed in, so a reporter with no hooks can drive it from a timer and a test can
 // drive it with fakes. What an answer does to the harness (reply to a permission, answer a form, send a prompt) is the reporter's.
-import { Transport, connectFailed, errorCode, isDelivery, type FetchLike } from './transport.ts';
+import { Transport, connectFailed, errorCode, isDelivery, linkCode, type FetchLike } from './transport.ts';
 import type { Ask, AskClose, Delivery, DeliveryResult } from './protocol.ts';
 import { RESPOND_LIMITS } from './protocol.ts';
 import { trimTrailingSlashes } from './machine.ts';
@@ -78,13 +78,27 @@ export class Responder {
 
   /** One request to the server, over the connection whose client certificate is the credential (#683); null when it could not be made. */
   async call(method: string, path: string, body?: unknown): Promise<{ status: number; text: string } | null> {
-    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     try {
-      const init = body === undefined ? { method, headers } : { method, headers, body: JSON.stringify(body) };
-      const res = await this.fetch(trimTrailingSlashes(this.cfg.serverUrl) + path, init);
-      return { status: res.status, text: res.text };
+      return await this.request(method, path, body);
     } catch {
       return null;
+    }
+  }
+
+  private async request(method: string, path: string, body?: unknown): Promise<{ status: number; text: string }> {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    const init = body === undefined ? { method, headers } : { method, headers, body: JSON.stringify(body) };
+    const res = await this.fetch(trimTrailingSlashes(this.cfg.serverUrl) + path, init);
+    return { status: res.status, text: res.text };
+  }
+
+  /** The held request of a wait. A connection of the reporter's own that threw a `linkError` reads as the helper's 502, so both are judged alike. */
+  private async held(path: string): Promise<{ status: number; text: string } | null> {
+    try {
+      return await this.request('GET', path);
+    } catch (err) {
+      const code = linkCode(err);
+      return code === null ? null : { status: 502, text: JSON.stringify({ error: code }) };
     }
   }
 
@@ -159,14 +173,18 @@ export class Responder {
    * was taken.
    *
    * A server that cannot be reached is waited out (SPEC 5.3), in whichever form the harness reports it: a call that throws, or the TLS
-   * helper's 502 naming the failed connection (#1157). Then a restarted server's 404 announces the ask again. A refusal that waiting does
+   * helper's 502 naming the failed connection (#1157). Each try in a row that fails waits the report's backoff (SPEC 6.7: 1, 2, 5, then 10 s),
+   * and a reply from the server starts it over. Then a restarted server's 404 announces the ask again. A refusal that waiting does
    * not change (a certificate, the server's name, a route the helper does not carry) ends the wait; a connection closed after the
    * handshake is tried once more, and ends it the second time in a row.
    */
   async wait(sessionId: string, ask: Ask, active: () => boolean, wanted: (d: Delivery) => boolean, extra: { other?: (d: Delivery) => void; skip?: (d: Delivery) => boolean } = {}): Promise<Delivery | null> {
     let closedRun = 0;
+    let failures = 0;
+    /** Waits out one more failure in a row; false when the sleep was cut short. */
+    const backOff = () => this.clock.sleep(Transport.backoff(++failures));
     while (active()) {
-      const res = await this.call('GET', `${sessionPath(sessionId)}/asks/${encodeURIComponent(ask.id)}/answer?wait=${RESPOND_LIMITS.holdSeconds}`);
+      const res = await this.held(`${sessionPath(sessionId)}/asks/${encodeURIComponent(ask.id)}/answer?wait=${RESPOND_LIMITS.holdSeconds}`);
       if (!active()) {
         // The ask closed while the request was held: an answer that arrived anyway was not taken.
         const late = deliveryOf(res);
@@ -175,15 +193,17 @@ export class Responder {
       }
       closedRun = res && res.status === 502 && errorCode(res) === CLOSED_AFTER_HANDSHAKE ? closedRun + 1 : 0;
       if (!res || connectFailed(res) || closedRun === 1) {
-        if (!(await this.clock.sleep(Transport.backoff(1)))) return null;
+        if (!(await backOff())) return null;
         continue;
       }
-      if (res.status === 204) continue;
       if (res.status === 404) {
         // The server forgot the ask (a restart): say it again before asking for its answer.
-        if ((await this.announce(sessionId, ask)) !== 200 && !(await this.clock.sleep(Transport.backoff(2)))) return null;
+        if ((await this.announce(sessionId, ask)) === 200) failures = 0;
+        else if (!(await backOff())) return null;
         continue;
       }
+      failures = 0;
+      if (res.status === 204) continue;
       const d = deliveryOf(res);
       if (!d) return null;
       if (d.askId === ask.id && extra.skip?.(d)) {

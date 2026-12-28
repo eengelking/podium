@@ -47,6 +47,8 @@ interface World {
    * sends when its connection upstream fails.
    */
   stopServer: () => void
+  /** The connection is refused for good: each held request and each later call is the helper's 502 naming a rejected certificate. */
+  refuseCertificate: () => void
   /** The server is back and has forgotten every ask: an answer request for an ask not announced since is a 404 (SPEC 7.1). */
   restart: () => void
   /** The waits held by a process of the reporter's own, in ms, in order (#1564). */
@@ -66,6 +68,7 @@ function world(on: On): World {
   let waiting: Delivery | null = null
   let dropped = false
   let down = false
+  let refused = false
   /** The asks announced since the last restart; null until a restart, when every ask is known. */
   let known: Set<string> | null = null
   const dialog: World['dialog'] = { resolve: null }
@@ -118,6 +121,7 @@ function world(on: On): World {
     const body = typeof e.init?.body === 'string' ? JSON.parse(e.init.body) : undefined
     calls.push({ method, path: url.pathname + url.search, body })
     if (down) return unreached('ECONNREFUSED')
+    if (refused && url.pathname !== '/api/fleet/report') return unreached('CLIENT_CERT_REJECTED')
     if (method === 'PUT' && url.pathname.includes('/asks/')) known?.add(decodeURIComponent(url.pathname.split('/asks/')[1]!))
     if (url.pathname === '/api/fleet/report') {
       posts.push(body as Report)
@@ -133,7 +137,7 @@ function world(on: On): World {
         waiting = null
         return ok({ delivery: d })
       }
-      return new Promise((resolve) => holds.push((d) => resolve(d === 'cut' ? unreached('ECONNRESET') : d ? ok({ delivery: d }) : gone())))
+      return new Promise((resolve) => holds.push((d) => resolve(d === 'cut' ? unreached(refused ? 'CLIENT_CERT_REJECTED' : 'ECONNRESET') : d ? ok({ delivery: d }) : gone())))
     }
     if (url.pathname.includes('/deliveries/') && resultStatus.value !== 200) return ok({ ok: false, error: 'unknown delivery' }, resultStatus.value)
     return ok({ ok: true })
@@ -189,6 +193,10 @@ function world(on: On): World {
     },
     stopServer: () => {
       down = true
+      for (const h of holds.splice(0)) h('cut')
+    },
+    refuseCertificate: () => {
+      refused = true
       for (const h of holds.splice(0)) h('cut')
     },
     restart: () => {
@@ -619,14 +627,33 @@ describe('respond: a tool permission', () => {
     w.stopServer()
     await settle(w)
     for (let i = 0; i < 90; i++) await w.clock.advance(1000)
-    expect(w.held.length).toBeGreaterThanOrEqual(85)
-    expect(new Set(w.held)).toEqual(new Set([1000]))
+    // 1, 2, 5 and then every 10 s (SPEC 6.7, #1764).
+    expect(w.held.slice(0, 6)).toEqual([1000, 2000, 5000, 10_000, 10_000, 10_000])
+    expect(new Set(w.held.slice(3))).toEqual(new Set([10_000]))
+    expect(w.held.length).toBeLessThanOrEqual(12)
     w.restart()
     for (let i = 0; i < 12; i++) await w.clock.advance(1000)
     w.deliver(by('allow-once', ask.id))
     expect(await pr).toEqual({ decision: { behavior: 'allow' } })
     w.toolRun.resolve!({ result: { stdout: 'ok' }, text: 'ok' })
     await call
+  })
+
+  test('a certificate the helper reports refused ends the wait: no backoff, no more asking, and the ask leaves the reports (#1764)', { options: ON }, async ($, on) => {
+    const w = world(on)
+    await started($, w)
+    const { call, ask } = await prompt($, w)
+    leaveOpen(call)
+    w.refuseCertificate()
+    await settle(w)
+    const answers = () => w.calls.filter((c) => c.path.includes('/answer')).length
+    const asked = answers()
+    for (let i = 0; i < 30; i++) await w.clock.advance(1000)
+    expect(answers()).toBe(asked)
+    expect(w.held).toEqual([])
+    expect(w.holding()).toBe(0)
+    expect(w.posts.at(-1)!.session.asks).toEqual([])
+    expect(ask.kind).toBe('permission')
   })
 
   test('a backoff whose process cannot be run is slept on the clock, and the wait goes on (#1564)', { options: ON }, async ($, on) => {

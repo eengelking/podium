@@ -15,6 +15,8 @@ import { Reporter, DEFAULTS } from './reporter.ts';
 import { optionsOf } from './options.ts';
 import plugin from './index.ts';
 import { BRAIN_TOOL_NAMES } from '../core/brainTools.ts';
+import type { Ask } from '../core/protocol.ts';
+import { Responder } from '../core/respond.ts';
 import { hasConfigFile, homeOf, nodeSource, openLink, scrub, withLink, type TlsLink } from './tls.ts';
 
 // The real client, with its start and stop counted.
@@ -509,6 +511,35 @@ describe('what a reporter that cannot use the file says (#948)', () => {
     log('renewal failed: the server answered 500');
     log('renewal failed: the server answered 500');
     expect(d.said).toEqual(['podium-reporter: renewal failed: the server answered 500']);
+  });
+});
+
+describe('the answer wait over the link (#1764)', () => {
+  const ASK: Ask = { id: 'per_1', kind: 'permission', agentId: null, openedAt: 1, tool: { name: 'read', input: {}, cut: false } };
+
+  /** Waits for an answer over a link whose client fails each request with the next code (the last one repeats). */
+  async function waitOver(codes: string[]) {
+    const home = tmp();
+    putConfig(home, 'reporter-config-Dana-1700000200.pem', configText('Dana', 'https://127.0.0.1:1'));
+    let calls = 0;
+    const client = { start() {}, stop() {}, status: () => ({ notAfter: Date.parse('2031-05-06T00:00:00Z') }), fetch: () => Promise.reject(Object.assign(new Error('no'), { code: codes[Math.min(calls++, codes.length - 1)] })) };
+    const { link: l } = await link(home, {}, { createClient: (() => client) as never });
+    const sleeps: number[] = [];
+    const responder = new Responder(l!.fetch, { serverUrl: l!.serverUrl }, { now, sleep: async (ms) => { sleeps.push(ms); return sleeps.length < 6; } });
+    const delivery = await responder.wait('s', ASK, () => true, () => true);
+    return { delivery, calls, sleeps };
+  }
+
+  it.each(['CLIENT_CERT_REJECTED', 'CERT_EXPIRED', 'CERT_HAS_EXPIRED', 'ALTNAME', 'SELF_SIGNED_CERT_IN_CHAIN', 'ROUTE_NOT_ALLOWED'])('a refusal that waiting cannot change (%s) ends the wait at once, as on Claude Code', async (code) => {
+    expect(await waitOver([code])).toEqual({ delivery: null, calls: 1, sleeps: [] });
+  });
+
+  it('a connection closed right after the handshake is tried once more, and ends the wait the second time', async () => {
+    expect(await waitOver(['CLOSED_AFTER_HANDSHAKE'])).toEqual({ delivery: null, calls: 2, sleeps: [1000] });
+  });
+
+  it('an outage is waited out after 1, 2, 5 and then 10 s', async () => {
+    expect((await waitOver(['ECONNREFUSED', 'UPSTREAM_ERROR', 'ETIMEDOUT', 'ECONNRESET'])).sleeps).toEqual([1000, 2000, 5000, 10_000, 10_000, 10_000]);
   });
 });
 
