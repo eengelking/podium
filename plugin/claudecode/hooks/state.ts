@@ -14,7 +14,8 @@ import {
   type EndReason,
   type FailureCandidate,
 } from '../../core/failures.ts';
-import { costOf, shortName, windowOf } from './models.ts';
+import { compactWindowFor, costOf, shortName, windowOf } from './models.ts';
+import { effectiveWindow } from '../../core/contextFill.ts';
 import { assignOwners, emptyPlan, setTitle, taskCreate, taskUpdate, todoWrite, type PlanState } from '../../core/plan.ts';
 import { askEndedEvent, bumpStat, callEndedEvent, copyStats, MAX_TOOL_NAMES } from '../../core/toolStats.ts';
 import { backgroundSummary, MAIN_LOOP, type ToolStat, type ActivityEntry, type ActivityEvent, type AgentStatus, type BackgroundKind, type BackgroundTask, type BackgroundWait, type Effort, type Failure, type FilesReport, type GitInfo, type ModelUsage, type RateLimit } from '../../core/protocol.ts';
@@ -218,6 +219,8 @@ export interface SessionState {
   main: LoopStats;
   /** The main loop's context as the status line reads it (preferred over step usage). */
   context: { tokens: number | null; window: number | null; percent: number | null };
+  /** The window Claude Code compacts the main loop at, which can be under the model's own (#1561); absent or null when unknown. */
+  compactWindow?: number | null;
   costUsd: number | null;
   rateLimits: RateLimit[];
   plan: PlanState;
@@ -366,6 +369,11 @@ export function drainEvents(s: SessionState): [SessionState, ActivityEvent[]] {
 
 function loopOf(s: SessionState, agentId: string | null | undefined): LoopStats | undefined {
   return agentId ? s.agents[agentId] : s.main;
+}
+
+/** The window a loop's context fills: its own, held to the compaction window where that applies to it (#1561). */
+function loopWindow(s: SessionState, agentId: string | null | undefined, loop: LoopStats): number | null {
+  return effectiveWindow(loop.window ?? null, agentId ? compactWindowFor(loop.model, s.main.model, s.compactWindow) : s.compactWindow);
 }
 
 function putLoop(s: SessionState, agentId: string | null | undefined, loop: LoopStats): SessionState {
@@ -560,14 +568,15 @@ export function blowout(s: SessionState, agentId: string | null, kind: string, n
   const n = loop.blowouts + 1;
   const ctx = tokensAfter !== null && loop.window ? tokensAfter : loop.ctxTokens;
   let next = putLoop(s, agentId, { ...loop, blowouts: n, blowTimes: [...loop.blowTimes, now].slice(-20), ctxTokens: ctx });
-  const after = tokensAfter !== null && loop.window ? `, compacted to ${Math.round((tokensAfter / loop.window) * 100)}%` : '';
+  const window = loopWindow(s, agentId, loop);
+  const after = tokensAfter !== null && window ? `, compacted to ${Math.round((tokensAfter / window) * 100)}%` : '';
   // The window and the fill are recorded so a blowout that fired with the context far from full can be told apart (#687).
   next = addEvent(next, 'blow', agentId, `context window exceeded (blowout #${n}) ${loopLabel(s, agentId)}${after}`, now, {
     kind,
     tokensBefore,
     tokensAfter,
-    window: loop.window ?? null,
-    percent: fillPercent(loop, tokensBefore),
+    window,
+    percent: fillPercent(window, tokensBefore),
     ...extra,
   });
   return next;
@@ -581,8 +590,8 @@ export interface CompactInput {
 }
 
 /** The whole-number percent of the window a context of `tokens` fills, or null when the window or the count is unknown. */
-function fillPercent(loop: LoopStats, tokens: number | null | undefined): number | null {
-  return loop.window && tokens != null ? Math.round((tokens / loop.window) * 100) : null;
+function fillPercent(window: number | null, tokens: number | null | undefined): number | null {
+  return window && tokens != null ? Math.round((tokens / window) * 100) : null;
 }
 
 /**
@@ -593,8 +602,9 @@ export function compaction(s: SessionState, input: CompactInput, now: number): S
   const i: CompactInput = { ...input, ...(typeof input.tokensBefore === 'number' && Number.isFinite(input.tokensBefore) ? { tokensBefore: whole(input.tokensBefore) } : {}), ...(typeof input.tokensAfter === 'number' && Number.isFinite(input.tokensAfter) ? { tokensAfter: whole(input.tokensAfter) } : {}) };
   const loop = loopOf(s, i.agentId);
   const idleMs = loop?.lastActiveAt != null ? Math.max(0, now - loop.lastActiveAt) : null;
+  const window = loop ? loopWindow(s, i.agentId, loop) : null;
   if (i.trigger === 'auto') {
-    const fill = loop?.window && typeof i.tokensBefore === 'number' && Number.isFinite(i.tokensBefore) ? i.tokensBefore / loop.window : null;
+    const fill = window && typeof i.tokensBefore === 'number' && Number.isFinite(i.tokensBefore) ? i.tokensBefore / window : null;
     const last = loop?.blowTimes[loop.blowTimes.length - 1];
     // A fill we can read below the threshold is not a blowout, unless it is the tail of one just counted (a window-exceeded stop).
     const early = fill !== null && fill < AUTO_COMPACT_BLOWOUT_FILL && !(last !== undefined && now - last < BLOWOUT_DEDUP_MS);
@@ -602,10 +612,10 @@ export function compaction(s: SessionState, input: CompactInput, now: number): S
   }
   if (i.trigger === 'auto' || i.trigger === 'manual' || i.trigger === 'plugin') {
     const next = loop && i.tokensAfter !== undefined ? putLoop(s, i.agentId, { ...loop, ctxTokens: i.tokensAfter }) : s;
-    const percent = loop ? fillPercent(loop, i.tokensBefore) : null;
+    const percent = fillPercent(window, i.tokensBefore);
     const what = i.trigger === 'auto' ? `auto-compacted${percent === null ? '' : ` at ${percent}%`}` : `${i.trigger === 'manual' ? 'manual' : 'plugin'} compaction`;
     return addEvent(next, 'compact', i.agentId ?? null, `${what} ${loopLabel(s, i.agentId)}`, now, {
-      ...(i.trigger === 'auto' ? { trigger: 'auto', window: loop?.window ?? null, percent, idleMs } : {}),
+      ...(i.trigger === 'auto' ? { trigger: 'auto', window, percent, idleMs } : {}),
       tokensBefore: i.tokensBefore ?? null,
       tokensAfter: i.tokensAfter ?? null,
     });
@@ -1040,6 +1050,8 @@ export interface MeasureInput {
   cost?: { usd: number } | null;
   rateLimits?: { kind: string; percentUsed: number; resetsAt?: string }[] | null;
   startedAt?: number;
+  /** The window Claude Code compacts at (#1561): a number or null from a read that asked for it, absent from one that did not. */
+  compactWindow?: number | null;
 }
 
 /** The status line's figures: main-loop context, the session's real cost, rate limits. */
@@ -1057,8 +1069,10 @@ export function measure(s: SessionState, i: MeasureInput): SessionState {
     : s.rateLimits;
   const costUsd = i.cost && typeof i.cost.usd === 'number' ? i.cost.usd : s.costUsd;
   const startedAt = typeof i.startedAt === 'number' && whole(i.startedAt) > 0 ? whole(i.startedAt) : s.startedAt;
-  const same = JSON.stringify([context, rateLimits, costUsd, startedAt]) === JSON.stringify([s.context, s.rateLimits, s.costUsd, s.startedAt]);
-  return same ? s : { ...s, context, rateLimits, costUsd, startedAt, dirty: true };
+  const w = i.compactWindow;
+  const compactWindow = w === undefined ? (s.compactWindow ?? null) : typeof w === 'number' && Number.isFinite(w) && w > 0 ? whole(w) : null;
+  const same = JSON.stringify([context, rateLimits, costUsd, startedAt, compactWindow]) === JSON.stringify([s.context, s.rateLimits, s.costUsd, s.startedAt, s.compactWindow ?? null]);
+  return same ? s : { ...s, context, rateLimits, costUsd, startedAt, compactWindow, dirty: true };
 }
 
 /** The session ended: final status, and every open agent aborted. */

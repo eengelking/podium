@@ -87,6 +87,8 @@ const stampKey = (path: string) => (path.endsWith('/.claude-plugin/dev-build.jso
 let hostTokens = 120_000
 /** The cost the stubbed host answers `session.usage` with; world() resets it. */
 let hostCost = 1.25
+/** The compaction window a breakdown answers with (`rawMaxTokens`, #1561); null: the harness gives no breakdown; 'refuse': asking for one fails. world() resets it. */
+let hostCompactWindow: number | 'refuse' | null = null
 
 function world(on: On, store: Record<string, unknown> = {}, files: Record<string, string> = {}, tls = true): World {
   const posts: Report[] = []
@@ -128,6 +130,7 @@ function world(on: On, store: Record<string, unknown> = {}, files: Record<string
   const hosts: World['hosts'] = { hostname: 'Devs-MBP.local\n', local: null }
   hostTokens = 120_000
   hostCost = 1.25
+  hostCompactWindow = null
   const agents: World['agents'] = { value: null }
   const statuses: World['statuses'] = []
   const serverBuild: World['serverBuild'] = { value: null }
@@ -147,7 +150,10 @@ function world(on: On, store: Record<string, unknown> = {}, files: Record<string
   on('session.root', () => ({ value: place.root }))
   on('session.repo', () => ({ value: place.repo }))
   on('session.version', () => ({ value: { version: '2.1.296' } }))
-  on('session.usage', () => ({ value: { startedAt: 1_800_000_000_000, context: { tokens: hostTokens, window: 1_000_000, percent: 12 }, rateLimits: [], cost: { usd: hostCost } } }))
+  on('session.usage', (_$, e) => {
+    if (e.breakdown && hostCompactWindow === 'refuse') throw new Error('no session bound')
+    return { value: { startedAt: 1_800_000_000_000, context: { tokens: hostTokens, window: 1_000_000, percent: 12, ...(e.breakdown && hostCompactWindow !== null ? { breakdown: { rawMaxTokens: hostCompactWindow } as never } : {}) }, rateLimits: [], cost: { usd: hostCost } } }
+  })
   on('session.surfaces', () => {
     if (surfaces.fail) throw new Error('no roster')
     return { value: surfaces.value }
@@ -987,6 +993,68 @@ describe('podium-reporter end to end', () => {
     hostTokens = 5_000
     await w.clock.advance(1000)
     expect(w.posts.at(-1)!.session.context.tokens).toBe(5_000)
+  })
+
+  test('the window sent is the one Claude Code compacts at, not the model\'s maximum, and follows a change of it (#1561)', async ($, on) => {
+    const w = world(on)
+    hostCompactWindow = 400_000
+    hostTokens = 260_000
+    await $.session.start({ cwd: CWD, surface: 'terminal', isInteractive: true })
+    await w.clock.advance(1000)
+    expect(w.posts.at(-1)!.session.context).toEqual({ tokens: 260_000, window: 400_000, percent: 65 })
+    // the measure event carries the model's figures: they do not undo the compaction window
+    await $.session.measure({ changed: ['context'], context: { tokens: 300_000, window: 1_000_000, percent: 30 }, rateLimits: [] })
+    hostTokens = 300_000
+    await w.clock.advance(1000)
+    expect(w.posts.at(-1)!.session.context).toEqual({ tokens: 300_000, window: 400_000, percent: 75 })
+    // /autocompact 1M, then back
+    hostCompactWindow = 1_000_000
+    await w.clock.advance(10_000)
+    expect(w.posts.at(-1)!.session.context).toEqual({ tokens: 300_000, window: 1_000_000, percent: 12 })
+    hostCompactWindow = 400_000
+    await w.clock.advance(10_000)
+    expect(w.posts.at(-1)!.session.context).toEqual({ tokens: 300_000, window: 400_000, percent: 75 })
+  })
+
+  test('a command has the compaction window read again at the next flush, not a heartbeat later (#1561)', async ($, on) => {
+    const w = world(on)
+    hostCompactWindow = 400_000
+    await $.session.start({ cwd: CWD, surface: 'terminal', isInteractive: true })
+    await w.clock.advance(1000)
+    hostCompactWindow = 600_000
+    await w.clock.advance(1000)
+    expect(w.posts.at(-1)!.session.context.window).toBe(400_000)
+    await $.command.run(podium(''))
+    await w.clock.advance(1000)
+    expect(w.posts.at(-1)!.session.context.window).toBe(600_000)
+  })
+
+  test('a host that refuses the breakdown still gives the status line figures (#1561)', async ($, on) => {
+    const w = world(on)
+    hostCompactWindow = 'refuse'
+    await $.session.start({ cwd: CWD, surface: 'terminal', isInteractive: true })
+    await w.clock.advance(1000)
+    expect(w.posts.at(-1)!.session.context).toEqual({ tokens: 120_000, window: 1_000_000, percent: 12 })
+  })
+
+  test('a subagent on the main loop\'s model has the compaction window too, one on another model keeps its own (#1561)', async ($, on) => {
+    const w = world(on)
+    hostCompactWindow = 400_000
+    await $.session.start({ cwd: CWD, surface: 'terminal', isInteractive: true })
+    await $.agent.spawn(spawnInput({ tool_use_id: 'tu-f', fork: true }))
+    await $.agent.spawn(spawnInput({ tool_use_id: 'tu-s' }))
+    await w.clock.advance(1000)
+    const window = (id: string) => w.posts.at(-1)!.agents.find((a) => a.id === id)!.context.window
+    expect(window('a-fork')).toBe(400_000)
+    expect(window('a-sub')).toBe(1_000_000)
+  })
+
+  test('with no compaction window to read, the model\'s own window is sent (#1561)', async ($, on) => {
+    const w = world(on)
+    hostTokens = 260_000
+    await $.session.start({ cwd: CWD, surface: 'terminal', isInteractive: true })
+    await w.clock.advance(1000)
+    expect(w.posts.at(-1)!.session.context).toEqual({ tokens: 260_000, window: 1_000_000, percent: 12 })
   })
 
   test('a session id change without session.end still closes the old id', async ($, on) => {

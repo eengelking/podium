@@ -37,6 +37,13 @@ never computed against 1M).
 Haiku 5.5 included. For the main loop prefer `$.session.usage().context.window`. Verify with the `claude-api`
 skill and record the sources in `docs/architecture/`.
 
+The window a Claude Code session is measured against is the one Claude Code compacts at, which can be under the
+model's maximum (#1561). The reporter reads it from the harness (`context.breakdown.rawMaxTokens`, [5.4](../05-mod-api/05-04-engine-calls-the-reporter-uses.md)),
+so it does not resolve the settings, variable or flag itself, and sends it as `context.window`, never above the
+model's own; `context.percent` and the blowout threshold count against it. An agent on the main loop's model has
+the same window; an agent on another model keeps its model's, because the harness tells only the main loop's.
+When the harness gives no breakdown, the model's window above is the fallback.
+
 ## Prices
 
 - `priceOf(model)` returns USD per million tokens, split input / output / cache read / cache write.
