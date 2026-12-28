@@ -10,7 +10,7 @@ import { reportStats } from '../core/toolStats.ts';
 import { reportSignals } from '../core/signals.ts';
 import { toPlan } from '../core/plan.ts';
 import type { ActivityEvent, AgentReport, AgentStatus, Ask, BrainMode, BrainStateReport, Capabilities, ContextFill, MachineInfo, ModelUsage, Report, RespondInfo } from '../core/protocol.ts';
-import { loopChain, loopKey, type Root, type Sess } from './state.ts';
+import { childHeld, childWait, loopChain,loopKey,type Root, type Sess } from './state.ts';
 
 const HARNESS_ID = 'opencode';
 const MAX_AGENTS = 200;
@@ -125,6 +125,10 @@ function backgroundOf(root: Root, s: Sess, meta: ReportMeta): { backgroundItems?
 }
 
 function agentReport(s: Sess, rootId: string, meta: ReportMeta, root: Root): AgentReport {
+  // A child whose run ended on a shell that still runs is not done (#1267).
+  const wait = childWait(root, s);
+  const held = childHeld(root, s);
+  const state = held ? 'running' : agentStatus(s);
   return {
     id: s.id,
     // An agent the orchestrator launched has no parent, as in a Claude Code report.
@@ -137,9 +141,10 @@ function agentReport(s: Sess, rootId: string, meta: ReportMeta, root: Root): Age
     modelProvider: s.provider,
     effort: s.effort,
     effortSource: s.effort ? 'observed' : 'unknown',
-    status: agentStatus(s),
+    status: state,
     startedAt: s.startedAt,
-    endedAt: s.endedAt,
+    endedAt: held ? null : s.endedAt,
+    ...(wait ? { background: wait } : {}),
     context: contextOf(s, meta),
     tokens: { ...s.tokens },
     costUsdEst: s.costUsd,
@@ -157,7 +162,7 @@ function agentReport(s: Sess, rootId: string, meta: ReportMeta, root: Root): Age
     ...(meta.fullText && s.answerText && !s.answerSent ? { answerText: s.answerText } : {}),
     ...(meta.activity && s.activity.length ? { activity: feedOf(s.activity, meta.activityOutput === true) } : {}),
     ...backgroundOf(root, s, meta),
-    failure: reportedFailure(agentStatus(s), s.failure),
+    failure: reportedFailure(state, s.failure),
   };
 }
 
@@ -167,7 +172,8 @@ function status(root: Root): { status: 'running' | 'waiting' | 'done'; waitReaso
   const asks = [...root.asks.values()];
   const first = asks.find((a) => a.kind === 'permission') ?? asks[0];
   if (first) return { status: 'waiting', waitReason: first.kind === 'permission' ? 'permission' : 'input', waitNote: first.note };
-  const working = [...root.sessions.values()].some((s) => s.executing) || root.compacting;
+  // A child that waits on its own shell is still running, so its root is too (#1267).
+  const working = [...root.sessions.values()].some((s) => s.executing || childHeld(root, s)) || root.compacting;
   if (working) return { status: 'running', waitReason: null, waitNote: null };
   // Idle on work that is still running is not waiting on the person (#119, #987).
   return { status: 'waiting', waitReason: root.background ? null : 'input', waitNote: null };

@@ -233,6 +233,8 @@ export interface SessionInput {
   ownerGroups?: { id: number; name: string }[];
   /** The Admin's prices; a cost is repriced from the usage the reporter sent. */
   pricing?: Pricing;
+  /** What each agent that has stopped waits on, by agent id, as last reported (#1267); held in memory. */
+  agentWaits?: ReadonlyMap<string, BackgroundWait> | undefined;
   /** Whether the reporter has the activityFeed option on, from the activity store; null when unknown. */
   activityFeed?: boolean | null;
   /** Whether the reporter has the activityOutput option on (#431), held in memory; null when unknown. */
@@ -261,7 +263,11 @@ export function sessionStatus(row: SessionRow, heard: boolean, now: number, stal
 
 export function sessionView(input: SessionInput, now: number, cfg: DeriveConfig): SessionView {
   const { row } = input;
-  const agents = input.agents.map((a) => agentView(a, input.pricing));
+  const agents = input.agents.map((a) => {
+    const view = agentView(a, input.pricing);
+    const wait = input.agentWaits?.get(a.id);
+    return wait && view.status === 'running' ? { ...view, background: wait } : view;
+  });
   const agentBlows = agents.map((a) => a.blowouts);
   const agentTotal = agentBlows.reduce((a, b) => a + b, 0);
   return {

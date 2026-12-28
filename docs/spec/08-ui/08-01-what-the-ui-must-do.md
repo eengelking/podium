@@ -1882,6 +1882,20 @@ workflow) or a scheduled wake-up is not waiting on the person.
 - When the work ends the wording goes back to normal at once. "Waiting for your input" and approval waits are
   unchanged.
 
+**An agent or fork that waits** (#1267, `mockup/podium-align-orchestrator.html` sections 5 to 10). One whose turn has ended while a shell or monitor of its
+own still runs is not done. It is a look on a `running` agent, not a new status:
+
+- Its agent tree row reads the short form, "waiting on shell" ("waiting on monitor", "waiting on 2 tasks"), with the orchestrator's pulsing blue ring, the
+  sentence and each task in the tooltip. Its square stays the solid running square. A parent above it still reads delegating, and so does a waiting agent with a
+  running child of its own.
+- Its side panel shows that status chip only, with no band.
+- Its square on the card says "waiting on shell" on hover; the card's and the rail's counts, the facts bar, the KPIs, the wall's status filter, sort by
+  status and the running time all treat it as running. It is never "waiting on you".
+- The activity feed has a row for the wait that names the agent at its end and says "Open agent", tinted blue while that agent waits, and plain and in the past
+  tense once it does not.
+- In Chat's Members list it reads "Idle" with the idle-on-background mark, and the Running filter still lists it.
+- The Background tab says who started a shell without "which has finished" while the agent waits.
+
 ## Right panel
 
 **Activity list**

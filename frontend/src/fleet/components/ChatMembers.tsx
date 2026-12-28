@@ -10,6 +10,7 @@ import { ChatMenu, agentMenu, personMenu, type MenuAct } from "./ChatMenu";
 import { agentState } from "./ChatSidebar";
 import { ChSearch } from "./ChatIcons";
 import { StateIcon, type StateKind } from "./Chips";
+import { agentWait } from "../logic";
 
 /** How many members the panel lists before "Show more". */
 export const MEMBER_PAGE = 20;
@@ -25,6 +26,8 @@ export interface Member {
   /** An agent's state, or null for a person (the client has no presence to show). */
   state: StateKind | null;
   word: string | null;
+  /** A subagent or fork that waits on its own background work (#1267): it reads Idle and is still running underneath, so Running lists it. */
+  underway?: boolean;
   family?: ModelFamily;
   /** An orchestrator's session, which its menu opens. A subagent or a fork has none and no menu. */
   sessionId?: string;
@@ -56,15 +59,16 @@ export function membersOf(o: ChatOverview, sessions: Record<string, SessionView>
     members.push({ key: `a:${a.sessionId}`, kind: "agent", name: a.name, line: s ? `${famWord(s.modelFamily, s.model)} · orchestrator` : `Orchestrator on ${a.machine}`, state, word: STATE_WORD[state], ...(s ? { family: s.modelFamily } : {}), sessionId: a.sessionId });
     if (!opts.group) continue;
     for (const g of s?.agents ?? []) {
-      const gs: StateKind = g.status === "done" || g.status === "failed" || g.status === "aborted" ? "done" : "running";
+      const waits = !!s && !!agentWait(s.agents, g);
+      const gs: StateKind = g.status === "done" || g.status === "failed" || g.status === "aborted" ? "done" : waits ? "bg" : "running";
       const what = g.kind === "fork" ? "fork" : "subagent";
-      members.push({ key: `g:${a.sessionId}:${g.id}`, kind: "agent", name: g.name ?? g.description ?? what, line: `${famWord(g.modelFamily, g.model)} · ${what} of ${a.name}`, state: gs, word: STATE_WORD[gs], family: g.modelFamily });
+      members.push({ key: `g:${a.sessionId}:${g.id}`, kind: "agent", name: g.name ?? g.description ?? what, line: `${famWord(g.modelFamily, g.model)} · ${what} of ${a.name}`, state: gs, word: STATE_WORD[gs], ...(waits ? { underway: true } : {}), family: g.modelFamily });
     }
   }
   return { members, partial: !opts.group };
 }
 
-const isRunning = (m: Member) => m.state === "running" || m.state === "deleg";
+const isRunning = (m: Member) => m.state === "running" || m.state === "deleg" || m.underway === true;
 
 export function filterMembers(all: readonly Member[], q: string, filter: MemberFilter): Member[] {
   const needle = q.trim().toLowerCase();

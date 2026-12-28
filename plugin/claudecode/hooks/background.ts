@@ -24,15 +24,15 @@ const trimTasks = (bg: BgTask[]): BgTask[] => {
  * A Bash call with `run_in_background`, or a Monitor call, just returned the id Claude Code gave the task (`backgroundTaskId`, `taskId`). The task belongs to
  * the agent whose call it was (null: the orchestrator's). A task already held is left as it is.
  */
-export function bgStarted(s: SessionState, i: { id: string; kind: 'shell' | 'monitor'; command: string; agentId: string | null | undefined; now: number }): SessionState {
+export function bgStarted(s: SessionState, i: { id: string; kind: 'shell' | 'monitor'; command: string; description?: string; agentId: string | null | undefined; now: number }): SessionState {
   const existing = s.bg.find((t) => t.id === i.id);
   if (existing) {
     // The Stop hook may have listed it first as a shell, with no owner better than the hook's; the call that started it knows both.
     const agentId = i.agentId ?? null;
-    if (existing.kind === i.kind && existing.agentId === agentId && (existing.command !== '' || i.command === '')) return s;
-    return { ...s, bg: s.bg.map((t) => (t.id === i.id ? { ...t, kind: i.kind, agentId, command: t.command || i.command } : t)), dirty: true };
+    if (existing.owned && existing.kind === i.kind && existing.agentId === agentId && (existing.command !== '' || i.command === '')) return s;
+    return { ...s, bg: s.bg.map((t) => (t.id === i.id ? { ...t, kind: i.kind, agentId, owned: true, command: t.command || i.command, ...(i.description ? { description: i.description } : {}) } : t)), dirty: true };
   }
-  const task: BgTask = { id: i.id, kind: i.kind, agentId: i.agentId ?? null, command: i.command, startedAt: i.now, exited: false, endedAt: null, exitCode: null, lastOutputAt: null, output: null, outputCutAtStart: false, settled: false };
+  const task: BgTask = { id: i.id, kind: i.kind, agentId: i.agentId ?? null, owned: true, command: i.command, ...(i.description ? { description: i.description } : {}), startedAt: i.now, exited: false, endedAt: null, exitCode: null, lastOutputAt: null, output: null, outputCutAtStart: false, settled: false };
   return { ...s, bg: trimTasks([...s.bg, task]), dirty: true };
 }
 
@@ -66,7 +66,7 @@ export function bgListed(s: SessionState, tasks: readonly ListedTask[], owner: s
     const held = bg.find((t) => t.id === l.id);
     if (!held) {
       const kind: BgTask['kind'] = type === 'monitor' ? 'monitor' : 'shell';
-      bg = trimTasks([...bg, { id: l.id, kind, agentId: owner, command: l.command ?? '', startedAt: now, exited: done, endedAt: done ? now : null, exitCode: null, lastOutputAt: null, output: null, outputCutAtStart: false, settled: false }]);
+      bg = trimTasks([...bg, { id: l.id, kind, agentId: owner, command: l.command ?? '', ...(l.description ? { description: l.description } : {}), startedAt: now,exited: done, endedAt: done ? now : null, exitCode: null, lastOutputAt: null, output: null, outputCutAtStart: false, settled: false }]);
     } else {
       if (done && !held.exited) change(l.id, (t) => ({ ...t, exited: true, endedAt: now, settled: false }));
       if (!held.command && l.command) change(l.id, (t) => ({ ...t, command: l.command ?? '' }));
@@ -253,15 +253,17 @@ const TASK_ID = /^[A-Za-z0-9_-]{1,64}$/;
  * The task a Bash call with `run_in_background` or a Monitor call started, from what its result carries; null for any other call. A Bash call's result
  * (its record or its text) may also name the folder of the output files (`tasksDir`, #1157); a Monitor's does not.
  */
-export function backgroundStartOf(tool: string, input: Record<string, unknown>, call: Record<string, unknown>): { id: string; kind: 'shell' | 'monitor'; command: string; tasksDir: string | null } | null {
+export function backgroundStartOf(tool: string, input: Record<string, unknown>, call: Record<string, unknown>): { id: string; kind: 'shell' | 'monitor'; command: string; description?: string; tasksDir: string | null } | null {
   // The tool's own result record is under `result`, as the Bash output is for `finishedCall`.
   const res = typeof call.result === 'object' && call.result !== null ? (call.result as Record<string, unknown>) : call;
   const command = typeof input.command === 'string' ? input.command : '';
-  if (tool === 'Bash' && input.run_in_background === true && typeof res.backgroundTaskId === 'string' && TASK_ID.test(res.backgroundTaskId)) {
-    return { id: res.backgroundTaskId, kind: 'shell', command, tasksDir: tasksDirOfResult(res, call.text, res.backgroundTaskId) };
+  const described = typeof input.description === 'string' && input.description ? { description: input.description } : {};
+  // A result with a `backgroundTaskId` is a shell in the background, asked for or moved there by the harness after its time limit (#1267).
+  if (tool === 'Bash' && typeof res.backgroundTaskId === 'string' && TASK_ID.test(res.backgroundTaskId)) {
+    return { id: res.backgroundTaskId, kind: 'shell', command, ...described, tasksDir: tasksDirOfResult(res, call.text, res.backgroundTaskId) };
   }
   if (tool === 'Monitor' && typeof res.taskId === 'string' && TASK_ID.test(res.taskId)) {
-    return { id: res.taskId, kind: 'monitor', command, tasksDir: null };
+    return { id: res.taskId, kind: 'monitor', command, ...described, tasksDir: null };
   }
   return null;
 }

@@ -343,6 +343,11 @@ export interface AgentReport {
    */
   promptText?: string;
   answerText?: string;
+  /**
+   * What an agent or fork that has stopped is still waiting on: its own running shells and monitors (#1267). It stays `running` while this is set, and it is
+   * sent whether or not anyone watches. Absent otherwise, and from an older reporter.
+   */
+  background?: BackgroundWait | null;
   /** The agent's last 20 activity entries, oldest first: only while someone watches it, with the `activityFeed` option on (0.13.0 and later). */
   activity?: ActivityEntry[];
   /** The background shells and monitors this agent started (#897): only while someone watches it, with the `activityFeed` option on. Absent from a reporter older than the release that adds it. */

@@ -12,7 +12,7 @@ import { reportStats } from '../../core/toolStats.ts';
 import { toPlan } from '../../core/plan.ts';
 import type { ActivityEvent, AgentReport, Ask, BackgroundItem, BrainMode, BrainStateReport, Failure, LoopReport, MachineInfo, ModelUsage, Report, RespondInfo } from '../../core/protocol.ts';
 import { bgItems } from './background.ts';
-import { mergeUsage, resolveOwners, type AgentState, type LoopStats, type SessionState } from './state.ts';
+import { agentWait, mergeUsage, resolveOwners,type AgentState, type LoopStats, type SessionState } from './state.ts';
 
 /** v1 keeps the legacy name, which every server reads as the Claude Code reporter, so a reporter updated before its server is not refused (#967). The new name arrives with v2. */
 export const REPORTER_NAME = 'podium-reporter';
@@ -211,7 +211,11 @@ export function buildReport(s0: SessionState, events: readonly ActivityEvent[], 
       ...(meta.clearedFrom ? { clearedFrom: meta.clearedFrom } : {}),
       peers: meta.peers === true,
     },
-    agents: withinTextBudget(agents.map((a) => agentReport(a, meta.fullText === true, activity, meta.activityOutput === true, background(a.id), compactWindowFor(a.model, s.main.model, s.compactWindow)))),
+    agents: withinTextBudget(agents.map((a) => {
+      const row = agentReport(a, meta.fullText === true, activity, meta.activityOutput === true, background(a.id), compactWindowFor(a.model, s.main.model, s.compactWindow));
+      const wait = agentWait(s, a);
+      return wait ? { ...row, background: wait } : row;
+    })),
     events: events.slice(0, MAX_EVENTS_PER_REPORT).map((e) => ({ ...e, text: clip(e.text, 240) })),
   })));
   withinSize(report);
