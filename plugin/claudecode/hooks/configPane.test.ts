@@ -83,6 +83,24 @@ describe('/podium config in Claude Code (#1001)', () => {
     expect(w.logs).toEqual(['podium-reporter: settings pane focus: no implementation for ui.focus'])
   })
 
+  // #1555: each open sets the pane's height anew, so an ask without one shrinks it to a third and cuts off the footer's key line.
+  test('asks for the keyboard again at the same height', async ($, on) => {
+    const w = engine(on)
+    await $.command.run(config('config'))
+    for (let i = 0; i < 5 && w.opens.length < 2; i++) await w.clock.advance(100)
+    expect(w.opens).toHaveLength(2)
+    expect(w.opens[1]!.rows).toBe(w.opens[0]!.rows)
+  })
+
+  // #1555: a Select keeps Up and Down for its own choices (and Enter opens it again), so Tab is what moves between settings.
+  test('the footer says Tab moves between settings and Up and Down choose a value', async ($, on) => {
+    engine(on)
+    const ui = await $.ui.mount({ ...PANE(100), surface: 'terminal' })
+    expect(await ui.find({ type: 'Text', text: /Tab and Shift\+Tab move between settings, Up\/Down picks a value, Enter saves, Esc closes\./ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /Up\/Down moves/ })).toBeUndefined()
+    await ui.unmount()
+  })
+
   test('with no surface to draw it on, says where the settings are', async ($, on) => {
     const w = engine(on)
     w.placed.value = false

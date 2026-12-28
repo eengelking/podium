@@ -38,10 +38,13 @@ async function save($: Engine, row: PaneRow, raw: string): Promise<void> {
   await update($, revision, (n) => n + 1)
 }
 
+/** The one open of the pane. Each open sets every one of these anew, so a second ask without the height would shrink the pane. */
+const paneArgs = (live: () => Live) => ({ id: CONFIG_PANE, title: WINDOW_TITLE, focus: true as const, closeOnEscape: true as const, rows: paneHeight(paneRows([], live())) })
+
 /** Asks for the keyboard again after the command has returned, and puts the ring on the first control. Best effort: either may be refused. */
 async function refocus($: Engine, live: () => Live): Promise<void> {
   try {
-    await $.ui.open({ id: CONFIG_PANE, title: WINDOW_TITLE, focus: true, closeOnEscape: true })
+    await $.ui.open(paneArgs(live))
     const key = firstControl(paneRows(await $.config.list(), live()))
     if (key) await $.ui.focus({ requestId: CONFIG_PANE, key })
   } catch (err) {
@@ -54,7 +57,7 @@ async function refocus($: Engine, live: () => Live): Promise<void> {
 async function openPane($: Engine, live: () => Live): Promise<{ text?: string }> {
   let placed = false
   try {
-    const opened = await $.ui.open({ id: CONFIG_PANE, title: WINDOW_TITLE, focus: true, closeOnEscape: true, rows: paneHeight(paneRows([], live())) })
+    const opened = await $.ui.open(paneArgs(live))
     placed = opened.isPlaced
   } catch {
     placed = false
@@ -133,7 +136,8 @@ export function registerConfigPane(on: On, live: () => Live): void {
             </Box>
           )
         })}
-        <Text dimColor>{narrow ? NEXT_START_NOTE : `${NEXT_START_NOTE} Up/Down moves, Enter picks, Esc closes.`}</Text>
+        {/* A Select keeps Up, Down and Enter for itself (#1555), so Tab is the key that leaves it. */}
+        <Text dimColor>{narrow ? NEXT_START_NOTE : `${NEXT_START_NOTE} Tab and Shift+Tab move between settings, Up/Down picks a value, Enter saves, Esc closes.`}</Text>
         <Text dimColor>No keyboard here? Click the pane, or use {CLAUDE_CONFIGURE}.</Text>
       </Box>
     )
