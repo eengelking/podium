@@ -257,6 +257,8 @@ interface Runtime {
   clearedFrom: string | null;
   /** The context token count the old session had when a /clear began the new one (#1014). The host keeps answering with it until the next prompt, so it is not reported under the new id; it stops counting once the host answers with another. */
   staleContext: number | null;
+  /** When the compaction window was last read, on the engine's clock; null has the next flush read it (#1561). */
+  windowReadAt: number | null;
   /** Whether a person's client is on this session: false for a `claude -p` run, which never responds. */
   interactive: boolean;
   /** What `$.session.cwd()` last answered, so a move it reports is told apart from an answer that stayed put while the hooks carry the new folder (#382). */
@@ -683,10 +685,26 @@ function freshContext<T extends { tokens?: number } | null | undefined>(r: Pick<
   return context;
 }
 
-async function readUsage($: Engine, r: Runtime): Promise<void> {
+/**
+ * The status line's figures, and the window Claude Code compacts at (#1561), which only its context breakdown says. A `summary`
+ * breakdown is estimated on this machine and sends no request; it is still asked for no more than once a heartbeat, and at once
+ * after a command (`/autocompact`, `/model`). A host that gives none leaves the model's own window.
+ */
+async function readUsage($: Engine, r: Runtime, now: number): Promise<void> {
   try {
-    const u = await $.session.usage();
-    r.state = measure(r.state, { context: freshContext(r, u.context), cost: u.cost ?? null, rateLimits: u.rateLimits, startedAt: u.startedAt });
+    let due = r.windowReadAt === null || now - r.windowReadAt >= opts.heartbeatMs;
+    let u: Awaited<ReturnType<Engine['session']['usage']>> | null = null;
+    if (due) {
+      r.windowReadAt = now;
+      try {
+        u = await $.session.usage({ breakdown: 'summary' });
+      } catch (err) {
+        record($, 'session.usage', err);
+        due = false;
+      }
+    }
+    u ??= await $.session.usage();
+    r.state = measure(r.state, { context: freshContext(r, u.context), cost: u.cost ?? null, rateLimits: u.rateLimits, startedAt: u.startedAt, ...(due ? { compactWindow: u.context.breakdown?.rawMaxTokens ?? null } : {}) });
   } catch (err) {
     record($, 'session.usage', err);
   }
@@ -844,6 +862,7 @@ async function switchSession($: Engine, r: Runtime, newId: string, now: number):
     // keep now
   }
   r.staleContext = r.state.context.tokens;
+  r.windowReadAt = null;
   const effort = r.state.main.effort;
   r.state = addEvent(resetForNewId(r.state, newId, startedAt), 'start', null, `session.start · ${shortName(r.state.main.model)}${effort ? ` ${effort}` : ''}`, now);
   r.storedName = await loadName($, newId);
@@ -876,7 +895,7 @@ async function flush($: Engine, peersOnly = false): Promise<void> {
     await sendPeerCalls($, r, now);
     await sendOutbox($, r, now);
     if (r.state.ended) return;
-    await readUsage($, r);
+    await readUsage($, r, now);
     await readSurfaces($, r);
     await readAgents($, r, now);
     if (opts.explainFailures) requestExplanations($, r);
@@ -1997,6 +2016,7 @@ async function start($: Engine, e: { cwd: string; surface: string | null }): Pro
     machine: rt?.machine ?? (await readMachine($)),
     clearedFrom: same && rt ? rt.clearedFrom : null,
     staleContext: hold.staleContext,
+    windowReadAt: null,
     interactive: e.surface !== null || (same && !!rt?.interactive) || (await wasInteractive($, id)),
     sessionCwd: await attempt<string | null>(() => $.session.cwd(), null),
   };
@@ -2512,6 +2532,13 @@ export const register: Register = (on, rawOptions) => {
     seen('session.detach', e);
     const res = await next(e);
     if (rt) await readSurfaces($, rt);
+    return res;
+  }).catch(($, e, next) => next(e));
+
+  // A command may have moved the compaction window (/autocompact, /model): the next flush reads it again (#1561).
+  on('command.run', async ($, e, next) => {
+    const res = await next(e);
+    if (rt) rt.windowReadAt = null;
     return res;
   }).catch(($, e, next) => next(e));
 

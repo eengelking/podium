@@ -2,12 +2,12 @@
 // to its limit here, so nothing leaves the machine unredacted.
 import { MAIN_LOOP } from '../../core/protocol.ts';
 import { withinBackgroundBudget } from '../../core/background.ts';
-import { pct } from '../../core/contextFill.ts';
+import { effectiveWindow, pct } from '../../core/contextFill.ts';
 import { feedOf as feed, MAX_ACTIVITY_PER_REPORT, MAX_FULL_TEXT_PER_REPORT, withinActivityBudget, withinDetailBudget, withinSize, withinTextBudget } from '../../core/feed.ts';
 import { cap, clip, excerpt, reportedFailure } from '../../core/failures.ts';
 import { lastSegment } from '../../core/git.ts';
 import { resumeWindowDays } from '../../core/resumeWindow.ts';
-import { family, windowOf } from './models.ts';
+import { compactWindowFor, family, windowOf } from './models.ts';
 import { reportStats } from '../../core/toolStats.ts';
 import { toPlan } from '../../core/plan.ts';
 import type { ActivityEvent, AgentReport, Ask, BackgroundItem, BrainMode, BrainStateReport, Failure, LoopReport, MachineInfo, ModelUsage, Report, RespondInfo } from '../../core/protocol.ts';
@@ -115,8 +115,8 @@ function usageRows(rows: ModelUsage[]): ModelUsage[] {
   return rows.slice(0, 40).map((r) => ({ ...r, model: cap(r.model, 120) }));
 }
 
-export function agentReport(a: AgentState, fullText = false, activity = false, activityOutput = false, background?: BackgroundItem[]): AgentReport {
-  const window = a.window ?? (a.model ? windowOf(a.model) : null);
+export function agentReport(a: AgentState, fullText = false, activity = false, activityOutput = false, background?: BackgroundItem[], compactWindow: number | null = null): AgentReport {
+  const window = effectiveWindow(a.window ?? (a.model ? windowOf(a.model) : null), compactWindow);
   return {
     id: cap(a.id, 200),
     parentId: a.parentId,
@@ -149,9 +149,11 @@ export function agentReport(a: AgentState, fullText = false, activity = false, a
 /** A full snapshot of the session plus the events given (at most 100). */
 export function buildReport(s0: SessionState, events: readonly ActivityEvent[], meta: ReportMeta): Report {
   const s = resolveOwners(s0);
-  const ctxWindow = s.context.window ?? s.main.window ?? (s.main.model ? windowOf(s.main.model) : null);
+  const modelWindow = s.context.window ?? s.main.window ?? (s.main.model ? windowOf(s.main.model) : null);
+  const ctxWindow = effectiveWindow(modelWindow, s.compactWindow);
   const ctxTokens = s.context.tokens ?? s.main.ctxTokens;
-  const ctxPercent = s.context.percent ?? pct(ctxTokens, ctxWindow);
+  // The harness's percent counts against the model's window, so it stands only when that is the window sent (#1561).
+  const ctxPercent = (ctxWindow === modelWindow ? s.context.percent : null) ?? pct(ctxTokens, ctxWindow);
   // Most recent agents win if a session ever has more than the server accepts.
   const agents = s.order.map((id) => s.agents[id]).filter((a): a is AgentState => !!a).slice(-MAX_AGENTS_PER_REPORT);
   const activity = meta.activity === true;
@@ -209,7 +211,7 @@ export function buildReport(s0: SessionState, events: readonly ActivityEvent[], 
       ...(meta.clearedFrom ? { clearedFrom: meta.clearedFrom } : {}),
       peers: meta.peers === true,
     },
-    agents: withinTextBudget(agents.map((a) => agentReport(a, meta.fullText === true, activity, meta.activityOutput === true, background(a.id)))),
+    agents: withinTextBudget(agents.map((a) => agentReport(a, meta.fullText === true, activity, meta.activityOutput === true, background(a.id), compactWindowFor(a.model, s.main.model, s.compactWindow)))),
     events: events.slice(0, MAX_EVENTS_PER_REPORT).map((e) => ({ ...e, text: clip(e.text, 240) })),
   })));
   withinSize(report);
