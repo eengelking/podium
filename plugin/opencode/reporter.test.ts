@@ -315,6 +315,26 @@ describe('state: failures and plan', () => {
     expect(buildReport(root, [], meta).session.name).toBe('My task');
   });
 
+  it('does not take the slug OpenCode generates for a name: the sessionName option, then the id, until a title arrives (#1503)', () => {
+    // What OpenCode 2.2.5 sends for a new session: a slug and no title, then `session.renamed`.
+    const s = store(ev('session.created', { sessionID: ROOT, slug: 'tidy-pixel' }, 1));
+    const root = s.roots.get(ROOT)!;
+    const meta = { now: 3, version: VERSION, engineVersion: null, hostSurface: null };
+    expect(buildReport(root, [], meta).session.name).toBe(ROOT);
+    expect(buildReport(root, [], { ...meta, optionName: 'nightly build' }).session.name).toBe('nightly build');
+    apply(s, ev('session.renamed', { sessionID: ROOT, title: 'My task' }, 3), 3);
+    expect(buildReport(root, [], { ...meta, optionName: 'nightly build' }).session.name).toBe('My task');
+  });
+
+  it('does not keep a slug as the title of a session, for a resume to show (#1503)', () => {
+    const saved: string[] = [];
+    const r = new Reporter({ fetch: async () => okReply, now: () => 5000, runIn: () => noGit, log: () => undefined, saveTitle: (_id, title) => void saved.push(title) }, { ...optionsOf({}, null, {}, null), idleMs: 600_000 });
+    r.handle(ev('session.created', { sessionID: ROOT, slug: 'tidy-pixel' }, 1000));
+    expect(saved).toEqual([]);
+    r.handle(ev('session.renamed', { sessionID: ROOT, title: 'My task' }, 1001));
+    expect(saved).toEqual(['My task']);
+  });
+
   it('a Reporter built with a sessionName reports it (#969)', async () => {
     const bodies: string[] = [];
     const fetch: FetchLike = async (_u, init) => { bodies.push(init.body ?? ''); return { status: 200, ok: true, text: '{"ok":true}' }; };

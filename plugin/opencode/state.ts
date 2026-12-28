@@ -78,7 +78,7 @@ export interface Sess {
   startedAt: number;
   endedAt: number | null;
   lastAt: number;
-  /** The title OpenCode gave it (`session.renamed`), else its slug. */
+  /** The title OpenCode gave it (`session.renamed`); null until then. The slug it generates is not a name (#1503). */
   title: string | null;
   /** OpenCode's own agent name for the session, such as `build` or `general`. */
   agent: string | null;
@@ -620,7 +620,7 @@ export function apply(store: Store, ev: BusEvent, at: number): Root | null {
   switch (type) {
     case 'session.created':
       s.agent = str(d.agent) ?? s.agent;
-      s.title = str(d.title) ?? str(d.slug) ?? s.title;
+      s.title = str(d.title) ?? s.title;
       break;
     case 'session.renamed':
       s.title = str(d.title) ?? s.title;
