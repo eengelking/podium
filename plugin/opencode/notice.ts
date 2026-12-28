@@ -110,7 +110,7 @@ export function noticeOf(text: string): { title: string; message: string; varian
 export type Notice = ReturnType<typeof noticeOf>;
 
 /** What the reporter says with a line for the person (`ReporterDeps.notify`). */
-export interface NotifyOptions extends Pick<NoticeEvent, 'id' | 'admin' | 'severity' | 'requests' | 'closed'> {
+export interface NotifyOptions extends Pick<NoticeEvent, 'id' | 'admin' | 'severity' | 'replaces' | 'requests' | 'closed'> {
   durationMs?: number;
 }
 
@@ -211,6 +211,11 @@ export class ToastKeeper {
       this.requests.push(r);
       return this.putRequest(r, now);
     }
+    // The callout this one takes the place of (#1460) is not brought back.
+    if (n.replaces) {
+      const old = this.admin.findIndex((a) => a.n.id === n.replaces);
+      if (old !== -1) this.admin.splice(old, 1);
+    }
     if (n.admin) this.admin.push({ n, until: now + (n.duration ?? ADMIN_NOTICE_TOAST_MS) });
     this.put(n, now, n.duration ?? (n.admin ? ADMIN_NOTICE_TOAST_MS : OTHER_TOAST_MS));
   }
@@ -290,7 +295,8 @@ export class AdminBoard {
     private readonly max = BOARD_LINES,
   ) {}
 
-  add(id: string, text: string, now: number, severity?: string): void {
+  add(id: string, text: string, now: number, severity?: string, replaces?: string): void {
+    if (replaces) this.rows.delete(replaces);
     if (this.rows.has(id)) return;
     const source = SERVER_COUNT.exec(id)?.[0];
     if (source) for (const old of this.rows.keys()) if (old.startsWith(source)) this.rows.delete(old);

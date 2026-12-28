@@ -59,7 +59,7 @@ describe('detectStopped', () => {
   });
 
   it.each([
-    ['claude-code', 'field:agent.spawn.name'], ['claude-code', 'field:agent.spawn.isTeammate'], ['claude-code', 'field:agent.spawn.parentAgentId'], ['claude-code', 'field:agent.spawn.model'],
+    ['claude-code', 'field:agent.spawn.name'], ['claude-code', 'field:agent.spawn.isTeammate'], ['claude-code', 'field:agent.spawn.parentAgentId'], ['claude-code', 'field:agent.spawn.model'], ['claude-code', 'field:agent.spawn.resume'],
     ['claude-code', 'field:turn.start.agentId'], ['claude-code', 'field:turn.step.agentId'], ['claude-code', 'field:turn.complete.agentId'],
     ['claude-code', 'field:tool.call.agentId'], ['claude-code', 'field:classic.PermissionRequest.agent_id'], ['claude-code', 'field:prompt.submit.command'], ['claude-code', 'field:prompt.submit.isMeta'],
     ['opencode', 'field:session.created.agent'], ['opencode', 'field:session.created.title'], ['opencode', 'field:permission.asked.source'], ['opencode', 'field:session.compaction.failed.tokens'],

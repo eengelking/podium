@@ -72,7 +72,7 @@ function registerTasks(on, config) {
       return null;
     },
     /** Reports one seeded session again with `over` merged into its `session` and `agents` merged into its agents, as the reporter's next report would. */
-    async 'fleet:report'({ key, over, who, agents, steps, v2, reporter, machine }) {
+    async 'fleet:report'({ key, over, who, agents, steps, v2, reporter, machine, events }) {
       const seed = await seedModule();
       const m = manifest ?? readManifest();
       const r = seed.fleetReports({}, { rich: true, reporters: true }).find((x) => x.key === key);
@@ -91,6 +91,8 @@ function registerTasks(on, config) {
       if (steps && body.session.plan) body.session.plan = { ...body.session.plan, steps: body.session.plan.steps.map((st) => (steps[st.id] ? { ...st, state: steps[st.id] } : st)) };
       // `agents` maps an agent id to the fields to change on it.
       if (agents) body.agents = r.body.agents.map((a) => (agents[a.id] ? { ...a, ...agents[a.id] } : a));
+      // `events` are sent beside the seeded ones, which the server already holds.
+      if (events) body.events = [...r.body.events, ...events];
       const res = await seed.client(origin).mod(m.people[who ?? r.who].config, 'POST', '/report', body);
       if (res.status >= 300) throw new Error(`report ${key}: ${res.status} ${JSON.stringify(res.body)}`);
       return res.body;

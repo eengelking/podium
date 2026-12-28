@@ -176,6 +176,10 @@ wake-up, is not waiting on you.
 
 The reporter reads the work from the Stop hook. A shell's command is never sent.
 
+A subagent or fork that has ended its turn while a shell or monitor of its own still runs is not done either. It reads
+"waiting on shell" (or "waiting on monitor", or a count of tasks) in the agent tree, and counts as running until the
+work ends.
+
 <!-- nav:start -->
 ---
 

@@ -24,7 +24,7 @@ const ONLY_SOME_USE: Readonly<Record<string, ReadonlySet<string>>> = {
   'claude-code': new Set([
     'field:turn.start.agentId', 'field:turn.step.agentId', 'field:turn.complete.agentId', 'field:tool.call.agentId', 'field:classic.PermissionRequest.agent_id',
     'field:agent.spawn.isTeammate', 'field:agent.spawn.model', 'field:agent.spawn.name', 'field:agent.spawn.parentAgentId',
-    'field:prompt.submit.command', 'field:prompt.submit.isMeta',
+    'field:agent.spawn.resume', 'field:prompt.submit.command', 'field:prompt.submit.isMeta',
   ]),
   opencode: new Set(['field:session.created.agent', 'field:session.created.title', 'field:permission.asked.source', 'field:session.compaction.failed.tokens']),
 };

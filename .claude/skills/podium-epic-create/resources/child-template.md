@@ -30,7 +30,7 @@ there are none.>
 
 - **Likely touches (a guess):** <paths or areas, for example `server/src/storage/`, `plugin/core/`, `frontend/src/fleet/X.tsx`>
 - **Schema:** <none | every adapter, `contract.ts`: takes the `db` slot (label `db`)>
-- **Harness contract:** <not touched | touched: runs `podium-live-test` for every harness>
+- **Harness contract:** <not touched | touched: runs `podium-live-test` for each affected harness>
 - **UI:** <none | needs the accepted mockup `mockup/<file>`>
 
 ## Definition of Done

@@ -1,5 +1,16 @@
 import { describe, expect, test } from 'claude-code/testing';
-import { pct } from './contextFill.ts';
+import { effectiveWindow, pct } from './contextFill.ts';
+
+describe('effectiveWindow', () => {
+  test('is the compaction window when that is under the model\'s', () => expect(effectiveWindow(1_000_000, 400_000)).toBe(400_000));
+  test('never goes over the model\'s window', () => expect(effectiveWindow(200_000, 900_000)).toBe(200_000));
+  test('is whichever one is known', () => {
+    expect(effectiveWindow(1_000_000, null)).toBe(1_000_000);
+    expect(effectiveWindow(1_000_000, undefined)).toBe(1_000_000);
+    expect(effectiveWindow(null, 400_000)).toBe(400_000);
+    expect(effectiveWindow(null, null)).toBeNull();
+  });
+});
 
 describe('pct', () => {
   test('rounds to one decimal', () => expect(pct(1, 3)).toBe(33.3));

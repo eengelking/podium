@@ -19,8 +19,9 @@ order: 17
 - A session on a model that is not a Claude model (a local model served by Ollama, for example) has no price, so its cost
   reads "n/a". The "Est. cost today" tile leaves it out and says how many sessions it skipped.
 
-**Context fill** is the share of the model's window in use. When Podium does not know a model's window, the bar is empty
-and marked unknown rather than computed against a guessed size.
+**Context fill** is the share of the window in use. That is the model's window, or, in Claude Code, the smaller window
+it compacts at when the session has one set. When Podium does not know a model's window, the bar is empty and marked
+unknown rather than computed against a guessed size.
 
 **A blowout** is a loop that overflowed its window and was compacted or stopped.
 

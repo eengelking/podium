@@ -13,7 +13,7 @@ import { canonicalReporterName } from './reporterNames.js';
 import { ingestReport, type IngestResult } from './ingest.js';
 import { hookSessionId, hookToReport } from './hookIngest.js';
 import { validateReport } from './protocol.js';
-import type { ActivityView, HistoryRow, Kpis, RemovedReason, RecordingView, Report, ReporterSupport, SessionStatusView, SessionView, StateBody, WallSettingsView } from './protocol.js';
+import type { ActivityView, BackgroundWait, HistoryRow,Kpis, RemovedReason, RecordingView, Report, ReporterSupport, SessionStatusView, SessionView, StateBody, WallSettingsView } from './protocol.js';
 import { formatSse, SseHub, type SseEventName, type SseSink } from './sse.js';
 import { Serializer } from './serial.js';
 import { LiveActivityHistorySettings, LiveFeatureFlags, LiveModelPrices, LiveRecordingSettings, LiveWallSettings } from './liveSettings.js';
@@ -238,6 +238,11 @@ export class Fleet {
   /** The day (server's zone) the daily rollups were last written on (#1665). Null when they are due whatever the day is: before the first run, once a new session has started on a day already written (#1716), and once a session has reported on a later day than before (#1798). */
   private rolledDay: string | null = null;
   private readonly clockSkew = new Map<string, number>();
+  /**
+   * What each stopped agent of a session waits on (#1267), from its newest report. Held in memory, as the options a report names are: every report repeats it,
+   * and a session not heard since a restart reads stale until the next one.
+   */
+  private readonly agentWaits = new Map<string, Map<string, BackgroundWait>>();
   private costMinuteCache: { at: number; rows: { m: number; v: number }[] } | null = null;
   /** Today's spend as the two-second tick last read it, reused for 5 s (#749). A snapshot or `/api/fleet/state` always reads it fresh. */
   private spendCache: { at: number; day: number; epoch: number; spend: { total: number; byOwner: { owner: string | null; group: string | null; costUsd: number }[] } } | null = null;
@@ -641,6 +646,9 @@ export class Fleet {
   private async ingestNow(report: Report, owner: string | null, ownerId: number | null): Promise<IngestResult> {
     const res = await ingestReport(this.storage, report, this.now(), owner, ownerId);
     this.clockSkew.set(res.sessionId, res.clockSkewMs);
+    const waits = new Map(report.agents.flatMap((a) => (a.background ? [[a.id, a.background] as const] : [])));
+    if (waits.size) this.agentWaits.set(res.sessionId, waits);
+    else this.agentWaits.delete(res.sessionId);
     this.activity.ingest(report, res.clockSkewMs);
     // The stored session, read once: the Stored activity table and a recording's carry-over start from it, and so does the live set below.
     const row = await this.db.getSession(res.sessionId);
@@ -844,6 +852,7 @@ export class Fleet {
         ownerGroup,
         ownerGroups,
         pricing: this.prices.pricing(),
+        agentWaits: this.agentWaits.get(row.id),
         activityFeed: this.activity.feedOn(row.id),
         activityOutput: this.activity.outputOptionOn(row.id),
         backgroundOutput: this.activity.backgroundOptionOn(row.id),
@@ -1269,6 +1278,7 @@ export class Fleet {
     if (check?.byAdmin !== undefined) await this.adminActs.onSession(check.byAdmin, 'session_deleted', id);
     const wasLive = this.live.delete(id);
     this.clockSkew.delete(id);
+    this.agentWaits.delete(id);
     this.activity.dropSession(id);
     // The rows go in chunks, after this returns; a failure is logged, and the session is gone from the main database regardless.
     this.activityHistory.deleteSession(id).catch((err: Error) => this.logger.error('activity.delete_failed', `podium: could not remove the activity history of session ${id}: ${err.message}`, { session_id: id, reason: err.message }));
@@ -1322,6 +1332,7 @@ export class Fleet {
     }
     this.live.delete(row.id);
     this.clockSkew.delete(row.id);
+    this.agentWaits.delete(row.id);
     this.activity.dropSession(row.id);
     this.activityHistory.forgetSession(row.id);
     this.recordings.forgetSession(row.id);

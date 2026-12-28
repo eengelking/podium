@@ -3,10 +3,10 @@ import { fmtCountdown, fmtDur, fmtPct, fmtTok } from "../format";
 import { useRespond } from "../useRespond";
 import { respondGate } from "../respond";
 import { RespondButton } from "./Respond";
-import { COST_HINT_SESSION, currentStep, delegateText, dropAtOf, inferredStep, planProgress, sessionCounts, sessionElapsedSec, sessionTokens, TOKENS_HINT, treeOrder } from "../logic";
+import { agentWait, COST_HINT_SESSION,currentStep, delegateText, dropAtOf, inferredStep, planProgress, sessionCounts, sessionElapsedSec, sessionTokens, TOKENS_HINT, treeOrder } from "../logic";
 import type { AgentView, LifecycleConfig, SessionView } from "../types";
 import { BlowBadge, CompBadge, ContextBar, Cost, CostSourceNote, cssVar, delegatesOf, EffortMeter, FAMILY_COLOR, GitLine, HarnessBadge, ModelChip, PlanBar, StateIcon, stateKind, type StateKind } from "./Chips";
-import { backgroundLead, backgroundTitle, toolOfNote, waitLead } from "../waiting";
+import { backgroundLead, backgroundStatus, backgroundTitle, toolOfNote, waitLead } from "../waiting";
 import { Sparkline } from "./Sparkline";
 import { OwnerLine } from "./People";
 import { SessionId } from "./SessionId";
@@ -280,12 +280,13 @@ export function SessionCard(props: { s: SessionView; machineTitle?: boolean; now
         <div className="crew" aria-label={`${c.running} running, ${c.done} done of ${c.all} agents, the orchestrator included`}>
           {treeOrder(s.agents).map((a) => {
             const parent = a.parentId && a.parentId !== a.id ? byId.get(a.parentId) : undefined;
+            const wait = agentWait(s.agents, a);
             return (
               <span
                 key={a.id}
                 className={`a ${a.status === "aborted" ? "done" : a.status}${a.kind === "fork" ? " fork" : ""}`}
                 style={cssVar(FAMILY_COLOR[a.modelFamily])}
-                title={`${a.description} · ${a.status}${parent ? ` · launched by ${parent.description}` : ""}`}
+                title={`${a.description} · ${wait ? backgroundStatus(wait) : a.status}${parent ? ` · launched by ${parent.description}` : ""}`}
               />
             );
           })}

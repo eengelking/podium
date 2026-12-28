@@ -18,10 +18,10 @@ All hook inputs are plain frozen data. Do not mutate them.
 |---|---|---|
 | `session.start` | Session ready; also after every hot reload | `cwd`, `surface` (null for `-p`/SDK), `isInteractive` |
 | `session.end` | Session ends, including `/clear` | `reason` (the classic SessionEnd reason, includes `clear`), `sessionId`, `resume.id` |
-| `agent.spawn` | An agent is about to start (the hook also covers `$.agent.spawn`) | `tool_use_id`, `prompt`, `description`, `subagentType`, `model?`, `parentModel`, `parentAgentId?` (absent = main loop), `background`, `fork` (true for a fork), `isTeammate?`, `name?`, `cwd?`, `provider` |
+| `agent.spawn` | An agent is about to start (the hook also covers `$.agent.spawn`); a resumed run raises it again | `tool_use_id`, `prompt`, `description`, `subagentType`, `model?`, `parentModel`, `parentAgentId?` (absent = main loop), `background`, `fork` (true for a fork), `isTeammate?`, `resume?` (`{ agentId }`; `prompt` is then the resuming message), `name?`, `cwd?`, `provider` |
 | `tool.call` | Any tool call, main loop or agent | `tool`, `tool_use_id`, the tool's own arguments (`e.command` for Bash, etc.), `agentId?` (set inside an agent) |
 | `tool.check` | The permission check of a call, before any dialog (#206) | `tool`, `input`, `agentId?`, the call's id |
-| `turn.start` | Main loop turn starts (a subagent's run raises none) | `text`, `turnId` |
+| `turn.start` | A turn starts, in the main loop or in an agent's run; a woken agent raises it again (Verified on 2.1.358) | `text`, `turnId`, `agentId?` (set inside an agent) |
 | `turn.step` | One model request of a turn, in any loop | `turnId`, `index`, `model`, `effort?`, `messageCount`, `agentId?` |
 | `turn.complete` | A loop's turn ends | `answer`, `durationMs`, `isAborted`, `turnId`, `agentId?`, `usage?`, `reason` (`answer` \| `aborted` \| `refusal` \| `error`), `refusal?` when `reason` is `refusal` |
 | `session.compact` | Compaction runs, main or in an agent's own transcript | `trigger` (`manual` \| `auto` \| `plugin` \| `precompute`), `agentId?`, `instructions?`, `messages` |
@@ -30,7 +30,8 @@ All hook inputs are plain frozen data. Do not mutate them.
 | `classic.PermissionRequest` | A permission dialog is about to show (Verified hookable on 2.1.301, #206; it fires as the dialog opens, and the terminal draws the dialog while the hook waits) | `tool_name`, `tool_input`, `permission_mode`, and inside a subagent `agent_id`, `agent_type`. No `tool_use_id` |
 | `classic.Notification` | Claude Code raises a notification (needs permission, idle for input) | `message`, `title?`, `notification_type` |
 | `classic.Stop` | The main loop stops and waits (#119) | `background_tasks?` (`{ id, type, status, description, command? }`), `session_crons?` (`{ id, schedule, recurring, prompt }`) |
-| `classic.SubagentStart`, `classic.SubagentStop` | Subagent lifecycle (`SubagentStart` is not hooked by the Claude Code reporter; `SubagentStop` is hooked with `activityFeed` on, for `background_tasks` and `scratchpad_dir` only, #897) | `agent_id`, `agent_type`, plus on stop `last_assistant_message?`, `agent_transcript_path` |
+| `classic.SubagentStart`, `classic.SubagentStop` | Subagent lifecycle (`SubagentStart` is not hooked by the Claude Code reporter; `SubagentStop` is hooked for `background_tasks` and, with `activityFeed` on, `scratchpad_dir` only, #897) | `agent_id`, `agent_type`, plus on stop `last_assistant_message?`, `agent_transcript_path` |
+| `session.append` | A row joins a conversation; hooked on the `queue`, `prompt` and `delivery` doors, for a background task's end (#1552) | `door`, `origin.kind`, `message.content` |
 | `classic.PreCompact`, `classic.PostCompact` | Compaction (not hooked) | `trigger`, `compact_summary` (PostCompact) |
 | `classic.TaskCreated`, `classic.TaskCompleted` | Task tool lifecycle (not hooked) | `task_id`, `task_subject`, `teammate_name?` |
 | `classic.SessionStart`, `classic.UserPromptSubmit` | Claude Code's own session start and a submitted prompt | `session_title`, `cwd` (the name rules in [6.6](../06-reporter-protocol/06-06-session-display-name.md)) |
@@ -55,6 +56,10 @@ All hook inputs are plain frozen data. Do not mutate them.
 - Create an agent record. The result of `next(e)` is `{ model, agentId, teammateId? }` or `{ deny }`. Key the
   agent by `agentId`.
 - Effort is **not** on this event.
+- A resumed run raises it again, a subagent woken by its own shell included (Verified on 2.1.358): `resume` is set, or
+  the `agentId` was already spawned. The agent is `running` again, with no `endedAt` or failure, on the model this run
+  has; its first prompt, parent, kind, name, description, effort and start stay, and no `spawn` event is added. The
+  waking message is never taken as its task (#1267).
 
 **`tool.call`** (result: `{ result, text, isError? }` or `{ deny }`)
 1. For `tool: "Agent"`, read the requested `effort`, `model`, `subagent_type`, `description` and `name`, and key
@@ -81,7 +86,8 @@ All hook inputs are plain frozen data. Do not mutate them.
   hooks run here (see [Responding](#responding-from-podium)).
 
 **`turn.start`**
-- Mark the orchestrator `running` and remember `turnId`.
+- Mark the orchestrator `running` and remember `turnId`. One that names an `agentId` is that agent's turn and leaves what the
+  orchestrator waits on as it is (#1267).
 
 **`turn.step`** (a streaming event: the hook must be an `async function*`, and `yield* next(e)` forwards and
 evaluates to the result)
@@ -102,6 +108,17 @@ evaluates to the result)
 - Main loop: status `waiting` (waiting on the user).
 - Agent: `answer` gives `done`; `aborted` gives `aborted`; `refusal` or `error` gives `failed` with a failure
   record.
+- Except (#1267): an agent or fork that answers while a shell or monitor **its own call started** still runs is not done. It
+  stays `running` with no `endedAt`, and the report carries `background` on it ([6.2](../06-reporter-protocol/06-02-the-report.md)):
+  its own running shells and monitors, never a wake-up, a workflow or a child agent. A task only a hook's list named has no
+  known owner and holds nothing. The wait adds one `wait` event with the agent's `agentId`, "waiting on background: 1 shell",
+  and another each time what it waits on changes. The agent's next `turn.start`, `tool.call` or later `turn.complete` ends it.
+  When the last task ends, the event of its end ("Background shells and monitors", below) drops `background` at once; the agent
+  wakes and finishes. One that never wakes is ended by `$.agent.list()` calling it `completed`, or by the lost-stop rule
+  below. This is read from no option: it holds with `activityFeed` off.
+- The OpenCode reporter does the same for a child session whose execution succeeded while a shell it started runs (from
+  `shell.created` and `shell.exited`); the root then reads `running`, and a root with a running shell is not ended for being
+  quiet.
 
 **`session.compact`** (result: `{ messages, tokensBefore?, tokensAfter?, usage? }` or `{ skip }`)
 - Await `next(e)`.
@@ -153,13 +170,21 @@ evaluates to the result)
 - Not hooked. Would be reconciliation only. `agent.spawn` and `turn.complete` are primary.
 
 **`classic.SubagentStop`** (#897)
-- Hooked with the activity feed on, for its `background_tasks` and `scratchpad_dir` only: a shell or monitor not seen starting is listed under the agent whose hook it is.
+- Read for its `background_tasks` and, with the activity feed on, its `scratchpad_dir` only: a shell or monitor not seen starting is listed under the agent whose hook it is.
   `agent_id` names that agent. Nothing else of the event is read.
 
 **Background shells and monitors** (#897)
-- With the `activityFeed` option on, a `Bash` call with `run_in_background` and a `Monitor` call are recorded when their result carries the task's id
-  (`backgroundTaskId`, `taskId`), under the loop whose call it was (`agentId`; none for the orchestrator). The Stop and SubagentStop hooks' `background_tasks`
-  add a task not seen starting, and end one a Stop no longer lists.
+- A `Bash` call whose result carries `backgroundTaskId` (asked for with `run_in_background`, or moved there by Claude Code) and a `Monitor` call whose result
+  carries `taskId` are recorded under the loop whose call it was (`agentId`; none for the orchestrator), with the call's `description`. The Stop and SubagentStop
+  hooks' `background_tasks` add a task not seen starting, and end one a Stop no longer lists. They are held whatever the options say, because an agent that
+  stops on one is not done (#1267); what is sent of them as items needs `activityFeed`, and reading their output files does too.
+- A task that ends is also known from the conversation (#1552), which is the only word of a subagent's shell ending while that subagent waits: no hook lists the
+  finished task, and an idle orchestrator fires no Stop. The `session.append` hook (doors `queue`, `prompt` and `delivery`, the row passed on unchanged) reads
+  Claude Code's `<task-notification>` row: a queue row of origin `engine`, written when the task ends even while its owner is busy, or a row of origin
+  `task-notification`. It takes `<task-id>` and `<status>` from before the `<summary>`, and the exit code from the summary's end (`(exit code N)` or
+  `failed with exit code N`); `completed`, `failed` and `stopped` were seen on 2.1.358. A row from a person, a tool or the model is not read, a monitor's event
+  names no status, and nothing else of the row is kept or sent. A task the model ends with `TaskStop` gets no notification: the call's result names it
+  (`task_id`). A task is never marked exited for being quiet or for being left out of a SubagentStop's list.
 - Output files: Claude Code writes each task's output to `<folder>/tasks/<id>.output`, one `tasks` folder for the session's shells and monitors. The mod
   learns the folder from a background `Bash` call's result first (#1157): the record's `backgroundOutputPath`, or the text the model reads, "Output is being
   written to: `<folder>/tasks/<id>.output`" (both seen on 2.1.357, where the record field is typed `@internal`). Only a plain absolute path to a `tasks`
@@ -250,8 +275,12 @@ Otherwise every hook below observes exactly as before, and the mod announces not
   closes, or the hook's race ends.
   - `$.http.fetch` gives up on a request after 30 seconds ("no complete answer within 30000ms", verified), so
     a hold is never longer than 20 seconds.
-  - The hook's 10-second budget stops while it awaits `next(e)` or any `$` call, so it can wait as long as the
-    dialog is up.
+  - The hook's 10-second budget stops while it awaits `next(e)` or any `$` call, a `$.clock` wait excepted, so
+    it can wait as long as the dialog is up.
+  - So the pause between two tries is not `$.clock.sleep`: it is a `$.process.run` of `node` that does nothing
+    for that long, and `$.clock.sleep` only where that cannot be run. Slept on the clock, an outage of about
+    40 seconds got the `PermissionRequest` hook dropped, and the ask announced after the restart answered
+    nothing (#1564, seen live on 2.1.358).
   - A 204 asks again. A 404 (a restarted server) announces again and asks again. A 410 stops. A network
     failure waits out the transport's backoff ([6.7](../06-reporter-protocol/06-07-reporting-cadence.md)) and asks again.
   - `$.http.fetch` takes no abort signal, so a held request can outlive the race it was for. Whatever it
@@ -583,7 +612,7 @@ points are marked **Verified** with what it found (ARCHITECTURE "Mod API finding
 
 **A callout when an Admin reads or stops a conversation (#1034)**
 - When a reply carries `adminNotices` ([6.1](../06-reporter-protocol/06-01-endpoint.md#responses)), the mod shows each notice once, by its `id`, to the
-  person only: a `$.ui.toast` that stays up for 60 seconds ("Podium: <sentence>") and a `$.ui.log` line with the sentence. The OpenCode reporter shows a toast and, while the reading lasts (10 minutes at most), a board above the prompt of 5 lines, plus every further warning, critical and ungraded line: past 5 only information lines leave it, counted in a last line, "<n> more notices are in the console." (#1686). A newer count line from the server replaces the earlier one of the same kind. It writes no transcript line. In Claude Code every notice has its own transcript line, so a toast that gives way to a newer one loses nothing. The Claude Code mod raises the toasts of one step as one toast (#1157): the notices of a reply and any request or connection line raised with them, requests first, then the weightiest (critical, then warning and ungraded, then information, then the connection's), after one `Podium: `, for the longest time any asked. The notification bar keeps one waiting toast per plugin and a newer one takes its place unseen, so toasts raised one after another in the same step would show only the last. One line alone is shown as it came. The joined toast's text keeps each sentence whole up to 2,000 characters and counts the rest in a last "And <n> more."; the bar draws a toast on one line, cut at the terminal's width, so the person may see only the first sentences of a joined toast. Each notice still has its own transcript line, so no notice is lost. A request's toast is different: a waiting message's text and an access request's reason are in the toast and in no other place in the terminal (see "Requests in the terminal"), so a request comes at the front of a joined toast, ahead of every other line, a critical one included. Each request has its place there, in the order they came; a long one, or a second one behind it, may still run past the terminal's width, and the person then reads it in Podium > My reporters. The OpenCode reporter joins the requests of one reply the same way, for 30 seconds, and brings a request's toast back when another of its toasts replaced it (#1761): the time it was on screen is what counts, so an Admin callout that covers it takes none of it, a request that was answered or closed leaves it, and it is let go five minutes after it came. A request closed in Podium is known at the next accepted report, and while Podium cannot be reached its toast can still come back. A toast the reporter did not raise (the host's own, or another plugin's) replaces it unseen.
+  person only (a notice that `replaces` another is shown, and the other is taken off OpenCode's board and never shown after it, #1460): a `$.ui.toast` that stays up for 60 seconds ("Podium: <sentence>") and a `$.ui.log` line with the sentence. The OpenCode reporter shows a toast and, while the reading lasts (10 minutes at most), a board above the prompt of 5 lines, plus every further warning, critical and ungraded line: past 5 only information lines leave it, counted in a last line, "<n> more notices are in the console." (#1686). A newer count line from the server replaces the earlier one of the same kind. It writes no transcript line. In Claude Code every notice has its own transcript line, so a toast that gives way to a newer one loses nothing. The Claude Code mod raises the toasts of one step as one toast (#1157): the notices of a reply and any request or connection line raised with them, requests first, then the weightiest (critical, then warning and ungraded, then information, then the connection's), after one `Podium: `, for the longest time any asked. The notification bar keeps one waiting toast per plugin and a newer one takes its place unseen, so toasts raised one after another in the same step would show only the last. One line alone is shown as it came. The joined toast's text keeps each sentence whole up to 2,000 characters and counts the rest in a last "And <n> more."; the bar draws a toast on one line, cut at the terminal's width, so the person may see only the first sentences of a joined toast. Each notice still has its own transcript line, so no notice is lost. A request's toast is different: a waiting message's text and an access request's reason are in the toast and in no other place in the terminal (see "Requests in the terminal"), so a request comes at the front of a joined toast, ahead of every other line, a critical one included. Each request has its place there, in the order they came; a long one, or a second one behind it, may still run past the terminal's width, and the person then reads it in Podium > My reporters. The OpenCode reporter joins the requests of one reply the same way, for 30 seconds, and brings a request's toast back when another of its toasts replaced it (#1761): the time it was on screen is what counts, so an Admin callout that covers it takes none of it, a request that was answered or closed leaves it, and it is let go five minutes after it came. A request closed in Podium is known at the next accepted report, and while Podium cannot be reached its toast can still come back. A toast the reporter did not raise (the host's own, or another plugin's) replaces it unseen.
   The sentence names the Admin and the conversation ("Root (an Admin) is reading your Podium group.") and holds no message text.
 - It is not a prompt, a turn, a tool's answer or system text, so the model never reads it, and it is shown whether or not the
   `peers` option is on. An older server sends none, and an older mod ignores the field.

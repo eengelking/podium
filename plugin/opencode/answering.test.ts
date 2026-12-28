@@ -396,11 +396,11 @@ function fakeHost(over: Partial<Host> = {}) {
   return { host, calls };
 }
 
-function rig(host: Host, respond = true, activityFeed = true, server = podium(), answerMs?: number, env: Record<string, string> = {}, log: (line: string) => void = () => undefined) {
+function rig(host: Host, respond = true, activityFeed = true, server = podium(), answerMs?: number, env: Record<string, string> = {}, log: (line: string) => void = () => undefined, sleep: (ms: number) => Promise<boolean> = async () => true) {
   const t = { now: 10_000 };
   const options = optionsOf({}, null, { PODIUM_RESPOND: 'everything', ...env });
   const r = new Reporter(
-    { fetch: server.fetch, now: () => t.now, runIn: () => async () => ({ exitCode: 1, stdout: '' }), log, answering: { host, consent: { respond, activityFeed, level: options.respondLevel }, sleep: async () => true, answerMs } },
+    { fetch: server.fetch, now: () => t.now, runIn: () => async () => ({ exitCode: 1, stdout: '' }), log, answering: { host, consent: { respond, activityFeed, level: options.respondLevel }, sleep, answerMs } },
     { ...options, idleMs: 600_000 },
   );
   r.handle(ev('session.created', { sessionID: ROOT, version: '2.2.5' }, 10_000));
@@ -580,6 +580,74 @@ describe('Reporter answering (#858)', () => {
     await vi.waitFor(() => expect(calls).toEqual(['permission ses_root per_1 once']));
   });
 
+  it('asks an unreachable server again after 1, 2, 5 and then every 10 s (SPEC 6.7, #1764)', async () => {
+    const { host } = fakeHost();
+    const server = podium();
+    const real = server.fetch;
+    server.fetch = async (url, init) => {
+      // The report gets through, so the server takes answers; the wait's own requests do not reach it.
+      if (url.includes('/answer')) throw new Error('socket hang up');
+      return real(url, init);
+    };
+    const sleeps: number[] = [];
+    const { r } = rig(host, true, true, server, undefined, {}, undefined, async (ms) => {
+      sleeps.push(ms);
+      return sleeps.length < 6;
+    });
+    r.handle(permission());
+    await r.tick();
+    await vi.waitFor(() => expect(sleeps.slice(0, 6)).toEqual([1000, 2000, 5000, 10_000, 10_000, 10_000]));
+  });
+
+  it('a certificate the server turns away ends the wait for good: no new one on later ticks, the ask leaves the report, and the terminal still closes it (#1764)', async () => {
+    const { host } = fakeHost();
+    const server = podium();
+    const real = server.fetch;
+    let asked = 0;
+    server.fetch = async (url, init) => {
+      if (!url.includes('/answer')) return real(url, init);
+      asked++;
+      return { status: 401, ok: false, text: JSON.stringify({ ok: false, error: 'certificate refused' }) };
+    };
+    const { r, t } = rig(host, true, true, server);
+    r.handle(permission());
+    await r.tick();
+    await vi.waitFor(() => expect(asked).toBe(1));
+    for (let i = 0; i < 4; i++) {
+      t.now += 6000;
+      await r.tick();
+    }
+    expect(asked).toBe(1);
+    expect(last(server).session.asks).toEqual([]);
+    r.handle(ev('permission.replied', { sessionID: ROOT, requestID: 'per_1', reply: 'once' }));
+    t.now += 6000;
+    await r.tick();
+    await r.tick();
+    await vi.waitFor(() => expect(server.bodies['POST /api/fleet/sessions/ses_root/asks/per_1/close']).toMatchObject({ outcome: 'terminal' }));
+  });
+
+  it('a server error ends one wait, not the ask: it stays listed and a later report waits for it again (#1764)', async () => {
+    const { host } = fakeHost();
+    const server = podium();
+    const real = server.fetch;
+    let asked = 0;
+    server.fetch = async (url, init) => {
+      if (!url.includes('/answer')) return real(url, init);
+      asked++;
+      return { status: 500, ok: false, text: JSON.stringify({ ok: false, error: 'internal error' }) };
+    };
+    const { r, t } = rig(host, true, true, server);
+    r.handle(permission());
+    await r.tick();
+    await vi.waitFor(() => expect(asked).toBe(1));
+    for (let i = 0; i < 4; i++) {
+      t.now += 6000;
+      await r.tick();
+    }
+    await vi.waitFor(() => expect(asked).toBeGreaterThan(1));
+    expect(last(server).session.asks!.map((a) => a.id)).toEqual(['per_1']);
+  });
+
   it('denies a permission from Podium as a rejection, never as always', async () => {
     const { host, calls } = fakeHost();
     const { r, server } = rig(host);
@@ -663,7 +731,7 @@ describe('Reporter answering (#858)', () => {
     server.answer('frm_1', { id: 'bad', kind: 'question', answers: [{ options: [9] }] });
     await vi.waitFor(async () => { await r.tick(); expect(server.bodies['POST /api/fleet/sessions/ses_root/deliveries/bad/result']).toMatchObject({ result: 'refused' }); });
     // The wait ended with that answer; the form is still open, so a new pass listens again.
-    await vi.waitFor(() => expect(server.calls.filter((c) => c.startsWith('GET')).length).toBeGreaterThan(0));
+    await vi.waitFor(async () => { await r.tick(); expect(server.calls.filter((c) => c.startsWith('GET'))).toHaveLength(2); });
     channel = null;
     await r.tick();
     server.answer('frm_1', { id: 'lost', kind: 'question', answers: [{ options: [0] }] });

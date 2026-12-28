@@ -919,7 +919,9 @@ an owner reading their own tells no one, and the admin secret, which is no perso
   can open Admin for an Administrator), and every other route keeps its own flag.
 - **Reporter.** Every session of the owner that reports gets a callout through `adminNotices`, with messaging on or off in that session: "<Admin> (an Admin) is
   reading a held message in your Podium conversation between X and Y.", or "... is reading why X asks to see M." while the read is live, and "<Admin> (an Admin)
-  read ... on Nov 30 at 14:02 UTC." after it, under one id, so a session shows a read once. A read stays owed until the owner's console has drawn it, for at
+  read ... on Nov 30 at 14:02 UTC." after it. The line after has an id of its own, and `replaces` holds the live line's id, so a session shows a read's live
+  line once and then the line after it once (#1460). Claude Code adds the second line under the first in the transcript; OpenCode puts it in the first one's
+  place on the board above the prompt. Neither shows a live line after the one that replaced it. A read stays owed until the owner's console has drawn it, for at
   most 90 days, and a session that starts later gets it with its date. In a held message's words only, a session name
   over 60 characters is cut to 59 and `…`, so the longest line fits the 300 characters a reporter keeps.
 - **How many lines.** Every read has a line of its own, listed oldest first after the other notices, and a live one is `critical`. A read is never folded into a

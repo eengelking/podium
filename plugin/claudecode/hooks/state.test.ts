@@ -3,7 +3,8 @@ import { agentReport, buildReport } from './report.ts'
 import { timeBucket } from '../../core/protocol.ts'
 import { scriptedReport, scriptedState, T0 } from './scripted.ts'
 import { MAIN_LOOP } from '../../core/protocol.ts'
-import { ACTIVITY_KEPT, AUTO_COMPACT_BLOWOUT_FILL, addActivity, agentRequested, agentSpawned, finishActivity, isWatched, isWatchedOutput, setWatched, setWatchedOutput, blowout, compaction, describeBackground, markTextSent, newSession, permissionAsked, permissionRequest, reconcile, resetForNewId, sessionEnd, setAttached, setBackground, setExplanation, step, toolResult, toolStarted, turnComplete } from './state.ts'
+import { ACTIVITY_KEPT, AUTO_COMPACT_BLOWOUT_FILL, addActivity, agentRequested, agentSpawned, finishActivity, isWatched, isWatchedOutput, setWatched, setWatchedOutput, blowout, compaction, describeBackground, markTextSent, newSession, permissionAsked, permissionRequest, reconcile, resetForNewId, sessionEnd, setAttached, setBackground, setExplanation, step, toolResult, toolStarted, turnComplete, turnStart, noteAgentWaits } from './state.ts'
+import { bgEnded, bgListed, bgStarted } from './background.ts'
 
 // The key sets of docs/fixtures/report.sample.json, so a built Report has the shared fixture's shape.
 const REPORT_KEYS = ['adminNotices', 'agents', 'events', 'reporter', 'sentAt', 'session', 'v']
@@ -137,6 +138,16 @@ describe('blowout counting', () => {
       const s = compaction(withWindow(), { trigger: 'auto', tokensBefore: 1_000_000 * AUTO_COMPACT_BLOWOUT_FILL, tokensAfter: 30_000 }, T0 + 60_000)
       expect(s.main.blowouts).toBe(1)
       expect(s.events.find((e) => e.kind === 'blow')!.data).toMatchObject({ kind: 'auto-compact', percent: 80 })
+    })
+    test('the fill is read against the compaction window, for the main loop and an agent on its model (#1561)', () => {
+      const at400 = { ...withWindow(), compactWindow: 400_000 }
+      const main = compaction(at400, { trigger: 'auto', tokensBefore: 367_000, tokensAfter: 40_000 }, T0 + 60_000)
+      expect(main.main.blowouts).toBe(1)
+      expect(main.events.find((e) => e.kind === 'blow')!.data).toMatchObject({ window: 400_000, percent: 92 })
+      expect(main.events.find((e) => e.kind === 'blow')!.text).toContain('compacted to 10%')
+      const early = compaction(at400, { trigger: 'auto', tokensBefore: 200_000, tokensAfter: 40_000 }, T0 + 60_000)
+      expect(early.main.blowouts).toBe(0)
+      expect(early.events.find((e) => e.kind === 'compact')!.data).toMatchObject({ window: 400_000, percent: 50 })
     })
     test('with the fill unknown it counts, as before', () => {
       expect(compaction(base(), { trigger: 'auto', tokensBefore: 50_000 }, T0).main.blowouts).toBe(1)
@@ -937,5 +948,146 @@ describe('what each tool did (#721)', () => {
     const r = buildReport(s, [], meta)
     s = toolResult(s, { tool: 'Bash', input: {}, result: { isError: true }, ms: 5 }, T0 + 2)
     expect(r.session.loop!.toolStats).toEqual({ Bash: { times: { [String(timeBucket(5))]: 1 } } })
+  })
+})
+
+// A subagent or fork whose turn has ended while a shell or monitor of its own still runs is not done (#1267).
+describe('an agent waiting on its own background work (#1267)', () => {
+  const meta = { version: '0.0.0', engineVersion: null, hostSurface: null, now: T0 + 10, storedName: null, optionName: null }
+  const spawned = (id = 'a', fork = false) => agentSpawned(newSession({ id: 's', cwd: '/x', startedAt: T0, model: 'claude-opus-5-5' }), { toolUseId: `t-${id}`, agentId: id, model: 'sonnet', subagentType: 'general-purpose', description: 'Update the e2e suite', prompt: 'p', fork }, T0 + 1)
+  const shell = (s: ReturnType<typeof spawned>, id = 'b1', over: Partial<Parameters<typeof bgStarted>[1]> = {}) => bgStarted(s, { id, kind: 'shell', command: 'API_KEY=sk-live-123 npm run e2e', description: 'Run the e2e specs', agentId: 'a', now: T0 + 2, ...over })
+  const stops = (s: ReturnType<typeof spawned>, at = T0 + 3) => turnComplete(s, { agentId: 'a', reason: 'answer', answer: 'waiting for the shell' }, at)
+  const agentOf = (s: ReturnType<typeof spawned>) => buildReport(s, [], meta).agents[0]!
+
+  test('it stays running, with no end time, and says what it waits on; the command never leaves', () => {
+    const s = stops(shell(spawned()))
+    expect(agentOf(s)).toMatchObject({ status: 'running', endedAt: null, answerExcerpt: 'waiting for the shell', background: { tasks: [{ type: 'shell', description: 'Run the e2e specs', status: 'running' }], wakeAt: null } })
+    expect(JSON.stringify(buildReport(s, [], meta))).not.toContain('sk-live-123')
+    expect(s.status).toBe('running')
+    expect(s.events.filter((e) => e.agentId === 'a').map((e) => [e.kind, e.text])).toContainEqual(['wait', 'waiting on background: 1 shell'])
+    expect(s.events.some((e) => e.kind === 'done')).toBe(false)
+  })
+
+  test('a fork waits the same way, and a monitor is named', () => {
+    const s = stops(shell(spawned('a', true), 'm1', { kind: 'monitor', description: 'Watch the CI run' }))
+    expect(agentOf(s).background?.tasks).toEqual([{ type: 'monitor', description: 'Watch the CI run', status: 'running' }])
+    expect(agentOf(s).status).toBe('running')
+  })
+
+  test('a task with no description is named by the first word of its command, redacted, never an assignment', () => {
+    const s = stops(shell(spawned(), 'b1', { description: '' }))
+    expect(agentOf(s).background?.tasks[0]!.description).toBe('npm')
+  })
+
+  test('the orchestrator’s shell, and one only a hook listed, do not hold an agent', () => {
+    expect(agentOf(stops(shell(spawned(), 'b1', { agentId: null }))).status).toBe('done')
+    const listed = bgListed(spawned(), [{ id: 'old', type: 'shell', status: 'running', description: 'x' }], 'a', false, T0 + 2)
+    expect(agentOf(stops(listed)).status).toBe('done')
+  })
+
+  test('when its shell ends the wait is gone, and it is done once its next turn ends', () => {
+    let s = stops(shell(spawned()))
+    s = noteAgentWaits(bgEnded(s, { id: 'b1', exitCode: 0 }, T0 + 4), T0 + 4)
+    expect(agentOf(s).status).toBe('running')
+    expect(agentOf(s)).not.toHaveProperty('background')
+    s = turnStart(s, 'a')
+    s = stops(s, T0 + 6)
+    expect(agentOf(s)).toMatchObject({ status: 'done', endedAt: T0 + 6 })
+  })
+
+  test('a woken agent is not waiting while it works, and each change of what it waits on is one feed row', () => {
+    let s = stops(shell(shell(spawned()), 'b2'))
+    const rows = () => s.events.filter((e) => e.kind === 'wait').map((e) => e.text)
+    expect(rows()).toEqual(['waiting on background: 2 shell'])
+    s = noteAgentWaits(s, T0 + 4)
+    expect(rows()).toHaveLength(1)
+    s = noteAgentWaits(bgEnded(s, { id: 'b1', exitCode: 0 }, T0 + 5), T0 + 5)
+    expect(rows()).toEqual(['waiting on background: 2 shell', 'waiting on background: 1 shell'])
+    s = toolStarted(s, 'a', 'Read')
+    expect(agentOf(s)).not.toHaveProperty('background')
+  })
+
+  test('a subagent’s own turn leaves what the idle orchestrator waits on', () => {
+    let s = stops(shell(spawned()))
+    s = setBackground(s, { tasks: [{ type: 'shell', status: 'running', description: 'the build' }], crons: [] }, T0 + 4)
+    s = turnComplete(s, { reason: 'answer' }, T0 + 4)
+    const waits = s.background
+    expect(waits).not.toBeNull()
+    s = turnStart(s, 'a')
+    expect(s.mainIdle).toBe(true)
+    expect(s.background).toEqual(waits)
+    expect(agentOf(s)).not.toHaveProperty('background')
+  })
+
+  test('the list calling it completed ends it, with its finished row (it never woke)', () => {
+    let s = reconcile(stops(shell(spawned())), [{ id: 'a', description: 'd', type: 'general-purpose', status: 'waiting' }], T0 + 4)
+    expect(agentOf(s).status).toBe('running')
+    s = reconcile(s, [{ id: 'a', description: 'd', type: 'general-purpose', status: 'completed' }], T0 + 5)
+    expect(agentOf(s)).toMatchObject({ status: 'done', endedAt: T0 + 5 })
+    expect(agentOf(s)).not.toHaveProperty('background')
+    expect(s.events.filter((e) => e.kind === 'done')).toHaveLength(1)
+  })
+
+  test('a waiting agent the list stops naming is still swept (#1262)', () => {
+    let s = reconcile(stops(shell(spawned())), [], T0 + 4)
+    s = reconcile(s, [], T0 + 4 + 120_000)
+    expect(agentOf(s).status).toBe('done')
+    expect(agentOf(s)).not.toHaveProperty('background')
+  })
+
+  test('a turn that fails or is aborted is over, whatever still runs', () => {
+    const s = turnComplete(shell(spawned()), { agentId: 'a', reason: 'aborted' }, T0 + 3)
+    expect(agentOf(s).status).toBe('aborted')
+    expect(agentOf(s)).not.toHaveProperty('background')
+  })
+})
+
+// Claude Code raises agent.spawn again when it resumes an agent; `prompt` is then the message that woke it (#1267).
+describe('a resumed run raises agent.spawn again (#1267)', () => {
+  const meta = { version: '0.0.0', engineVersion: null, hostSurface: null, now: T0 + 100, storedName: null, optionName: null }
+  const WOKE = '<task-notification><task-id>b1</task-id><status>completed</status></task-notification>'
+  const first = { toolUseId: 't1', agentId: 'a', model: 'claude-sonnet-5-5', subagentType: 'general-purpose', description: 'Update the e2e suite', prompt: 'Start one shell.', fork: false, parentAgentId: 'p', name: 'e2e' }
+  const again = { toolUseId: '', agentId: 'a', model: 'claude-sonnet-5-5', subagentType: 'general-purpose', description: 'Resumed', prompt: WOKE, fork: false, resumed: true }
+  const start = (over: Partial<typeof first> = {}) => agentSpawned(newSession({ id: 's', cwd: '/x', startedAt: T0, model: 'claude-opus-5-5' }), { ...first, ...over }, T0 + 1)
+  const spawns = (s: ReturnType<typeof start>) => s.events.filter((e) => e.kind === 'spawn')
+
+  test('it keeps the first prompt, parent, name and start, adds no spawn event, and sends the prompt no second time', () => {
+    let s = toolStarted(start(), 'a', 'Bash', T0 + 2)
+    s = markTextSent(s)
+    const before = s.agents.a!
+    s = agentSpawned(s, again, T0 + 50)
+    expect(s.agents.a).toMatchObject({ promptExcerpt: 'Start one shell.', promptText: 'Start one shell.', promptSent: true, parentId: 'p', name: 'e2e', description: 'Update the e2e suite', toolUseId: 't1', startedAt: T0 + 1, steps: before.steps })
+    expect(buildReport(s, [], { ...meta, fullText: true }).agents[0]).not.toHaveProperty('promptText')
+    expect(spawns(s)).toHaveLength(1)
+    expect(s.order).toEqual(['a'])
+  })
+
+  test('a finished or failed agent runs again, with no end time or failure, on the model it now runs on', () => {
+    let s = turnComplete(start(), { agentId: 'a', reason: 'error' }, T0 + 3)
+    expect(s.agents.a!.status).toBe('failed')
+    s = agentSpawned(s, { ...again, model: 'claude-haiku-4-5' }, T0 + 50)
+    expect(s.agents.a).toMatchObject({ status: 'running', stopped: false, endedAt: null, failure: null, model: 'claude-haiku-4-5' })
+    expect(s.status).toBe('running')
+  })
+
+  test('a fork keeps the effort and model it started with, not what its parent has now', () => {
+    let s = step(newSession({ id: 's', cwd: '/x', startedAt: T0, model: 'claude-opus-5-5' }), { model: 'claude-opus-5-5', effort: 'high', usage: null, stopReason: null }, T0)
+    s = agentSpawned(s, { ...first, fork: true, parentAgentId: undefined, model: 'claude-opus-5-5' }, T0 + 1)
+    s = step(s, { model: 'claude-haiku-4-5', effort: 'low', usage: null, stopReason: null }, T0 + 2)
+    s = agentSpawned(s, { ...again, fork: true, model: 'claude-opus-5-5' }, T0 + 50)
+    expect(s.agents.a).toMatchObject({ kind: 'fork', model: 'claude-opus-5-5', effort: 'high', effortSource: 'inherited' })
+  })
+
+  test('an id already spawned is a resumed run even with no mark on the event', () => {
+    const s = agentSpawned(start(), { ...again, resumed: false }, T0 + 50)
+    expect(s.agents.a!.promptExcerpt).toBe('Start one shell.')
+    expect(spawns(s)).toHaveLength(1)
+  })
+
+  test('a resume of an agent this reporter never saw start shows it, without the waking message as its task', () => {
+    const s = agentSpawned(newSession({ id: 's', cwd: '/x', startedAt: T0 }), again, T0 + 50)
+    expect(s.agents.a).toMatchObject({ status: 'running', description: 'Resumed', promptExcerpt: '', promptText: null })
+    expect(s.order).toEqual(['a'])
+    expect(spawns(s)).toHaveLength(0)
   })
 })

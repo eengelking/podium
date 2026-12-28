@@ -120,8 +120,8 @@ The status line tells you where you are:
 | `podium vX.Y.Z ○ offline` | Not connected. See [Something is wrong](03-something-is-wrong.md) |
 
 A name you give a session in Claude Code, for example with `/rename`, is its title on the card, the rail and the
-orchestrator page, from your next prompt. A session in the Claude desktop app takes the title the app shows for it,
-within about half a minute. A session in OpenCode takes the title OpenCode gives it.
+orchestrator page, within about half a minute, or at once with your next prompt. A session in the Claude desktop app
+takes the title the app shows for it. A session in OpenCode takes the title OpenCode gives it.
 `/podium name <text>` sets a name too, in Claude Code and in OpenCode, and wins over all of these. The card and the
 orchestrator page also show the first eight characters of the session id. Click it to copy the whole id. On the orchestrator page it is the **Session** cell of the facts grid.
 

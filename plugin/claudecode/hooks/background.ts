@@ -24,15 +24,15 @@ const trimTasks = (bg: BgTask[]): BgTask[] => {
  * A Bash call with `run_in_background`, or a Monitor call, just returned the id Claude Code gave the task (`backgroundTaskId`, `taskId`). The task belongs to
  * the agent whose call it was (null: the orchestrator's). A task already held is left as it is.
  */
-export function bgStarted(s: SessionState, i: { id: string; kind: 'shell' | 'monitor'; command: string; agentId: string | null | undefined; now: number }): SessionState {
+export function bgStarted(s: SessionState, i: { id: string; kind: 'shell' | 'monitor'; command: string; description?: string; agentId: string | null | undefined; now: number }): SessionState {
   const existing = s.bg.find((t) => t.id === i.id);
   if (existing) {
     // The Stop hook may have listed it first as a shell, with no owner better than the hook's; the call that started it knows both.
     const agentId = i.agentId ?? null;
-    if (existing.kind === i.kind && existing.agentId === agentId && (existing.command !== '' || i.command === '')) return s;
-    return { ...s, bg: s.bg.map((t) => (t.id === i.id ? { ...t, kind: i.kind, agentId, command: t.command || i.command } : t)), dirty: true };
+    if (existing.owned && existing.kind === i.kind && existing.agentId === agentId && (existing.command !== '' || i.command === '')) return s;
+    return { ...s, bg: s.bg.map((t) => (t.id === i.id ? { ...t, kind: i.kind, agentId, owned: true, command: t.command || i.command, ...(i.description ? { description: i.description } : {}) } : t)), dirty: true };
   }
-  const task: BgTask = { id: i.id, kind: i.kind, agentId: i.agentId ?? null, command: i.command, startedAt: i.now, exited: false, endedAt: null, exitCode: null, lastOutputAt: null, output: null, outputCutAtStart: false, settled: false };
+  const task: BgTask = { id: i.id, kind: i.kind, agentId: i.agentId ?? null, owned: true, command: i.command, ...(i.description ? { description: i.description } : {}), startedAt: i.now, exited: false, endedAt: null, exitCode: null, lastOutputAt: null, output: null, outputCutAtStart: false, settled: false };
   return { ...s, bg: trimTasks([...s.bg, task]), dirty: true };
 }
 
@@ -66,7 +66,7 @@ export function bgListed(s: SessionState, tasks: readonly ListedTask[], owner: s
     const held = bg.find((t) => t.id === l.id);
     if (!held) {
       const kind: BgTask['kind'] = type === 'monitor' ? 'monitor' : 'shell';
-      bg = trimTasks([...bg, { id: l.id, kind, agentId: owner, command: l.command ?? '', startedAt: now, exited: done, endedAt: done ? now : null, exitCode: null, lastOutputAt: null, output: null, outputCutAtStart: false, settled: false }]);
+      bg = trimTasks([...bg, { id: l.id, kind, agentId: owner, command: l.command ?? '', ...(l.description ? { description: l.description } : {}), startedAt: now,exited: done, endedAt: done ? now : null, exitCode: null, lastOutputAt: null, output: null, outputCutAtStart: false, settled: false }]);
     } else {
       if (done && !held.exited) change(l.id, (t) => ({ ...t, exited: true, endedAt: now, settled: false }));
       if (!held.command && l.command) change(l.id, (t) => ({ ...t, command: l.command ?? '' }));
@@ -74,6 +74,53 @@ export function bgListed(s: SessionState, tasks: readonly ListedTask[], owner: s
   }
   if (sessionWide) for (const t of s.bg) if (!t.exited && !seen.has(t.id)) change(t.id, (x) => ({ ...x, exited: true, endedAt: now, settled: false }));
   return bg === s.bg ? s : { ...s, bg, dirty: true };
+}
+
+/** How a background task ended, as Claude Code's notification says it: the task's id, and the exit code its summary states, null when it states none. */
+export interface TaskEnd {
+  id: string;
+  exitCode: number | null;
+}
+
+const NOTICE = '<task-notification>';
+
+/**
+ * The end of a task that a conversation row (`session.append`) tells of; null for any other row (#1552). It is the one signal Claude Code gives when a
+ * subagent's shell ends while the subagent waits: no hook lists the finished task, and the orchestrator may sit idle with no Stop. Only the engine's own rows
+ * are read: the queue row, written when the task ends even while the owner is busy, and a `task-notification` row, written when a loop is handed it. The same
+ * words from a person, a tool or the model are not. Only the tags before the summary are trusted to name the task and its status (a monitor's event and an
+ * agent's result follow it, and are not Claude Code's words); a monitor's event names no status and ends nothing.
+ */
+export function taskEndOf(row: { door?: unknown; origin?: unknown; message?: unknown }): TaskEnd | null {
+  const origin = (row.origin as { kind?: unknown } | undefined)?.kind;
+  const queued = row.door === 'queue' && origin === 'engine';
+  if (!queued && origin !== 'task-notification') return null;
+  const content = (row.message as { content?: unknown } | undefined)?.content;
+  if (!Array.isArray(content)) return null;
+  const text = content.map((b) => (b as { text?: unknown }).text).filter((t) => typeof t === 'string').join('\n');
+  // A queue row is the notification alone; a delivered one may have the engine's preamble before it.
+  const at = queued ? (text.startsWith(NOTICE) ? 0 : -1) : text.indexOf(NOTICE);
+  if (at < 0) return null;
+  const summaryAt = text.indexOf('<summary>', at);
+  if (summaryAt < 0) return null;
+  const head = text.slice(at, summaryAt);
+  const id = /<task-id>([A-Za-z0-9_-]{1,64})<\/task-id>/.exec(head)?.[1];
+  const status = /<status>([A-Za-z]{1,20})<\/status>/.exec(head)?.[1];
+  if (!id || !status || !TASK_DONE.test(status)) return null;
+  const summaryEnd = text.indexOf('</summary>', summaryAt);
+  // The code ends the summary, after the command's own description, so a description cannot state one.
+  const code = summaryEnd < 0 ? null : /(?:\(exit code (-?\d{1,10})\)|failed with exit code (-?\d{1,10}))$/.exec(text.slice(summaryAt, summaryEnd));
+  return { id, exitCode: code ? Number(code[1] ?? code[2]) : null };
+}
+
+/**
+ * A held task ended. A task not held is left alone: a subagent's and a workflow's notifications name no shell. One already exited keeps its end time and
+ * takes a code it did not have. `settled` is cleared so its output file is read once more.
+ */
+export function bgEnded(s: SessionState, end: TaskEnd, now: number): SessionState {
+  const t = s.bg.find((x) => x.id === end.id);
+  if (!t || (t.exited && (t.exitCode !== null || end.exitCode === null))) return s;
+  return bgFile(s, t.id, { exited: true, endedAt: t.exited ? t.endedAt : now, exitCode: end.exitCode, settled: false });
 }
 
 export type BgFilePatch = Partial<Pick<BgTask, 'exited' | 'endedAt' | 'exitCode' | 'lastOutputAt' | 'output' | 'outputCutAtStart' | 'settled'>>;
@@ -206,15 +253,17 @@ const TASK_ID = /^[A-Za-z0-9_-]{1,64}$/;
  * The task a Bash call with `run_in_background` or a Monitor call started, from what its result carries; null for any other call. A Bash call's result
  * (its record or its text) may also name the folder of the output files (`tasksDir`, #1157); a Monitor's does not.
  */
-export function backgroundStartOf(tool: string, input: Record<string, unknown>, call: Record<string, unknown>): { id: string; kind: 'shell' | 'monitor'; command: string; tasksDir: string | null } | null {
+export function backgroundStartOf(tool: string, input: Record<string, unknown>, call: Record<string, unknown>): { id: string; kind: 'shell' | 'monitor'; command: string; description?: string; tasksDir: string | null } | null {
   // The tool's own result record is under `result`, as the Bash output is for `finishedCall`.
   const res = typeof call.result === 'object' && call.result !== null ? (call.result as Record<string, unknown>) : call;
   const command = typeof input.command === 'string' ? input.command : '';
-  if (tool === 'Bash' && input.run_in_background === true && typeof res.backgroundTaskId === 'string' && TASK_ID.test(res.backgroundTaskId)) {
-    return { id: res.backgroundTaskId, kind: 'shell', command, tasksDir: tasksDirOfResult(res, call.text, res.backgroundTaskId) };
+  const described = typeof input.description === 'string' && input.description ? { description: input.description } : {};
+  // A result with a `backgroundTaskId` is a shell in the background, asked for or moved there by the harness after its time limit (#1267).
+  if (tool === 'Bash' && typeof res.backgroundTaskId === 'string' && TASK_ID.test(res.backgroundTaskId)) {
+    return { id: res.backgroundTaskId, kind: 'shell', command, ...described, tasksDir: tasksDirOfResult(res, call.text, res.backgroundTaskId) };
   }
   if (tool === 'Monitor' && typeof res.taskId === 'string' && TASK_ID.test(res.taskId)) {
-    return { id: res.taskId, kind: 'monitor', command, tasksDir: null };
+    return { id: res.taskId, kind: 'monitor', command, ...described, tasksDir: null };
   }
   return null;
 }
