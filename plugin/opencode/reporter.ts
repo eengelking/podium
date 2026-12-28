@@ -480,6 +480,13 @@ export class Reporter {
    * was shown, and held while none is attached (the server hands it over for minutes, so it is shown when a TUI part comes). Without one it is shown once.
    */
   private takeAdminNotices(t: Transport): void {
+    // A line that takes an earlier one's place (#1460): the earlier one is wrong now, so it is neither held nor offered, from this reply or a late one.
+    for (const { replaces } of t.adminNotices) {
+      if (typeof replaces !== 'string') continue;
+      this.adminSeen.add(replaces);
+      this.adminHeld.delete(replaces);
+      this.adminOffered.delete(replaces);
+    }
     const confirms = !!this.deps.attached;
     if (confirms && !this.deps.attached!()) {
       // Held, not dropped: none that was shown (or is held already) is added again. Past the room only information lines go, the oldest first (#1686).
@@ -500,7 +507,7 @@ export class Reporter {
       if (confirms && told !== undefined && now - told < ADMIN_OFFER_AGAIN_MS) continue;
       if (!confirms) this.adminSeen.add(n.id);
       else this.adminOffered.set(n.id, now);
-      this.deps.notify?.(adminNoticeToast(n), { durationMs: ADMIN_NOTICE_TOAST_MS, id: n.id, admin: true, ...(n.severity ? { severity: n.severity } : {}) });
+      this.deps.notify?.(adminNoticeToast(n), { durationMs: ADMIN_NOTICE_TOAST_MS, id: n.id, admin: true, ...(n.severity ? { severity: n.severity } : {}), ...(typeof n.replaces === 'string' ? { replaces: n.replaces } : {}) });
     }
     for (const id of this.adminOffered.keys()) if (this.adminOffered.size <= 500) break; else this.adminOffered.delete(id);
   }

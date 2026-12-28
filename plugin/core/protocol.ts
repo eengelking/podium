@@ -984,6 +984,8 @@ export interface AdminNotice {
   id: string;
   at: number;
   text: string;
+  /** The id of an earlier line this one takes the place of (#1460): a read's "read on" line names its "is reading" one. A reporter takes the earlier one down where it can, and never shows it after this one. */
+  replaces?: string;
   /** Where a time is in `text` (#1434): `text.slice(span[0], span[1])` is the time as the server told it, in UTC, and `at` is the instant. A reporter that knows it tells the time in its machine's local time; one that does not shows `text` as it is. */
   span?: [number, number];
   /** How the console grades the notice (#1686). Only `info` may fold into a count, here or on OpenCode's board. Absent (an Admin's stop, a read that ended, an older server): it never folds. */

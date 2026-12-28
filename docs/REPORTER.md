@@ -526,7 +526,8 @@ nothing the server sends is taken.
 - **When an Admin reads a held message or an agent's reason.** An Admin can read the text of a message waiting for your approval between your own agents, or the
   reason an agent gave for asking for access. Every such read is told to you in the same way, in every one of your sessions, with `peers` on or off: "Root (an
   Admin) is reading why docs-writer asks to see sam-desktop." If you are away, a later session says it with the date and time in UTC, until you have seen the
-  record in the console or 90 days have passed. When more reads wait than one reply holds, the last line says how many more are on My reporters.
+  record in the console or 90 days have passed. A session that showed "is reading" says it that way too once the read has ended: Claude Code adds the line under the
+  first, and OpenCode puts it in the first one's place above the prompt. When more reads wait than one reply holds, the last line says how many more are on My reporters.
 
 ## The brain's tools
 

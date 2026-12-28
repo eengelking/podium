@@ -40,7 +40,7 @@ export const BRIDGE = {
     notice: {
       schema: {
         type: 'object',
-        properties: { title: { type: 'string' }, message: { type: 'string' }, variant: { type: 'string' }, duration: { type: 'number' }, id: { type: 'string' }, admin: { type: 'boolean' }, severity: { type: 'string' }, requests: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, text: { type: 'string' } }, required: ['id', 'text'] } }, closed: { type: 'array', items: { type: 'string' } } },
+        properties: { title: { type: 'string' }, message: { type: 'string' }, variant: { type: 'string' }, duration: { type: 'number' }, id: { type: 'string' }, admin: { type: 'boolean' }, severity: { type: 'string' }, replaces: { type: 'string' }, requests: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, text: { type: 'string' } }, required: ['id', 'text'] } }, closed: { type: 'array', items: { type: 'string' } } },
         required: ['message'],
       },
     },
@@ -92,6 +92,8 @@ export interface NoticeEvent {
   closed?: string[];
   /** An Admin callout's severity (#1686): the board folds only `info` lines. */
   severity?: string;
+  /** The id of the Admin callout this one takes the place of (#1460), a read's "is reading" line. */
+  replaces?: string;
 }
 
 /** The connection's status line the TUI part shows in the prompt's footer. */

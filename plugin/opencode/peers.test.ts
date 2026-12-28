@@ -928,6 +928,44 @@ describe('the callout an Admin\'s reading shows the person (#1034)', () => {
     expect(x.toasts).toHaveLength(1);
   });
 
+  const ENDED: AdminNotice = { id: 'an-1-end', replaces: 'an-1', at: 2, text: 'Root (an Admin) read your Podium conversation on Nov 30 at 14:02 UTC.' };
+
+  it('tells the TUI part which live line an ended read replaces, and offers the live one no more (#1460)', async () => {
+    const x = rig({}, { attached: () => true });
+    x.server.adminNotices = [CALL];
+    await reported(x);
+    await x.r.tick();
+    // The live line was not confirmed yet when the read ended.
+    x.server.adminNotices = [ENDED];
+    await reported(x);
+    await x.r.tick();
+    await flushed();
+    expect(x.toastOpts.at(-1)).toEqual({ durationMs: 60_000, id: 'an-1-end', admin: true, replaces: 'an-1' });
+    // Another session's reply from before the end is stale.
+    x.server.adminNotices = [CALL];
+    x.t.now += 12_000;
+    await reported(x);
+    await x.r.tick();
+    expect(x.toasts.filter((t) => t.includes('is reading'))).toHaveLength(1);
+  });
+
+  it('shows only the "read" line when the read ended while no TUI part was attached (#1460)', async () => {
+    const tui = { on: false };
+    const x = rig({}, { attached: () => tui.on });
+    x.server.adminNotices = [CALL];
+    await reported(x);
+    await x.r.tick();
+    x.server.adminNotices = [ENDED];
+    await reported(x);
+    await x.r.tick();
+    await flushed();
+    x.server.adminNotices = [];
+    tui.on = true;
+    await reported(x);
+    await x.r.tick();
+    expect(x.toasts.filter((t) => t.includes('Root (an Admin)'))).toEqual([`Podium: ${ENDED.text}`]);
+  });
+
   it('passes each line\'s severity to the TUI part, and while none is attached holds every warning and critical line, giving up only information lines past 200 (#1686)', async () => {
     const tui = { on: false };
     const x = rig({}, { attached: () => tui.on });

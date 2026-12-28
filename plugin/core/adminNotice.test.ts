@@ -126,6 +126,18 @@ describe('the callouts of a change to a group (#1488)', () => {
     expect(seen.fresh([...GROUP, n('gn-43', 'Dana (an Admin) added Priya to the group Backend.')]).map((x) => x.id)).toEqual(['gn-43']);
   });
 
+  test('an ended read\'s line is shown after the live one it replaces, and the live one is never shown after it (#1460)', () => {
+    const live = n('rq-1', 'Root (an Admin) is reading why Tester asks to see ed-mbp.');
+    const ended: AdminNotice = { ...n('rq-1-end', 'Root (an Admin) read why Tester asked to see ed-mbp on Nov 30 at 14:02 UTC.'), replaces: 'rq-1' };
+    const seen = new AdminNoticeSeen();
+    expect(seen.fresh([live])).toEqual([live]);
+    expect(seen.fresh([ended])).toEqual([ended]);
+    expect(seen.fresh([ended])).toEqual([]);
+    const late = new AdminNoticeSeen();
+    expect(late.fresh([ended])).toEqual([ended]);
+    expect(late.fresh([live])).toEqual([]);
+  });
+
   test('come through the transport with the messaging option off, next to the rest of the reply, and no other field of the reply carries them', async () => {
     const t = new Transport(async () => ({ status: 200, ok: true, text: JSON.stringify({ ok: true, ackedEvents: 0, adminNotices: GROUP }) }), { serverUrl: 'http://h:1', heartbeatMs: 5000, version: '0.11.0' });
     await t.send(() => ({ v: 1, events: [] }) as unknown as Report, 0);
