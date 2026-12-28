@@ -465,7 +465,7 @@ adapter, with the SQL changed where MariaDB needs it, and passes the same contra
 - **No password in the open.** The label in the log, in `/health` and in the lock's messages is `host:port/dbname`, and the driver
   is told not to put bound values in an error.
 - **Version.** Podium supports MariaDB 11.x and tests one version, 11.4, the long-term release: CI (`Test with MariaDB 11.4`, and
-  Sonar's coverage run) uses `mariadb:11.4`, `npm run test:db` the same, and the end-to-end suite `mariadb:11.4.13`. Other
+  Sonar's coverage run) uses `mariadb:11.4`, `npm run test:db` the same, and the end-to-end suite `mariadb:11.4.14`. Other
   versions are untested. The SQL needs `RETURNING` and `ADD COLUMN IF NOT EXISTS`, which MariaDB 10.5 also has, but nothing older
   than 11.4 is run. The adapter does not check the server's version at start. MySQL is not supported.
 
