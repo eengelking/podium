@@ -644,7 +644,7 @@ put on record:
 
 And with each report, so that you can see it on the **Status** tab of [My reporters](user-guide/04-reading-the-console/14-my-reporters.md#the-status-tab):
 
-- The status line a session on this machine shows, such as `podium v1.8.0 [work] ● 3 live · live brain`. Not in Claude Code with `showStatus` off.
+- The status line a session on this machine shows, such as `podium v<version> [work] ● 3 live · live brain`. Not in Claude Code with `showStatus` off.
 - In `memory` mode, the date of the offline copy and how many memories it holds, how many changes wait in the outbox, and for at most 100 of them the memory's name, whether it is new, a change or a change request, when it was saved and, for a request, the project's name when known. Never a memory's text or a path.
 - The server keeps the last of these for each reporter, only you can read it, and it is deleted when the machine reports `brain` `off`.
 
