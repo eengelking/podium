@@ -13,12 +13,13 @@ order: 10
 **You see:** The same machine appears as an `addr:...` row, and again as a named row after you set a name.
 
 **Why:** The reporter sends a machine id only when it has a name: the one in its reporter config file, or the
-`userName` option. So this happens with no config file, on a server with no sign-in. A reporter without a name is keyed by
+`userName` option. Since #683 a reporter sends nothing without a config file, which always has a name, so a nameless row
+today comes from an older reporter or a hand-made client. A reporter without a name is keyed by
 its source address (`addr:...`). When the same machine later reports with a name, it becomes a second row.
 
 **Do:**
 
-1. Give every reporter the person's reporter config, or on a server with no sign-in set `userName`. See
+1. Update the reporter and give it the person's reporter config. See
    [A name sent to a server with no sign-in shows no person](name-without-a-person-token-shows-no-person.md).
 2. Remove the old `addr:` row from Admin when you no longer need it.
 

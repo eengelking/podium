@@ -76,7 +76,7 @@ A removed feature moves here from "Deprecated now", with the release that remove
 
 A reporter that proved who it was with a token sent over the plain HTTP port was deprecated in 1.5 and is gone in 1.8 (#683). The token
 travelled in a header that anyone on the network path could read, so it was the weakest way a reporter could connect
-([DECISIONS 20](decisions/README.md) records the trade-off, and [SPEC 7.7](spec/07-server/07-07-hardening.md) lists the warnings).
+([DECISIONS 20](decisions/20-per-person-tokens-bound-to-a-name-and-an-admin.md) records the trade-off, and [SPEC 7.7](spec/07-server/07-07-hardening.md) lists the warnings).
 
 - **What is gone.** A reporter connects with its reporter config over mutual TLS on the reporter port, and in no other way. The reporter
   routes (`/api/fleet/report`, the settings hook `/api/fleet/hook`, the messaging, Chat-agent and answering routes a reporter calls)

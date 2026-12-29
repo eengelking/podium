@@ -41,6 +41,7 @@ Contents:
 | `rows.ts` | The row types, errors, constants and pure helpers the stores share, and the one place app code imports them from |
 | `features.ts` | The notice and feature flag tables and their ids (re-exported by `rows.ts`) |
 | `settings.ts` | The limits, defaults, ranges and value checks for the Admin's settings (re-exported by `rows.ts`) |
+| `urlLabel.ts` | What may be said of a database URL (#1450): `host:port/dbname`, or `<scheme>://<unparseable>` when an `@` after the host or in the database name could be part of a password. `podiumctl`'s `dbLabel` follows the same rule |
 | `lock.ts` | `AsyncLock`, the queue each adapter puts in front of a connection |
 | `peerText.ts` | The pure helpers both messaging stores share: control-character cleaning, round trips used, the notice cap |
 | `peerEdit.ts` | What editing and deleting one's own Direct Message decides (#1269), shared by every adapter: the states that lock a message (`queued`, `handed`, `delivered`, or approved by its owner; `isSentToAgent`) and `decideChange`, which says who may change it and what a delete leaves. The adapters read the rows, call it and write what it says |
@@ -336,7 +337,7 @@ contract.
 | `index.ts` | `openPostgresStorage`: takes the process lock, opens both pools, migrates both schemas, returns the `Storage` |
 | `conn.ts` | `PgDb`: a pool, the transaction gate, `tx` and `savepoint`, the `?` and `:name` placeholders turned into `$n`, and `bigint` and `numeric` turned into numbers |
 | `schema.ts` | `MAIN_STEPS` and `ACTIVITY_STEPS`, one baseline step each, and `migrate()` |
-| `singleProcess.ts` | The advisory lock and `pgLabel`, the `host:port/dbname` label |
+| `singleProcess.ts` | The advisory lock (its messages label the database with `urlLabel`, in `storage/urlLabel.ts`) |
 | `testing.ts` | `TEST_PG` and `createTestDatabase()`, a throwaway database for each test file, which takes the name of a migrated database to copy with `CREATE DATABASE ... TEMPLATE` (#1620) |
 | the other files | One for each SQLite store of the same name, with the SQL kept as close to the original as PostgreSQL allows |
 

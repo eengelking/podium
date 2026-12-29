@@ -16,7 +16,7 @@ asks first.
   have saved it", because Podium keeps only a hash and cannot show the token again. No person is made for you, and the
   default Admin does not report, so this is where each person and their reporter config start (`podiumctl person add <name>` does the same from a shell). The same box also gives the person's reporter
   config, one file named `reporter-config-<name>-<epoch>.pem`: choose **Download reporter config**, save it in
-  `~/.podium/` on the machine where Claude Code runs, and start a new Claude Code session. A session that is already
+  `~/.podium/` on the machine where Claude Code or OpenCode runs, and start a new session. A session that is already
   running does not pick it up, and podium-reporter needs Node.js on the machine's PATH. A person who uses more than one
   Podium server names each file with a context (`/podium context add`; see [REPORTER.md](../../REPORTER.md#contexts-more-than-one-podium-server)). Podium keeps only the
   certificate, so the file is shown once. A person has one live certificate: for several machines, copy the same file to each, and
@@ -33,7 +33,7 @@ asks first.
   **Remove**. Each change is saved as you make it and recorded in the Admin log. Adding to or removing from
   administrators asks first, and if you remove yourself Admin locks at once. The last person in administrators who can
   sign in cannot be removed. A revoked person's groups cannot be changed until they have a new token.
-- The **Machines seen** button opens the machines that have reported with their token and when each was last seen. Podium
+- The **Machines seen** button opens the machines that have reported with their reporter config and when each was last seen. Podium
   keeps up to 10, and drops one not seen for 30 days when the person next reports.
 - Each row has one **Actions** menu, grouped Console token, Reporter certificate and Person. Arrow keys, Home and End
   move in it and Escape closes it; an action that does not apply is greyed out.

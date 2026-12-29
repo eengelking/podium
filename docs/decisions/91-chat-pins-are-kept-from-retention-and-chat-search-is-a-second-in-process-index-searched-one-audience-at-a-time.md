@@ -10,6 +10,8 @@ order: 91
 
 # 91. Chat pins are kept from retention, and Chat search is a second in-process index, searched one audience at a time
 
+*Since built (#1608): threads. The panel has a Thread tab, and a pin on a root pins its thread.*
+
 *Decided with the maintainer on 2026-12-13, building #1036 from the accepted Chat board (`mockup/podium-align-chat.html`, PR #1603). It amends [DECISIONS 81](81-memory-search-is-an-in-process-index-behind-an-interface-fed-from-storage-and-checked-against-it.md), which allowed one file to import a search library.*
 
 ## Context

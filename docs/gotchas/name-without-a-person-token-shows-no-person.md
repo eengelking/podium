@@ -17,7 +17,8 @@ order: 22
 certificate in the reporter's config file, never from a name the reporter sends. A reporter cannot report with a token or the
 admin secret any more. A reporter that sends `userName` to a server with no `PODIUM_TOKEN` has no person to be: its sessions
 show under Unassigned and the people view stays off. The name and machine still travel in those reports and are stored, so
-they are not private either.
+they are not private either. Since #683 the reporters send nothing without a config file, so only an older reporter or a
+hand-made client does this now.
 
 **Do:** Turn on sign-in (`PODIUM_TOKEN`), give each person a reporter config file in Admin, and save it in `~/.podium/` on their machine.
 

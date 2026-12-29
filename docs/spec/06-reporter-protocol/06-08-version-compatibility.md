@@ -8,7 +8,7 @@ order: 8
 
 # 6.8 Version compatibility
 
-The mod and the server are released separately, so their versions can drift in either direction. The server
+The mod and the server are installed and updated separately, so their versions can drift in either direction. The server
 keeps one range for each reporter, by `reporter.name`, in `REPORTER_SUPPORT` in `server/src/fleet/compat.ts`: the
 oldest and newest versions of that reporter it reads correctly. Podium has one product version, but a reporter
 starts at its own first release, so a reporter is judged only against its own range and never against another
@@ -56,7 +56,7 @@ exception is the brain's tools, sync and memory mode, which accept three minor r
   `{ unlocked: true, stopped }` to an Admin, and which never counts as Admin activity (it does not hold off the idle lock). The count is the page's own figure for the last 30 days
   and is kept five minutes. A feature is a hook, an event field or a tool name that at least 25% of the sessions on the previous version of the same harness sent and under a tenth of that
   share send now, with at least 20 sessions and 2 reporters on the new version. A field the harness fills only for some kinds of use is never listed, because its share follows what
-  people did and not what the harness sends (#1554): for Claude Code, `agentId` on a turn or a tool call (`agent_id` on a permission request; a compaction's `agentId` is still listed), an agent launch's `name`, `isTeammate`, `parentAgentId` and `model`,
+  people did and not what the harness sends (#1554): for Claude Code, `agentId` on a turn or a tool call (`agent_id` on a permission request; a compaction's `agentId` is still listed), an agent launch's `name`, `isTeammate`, `parentAgentId`, `model` and `resume`,
   and a prompt's `command` and `isMeta`; for OpenCode, a new session's `agent` and `title`, a permission request's `source` and a failed compaction's `tokens`. The hooks that
   carry them, and every other field, are still listed.
 - `SessionView` carries `reporterVersion` (null for a hooks-only session, which has no mod), `reporterName` (the

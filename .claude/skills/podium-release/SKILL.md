@@ -67,7 +67,7 @@ All in the same PR, never as a follow-up after the tag.
 
 - **The version, only if it must.** A release with the cycle's number changes none. One with another number, a patch or a major (a cycle started as 1.20.0 released as 2.0.0) changes every row of the version table, then the lockfile and the grep. A patch released from `development` works the same way. Until 1.8.0 is out, no 1.7 patch is cut from `development`: 1.8 is the brain's floor, so a 1.7 fix is a hotfix from `main`.
 - **The changelog.** First run `node scripts/changelog-assemble.mjs`: it appends each fragment to its subsection of `[Unreleased]` and deletes the file, so the rest of the release-prep reads the whole section (DECISIONS 67; `--check` validates the fragments without changing anything). Commit the result, then rename `[Unreleased]` to `[X.Y.Z] - YYYY-MM-DD` and add a fresh empty `[Unreleased]` above it. Update the two links at the bottom (`[Unreleased]` compares `vX.Y.Z...HEAD`; `[X.Y.Z]` points at the release).
-- **The atlas** line counts and date (`/podium-atlas-update`), and the standards when there are `standards` entries.
+- **The atlas** line counts, date and source links (`/podium-atlas-update`), and the standards when there are `standards` entries.
 - **Last, `dist/`.** `npm run plugin:build:release` (it empties `dist/` first) and commit: the built reporter that the marketplace installs. `plugin-dist-check` fails the PR into `main` if it is stale, and a commit that lands on `development` afterwards makes it stale again.
 
 ## Hotfixes

@@ -10,8 +10,8 @@ order: 1
 This page shows how the reporter mod, the server and the UI connect, for a contributor reading the code for the first time.
 
 ```
- harness session     ──(reporter mod: hooks -> state.ts reducers -> report.ts)──┐
- harness session     ──(  flush timer: POST /api/fleet/report every 1 s when   )──┼──> server (Express, 127.0.0.1:4317)
+ harness session     ──(reporter mod: hooks -> state.ts reducers -> report.ts)──┐  mutual TLS, port 4318,
+ harness session     ──(  flush timer: POST /api/fleet/report every 1 s when   )──┼──> server (Express)
  simulator (podium-sim) ─(  something changed, 5 s heartbeat, backoff offline )──┘      routes.ts: validate (protocol.ts)
                                                                                         fleet.ts:  ingest.ts -> storage (SQLite)
  browser (React, frontend/src/fleet) <── GET /api/fleet/state (first paint) ──────────   derive.ts: SessionView, KPIs, series
@@ -22,6 +22,9 @@ This page shows how the reporter mod, the server and the UI connect, for a contr
 ## The mod
 
 `plugin/claudecode/` runs in each Claude Code process (`plugin/opencode/` is the OpenCode reporter, over the same `plugin/core/`; this page follows the Claude Code one), installed from the built folder `dist/claudecode/` (DECISIONS 56). `dist/` is a build of `plugin/` and is left out of CodeQL and SonarCloud analysis, because the source is scanned (DECISIONS 60). The code every reporter shares is in `plugin/core/`.
+
+A reporter sends its report over mutual TLS to the address and port in its reporter config file (4318 by default);
+the browser uses HTTP on 4317. See [Built-in TLS](02-components/14-built-in-tls.md).
 
 - Hooks only update an in-memory model through pure reducers (`state.ts`, `plan.ts`, `failures.ts`). They never
   wait on the network.

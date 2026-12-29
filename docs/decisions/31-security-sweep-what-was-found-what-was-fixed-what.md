@@ -8,6 +8,8 @@ status: "accepted"
 order: 31
 ---
 
+*Since changed (36, 39, 62): a read of a person's content needs a sign-in, so not every `GET` is open.*
+
 # 31. Security sweep (#249): what was found, what was fixed, what is accepted
 
 **Context.** A review of the server, UI, mod, `podiumctl`, the Containerfile and the dependencies, at the

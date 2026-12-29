@@ -10,6 +10,8 @@ order: 85
 
 # 85. Settings-hook ingest uses the reporter port with a certificate, and a command that renews it (#686)
 
+*Since done: 87 (#683) removed the token over HTTP.*
+
 *Decided by the maintainer on 2026-12-01, from the research on #686 (option 1 there). It amends 5 and builds on 42. The command it
 describes is built (`docs/downloads/podium-hook.mjs`); the server stops taking the token on the hook route in the release that removes
 the token over HTTP (#683).*

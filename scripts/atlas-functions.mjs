@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 // Builds the "Key functions" tables in docs/atlas/ATLAS.md from the source references in docs/atlas/podium-atlas.html,
 // so the page and the document name the same functions and cannot drift apart.
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { gitBin } from './git-bin.mjs';
 
 const REPO = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -16,9 +18,9 @@ export const END = '<!-- atlas-functions:end -->';
 export const LOCATIONS = [
   ['Reporter', ['harness', 'hooks', 'tx', 'cc', 'tools', 'helper', 'collect', 'rec', 'alt']],
   ['Network', ['p4317', 'p4318', 'proxy']],
-  ['Server', ['ingest', 'fleet', 'sweeper', 'sse', 'routes', 'guards', 'admin', 'peers', 'ca', 'brokers', 'logs']],
-  ['Storage', ['db', 'adapter', 'pdb', 'adb', 'pgdb']],
-  ['Console', ['ui_wall', 'ui_store', 'ui_detail', 'ui_respond', 'ui_admin', 'ui_traffic']],
+  ['Server', ['ingest', 'fleet', 'sweeper', 'sse', 'routes', 'guards', 'admin', 'peers', 'ca', 'brokers', 'logs', 'brain', 'told']],
+  ['Storage', ['db', 'adapter', 'pdb', 'adb', 'pgdb', 'madb']],
+  ['Console', ['ui_wall', 'ui_store', 'ui_detail', 'ui_respond', 'ui_admin', 'ui_traffic', 'ui_mem']],
 ];
 
 // A reference counts as a key function when the page gives it as "name: what it does", with an optional leading "class ",
@@ -103,19 +105,161 @@ export function findStale(rows, root = REPO) {
   return stale;
 }
 
+const METHOD = /^(GET|POST|PUT|PATCH|DELETE) (\/[^\s,;]*[^\s,;:.])/;
+const MIGRATION = /^(?:migration|step) (\d+)\b/;
+const ON = /\bon\('([\w.]+)'/;
+const LEAD = /^(class )?([A-Za-z_]\w*)/;
+
+/** The name a reference's text starts with: "name: ...", "name()", or a first word that is camelCase or CONSTANT_CASE. Null for prose. */
+function leadingName(text) {
+  const lead = LEAD.exec(text);
+  if (!lead) return null;
+  const [all, classWord, word] = lead;
+  const rest = text.slice(all.length);
+  if (rest === '' || rest.startsWith(':') || rest.startsWith('()')) return word;
+  if (classWord) return null;
+  const lower = word.search(/[a-z]/);
+  const camel = lower >= 0 && /[A-Z]/.test(word.slice(lower + 1));
+  // An underscore with something after it: "RETAIN_*" names a family of settings and not a constant.
+  const constant = word.slice(0, -1).includes('_') && word === word.toUpperCase() && /^[A-Z]/.test(word);
+  return camel || constant ? word : null;
+}
+
+/** The 1-based lines of `source` a reference's text can point at, best kind first. Null when the text names nothing to look for. */
+export function anchorLines(text, source) {
+  const lines = source.split('\n');
+  const where = (test) => lines.flatMap((l, i) => (test(l) ? [i + 1] : []));
+  const migration = MIGRATION.exec(text);
+  if (migration) return where((l) => l.trim() === `version: ${migration[1]},` || l.trim().startsWith(`{ version: ${migration[1]},`));
+  const method = METHOD.exec(text);
+  if (method) {
+    const verb = method[1].toLowerCase();
+    // A route is declared relative to where its router is mounted, so the longest tail of the path that is declared wins.
+    // A parameter counts by its place, not its name: the page may say :id where the code says :projectId.
+    const bare = (s) => s.replace(/:\w+/g, ':');
+    const parts = bare(method[2].split('?')[0]).split('/').filter(Boolean);
+    for (let i = 0; i < parts.length; i += 1) {
+      // The opening quote is part of the match, so a route that is gone is not satisfied by a longer one ending the same way.
+      const tail = `'/${parts.slice(i).join('/')}'`;
+      const hit = where((l) => l.includes(`.${verb}(`) && bare(l).includes(tail));
+      if (hit.length) return hit;
+    }
+    return [];
+  }
+  const on = ON.exec(text);
+  if (on) return where((l) => l.includes(`on('${on[1]}'`));
+  const name = leadingName(text);
+  if (name === null) return null;
+  const declared = new RegExp(`^\\s*(export\\s+)?(default\\s+)?(declare\\s+)?(abstract\\s+)?(async\\s+)?(function\\*?|const|let|class|interface|type|enum)\\s+${name}\\b`);
+  const member = new RegExp(`^\\s*((public|private|protected|static|readonly|async|get|set)\\s+)*${name}\\??\\s*(<[^>]*>)?(\\(.*\\{\\s*$|\\($|:|=(?!=))`);
+  const word = new RegExp(`\\b${name}\\b`);
+  for (const test of [(l) => declared.test(l), (l) => member.test(l), (l) => word.test(l) && !/^\s*(import|\/\/|\*|\/\*)/.test(l)]) {
+    const hit = where(test);
+    if (hit.length) return hit;
+  }
+  return [];
+}
+
+const PIN = /const COMMIT="([0-9a-f]{7,40})"/;
+
+/** Whether the repository has the commit. A missing git throws, so it is not reported as a missing commit. */
+function hasCommit(root, commit) {
+  const git = gitBin();
+  try {
+    execFileSync(git, ['cat-file', '-e', `${commit}^{commit}`], { cwd: root, stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** A file as it is at a commit, or null when the commit does not have it. */
+function readAt(root, commit, file) {
+  try {
+    return execFileSync(gitBin(), ['show', `${commit}:${file}`], { cwd: root, encoding: 'utf8', maxBuffer: 1 << 26, stdio: ['ignore', 'pipe', 'ignore'] });
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The page with every source reference moved to its line in `commit`, and the references that could not be placed. A line that already
+ * holds what the text names is kept; otherwise the nearest one that does is taken.
+ */
+export function repin(html, commit, read) {
+  const problems = [];
+  const prefix = /const pM="([^"]*)",(?:pC="([^"]*)",)?pS="([^"]*)",pSF="([^"]*)",pF="([^"]*)";/.exec(html);
+  const prefixes = { pM: prefix?.[1], pC: prefix?.[2], pS: prefix?.[3], pSF: prefix?.[4], pF: prefix?.[5] };
+  const start = html.indexOf('const REFS={');
+  const end = html.indexOf('\n};', start);
+  if (!prefix || start < 0 || end < 0 || !PIN.test(html)) throw new Error(`${HTML}: could not find the REFS list and the pinned commit`);
+  const refs = html.slice(start, end).replace(/\[((?:p[A-Z]*\+)?)"([^"]+)",(\d+),("(?:[^"\\]|\\.)*")\]/g, (whole, pre, rest, line, quoted) => {
+    const file = (prefixes[pre.slice(0, -1)] ?? '') + rest;
+    const text = JSON.parse(quoted);
+    const source = read(file);
+    if (source === null) {
+      problems.push(`${file}: not in ${commit} (${text})`);
+      return whole;
+    }
+    const hits = anchorLines(text, source);
+    const was = Number(line);
+    if (hits === null) {
+      if (was > source.replace(/\n$/, '').split('\n').length) problems.push(`${file}:${line}: past the end of the file (${text})`);
+      return whole;
+    }
+    if (!hits.length) {
+      problems.push(`${file}: nothing in ${commit} matches "${text}"`);
+      return whole;
+    }
+    const best = hits.reduce((a, b) => (Math.abs(b - was) < Math.abs(a - was) ? b : a));
+    return `[${pre}"${rest}",${best},${quoted}]`;
+  });
+  return { html: (html.slice(0, start) + refs + html.slice(end)).replace(PIN, `const COMMIT="${commit}"`), problems };
+}
+
 export function main(argv, root = REPO) {
   if (argv.includes('-h') || argv.includes('--help')) {
-    console.log(`Usage: node scripts/atlas-functions.mjs [--check]
+    console.log(`Usage: node scripts/atlas-functions.mjs [--check | --pin COMMIT | --check-pin]
 
 Rewrites the "Key functions" tables in ${DOC} from the source references in ${HTML}.
 The page is the source: add or change a reference there ("name: what it does", or "class Name: ..."), then run this.
 
   (no flag)  write ${DOC}
   --check    change nothing; exit 1 if ${DOC} is out of date, or if a named file or function is gone from the code
+  --pin      move every source link of the page to its line in COMMIT and point the links at that commit. Give a commit
+             that stays on development or main (never a branch commit that will be squashed). Run at release-prep
+  --check-pin  change nothing; exit 1 if a source link does not land on what it names at the pinned commit
   -h         show this help`);
     return 0;
   }
+  // A mistyped flag must not fall through to the default, which writes the document.
+  const unknown = argv.find((a, i) => !['--check', '--pin', '--check-pin'].includes(a) && argv[i - 1] !== '--pin');
+  if (unknown !== undefined) {
+    console.error(`unknown argument: ${unknown} (see --help)`);
+    return 1;
+  }
   const html = fs.readFileSync(path.join(root, HTML), 'utf8');
+  if (argv.includes('--pin') || argv.includes('--check-pin')) {
+    const write = argv.includes('--pin');
+    const commit = write ? argv[argv.indexOf('--pin') + 1] : PIN.exec(html)?.[1];
+    if (!/^[0-9a-f]{7,40}$/.test(commit ?? '')) {
+      console.error('--pin needs a commit: 7 to 40 hex characters');
+      return 1;
+    }
+    if (!hasCommit(root, commit)) {
+      console.error(`commit ${commit} is not in this repository: fetch it, or check the id. Nothing was changed.`);
+      return 1;
+    }
+    const pinned = repin(html, commit, (file) => readAt(root, commit, file));
+    if (!write && pinned.html !== html) pinned.problems.unshift(`${HTML}: source links are off their lines at ${commit}: run --pin ${commit}`);
+    if (write) fs.writeFileSync(path.join(root, HTML), pinned.html);
+    if (pinned.problems.length) {
+      console.error(pinned.problems.join('\n'));
+      return 1;
+    }
+    console.log(`ok: source links ${write ? 'pinned to' : 'match'} ${commit}`);
+    return 0;
+  }
   const rows = readRows(html);
   const next = render(root, html);
   if (argv.includes('--check')) {

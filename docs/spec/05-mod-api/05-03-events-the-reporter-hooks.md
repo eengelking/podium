@@ -36,6 +36,7 @@ All hook inputs are plain frozen data. Do not mutate them.
 | `classic.TaskCreated`, `classic.TaskCompleted` | Task tool lifecycle (not hooked) | `task_id`, `task_subject`, `teammate_name?` |
 | `classic.SessionStart`, `classic.UserPromptSubmit` | Claude Code's own session start and a submitted prompt | `session_title`, `cwd` (the name rules in [6.6](../06-reporter-protocol/06-06-session-display-name.md)) |
 | `command.run` | A slash command of the mod runs (`/podium`) | the command and its arguments |
+| `ui.render` (matcher `{ component: 'Pane', requestId }`) | The `/podium config` settings window is drawn (#1001, `configPane.tsx`) | `surface`, `props.bodyColumns`, `props.scroll.bodyRows` |
 | `prompt.submit`, `prompt.context`, `prompt.section` (`memory`) | Claude Code builds the context and takes a prompt | Memory mode only ([13.12](../13-the-brain/13-12-memory-mode.md)) |
 | `prompt.compose` | Prompt event (not hooked) | |
 | `classic.PostToolUse`, `classic.PostToolUseFailure` | A tool call of any loop returned | `agent_id`; the result carries a message held mid-turn as `additionalContext` (#1264) |

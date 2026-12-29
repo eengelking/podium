@@ -41,7 +41,7 @@ covers every harness and the page says so.
 
 ## Spend
 
-Three sections.
+Four sections.
 
 - **Spend today** is what each person, or each group, has spent since midnight on the server, live or ended sessions, as
   bars or as a table.
@@ -63,7 +63,7 @@ Three sections.
 - **Spend over time** gives total spend by day, week or month, and can break it down by person, group, model or project.
   A session counts on the day it was last seen, so one that runs past midnight is not split.
 
-A fourth section, **Tokens and cache hit rate**, follows them. It shows how many tokens went in, came out and were served from the cache in each day, week or month, as a chart of the cache hit rate
+The fourth, **Tokens and cache hit rate**, follows them. It shows how many tokens went in, came out and were served from the cache in each day, week or month, as a chart of the cache hit rate
 and a table, with a row for the whole period and for each harness. The **cache hit rate** is the tokens read from the cache over all the input the model was given (input, cache read and cache write),
 so a harness that does not report cache tokens lowers it. It has its own **Harness** filter and its own **CSV** and **JSON**. Cost estimates are unchanged.
 

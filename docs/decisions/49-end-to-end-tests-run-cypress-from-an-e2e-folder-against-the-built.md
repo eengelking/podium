@@ -8,6 +8,8 @@ status: "accepted"
 order: 49
 ---
 
+*Since written: the History page is now spec 8.5.*
+
 # 49. End-to-end tests run Cypress from an e2e folder against the built server (#782)
 
 *Extended by 53 and #823: the suite runs on every registered database (`E2E_DB`: sqlite, postgres, mariadb), not only on a SQLite file.*

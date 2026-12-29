@@ -36,6 +36,9 @@ All calls are async unless noted. Read each one's doc comment in the types file 
 | `$.fs.exists(path)`, `$.fs.read(path)`, `$.fs.write(path, text)`, `$.fs.stat(path, { resolve? })`, `$.fs.list(path)` | whether a file exists, its text, a write, its size and time, and a folder's entries | The bundled files the reporter ships (`$.plugin.root`), the machine id file, the resume window read from Claude Code's settings, `/podium context ...` files (#606) and the output files Activity shows. A missing file reads as null; a failed call degrades the field, never the report. |
 | `$.plugin.root` | the folder the plugin is installed in (a value, not a call) | Where the reporter finds the files it ships. |
 | `$.config.set({ key, value })` | `{ deny? }`: sets one option where Claude Code keeps the plugin's configuration | The settings window (`/podium config`, #1001) saves each control on its own through it, only from the person's own pick. A refusal says why and nothing is set. |
+| `$.config.list()` | the plugin's options and their values | The settings window draws its rows from it. |
+| `$.ui.open(args)`, `$.ui.focus({ requestId, key })`, `$.ui.resolve(e)` | Opens a pane (`isPlaced` says whether a surface drew it), moves the focus in it, and gives the element table of a `ui.render` | The settings window (`/podium config`, #1001). |
+| `$.ui.invalidate('prompt.section' \| 'prompt.context')` | Makes the engine ask those hooks again | Memory mode ([13.12](../13-the-brain/13-12-memory-mode.md)). |
 | `$.agent.register(spec)`, `$.agent.spawn(args)` | Define or start agent types | **Not used.** Listed so the implementer does not reach for them. |
 
 `$.process`, `$.fs` and the UI nouns may be unavailable in some hosts (`-p`, SDK, desktop). Every call in the

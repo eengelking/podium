@@ -8,6 +8,8 @@ status: "accepted"
 order: 81
 ---
 
+*Amended by 91: `server/src/brain/chatIndex.ts` is the second file allowed to import the search library.*
+
 # 81. Memory search is an in-process index behind an interface, fed from Storage and checked against it
 
 *Amended by [82](82-a-memory-is-a-persons-or-the-projects-the-brain-can-be-the-harness-memory-and-who-looked-is-on-record.md) (#1426): the index is split into one part per project and one per person, and the size estimate below is to be measured with worst-case text.*

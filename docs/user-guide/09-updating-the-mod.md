@@ -48,8 +48,8 @@ One installed from the zip is replaced by unzipping the newer `podium-opencode-<
 `~/.config/opencode/plugins/`, then restarting the service ([Install the OpenCode reporter](../REPORTER.md#install-the-opencode-reporter)).
 A running OpenCode session keeps the version it loaded until the service restarts.
 
-**The other direction.** A card marked `· upgrade server` means the mod is newer than the server. Upgrade the server with
-`podiumctl build` and then `podiumctl restart`. For a plain Node install, pull, run `npm run build`, then restart.
+**The other direction.** A card marked `· upgrade server` means the mod is newer than the server. Upgrade the server: pull
+the new release, then run `podiumctl build` and `podiumctl restart`. For a plain Node install, pull, run `npm run build`, then restart.
 
 **Which build is this?** The footer at the bottom of the left list and of Admin shows `Podium v` and the version label: the release's number alone for a release (for example `Podium v1.6.0`).
 A build of any other commit, such as one from the `development` branch, reads `Podium v1.6.0-dev+a1b2c3d4`: the number, `-dev`, and after a plus sign the commit it was built from, with `.dirty` after the commit when the tree had local edits. A nightly reads `Podium v1.6.0-nightly.20261201+a1b2c3d4`, with the day it was made. Admin > About shows the same label in its Version row, and the update notice shows it when you hover its green chip ("You are running ..."). The commit comes
