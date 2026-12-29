@@ -427,7 +427,7 @@ need to close it and start over. A CI check ("PR target check") fails any PR int
 
 Say in the PR body that it is to be squash-merged. This repo keeps one commit per PR on `development`, however
 many commits your branch has. The PR template has a checklist. Put `Closes #N` in the body for the issue the PR
-resolves; the maintainer closes the issue when the PR merges, because GitHub only closes issues for a PR into `main`.
+resolves; the issue is closed by hand after the merge, by the maintainer or their agent, because GitHub only closes issues for a PR into `main`.
 
 Two kinds of PR go to `main`, and the maintainer opens both: a release (`development` into `main`, merged with a
 regular merge commit and never squashed) and a hotfix. A hotfix is always branched from `main`. Afterward `main` is merged
