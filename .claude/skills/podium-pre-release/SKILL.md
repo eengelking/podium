@@ -9,6 +9,8 @@ The release is the end of a milestone `vX.Y`. The last issues of the milestone a
 
 ## The closing issues of a milestone
 
+A milestone opens with its version issue, filed from `podium-release`'s `resources/issue-start-cycle.md`, by the steps under "Filing them". Nothing else in the milestone merges before it.
+
 Every milestone ends with these, in this order. Each one is a GitHub issue with the milestone `vX.Y`, the label `vX.Y` and the label named in the table.
 
 | Order | Issue | Label | Template | Done when |
@@ -40,7 +42,7 @@ The prep is one `release-prep/<version>` worktree branch and one PR into `develo
 1. **Confirm the start.** Every other issue of the milestone, the documentation review and the dependency update included, is closed. `git fetch origin` and branch from `origin/development`.
 2. **Deprecations.** `node scripts/check-deprecations.mjs --release` passes (without the flag an overdue removal only warns). A due removal is its own PR into `development` before this branch.
 3. **Changelog.** `node scripts/changelog-assemble.mjs --check`, then without `--check`. Then rename `[Unreleased]`, add a fresh one and fix the links, as `podium-release` says.
-4. **Version.** Confirm that every row of `podium-release`'s version table carries the version being released (`npm test -w server -- versions`). Normally nothing changes. For a patch or a major, change every row, run `npm install --package-lock-only`, grep for the old version string, look at every hit and run step 2 again.
+4. **Version.** Confirm that every row of `podium-release`'s version table carries the version being released (`npm test -w server -- versions`). Normally nothing changes. When the release has another number than the cycle's, change every row, run `npm install --package-lock-only`, grep for the old version string, look at every hit and run step 2 again.
 5. **Standards.** `podium-standards-check` on the branch. `podium-standards-update` only when `changelog.d/` held `standards` fragments (they are assembled by now; see the `Standards:` lines) with the maintainer's approval. `npm run standards:parity` passes.
 6. **Patterns.** `podium-patterns-check` on the branch.
 7. **Atlas.** `podium-atlas-update`, or the `podium-atlas-keeper` agent, for the version, date and line counts. `node scripts/atlas-functions.mjs --check` passes.

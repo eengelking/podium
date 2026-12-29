@@ -368,15 +368,15 @@ Do not bump the version in a feature or fix PR, including one that changes the m
 version files alone.
 
 The version is set when a release cycle starts (DECISIONS 84). After a release merges to `main`, the first change of the next
-milestone sets the next minor in `plugin/claudecode/.claude-plugin/plugin.json` (and in the version file of any other harness
+milestone sets the next minor (a planned patch milestone, its patch number) in `plugin/claudecode/.claude-plugin/plugin.json` (and in the version file of any other harness
 that has one), `VERSION` in `plugin/claudecode/hooks/register.ts`, the three `package.json` files, `plugin/opencode/package.json`
 and `plugin/opencode/version.ts`, the lockfile (`npm install --package-lock-only`) and the atlas; a test checks that they match.
 So a development or nightly build carries the number of the release it precedes, and committed versions are always `X.Y.Z`.
 
-The same change moves `max` in both entries of `REPORTER_SUPPORT` (`podium-reporter-claudecode` and
+On a new minor or major, the same change also moves `max` in both entries of `REPORTER_SUPPORT` (`podium-reporter-claudecode` and
 `podium-reporter-opencode`, in `server/src/fleet/compat.ts`), or the server tells every up-to-date mod it is newer than the server
-supports, and appends the line to `RELEASE_LINES` (`server/src/fleet/releaseLines.ts`), which the brain's version window counts in
-(SPEC 13.7). Raise `min` only when the server stops reading older reports correctly. SPEC 6.8 has the rule.
+supports. `RELEASE_LINES` (`server/src/fleet/releaseLines.ts`), which the brain's version window counts in (SPEC 13.7), changes as
+the version table in `/podium-release` says. Raise `min` only when the server stops reading older reports correctly. SPEC 6.8 has the rule.
 
 The maintainer decides when `development` is ready to release. A release-prep PR into `development` assembles the changelog
 fragments, renames `[Unreleased]` and rebuilds `dist/`. It changes the version only when the release turns out to be a patch or a
