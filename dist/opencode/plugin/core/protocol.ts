@@ -343,6 +343,11 @@ export interface AgentReport {
    */
   promptText?: string;
   answerText?: string;
+  /**
+   * What an agent or fork that has stopped is still waiting on: its own running shells and monitors (#1267). It stays `running` while this is set, and it is
+   * sent whether or not anyone watches. Absent otherwise, and from an older reporter.
+   */
+  background?: BackgroundWait | null;
   /** The agent's last 20 activity entries, oldest first: only while someone watches it, with the `activityFeed` option on (0.13.0 and later). */
   activity?: ActivityEntry[];
   /** The background shells and monitors this agent started (#897): only while someone watches it, with the `activityFeed` option on. Absent from a reporter older than the release that adds it. */
@@ -979,6 +984,8 @@ export interface AdminNotice {
   id: string;
   at: number;
   text: string;
+  /** The id of an earlier line this one takes the place of (#1460): a read's "read on" line names its "is reading" one. A reporter takes the earlier one down where it can, and never shows it after this one. */
+  replaces?: string;
   /** Where a time is in `text` (#1434): `text.slice(span[0], span[1])` is the time as the server told it, in UTC, and `at` is the instant. A reporter that knows it tells the time in its machine's local time; one that does not shows `text` as it is. */
   span?: [number, number];
   /** How the console grades the notice (#1686). Only `info` may fold into a count, here or on OpenCode's board. Absent (an Admin's stop, a read that ended, an older server): it never folds. */

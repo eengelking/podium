@@ -41,6 +41,8 @@ export const RESPOND_OFF: RespondInfo = { level: 'off', accepts: [], limits: [] 
 export class Answering {
   /** Ask ids with a wait running. */
   private readonly listening = new Set<string>();
+  /** Asks whose wait the server or the connection ended for good, with their root: no new wait, and no report offers them (#1764). */
+  private readonly refused = new Map<string, Root>();
 
   constructor(
     private readonly responder: Responder,
@@ -67,7 +69,7 @@ export class Answering {
   /** The asks Podium may be told of: only while the server takes answers, and only those it can answer. */
   asks(root: Root, transport: Transport): PodiumAsk[] {
     if (!transport.respond || !this.info().accepts.length) return [];
-    return [...root.asks.values()].filter((a) => this.can(a)).flatMap((a) => podiumAsk(a, root) ?? []).slice(0, 8);
+    return [...root.asks.values()].filter((a) => this.can(a) && !this.refused.has(a.id)).flatMap((a) => podiumAsk(a, root) ?? []).slice(0, 8);
   }
 
   private can(a: Ask): boolean {
@@ -78,9 +80,15 @@ export class Answering {
   /** One pass after a report: starts a wait for each new ask and acts on the messages and commands the reply handed over. */
   async drive(root: Root, transport: Transport): Promise<void> {
     if (!transport.respond || !this.info().accepts.length) return;
+    // No wait is left to see one of these close, so it is told from here.
+    for (const [id, owner] of this.refused) {
+      if (owner !== root || root.asks.has(id)) continue;
+      this.refused.delete(id);
+      this.closed(root, id);
+    }
     for (const ask of root.asks.values()) {
       // A root that ended keeps no ask to announce.
-      if (!root.done && !this.listening.has(ask.id) && this.can(ask)) {
+      if (!root.done && !this.listening.has(ask.id) && !this.refused.has(ask.id) && this.can(ask)) {
         const shown = podiumAsk(ask, root);
         if (shown) void this.listen(root, transport, ask, shown);
       }
@@ -98,13 +106,23 @@ export class Answering {
     try {
       await this.responder.announce(root.id, shown);
       const open = (): boolean => root.asks.has(ask.id) && transport.respond && !root.done;
-      const d = await this.responder.wait(root.id, shown, open, (x) => TAKES[ask.kind].includes(x.kind));
+      let lasting = false;
+      const d = await this.responder.wait(root.id, shown, open, (x) => TAKES[ask.kind].includes(x.kind), { lasting: () => (lasting = true) });
       if (d) await this.answer(root, ask, d);
-      // Closed without an answer from Podium: the person answered in the terminal, or the session ended.
-      else if (!root.asks.has(ask.id)) this.responder.queueClose(root.id, ask.id, root.done ? 'ended' : 'terminal');
+      else if (!root.asks.has(ask.id)) this.closed(root, ask.id);
+      // Refused in a way waiting would not change, so as on Claude Code the wait is not started again. After a server error a later report starts one.
+      else if (lasting && open()) {
+        this.refused.set(ask.id, root);
+        root.dirty = true;
+      }
     } finally {
       this.listening.delete(ask.id);
     }
+  }
+
+  /** Closed without an answer from Podium: the person answered in the terminal, or the session ended. */
+  private closed(root: Root, askId: string): void {
+    this.responder.queueClose(root.id, askId, root.done ? 'ended' : 'terminal');
   }
 
   private result(root: Root, d: Delivery, r: DeliveryResult): void {

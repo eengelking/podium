@@ -311,6 +311,13 @@ function page(hash: string, o: Over = {}, ...steps: Step[]): Screen {
 
 /** A screen opened from a search, whose words the memory's page marks. */
 const marked = (s: Screen): Screen => ({ ...s, make: () => { const el = s.make(); holdMarks(ID, ["tabs"]); return el; } });
+const TABLE = [
+  "## Shortcuts",
+  "| Shortcut | Expands to |",
+  "| --- | --- |",
+  "| `wni` | What is the next issue? |",
+  "| `prm` | The PR has been merged. |",
+].join("\n");
 const LONG = Array.from({ length: 16 }, (_, i) => `Line ${i + 1}`).join("\n");
 
 const LIST = "#/me/memories/project/3";
@@ -367,6 +374,7 @@ export const MEMORIES_SCREENS: Record<string, Screen> = {
 
   "mm-page": page(MEMORY, { memory: detail({ ...pinned }, { flaggedBy: flagged, flags: 2 }) }, click("Open")),
   "mm-page-marks": marked(page(MEMORY)),
+  "mm-page-table": marked(page(MEMORY, { memory: detail({ body: TABLE }) })),
   "mm-page-global": page(MEMORY, { memory: detail({ project: null, type: "user" }) }),
   "mm-page-counts": page(MEMORY, {}, click("Edit"), type("Title", "a".repeat(112)), type("Description", "b".repeat(310))),
   "mm-page-fold": page(MEMORY, { memory: detail({ body: LONG }), api: { version: ok({ ok: true, version: { id: "v1", t: NOW - 5 * DAY, authorName: "worker", name: "prefer-tabs", description: "When editing a source file", tags: ["style", "lint"], body: LONG.replace("Line 8", "Line eight") } }) } }, click("Compare with current")),

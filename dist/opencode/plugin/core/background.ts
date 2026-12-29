@@ -4,7 +4,7 @@
 import { redactBounded } from './diffRedact.ts';
 import { stripControl } from './feed.ts';
 import { cap, clip } from './failures.ts';
-import { MAIN_LOOP, type BackgroundItem, type BackgroundItemKind, type Report } from './protocol.ts';
+import { MAIN_LOOP, type BackgroundItem, type BackgroundItemKind, type BackgroundWait, type Report } from './protocol.ts';
 
 /** Characters of a command or of an output sent, before the cut-off marker, as the activity feed's. */
 export const BACKGROUND_DETAIL_LIMIT = 20_000;
@@ -51,6 +51,31 @@ export function labelOf(command: string | undefined, kind: BackgroundItemKind): 
   const rest = (command ?? '').trim().replace(/^(?:[A-Za-z_]\w*=(?:"[^"]*"|'[^']*'|\S*)\s+)+/, '');
   const word = rest.split(/\s+/).find((w) => w !== '' && !w.includes('='))?.split('/').pop() ?? '';
   return clip(redactBounded(stripControl(word)).text, BACKGROUND_LABEL) || kind;
+}
+
+/** A running shell or monitor of a loop, as far as a wait needs it. */
+export interface OwnWork {
+  kind: BackgroundItemKind;
+  /** The harness's own words for the task, when it has any. */
+  description?: string | undefined;
+  command?: string | undefined;
+}
+
+/** The most tasks one wait names, the server's `LIMITS.backgroundTasks`. */
+const WAIT_MAX_TASKS = 20;
+/** The longest description of a task, the server's `LIMITS.backgroundDescription`. */
+const WAIT_DESCRIPTION = 120;
+
+/**
+ * What an agent or fork that has stopped is still waiting on (#1267): its running shells and monitors, in the shape a session's own wait has (#119); null
+ * for none. It goes out whether or not anyone watches, so a task is named by its description, else the command's first word, redacted and cut: never the command.
+ */
+export function waitOf(work: readonly OwnWork[]): BackgroundWait | null {
+  const tasks = work.slice(0, WAIT_MAX_TASKS).map((w) => {
+    const words = redactBounded(stripControl((w.description ?? '').replace(/\s+/g, ' ').trim())).text;
+    return { type: w.kind, description: clip(words || labelOf(w.command, w.kind), WAIT_DESCRIPTION), status: 'running' };
+  });
+  return tasks.length ? { tasks, wakeAt: null } : null;
 }
 
 /** Control characters out, redacted, cut at the limit with the visible marker at the end (a command is read from its start). */

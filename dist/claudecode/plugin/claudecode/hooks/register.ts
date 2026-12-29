@@ -10,7 +10,7 @@
 import { modBuild, modNightly } from '../../core/build.ts';
 import { versionsLine } from '../../core/versionLabel.ts';
 import type { OutputFs, OutputStat } from '../../core/background.ts';
-import { backgroundStartOf, bgFile, bgListed, bgStarted, readBackground, setTasksDir, setWatchedBackground, tasksDirOf } from './background.ts';
+import { backgroundStartOf, bgEnded, bgFile, bgListed, bgStarted, taskEndOf, readBackground, setTasksDir, setWatchedBackground, tasksDirOf } from './background.ts';
 import type { EngineInterface, Register } from 'claude-code';
 import { lastSegment, readChanges, readGitState } from '../../core/git.ts';
 import { readAppTitle } from './agentName.ts';
@@ -26,6 +26,7 @@ import {
   compaction,
   drainEvents,
   measure,
+  noteAgentWaits,
   newSession,
   notification,
   permissionRequest,
@@ -131,7 +132,7 @@ import {
   toolDenied,
 } from './respond.ts';
 
-export const VERSION = '1.8.0';
+export const VERSION = '1.8.1';
 const GIT_POLL_MS = 10_000;
 /** The app's title is read on every third git poll, so about every 30 s: it costs a process each time (#595). */
 const APP_TITLE_EVERY = 3;
@@ -225,7 +226,7 @@ interface Runtime {
   storedName: string | null;
   /** Claude Code's own name for a session, from a hook's `session_title`, with the id it was taken under; null until a hook carries one (#322). It counts only while that id is the session being reported, so a /clear or resume never inherits it. The hook's own `session_id` is not used: the reporter keys everything on `$.session.id()`. */
   claudeName: { id: string; name: string } | null;
-  /** The title the Claude desktop app shows for the session, from `claude agents --json`, with the id it was read under (#595). It names the session only while no hook has carried a `session_title` for that id: a Team or Enterprise login has Claude Code's guard skip those hooks. */
+  /** The name `claude agents --json` lists for the session (the title the desktop app shows), with the id it was read under (#595). It names the session while no hook has carried a `session_title` for that id (a Team or Enterprise login has Claude Code's guard skip those hooks), and a change in it is a rename, which replaces the hook's title (#1503). */
   appName: { id: string; name: string } | null;
   /** Git polls run so far; the app's title is read on the first and every APP_TITLE_EVERY-th after it. */
   polls: number;
@@ -257,6 +258,8 @@ interface Runtime {
   clearedFrom: string | null;
   /** The context token count the old session had when a /clear began the new one (#1014). The host keeps answering with it until the next prompt, so it is not reported under the new id; it stops counting once the host answers with another. */
   staleContext: number | null;
+  /** When the compaction window was last read, on the engine's clock; null has the next flush read it (#1561). */
+  windowReadAt: number | null;
   /** Whether a person's client is on this session: false for a `claude -p` run, which never responds. */
   interactive: boolean;
   /** What `$.session.cwd()` last answered, so a move it reports is told apart from an answer that stayed put while the hooks carry the new folder (#382). */
@@ -628,7 +631,8 @@ function toastVersionOnce($: Engine, r: Runtime): void {
 
 /** Moves queued events to the transport and posts one report if one is due (or `force`). */
 async function flushOnce($: Engine, r: Runtime, now: number, force: boolean): Promise<void> {
-  const [st, events] = drainEvents(r.state);
+  // A shell that ended since the last flush changes what a stopped agent waits on (#1267).
+  const [st, events] = drainEvents(noteAgentWaits(r.state, now));
   r.state = st;
   r.transport.enqueue(events);
   if (!force && !r.transport.due(now, r.state.dirty)) return;
@@ -683,10 +687,26 @@ function freshContext<T extends { tokens?: number } | null | undefined>(r: Pick<
   return context;
 }
 
-async function readUsage($: Engine, r: Runtime): Promise<void> {
+/**
+ * The status line's figures, and the window Claude Code compacts at (#1561), which only its context breakdown says. A `summary`
+ * breakdown is estimated on this machine and sends no request; it is still asked for no more than once a heartbeat, and at once
+ * after a command (`/autocompact`, `/model`). A host that gives none leaves the model's own window.
+ */
+async function readUsage($: Engine, r: Runtime, now: number): Promise<void> {
   try {
-    const u = await $.session.usage();
-    r.state = measure(r.state, { context: freshContext(r, u.context), cost: u.cost ?? null, rateLimits: u.rateLimits, startedAt: u.startedAt });
+    let due = r.windowReadAt === null || now - r.windowReadAt >= opts.heartbeatMs;
+    let u: Awaited<ReturnType<Engine['session']['usage']>> | null = null;
+    if (due) {
+      r.windowReadAt = now;
+      try {
+        u = await $.session.usage({ breakdown: 'summary' });
+      } catch (err) {
+        record($, 'session.usage', err);
+        due = false;
+      }
+    }
+    u ??= await $.session.usage();
+    r.state = measure(r.state, { context: freshContext(r, u.context), cost: u.cost ?? null, rateLimits: u.rateLimits, startedAt: u.startedAt, ...(due ? { compactWindow: u.context.breakdown?.rawMaxTokens ?? null } : {}) });
   } catch (err) {
     record($, 'session.usage', err);
   }
@@ -753,15 +773,16 @@ async function findBuild($: Engine): Promise<string | null> {
   });
 }
 
-/** Take the title the desktop app shows for the session (#595). A failed read keeps the last title; a rename shows from the next read. */
+/** Read the name Claude Code lists for the session (#595). A failed read keeps the last one. No hook fires for a rename, so a name that changed here is newer than the title a hook carried, and that title is dropped (#1503). */
 async function pollAppTitle($: Engine, r: Runtime): Promise<void> {
   const id = r.state.id;
-  if (r.claudeName?.id === id) return; // a hook's title outranks the app's, so the process is not worth running
   const name = await readAppTitle(async (argv) => {
     const res = await $.process.run(argv, { timeoutMs: 5000 });
     return { exitCode: res.exitCode, stdout: res.stdout };
   }, id);
-  if (!name || r.state.id !== id || (r.appName?.id === id && r.appName.name === name)) return;
+  const before = r.appName?.id === id ? r.appName.name : null;
+  if (!name || r.state.id !== id || before === name) return;
+  if (before !== null) r.claudeName = null;
   r.appName = { id, name };
   r.state = { ...r.state, dirty: true };
 }
@@ -844,6 +865,7 @@ async function switchSession($: Engine, r: Runtime, newId: string, now: number):
     // keep now
   }
   r.staleContext = r.state.context.tokens;
+  r.windowReadAt = null;
   const effort = r.state.main.effort;
   r.state = addEvent(resetForNewId(r.state, newId, startedAt), 'start', null, `session.start · ${shortName(r.state.main.model)}${effort ? ` ${effort}` : ''}`, now);
   r.storedName = await loadName($, newId);
@@ -876,7 +898,7 @@ async function flush($: Engine, peersOnly = false): Promise<void> {
     await sendPeerCalls($, r, now);
     await sendOutbox($, r, now);
     if (r.state.ended) return;
-    await readUsage($, r);
+    await readUsage($, r, now);
     await readSurfaces($, r);
     await readAgents($, r, now);
     if (opts.explainFailures) requestExplanations($, r);
@@ -1175,10 +1197,23 @@ async function waitForAnswer($: Engine, a: OpenAsk, wanted: (d: Delivery) => boo
 }
 
 /**
- * Waits `ms` on the engine's clock. False when the sleep fails: its dispatch was aborted or let go, so the engine
- * behind this wait is gone, and a loop that went round again would never wait at all.
+ * Waits `ms` inside a hook that is waiting for an answer. A hook has a budget of its own time, and a `$.clock.sleep`
+ * spends it, where a `$` call of any other kind in flight does not (HookBudget): a backoff slept through a long outage
+ * got the PermissionRequest hook dropped, and the ask that came back answered nothing (#1564). So the wait is a process
+ * that does nothing for that long, and the engine's clock only where none can be run. False when that sleep fails: the
+ * hook's dispatch was aborted or let go, so the engine behind this wait is gone, and a loop that went round again would
+ * never wait at all.
  */
 async function pause($: Engine, ms: number): Promise<boolean> {
+  const node = link?.node;
+  if (node) {
+    try {
+      const run = await $.process.run([node, '-e', `setTimeout(() => {}, ${ms})`], { env: { NODE_OPTIONS: '' }, timeoutMs: ms + 10_000 });
+      if (run.exitCode === 0) return true;
+    } catch {
+      // slept on the clock below
+    }
+  }
   try {
     await $.clock.sleep(ms);
     return true;
@@ -1571,14 +1606,14 @@ function handlePeers($: Engine, r: Runtime): void {
   const deliveries = r.transport.peerDeliveries;
   const requests = r.transport.peerRequests;
   r.transport.peerDeliveries = [];
-  r.transport.peerRequests = [];
+  r.transport.peerRequests = null;
   if (!peersOn(r)) return;
   if (!peerToolsRegistered) {
     peerToolsRegistered = true;
     void registerPeerTools($);
   }
   for (const d of deliveries) peerDelivery($, r, d);
-  showRequests($, requests);
+  if (requests) showRequests($, requests);
 }
 
 /**
@@ -1997,6 +2032,7 @@ async function start($: Engine, e: { cwd: string; surface: string | null }): Pro
     machine: rt?.machine ?? (await readMachine($)),
     clearedFrom: same && rt ? rt.clearedFrom : null,
     staleContext: hold.staleContext,
+    windowReadAt: null,
     interactive: e.surface !== null || (same && !!rt?.interactive) || (await wasInteractive($, id)),
     sessionCwd: await attempt<string | null>(() => $.session.cwd(), null),
   };
@@ -2396,7 +2432,7 @@ export const register: Register = (on, rawOptions) => {
   on('turn.start', async ($, e, next) => {
     seen('turn.start', e);
     safe('turn.start', (r) => {
-      r.state = turnStart(r.state);
+      r.state = turnStart(r.state, e.agentId);
       recorder.prompt(recLoop(e.agentId), e.agentId ? e.text : unframeSent(e.text, sentFromPodium), nowMs());
     });
     return next(e);
@@ -2515,6 +2551,13 @@ export const register: Register = (on, rawOptions) => {
     return res;
   }).catch(($, e, next) => next(e));
 
+  // A command may have moved the compaction window (/autocompact, /model): the next flush reads it again (#1561).
+  on('command.run', async ($, e, next) => {
+    const res = await next(e);
+    if (rt) rt.windowReadAt = null;
+    return res;
+  }).catch(($, e, next) => next(e));
+
   on('session.measure', async ($, e, next) => {
     seen('session.measure', e);
     safe('session.measure', (r) => {
@@ -2541,6 +2584,7 @@ export const register: Register = (on, rawOptions) => {
           fork: e.fork,
           isTeammate: e.isTeammate === true,
           name: e.name ?? res.teammateId,
+          resumed: e.resume !== undefined,
         },
         nowMs(),
       );
@@ -2612,14 +2656,17 @@ export const register: Register = (on, rawOptions) => {
         if (held) Object.assign(held, patch);
         else r.state = finishActivity(r.state, e.agentId, e.tool_use_id, patch);
       }
-      // A shell started in the background, or a monitor, belongs to the loop whose call it was (#897). Only with the feed on.
-      if (opts.activityFeed) {
-        const started = backgroundStartOf(tool, input, (res ?? {}) as Record<string, unknown>);
-        if (started) {
-          const { tasksDir, ...task } = started;
-          r.state = setTasksDir(bgStarted(r.state, { ...task, agentId: e.agentId, now: nowMs() }), tasksDir, true);
-        }
+      // A shell started in the background, or a monitor, belongs to the loop whose call it was (#897). Held whatever the options say, because an
+      // agent that ends its turn on one is not done (#1267); what goes out of it is the feed's business (report.ts).
+      const started = backgroundStartOf(tool, input, (res ?? {}) as Record<string, unknown>);
+      if (started) {
+        const { tasksDir, ...task } = started;
+        r.state = bgStarted(r.state, { ...task, agentId: e.agentId, now: nowMs() });
+        if (opts.activityFeed) r.state = setTasksDir(r.state, tasksDir, true);
       }
+      // A task the model stops itself gets no notification (#1552).
+      const stopped = tool === 'TaskStop' && !result.isError ? (res as { result?: { task_id?: unknown } } | undefined)?.result?.task_id : undefined;
+      if (typeof stopped === 'string') r.state = bgEnded(r.state, { id: stopped, exitCode: null }, nowMs());
       recorder.outcome(recLoop(e.agentId), tool, input, callSeq, res, nowMs());
       if (e.tool_use_id) callSeqs.delete(e.tool_use_id);
     });
@@ -2648,7 +2695,7 @@ export const register: Register = (on, rawOptions) => {
   // agentId is a subagent's and is refused. With the option off they are never registered; one left from before a
   // reload that turned it off is refused.
   // Reached on the hook's timeout and on any error in the tool, so it claims neither: it says what to check.
-  const peerFallback = { result: 'podium-reporter could not finish this call, so it may not have gone. podium_peers and Podium > Traffic show what arrived; /podium shows the connection.' };
+  const peerFallback = { result: 'podium-reporter could not finish this call, so it may not have gone. podium_peers and Podium > Chat show what arrived; /podium shows the connection.' };
   on('tool.call', { tool: 'mcp__podium-reporter__podium_peers' }, async ($, e) => ({ result: await peerTool($, 'podium_peers', e as never) })).catch(() => peerFallback);
   on('tool.call', { tool: 'mcp__podium-reporter__podium_send' }, async ($, e) => ({ result: await peerTool($, 'podium_send', e as never) })).catch(() => peerFallback);
   on('tool.call', { tool: 'mcp__podium-reporter__podium_chat_read' }, async ($, e) => ({ result: await peerTool($, 'podium_chat_read', e as never) })).catch(() => peerFallback);
@@ -2768,11 +2815,19 @@ export const register: Register = (on, rawOptions) => {
       const crons = (e.session_crons ?? []).map((c) => ({ ...c, nextAt: nextCronAt(c.schedule, now) }));
       r.state = setBackground(r.state, { tasks: e.background_tasks ?? [], crons }, now);
       // The same list holds the session's shells and monitors, whoever started them (#897).
-      if (opts.activityFeed) {
-        r.state = setTasksDir(r.state, tasksDirOf((e as { scratchpad_dir?: unknown }).scratchpad_dir));
-        // A Stop with no list at all says nothing about the tasks; only a list that omits a task means it ended.
-        r.state = bgListed(r.state, e.background_tasks ?? [], null, Array.isArray(e.background_tasks), now);
-      }
+      if (opts.activityFeed) r.state = setTasksDir(r.state, tasksDirOf((e as { scratchpad_dir?: unknown }).scratchpad_dir));
+      // A Stop with no list at all says nothing about the tasks; only a list that omits a task means it ended.
+      r.state = bgListed(r.state, e.background_tasks ?? [], null, Array.isArray(e.background_tasks), now);
+    });
+    return next(e);
+  }).catch(($, e, next) => next(e));
+
+  // A shell or monitor that ends is told to the conversation, a waiting subagent's too, where no hook says it (#1552). The row is read and passed on as it is.
+  on('session.append', { door: ['queue', 'prompt', 'delivery'] }, async ($, e, next) => {
+    seen('session.append', e);
+    safe('session.append', (r) => {
+      const end = taskEndOf(e);
+      if (end) r.state = bgEnded(r.state, end, nowMs());
     });
     return next(e);
   }).catch(($, e, next) => next(e));
@@ -2781,8 +2836,7 @@ export const register: Register = (on, rawOptions) => {
   on('classic.SubagentStop', async ($, e, next) => {
     seen('classic.SubagentStop', e);
     safe('classic.SubagentStop', (r) => {
-      if (!opts.activityFeed) return;
-      r.state = setTasksDir(r.state, tasksDirOf((e as { scratchpad_dir?: unknown }).scratchpad_dir));
+      if (opts.activityFeed) r.state = setTasksDir(r.state, tasksDirOf((e as { scratchpad_dir?: unknown }).scratchpad_dir));
       r.state = bgListed(r.state, e.background_tasks ?? [], e.agent_id ?? null, false, nowMs());
     });
     return next(e);

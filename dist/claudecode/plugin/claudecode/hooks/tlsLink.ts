@@ -150,6 +150,8 @@ export interface Link {
   /** Null for a link that stands in for a file that could not be read. */
   headers: ConfigHeaders | null;
   fetch: FetchLike;
+  /** The `node` that runs the helper; absent where the link never got one. */
+  node?: string;
   /** What is wrong right now, or null. */
   problem: () => Problem | null;
   /** Ends the helper (the session is over; a `clear` does not call this). */
@@ -382,6 +384,7 @@ export async function startLink($: LinkEngine, found: FoundConfig, env: LinkEnv,
     user: headers.user,
     configPath: found.path,
     headers,
+    node,
     problem: () => problem,
     stop: () => {
       stopped = true;
