@@ -69,11 +69,32 @@ export function engineValue(r: PaneRow, raw: string): { ok: true; value: string 
   return { ok: true, value: checked.value };
 }
 
+/** The oldest Claude Code seen to take the scrolling Box that pins the key line; an older one might refuse the whole drawing. */
+const PINS_FROM = [2, 1, 354];
+/** With fewer rows than this a pinned line would leave no room to see a setting. */
+const PIN_ROWS = 8;
+/** The footer's rows: the rule, two for the wrapped key line, the next-start note, and two for the wrapped keyboard note. */
+const FOOTER_ROWS = 6;
+
+/**
+ * Whether the key line is pinned under a scrolling list of settings (#1555): a terminal (other surfaces scroll the whole pane) with
+ * the rows to spare, on an engine that knows the scrolling Box. A version that does not read as one is not pinned.
+ */
+export function pins(surface: string, bodyRows: number, version: string | undefined): boolean {
+  const v = /^(\d+)\.(\d+)\.(\d+)/.exec(version ?? '');
+  if (surface !== 'terminal' || bodyRows < PIN_ROWS || !v) return false;
+  for (let i = 0; i < PINS_FROM.length; i++) {
+    const part = Number(v[i + 1]);
+    if (part !== PINS_FROM[i]) return part > PINS_FROM[i]!;
+  }
+  return true;
+}
+
 /** The rows the pane asks for: one per line it draws, and room for the longest list to open under its control. */
 export function paneHeight(rows: readonly PaneRow[]): number {
   const groups = new Set(rows.map((r) => r.setting.group));
   const hints = ['connection', 'context'].filter((g) => groups.has(g as never)).length;
   const longest = Math.max(0, ...rows.map((r) => r.setting.choices?.length ?? 0));
-  // Each row and group heading, the hint under Connection and Context, the two footer lines, and the open list.
-  return rows.length + groups.size + hints + 2 + longest;
+  // Each row and group heading, the hint under Connection and Context, the footer, and the open list.
+  return rows.length + groups.size + hints + FOOTER_ROWS + longest;
 }

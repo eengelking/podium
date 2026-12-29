@@ -14,10 +14,12 @@ import {
   type EndReason,
   type FailureCandidate,
 } from '../../core/failures.ts';
-import { costOf, shortName, windowOf } from './models.ts';
+import { compactWindowFor, costOf, shortName, windowOf } from './models.ts';
+import { effectiveWindow } from '../../core/contextFill.ts';
 import { assignOwners, emptyPlan, setTitle, taskCreate, taskUpdate, todoWrite, type PlanState } from '../../core/plan.ts';
 import { askEndedEvent, bumpStat, callEndedEvent, copyStats, MAX_TOOL_NAMES } from '../../core/toolStats.ts';
-import { backgroundSummary, MAIN_LOOP, type ToolStat, type ActivityEntry, type ActivityEvent, type AgentStatus, type BackgroundKind, type BackgroundTask, type BackgroundWait, type Effort, type Failure, type FilesReport, type GitInfo, type ModelUsage, type RateLimit } from '../../core/protocol.ts';
+import { waitOf } from '../../core/background.ts';
+import { backgroundSummary, MAIN_LOOP,type ToolStat, type ActivityEntry, type ActivityEvent, type AgentStatus, type BackgroundKind, type BackgroundTask, type BackgroundWait, type Effort, type Failure, type FilesReport, type GitInfo, type ModelUsage, type RateLimit } from '../../core/protocol.ts';
 
 const BLOWOUT_DEDUP_MS = 2000;
 /** An automatic compaction counts as a blowout only when the context was at least this full (#803). Claude Code also compacts early, after a quiet stretch. */
@@ -154,6 +156,10 @@ export interface AgentState extends LoopStats {
   answerSent: boolean;
   failure: Failure | null;
   toolUseId: string | null;
+  /** Its turn ended while a shell or monitor of its own ran, and it has not worked since (#1267). It stays `running`. */
+  stopped?: boolean;
+  /** What the last feed row for that wait said it waits on ("1 shell"); null or absent when there is none. */
+  waitSummary?: string | null;
 }
 
 interface PendingSpawn {
@@ -173,6 +179,10 @@ export interface BgTask {
   agentId: string | null;
   /** The whole command as Claude Code gave it (a Monitor's command, for a monitor). */
   command: string;
+  /** The call's or the hook's description of the task; absent when neither gave one. */
+  description?: string;
+  /** A call of `agentId`'s loop started it, so the owner is known and not guessed from a hook's session-wide list: only such a task holds an agent (#1267). */
+  owned?: boolean;
   /** When the reporter first saw it: Claude Code reports no start time. */
   startedAt: number;
   exited: boolean;
@@ -218,6 +228,8 @@ export interface SessionState {
   main: LoopStats;
   /** The main loop's context as the status line reads it (preferred over step usage). */
   context: { tokens: number | null; window: number | null; percent: number | null };
+  /** The window Claude Code compacts the main loop at, which can be under the model's own (#1561); absent or null when unknown. */
+  compactWindow?: number | null;
   costUsd: number | null;
   rateLimits: RateLimit[];
   plan: PlanState;
@@ -368,6 +380,11 @@ function loopOf(s: SessionState, agentId: string | null | undefined): LoopStats 
   return agentId ? s.agents[agentId] : s.main;
 }
 
+/** The window a loop's context fills: its own, held to the compaction window where that applies to it (#1561). */
+function loopWindow(s: SessionState, agentId: string | null | undefined, loop: LoopStats): number | null {
+  return effectiveWindow(loop.window ?? null, agentId ? compactWindowFor(loop.model, s.main.model, s.compactWindow) : s.compactWindow);
+}
+
 function putLoop(s: SessionState, agentId: string | null | undefined, loop: LoopStats): SessionState {
   if (!agentId) return { ...s, main: loop, dirty: true };
   const a = s.agents[agentId];
@@ -449,9 +466,42 @@ export function setAttached(s: SessionState, attached: boolean): SessionState {
 
 // ---- turns --------------------------------------------------------------------------------------
 
-export function turnStart(s: SessionState): SessionState {
+export function turnStart(s: SessionState, agentId?: string): SessionState {
+  // A subagent's turn is its own: what the orchestrator waits on stays (#1267).
+  if (agentId) return withStatus(agentResumed(s, agentId));
   // A new turn means the background work (or the wake-up) that woke it is no longer what the session waits on.
   return withStatus({ ...s, mainIdle: false, background: null, waitReason: s.waitReason === 'permission' ? 'permission' : null });
+}
+
+/** An agent that had stopped on its own work is working again (#1267). */
+function agentResumed(s: SessionState, agentId: string | undefined): SessionState {
+  const a = agentId ? s.agents[agentId] : undefined;
+  if (!a?.stopped) return s;
+  return { ...s, agents: { ...s.agents, [a.id]: { ...a, stopped: false, waitSummary: null } }, dirty: true };
+}
+
+/**
+ * What a stopped agent or fork waits on: its own running shells and monitors (#1267); null when it is working, is over, or nothing of its own runs.
+ * The orchestrator's wait is `s.background`, which the Stop hook lists.
+ */
+export function agentWait(s: SessionState, a: AgentState): BackgroundWait | null {
+  if (!a.stopped || a.status !== 'running') return null;
+  return waitOf(s.bg.filter((t) => t.agentId === a.id && t.owned && !t.exited));
+}
+
+/** One feed row, naming the agent, each time what a stopped agent waits on changes (#1267), as the orchestrator's wait has (#119). */
+export function noteAgentWaits(s: SessionState, now: number): SessionState {
+  let out = s;
+  for (const id of s.order) {
+    const a = out.agents[id];
+    if (!a?.stopped) continue;
+    const wait = agentWait(out, a);
+    const summary = wait ? backgroundSummary(wait) : null;
+    if (summary === (a.waitSummary ?? null)) continue;
+    out = { ...out, agents: { ...out.agents, [id]: { ...a, waitSummary: summary } } };
+    if (summary) out = addEvent(out, 'wait', id, `waiting on background: ${summary}`, now);
+  }
+  return out;
 }
 
 export interface BackgroundInput {
@@ -560,14 +610,15 @@ export function blowout(s: SessionState, agentId: string | null, kind: string, n
   const n = loop.blowouts + 1;
   const ctx = tokensAfter !== null && loop.window ? tokensAfter : loop.ctxTokens;
   let next = putLoop(s, agentId, { ...loop, blowouts: n, blowTimes: [...loop.blowTimes, now].slice(-20), ctxTokens: ctx });
-  const after = tokensAfter !== null && loop.window ? `, compacted to ${Math.round((tokensAfter / loop.window) * 100)}%` : '';
+  const window = loopWindow(s, agentId, loop);
+  const after = tokensAfter !== null && window ? `, compacted to ${Math.round((tokensAfter / window) * 100)}%` : '';
   // The window and the fill are recorded so a blowout that fired with the context far from full can be told apart (#687).
   next = addEvent(next, 'blow', agentId, `context window exceeded (blowout #${n}) ${loopLabel(s, agentId)}${after}`, now, {
     kind,
     tokensBefore,
     tokensAfter,
-    window: loop.window ?? null,
-    percent: fillPercent(loop, tokensBefore),
+    window,
+    percent: fillPercent(window, tokensBefore),
     ...extra,
   });
   return next;
@@ -581,8 +632,8 @@ export interface CompactInput {
 }
 
 /** The whole-number percent of the window a context of `tokens` fills, or null when the window or the count is unknown. */
-function fillPercent(loop: LoopStats, tokens: number | null | undefined): number | null {
-  return loop.window && tokens != null ? Math.round((tokens / loop.window) * 100) : null;
+function fillPercent(window: number | null, tokens: number | null | undefined): number | null {
+  return window && tokens != null ? Math.round((tokens / window) * 100) : null;
 }
 
 /**
@@ -593,8 +644,9 @@ export function compaction(s: SessionState, input: CompactInput, now: number): S
   const i: CompactInput = { ...input, ...(typeof input.tokensBefore === 'number' && Number.isFinite(input.tokensBefore) ? { tokensBefore: whole(input.tokensBefore) } : {}), ...(typeof input.tokensAfter === 'number' && Number.isFinite(input.tokensAfter) ? { tokensAfter: whole(input.tokensAfter) } : {}) };
   const loop = loopOf(s, i.agentId);
   const idleMs = loop?.lastActiveAt != null ? Math.max(0, now - loop.lastActiveAt) : null;
+  const window = loop ? loopWindow(s, i.agentId, loop) : null;
   if (i.trigger === 'auto') {
-    const fill = loop?.window && typeof i.tokensBefore === 'number' && Number.isFinite(i.tokensBefore) ? i.tokensBefore / loop.window : null;
+    const fill = window && typeof i.tokensBefore === 'number' && Number.isFinite(i.tokensBefore) ? i.tokensBefore / window : null;
     const last = loop?.blowTimes[loop.blowTimes.length - 1];
     // A fill we can read below the threshold is not a blowout, unless it is the tail of one just counted (a window-exceeded stop).
     const early = fill !== null && fill < AUTO_COMPACT_BLOWOUT_FILL && !(last !== undefined && now - last < BLOWOUT_DEDUP_MS);
@@ -602,10 +654,10 @@ export function compaction(s: SessionState, input: CompactInput, now: number): S
   }
   if (i.trigger === 'auto' || i.trigger === 'manual' || i.trigger === 'plugin') {
     const next = loop && i.tokensAfter !== undefined ? putLoop(s, i.agentId, { ...loop, ctxTokens: i.tokensAfter }) : s;
-    const percent = loop ? fillPercent(loop, i.tokensBefore) : null;
+    const percent = fillPercent(window, i.tokensBefore);
     const what = i.trigger === 'auto' ? `auto-compacted${percent === null ? '' : ` at ${percent}%`}` : `${i.trigger === 'manual' ? 'manual' : 'plugin'} compaction`;
     return addEvent(next, 'compact', i.agentId ?? null, `${what} ${loopLabel(s, i.agentId)}`, now, {
-      ...(i.trigger === 'auto' ? { trigger: 'auto', window: loop?.window ?? null, percent, idleMs } : {}),
+      ...(i.trigger === 'auto' ? { trigger: 'auto', window, percent, idleMs } : {}),
       tokensBefore: i.tokensBefore ?? null,
       tokensAfter: i.tokensAfter ?? null,
     });
@@ -662,6 +714,11 @@ export function turnComplete(s: SessionState, i: CompleteInput, now: number): Se
     if (a && i.answer) return { ...s, agents: { ...s.agents, [a.id]: { ...a, answerExcerpt: excerpt(i.answer), ...answerText(i.answer) } }, dirty: true };
     return s;
   }
+  // A subagent or fork that answers while its own shell or monitor runs is not done (#1267): Claude Code lists it as waiting and wakes it when the work ends.
+  if (i.reason === 'answer' && s.bg.some((t) => t.agentId === a.id && t.owned && !t.exited)) {
+    const waiting: AgentState = { ...a, status: 'running', stopped: true, endedAt: null, answerExcerpt: i.answer ? excerpt(i.answer) : a.answerExcerpt, ...(i.answer ? answerText(i.answer) : {}), candidate: null, failure: null };
+    return noteAgentWaits(withStatus({ ...s, agents: { ...s.agents, [a.id]: waiting } }), now);
+  }
   const cls = classify({ reason: i.reason, candidate: a.candidate, stopReason: a.lastStopReason, blowouts: a.blowouts, now });
   let next: AgentState;
   if (i.reason === 'answer') {
@@ -711,10 +768,36 @@ export interface SpawnInput {
   fork: boolean;
   isTeammate?: boolean;
   name?: string;
+  /** The event carried `resume`: this run continues an agent, and `prompt` is the message that woke it. */
+  resumed?: boolean;
+}
+
+/**
+ * A resumed run of an agent already seen (#1267): it is running again, on the model this run has. What its launch said (prompt, parent,
+ * kind, name, description, effort, start) stays, and it adds no spawn event.
+ */
+function agentRespawned(s: SessionState, prev: AgentState, i: SpawnInput): SessionState {
+  const model = i.model ?? prev.model;
+  const a: AgentState = {
+    ...prev,
+    model,
+    window: model === prev.model ? prev.window : windowOf(model),
+    status: 'running',
+    stopped: false,
+    waitSummary: null,
+    endedAt: null,
+    candidate: null,
+    failure: null,
+  };
+  return withStatus(resolveOwners({ ...s, agents: { ...s.agents, [a.id]: a }, pending: omit(s.pending, i.toolUseId), dirty: true }));
 }
 
 /** An agent started. Effort: requested at the Agent call; a fork inherits its parent's. */
 export function agentSpawned(s: SessionState, i: SpawnInput, now: number): SessionState {
+  const prev = s.agents[i.agentId];
+  // Claude Code raises agent.spawn again for a resumed run. An entry with no `toolUseId` is a placeholder, not an earlier spawn.
+  const spawnedBefore = prev !== undefined && prev.toolUseId !== null;
+  if (spawnedBefore) return agentRespawned(s, prev, i);
   const pending = s.pending[i.toolUseId];
   const parent = i.parentAgentId ? s.agents[i.parentAgentId] : undefined;
   const parentLoop: LoopStats = parent ?? s.main;
@@ -729,7 +812,6 @@ export function agentSpawned(s: SessionState, i: SpawnInput, now: number): Sessi
     effort = pending.effort;
     effortSource = 'requested';
   }
-  const prev = s.agents[i.agentId];
   const a: AgentState = {
     ...(prev ?? placeholderAgent(i.agentId, now)),
     parentId: i.parentAgentId ?? null,
@@ -741,15 +823,15 @@ export function agentSpawned(s: SessionState, i: SpawnInput, now: number): Sessi
     effort: prev?.effortSource === 'observed' && !i.fork ? prev.effort : effort,
     effortSource: prev?.effortSource === 'observed' && !i.fork ? 'observed' : effortSource,
     status: 'running',
+    stopped: false,
     startedAt: prev?.startedAt ?? now,
-    promptExcerpt: excerpt(i.prompt),
-    promptText: fullText(i.prompt) || null,
-    promptSent: false,
+    // A resumed run of an agent not seen before has no task to show: its prompt is only the message that woke it.
+    ...(i.resumed ? { endedAt: null } : { promptExcerpt: excerpt(i.prompt), promptText: fullText(i.prompt) || null, promptSent: false }),
     toolUseId: i.toolUseId,
     window: windowOf(model),
   };
-  const { [i.toolUseId]: _used, ...rest } = s.pending;
-  let out: SessionState = { ...s, agents: { ...s.agents, [a.id]: a }, order: prev ? s.order : [...s.order, a.id], pending: rest };
+  let out: SessionState = { ...s, agents: { ...s.agents, [a.id]: a }, order: prev ? s.order : [...s.order, a.id], pending: omit(s.pending, i.toolUseId), dirty: true };
+  if (i.resumed) return withStatus(resolveOwners(out));
   const desc = i.fork ? `fork (inherits ${shortName(a.model)}${a.effort ? ` ${a.effort}` : ''})` : `${a.type} (${shortName(a.model)}${a.effort ? ` ${a.effort}` : ''})`;
   out = addEvent(out, 'spawn', a.id, `${i.fork ? 'forked' : 'spawned'} ${desc}: ${a.description}`, now, { kind });
   // Match plan steps while the agent runs, so a step keeps its owner after the agent finishes.
@@ -777,6 +859,8 @@ export function reconcile(s: SessionState, list: readonly ListedAgent[], now: nu
   let agents = s.agents;
   let order = s.order;
   let changed = false;
+  // Agents that waited on their own work and that the list now calls completed (#1267): their finished row was held back when they stopped.
+  const finished: string[] = [];
   for (const l of list) {
     const a = agents[l.id];
     const status: AgentStatus | null =
@@ -803,6 +887,7 @@ export function reconcile(s: SessionState, list: readonly ListedAgent[], now: nu
     if (!final && status && status !== a.status && status !== 'running') {
       const failure = status === 'failed' && !a.failure ? buildFailure('Unknown', a.candidate, evidence({ blowoutTimes: a.blowTimes, failedCalls: a.failedCalls, reads: a.reads, denyText: null }), now) : a.failure;
       agents = { ...agents, [l.id]: { ...a, status, endedAt: status === 'queued' ? null : a.endedAt ?? now, failure } };
+      if (a.stopped && status === 'done') finished.push(l.id);
       changed = true;
     } else if (!final && a.status === 'queued' && status === 'running') {
       agents = { ...agents, [l.id]: { ...a, status: 'running' } };
@@ -829,15 +914,13 @@ export function reconcile(s: SessionState, list: readonly ListedAgent[], now: nu
       changed = true;
     }
   }
-  if (unlisted !== s.unlisted) {
-    let out: SessionState = { ...s, agents, order, unlisted };
-    for (const id of lostIds) out = addEvent(out, 'done', id, `finished: ${agents[id]!.description}`, now);
-    return withStatus(out);
-  }
-  return changed ? withStatus({ ...s, agents, order }) : s;
+  if (unlisted === s.unlisted && !changed) return s;
+  let out: SessionState = { ...s, agents, order, unlisted };
+  for (const id of [...finished, ...lostIds]) out = addEvent(out, 'done', id, `finished: ${agents[id]!.description}`, now);
+  return withStatus(out);
 }
 
-function omit(rec: Record<string, number>, id: string): Record<string, number> {
+function omit<T>(rec: Record<string, T>, id: string): Record<string, T> {
   const { [id]: _gone, ...rest } = rec;
   return rest;
 }
@@ -848,7 +931,7 @@ function omit(rec: Record<string, number>, id: string): Record<string, number> {
 export function toolStarted(s: SessionState, agentId: string | undefined, tool: string, now: number | null = null): SessionState {
   const loop = loopOf(s, agentId);
   if (!loop) return s;
-  let next = putLoop(s, agentId, { ...loop, lastTool: cap(tool, 120), lastActiveAt: now ?? loop.lastActiveAt });
+  let next = agentResumed(putLoop(s, agentId, { ...loop, lastTool: cap(tool, 120), lastActiveAt: now ?? loop.lastActiveAt }), agentId);
   if (next.waitReason === 'permission' && (!agentId || agentId === next.waitAgentId)) next = withStatus({ ...next, waitReason: null, waitNote: null });
   // A tool call in the main loop means it is working. A background agent's report wakes an idle loop with no new
   // prompt, so turnStart never runs; without this the session keeps saying "waiting" through the whole turn (#997).
@@ -979,8 +1062,9 @@ export function setWatched(s: SessionState, ids: readonly string[]): SessionStat
   for (const [id, a] of Object.entries(s.agents)) {
     if (!keep.has(id) && a.activity.length) agents = { ...agents, [id]: { ...a, activity: [] } };
   }
-  // A loop that is no longer watched has no output lease either.
-  return setWatchedOutput({ ...s, watched: next, main, agents }, s.watchedOutput.filter((id) => keep.has(id)));
+  // A shell started before the viewer came is listed with the next report, not a heartbeat later (#1643): a console asks a finished loop
+  // for about 15 s only. A loop that is no longer watched has no output lease either.
+  return setWatchedOutput({ ...s, watched: next, main, agents, dirty: s.bg.length > 0 ? true : s.dirty }, s.watchedOutput.filter((id) => keep.has(id)));
 }
 
 /** Whether the server last said a viewer has this loop's feed open (no agent id: the main loop): its Bash output may be read (#431). */
@@ -1040,6 +1124,8 @@ export interface MeasureInput {
   cost?: { usd: number } | null;
   rateLimits?: { kind: string; percentUsed: number; resetsAt?: string }[] | null;
   startedAt?: number;
+  /** The window Claude Code compacts at (#1561): a number or null from a read that asked for it, absent from one that did not. */
+  compactWindow?: number | null;
 }
 
 /** The status line's figures: main-loop context, the session's real cost, rate limits. */
@@ -1057,8 +1143,10 @@ export function measure(s: SessionState, i: MeasureInput): SessionState {
     : s.rateLimits;
   const costUsd = i.cost && typeof i.cost.usd === 'number' ? i.cost.usd : s.costUsd;
   const startedAt = typeof i.startedAt === 'number' && whole(i.startedAt) > 0 ? whole(i.startedAt) : s.startedAt;
-  const same = JSON.stringify([context, rateLimits, costUsd, startedAt]) === JSON.stringify([s.context, s.rateLimits, s.costUsd, s.startedAt]);
-  return same ? s : { ...s, context, rateLimits, costUsd, startedAt, dirty: true };
+  const w = i.compactWindow;
+  const compactWindow = w === undefined ? (s.compactWindow ?? null) : typeof w === 'number' && Number.isFinite(w) && w > 0 ? whole(w) : null;
+  const same = JSON.stringify([context, rateLimits, costUsd, startedAt, compactWindow]) === JSON.stringify([s.context, s.rateLimits, s.costUsd, s.startedAt, s.compactWindow ?? null]);
+  return same ? s : { ...s, context, rateLimits, costUsd, startedAt, compactWindow, dirty: true };
 }
 
 /** The session ended: final status, and every open agent aborted. */

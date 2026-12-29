@@ -62,7 +62,7 @@ export const unreachableOnFailure =
   };
 
 export const UNREACHABLE = 'Podium cannot be reached from this machine right now, so nothing left it. Try again in a minute; /podium shows the connection.';
-export const UNANSWERED = 'Podium did not answer in time. It may still have taken it: podium_peers and Podium > Traffic show what arrived.';
+export const UNANSWERED = 'Podium did not answer in time. It may still have taken it: podium_peers and Podium > Chat show what arrived.';
 
 /** What a call's outcome says: `ok` makes the answer from a 2xx body, anything else is the tool's refusal in Podium's words or ours. */
 function answered(prefix: string, out: PeerCallOutcome, ok: (body: Record<string, unknown>) => string): string {
