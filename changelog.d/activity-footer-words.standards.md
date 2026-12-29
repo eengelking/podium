@@ -1,1 +1,0 @@
-The line under the Activity feed, its stored history and the Activity window's Output tab reads "Recognized secrets are removed before anything is shown or kept." in place of "Secrets are removed before they leave the session."; the Background tab keeps the old sentence. Approved by the maintainer on the alignment board, 2026-12-26 (Q1).
