@@ -2047,6 +2047,13 @@ describe("podiumctl names a database as the server records it (#1392)", () => {
     "postgres:///u:s3cret@h/d",
     "postgres:////s3cret@b",
     "postgres://u:s3/@/cret@h/d",
+    // The URLs of #1450, on both kinds: the password is in the database name.
+    "postgres:///user:s3cret@host/db",
+    "postgres://user:12/s3cret@host/db",
+    "mariadb:///user:s3cret@host/db",
+    "mariadb://user:12/s3cret@host/db",
+    "postgres:///user:s3cret%40host/db",
+    "mariadb:///user:s3cret%40host/db",
     "mariadb://u:s3cret@/d",
     "postgres://",
   ])("refuses %s, which could show a password or names no database", (url) => {
@@ -2061,6 +2068,44 @@ describe("podiumctl names a database as the server records it (#1392)", () => {
       expect(shown).not.toContain("(hidden)@postgres:");
     }
   });
+});
+
+describe("podiumctl never shows a database URL with its scheme mistyped or left out (#1450)", () => {
+  it.each([
+    "postgres:/u:s3cret@h/d",
+    "Postgres://u:s3cret@h/d",
+    "MARIADB://u:s3cret@h/d",
+    "mariadb:u:s3cret@h/d",
+    "u:s3cret@h/d",
+  ])("%s", (url) => {
+    expect(dbLabel(url)).toBe("(hidden)");
+    expect((maskConfig({ PODIUM_DB: url }) as Record<string, string>).PODIUM_DB).toBe("(hidden)");
+    // No folder is named after it, and a backup refuses it.
+    expect(standaloneDataDir(url, "/h")).toBe(path.join("/h", "data"));
+    const cfg = resolveConfig({ PODIUM_DB: url, PODIUM_DATA_DIR: "/srv/data" }, { mode: "standalone" }, []);
+    expect(() => dataTarget(cfg)).toThrow(/cannot name the database/);
+    expect(storageSpec({ PODIUM_DB: url }).label).toBe("sqlite://<unparseable>");
+  });
+
+  it("still shows a SQLite path as it is written", () => {
+    for (const file of ["/srv/user@host:1/x.db", "data/a:b@c.db", "a:b.db", "sqlite:///srv/x.db"]) {
+      expect(dbLabel(file)).toBe(file);
+      expect((maskConfig({ PODIUM_DB: file }) as Record<string, string>).PODIUM_DB).toBe(file);
+    }
+  });
+});
+
+describe("podiumctl makes no folder from a mistyped database URL (#1450)", () => {
+  it("leaves the start to the server's refusal", () => sandbox(({ home, root, run, config }) => {
+    config("PODIUMCTL_MODE=standalone\nPODIUM_DB=postgres:/u:s3cret@h/d");
+    // A built app whose server stops at once, as the real one does with this value.
+    put(path.join(root, "repo", "server", "dist", "index.js"), "process.exit(1);\n");
+    put(path.join(root, "repo", "frontend", "dist", "index.html"), "");
+    const r = run(["start"]);
+    expect(`${r.stdout}${r.stderr}`).toContain("the server exited");
+    expect(`${r.stdout}${r.stderr}`).not.toContain("s3cret");
+    for (const dir of [root, path.join(root, "repo"), home]) expect(fs.existsSync(path.join(dir, "postgres:"))).toBe(false);
+  }));
 });
 
 describe("podiumctl says which folders count as the data (#1392)", () => {
@@ -2430,7 +2475,7 @@ if (a === 'exec') {
   const db = path.join(vol(name + '-data'), 'db');
   const content = () => (fs.existsSync(db) ? fs.readFileSync(db, 'latin1') : '');
   if (tool === 'postgres') process.stdout.write('postgres (PostgreSQL) 17.12\\n');
-  else if (tool === 'mariadbd') process.stdout.write('mariadbd  Ver 11.4.13-MariaDB-ubu2404 for debian-linux-gnu on aarch64\\n');
+  else if (tool === 'mariadbd') process.stdout.write('mariadbd  Ver 11.4.14-MariaDB-ubu2404 for debian-linux-gnu on aarch64\\n');
   else if (tool === 'pg_dump' || tool === 'mariadb-dump') {
     if (${!!opts.dumpFails}) { process.stderr.write(tool + ': error: the dump broke\\n'); process.exit(1); }
     process.stdout.write((tool === 'pg_dump' ? 'PGDMP\\n' : '/*M!999999\\\\- enable the sandbox mode */\\n-- MariaDB dump 10.19\\n') + content());
@@ -2854,7 +2899,7 @@ else if (a === 'logs') process.stdout.write('a line of the database log\\n');
 
   it("--help describes the setting, the names and what was not tested", () => sandbox((s) => {
     const help = s.run(["--help"]).stdout;
-    for (const text of ["PODIUMCTL_DB ", "PODIUMCTL_DB_PORT", "--db sqlite|postgres|mariadb", "--db for the log", "--db opens psql", "podium-net", "untested", "postgres:17.12-alpine", "mariadb:11.4.13", "0640"]) expect(help, text).toContain(text);
+    for (const text of ["PODIUMCTL_DB ", "PODIUMCTL_DB_PORT", "--db sqlite|postgres|mariadb", "--db for the log", "--db opens psql", "podium-net", "untested", "postgres:17.12-alpine", "mariadb:11.4.14", "0640"]) expect(help, text).toContain(text);
   }));
 
   // ---------- backup, restore, upgrade and a change of kind (#1624, SPEC 13.9 and SPEC 4) ----------
@@ -3093,9 +3138,9 @@ else if (a === 'logs') process.stdout.write('a line of the database log\\n');
     const dir = path.join(s.root, "backup");
     const b = s.run(["backup", dir], INSTANCE);
     expect(b.stderr).toBe("");
-    expect(b.stdout).toContain("MariaDB 11.4.13, dumped with mariadb-dump");
+    expect(b.stdout).toContain("MariaDB 11.4.14, dumped with mariadb-dump");
     expect(text(path.join(dir, "database.dump"))).toBe("/*M!999999\\- enable the sandbox mode */\n-- MariaDB dump 10.19\npeople: ada");
-    expect((manifestOf(dir).database as { server?: string }).server).toBe("11.4.13");
+    expect((manifestOf(dir).database as { server?: string }).server).toBe("11.4.14");
     const cnf = "--defaults-extra-file=/run/secrets/mariadb-client.cnf";
     expect(e.calls().some((c) => same(["exec", "podium-t1-mariadb", "mariadb-dump", cnf, "--single-transaction", "--routines", "--triggers", "podium"])(c.argv))).toBe(true);
     e.inVolume("podium-t1-mariadb-data", "db", "people: ada, bob");
@@ -3321,7 +3366,7 @@ else if (a === 'logs') process.stdout.write('a line of the database log\\n');
   it("knows a dump by its first bytes, and tells a tool's last line", () => {
     expect(dumpLooksLike("postgres", Buffer.from("PGDMP\u0001\u000f"))).toBe(true);
     expect(dumpLooksLike("postgres", Buffer.from("-- MariaDB dump"))).toBe(false);
-    expect(dumpLooksLike("mariadb", Buffer.from("-- MariaDB dump 10.19  Distrib 11.4.13-MariaDB\n"))).toBe(true);
+    expect(dumpLooksLike("mariadb", Buffer.from("-- MariaDB dump 10.19  Distrib 11.4.14-MariaDB\n"))).toBe(true);
     expect(dumpLooksLike("mariadb", Buffer.from("/*M!999999\\- enable the sandbox mode */\n-- MariaDB dump 10.19\n"))).toBe(true);
     expect(dumpLooksLike("mariadb", Buffer.from("PGDMP"))).toBe(false);
     expect(dumpLooksLike("mariadb", Buffer.from("a\nb\nc\n-- MariaDB dump"))).toBe(false);

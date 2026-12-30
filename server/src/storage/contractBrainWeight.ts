@@ -454,6 +454,21 @@ export function brainWeightCases(o: Openers): void {
     expect(await adapter.countWhere(s, 'brain_visits', 'person_id', bo.id)).toBe(0);
   });
 
+  onEachAdapter(o, 'two opens of the Overview by one person made at once are kept one after the other, the first ever included (#1724)', async (s) => {
+    const MIN = 60_000;
+    for (let round = 0; round < 5; round++) {
+      const p = await person(s, `p${round}`);
+      // The later open is started first in each pair, so two calls that both read before either wrote would keep the earlier time.
+      expect(await Promise.all([s.brain.recordVisit(p.id, T0 + 1), s.brain.recordVisit(p.id, T0)]), `first opens, round ${round}`).toEqual([{ previous: null }, { previous: null }]);
+      // An open 30 minutes after the stored time starts a new visit and answers with that time.
+      const seen = T0 + 1 + 30 * MIN;
+      expect(await s.brain.recordVisit(p.id, seen), `first opens, round ${round}`).toEqual({ previous: T0 + 1 });
+      expect(await Promise.all([s.brain.recordVisit(p.id, seen + 41 * MIN), s.brain.recordVisit(p.id, seen + 40 * MIN)]), `opens after a gap, round ${round}`).toEqual([{ previous: seen }, { previous: seen }]);
+      expect(await s.brain.visitOf(p.id), `opens after a gap, round ${round}`).toEqual({ previous: seen });
+      expect(await s.brain.recordVisit(p.id, seen + 71 * MIN), `opens after a gap, round ${round}`).toEqual({ previous: seen + 41 * MIN });
+    }
+  });
+
   onEachAdapter(o, 'the author of each version is read without any text, for the Overview\'s list of changes (#1673)', async (s) => {
     const ed = await person(s, 'ed');
     const m = await memory(s, ed.id);

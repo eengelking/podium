@@ -187,14 +187,15 @@ Stored activity is reported text and can hold anything an agent read or ran, so 
 - Keeping it needs authentication on. Without a token the server runs the *Not stored* policy and refuses to save
   another.
 - Reading it needs a respond session (the same sign-in as the file diff, *Responding* in
-  [8.1](../08-ui/08-01-what-the-ui-must-do.md)). The session's owner (the signed-in person whose name equals the session's
-  `owner`, compared case-insensitively) and an Admin can read it. An Admin can read it because the Admin runs the
+  [8.1](../08-ui/08-01-what-the-ui-must-do.md)). The session's owner (the signed-in person whose `people.id` is the session's
+  owner id, never matched by name, [DECISIONS 77](../../decisions/77-data-binds-to-a-persons-or-an-agents-id-never-to-a-name.md)) and an Admin can read it. An Admin can read it because the Admin runs the
   server and can already delete it; unlike the file diff, this is not limited to the owner. A session owned by
   `Admin` is read with the admin secret. A session with no owner can be read only by an Admin. Everyone else gets
   `403`, and the live route's `history.canRead` is false for them.
 - An Admin never reads it in silence (#1074). When an Admin reads the stored Activity of a session that is not their own
   and has an owner, the read is recorded before the page is sent (a failure to record stops the read), the Admin log
-  writes `activity_admin_read` once per reading session with who, whose, session and loop and never entry text, the
+  writes `activity_admin_read` once per reading session, and again for newer entries read after the reading had stopped
+  being live (DECISIONS 98), with who, whose, session and loop and never entry text, the
   owner's console shows a red notice under the status band while the Admin reads and a quiet line after, and each of
   the owner's live reporter sessions shows a callout that is never sent to the model.
 - Only the Admin changes the policy, previews it, lists what is stored and deletes it, through the Admin API
@@ -221,15 +222,16 @@ as it happens.
   entry that would pass the budget and a recording that starts with less room would stop at its first batch. The error
   reads "the disk budget has no room for a new recording". Deleting a recording makes room.
 - **Who may read, choose, stop, delete or open it:** the session's owner and an Admin, by the Activity history's
-  rule (a respond session; the signed-in person whose name equals the session's `owner`, compared
-  case-insensitively; a session owned by `Admin` is read with the admin secret; a session with no owner by an Admin
+  rule (a respond session; the signed-in person whose `people.id` is the session's owner id, never matched by name
+  (DECISIONS 77); a session owned by `Admin` is read with the admin secret; a session with no owner by an Admin
   only). Everyone else gets `403`. The owner and an Admin are equals here: either can start, stop and delete, and an
   Admin can do it without the owner's knowing, which is why the notice cannot be hidden and the owner's terminal is
   told, by the mod, every time.
 - **An Admin's replay is told to the owner (#1075).** An Admin who opens a replay of a session that is not theirs (a
   session owned by `Admin`, or a person's own, is not) is recorded in `chat_admin_reads` under the thread
   `replay:<session id>`: who and when, never any text, one record for all the reads of one Admin less than 30 minutes
-  apart, so paging back is the same record. The owner is told in two places and the Admin log keeps `recording_read`. (1)
+  apart, so paging back is the same record; newer entries replayed after the reading had stopped being live make a new one
+  (DECISIONS 98). The owner is told in two places and the Admin log keeps `recording_read`. (1)
   The console shows the owner a red notice on the orchestrator page and on the card's recording band while the replay
   is live (30 seconds after the Admin's last read or ping), and a quiet line for each earlier replay, newest first,
   three at most, until the owner has seen it. The red notice has no X (it is shown while the replay is live), and each quiet line has an X that hides it in that browser, and only the owner (an Admin
@@ -260,8 +262,8 @@ A file's diff is source code. Reads are open by design, so this is one of the fe
 
 - It needs authentication on, the Admin's `file-diff` flag, and the reporter's `fileDiff` option on the machine.
 - It needs a respond session, as responding does (the sign-in to respond, under *Responding* in [8.1](../08-ui/08-01-what-the-ui-must-do.md)). Only the
-  session's owner can open a diff: the signed-in person whose name equals the session's `owner`, compared
-  case-insensitively. An Admin who is not the owner cannot, and neither can a person in Administrators. A
+  session's owner can open a diff: the signed-in person whose `people.id` is the session's owner id, never matched
+  by name (DECISIONS 77). An Admin who is not the owner cannot, and neither can a person in Administrators. A
   session owned by `Admin` (reported with the admin secret) can be opened only by a browser signed in with the
   admin secret. A session with no owner has no one who can. Everyone else gets `403`. Opening is kept to the
   owner because a diff is source code and fewer people who can read it means fewer places it can leak.
@@ -349,7 +351,7 @@ A file's diff is source code. Reads are open by design, so this is one of the fe
   under "Group channels" below). This replaces the earlier rule that a membership tells nobody. A person who left is not told of an Admin's read, but a person removed from a group is told of the removal itself, in the lower-right notice and in `podium-reporter` (decided 2026-12-04, #1488).
 - The admin log records an `actor` for each entry: the person's name, or `Admin secret`. Entries from before it
   was recorded have none.
-- A person's token still reports as that person, and the owner `Admin` is unchanged.
+- A person's certificate reports as that person, and the owner `Admin` is unchanged.
 
 **Protections**
 - Every change needs the header `X-Podium-Admin: 1` and, when an `Origin` is sent, the server's own host. No
@@ -364,7 +366,7 @@ A file's diff is source code. Reads are open by design, so this is one of the fe
   reporter taken off the list (`reporter_removed`) and the Activity history (#432: a policy saved,
   `activity_history_changed`; entries deleted by the Admin, `activity_deleted`; a purge run that removed
   something, `activity_purged`, one entry per run, with counts and sizes and never text; an Admin's reading of
-  another person's stored Activity, `activity_admin_read`, once per reading session, #1074) and session recording
+  another person's stored Activity, `activity_admin_read`, once per reading session and again for newer entries, #1074 and DECISIONS 98) and session recording
   (#353: `recording_started`, `recording_stopped`, `recording_deleted`, `recording_limit`, `recording_read`,
   `recording_settings_changed` and `recording_purged`, never text; [7.7](#session-recording-353)), each with the source
   address.
@@ -373,7 +375,7 @@ A file's diff is source code. Reads are open by design, so this is one of the fe
 
 Paths are under `/api/admin`. Every route needs an open session except `GET /session`, `GET /notice` and the two unlocks, and every change (`POST`, `PUT`,
 `DELETE`) needs the header above. The shapes are in [7.1](07-01-endpoints.md#admin-api). A route that writes the admin log
-names its kind; `none` means it writes none. A route whose part is off (TLS, reporters, messaging, Activity history,
+names its kind; `none` means it writes none. A route whose part is off (reporters, messaging, Activity history,
 recording) answers `404`.
 The brain's Admin routes (`/brain/...`) are listed in [13.11](../13-the-brain/13-11-interfaces.md) and are not in this table.
 
@@ -400,6 +402,7 @@ The brain's Admin routes (`/brain/...`) are listed in [13.11](../13-the-brain/13
 | `GET /people/:id/machines` | The machines a person has reported from, with when each was last seen. | none |
 | `GET /groups` | List groups, paged and sorted, with their member counts. | none |
 | `GET /groups/pick` | Groups to pick, found by name. | none |
+| `GET /groups/renamed` | The groups the upgrade renamed to the channel format (#1504), for the notice on Admin > Groups. | none |
 | `GET /groups/:id` | One group's counts, for the delete question. | none |
 | `GET /groups/:id/members` | A group's members, paged, searched and sorted. | none |
 | `POST /groups` | Create a group. | `group_created` |
@@ -426,13 +429,13 @@ The brain's Admin routes (`/brain/...`) are listed in [13.11](../13-the-brain/13
 | `PUT /reporters/:key/peers/pause` | Pause or resume all of the reporter's messaging links (`{ paused }`). The person is told. | `peer_links_paused` or `peer_links_resumed` |
 | `DELETE /reporters/:key/peers/:other` | Remove the messaging link between two reporters. The person is told. | `peer_link_removed` |
 | `GET /peers/conversations` | The conversations between agents in a range (`live`, `24h` or `30d`), names and counts. | none |
-| `GET /peers/conversations/:a/:b` | Read one conversation's text. Recorded before it is answered, and its owners are told. A person's Chat is refused (`403`). | `chat_admin_read` |
+| `GET /peers/conversations/:a/:b` | Read one conversation's text. Recorded before it is answered, and its owners are told. A person's Chat is refused (`403`), and so is every read while messaging is off (#1458). | `chat_admin_read` |
 | `GET /settings` | Every setting the Admin page shows. | none |
 | `PUT /settings` | Change one setting per call (the body's one key says which). | See the table below |
 | `POST /activity-history/preview` | What a policy would delete, before it is saved (`{ settings }`). Changes nothing. | none |
 | `GET /stored-activity` | The stored sessions of the Activity history, or of the recordings with `source=recordings`, paged and filtered. | none |
 | `POST /stored-activity/delete` | Delete stored sessions by `ids`, a `match` filter or `all`. The owners are told. | `activity_deleted`; `recording_deleted` for recordings |
-| `GET /certificates` | The CA, the serving certificate and the settings (TLS on). | none |
+| `GET /certificates` | The CA, the serving certificate and the settings. | none |
 | `GET /certificates/ca.pem` | The CA certificate. | none |
 | `PUT /certificates` | Change the `tls.*` settings. | `tls_settings_changed` |
 | `POST /certificates/renew` | Renew the serving certificate now. | `tls_serving_renewed`; `tls_serving_renew_failed` |
@@ -453,6 +456,7 @@ The brain's Admin routes (`/brain/...`) are listed in [13.11](../13-the-brain/13
 | `chat` | `chat_settings_changed` |
 | `activityHistory` | `activity_history_changed` |
 | `recording` | `recording_settings_changed` |
+| `brainWeights` | `brain_weights_changed` |
 | `showBackgroundSessions` | `wall_background_changed` |
 | `cardTitleMachine` | `wall_card_title_changed` |
 | `features` | `feature_changed`, one per feature |
@@ -557,14 +561,15 @@ This is the only way anything reaches a session from Podium, so every rule here 
 - It needs the Admin's `activity-feed` flag.
 - On the session's machine it needs the reporter's `respond` option (not `off`) and `activityFeed` option
   ([5.9](../05-mod-api/05-09-mod-configuration-userconfig.md)).
-- With any of them off there is no Respond button and no message box, every browser respond route but
-  `GET me` refuses, the report reply's `respond` is false and its `deliveries` empty, and the mod accepts
+- With any of them off there is no Respond button and no message box, the browser routes that answer a session or
+  send to it refuse (signing in, and the routes with their own switch, do not), the report reply's `respond` is false and its `deliveries` empty, and the mod accepts
   nothing. Podium is observe-only, as before.
 - The mod checks its own two switches and its level itself and never relies on the server for them.
 
 **Who**
-- Only the session's owner (the person whose name, compared case-insensitively, is the session's `owner`) or
-  an Admin (the admin secret, or a person in Administrators) can respond.
+- Only the session's owner (the person whose `people.id` is the session's owner id, never matched by name,
+  DECISIONS 77) or an Admin (the admin secret, or a person in Administrators) can respond. An Admin sends, runs a
+  command or answers on a person's session only with that person's permission (below, #1251).
 - A session owned by `Admin` can be answered only by an Admin.
 - Everyone else gets `403 { error: "not your session", owner }`, and the console shows Respond dimmed with
   whose session it is.
@@ -572,8 +577,8 @@ This is the only way anything reaches a session from Podium, so every rule here 
 **The browser's credential**
 - Reads stay open, except those named above that need a sign-in, and every respond route except `GET /respond/me` needs a respond session.
 - `GET /respond/usage/:report` (#726) reads the person from the respond session on the server, never from the request. It offers only reports whose every figure is the person's own, and it is off with the `my-usage` flag.
-- `POST /respond/sign-in` takes a name and a token. It checks them the way a report's credential is checked against its `userName` (`identify` in
-  `routes.ts`): a person's token is accepted only with that person's name, compared case-insensitively, and
+- `POST /respond/sign-in` takes a name and a token. It checks them with `checkNameToken`
+  (`server/src/fleet/nameToken.ts`), which Admin's unlock shares: a person's token is accepted only with that person's name, compared case-insensitively, and
   the admin secret only with the name `Admin`. The sign-in dialog says nothing of the reporter or its options.
 - It is available whenever authentication is on, with no feature needed (DECISIONS 86, #684): `GET /respond/me` says `enabled` when a token is
   configured, and with no token configured `POST /respond/sign-in` answers `403 { error: "authentication is off" }`. Signing in opens nothing a
@@ -593,7 +598,7 @@ This is the only way anything reaches a session from Podium, so every rule here 
 **Cross-site protection, as in the Admin API**
 - Every respond route that changes something needs the header `X-Podium-Respond: 1` and, when an `Origin` is
   sent, the server's own host.
-- No CORS is enabled. Every response carries `Cache-Control: no-store`. JSON bodies over 64 KB are refused.
+- No CORS is enabled. Every response carries `Cache-Control: no-store`. JSON bodies over 64 KB are refused, except on the routes that carry a memory's text, which have a larger limit of their own.
 
 **The mod's routes**
 - Asks, held requests, closes and results ([7.1](07-01-endpoints.md)) are answered on the reporter port to a client
@@ -629,11 +634,12 @@ This is the only way anything reaches a session from Podium, so every rule here 
   a row always pairs with its `respond_sent` by id (DECISIONS 34).
 - A delivery that already has a result is not written again, and one that is dropped twice (a session that
   ended, then was deleted) is written once.
-- An Admin opening an ask that is not their own (`GET …/asks/:askId`) is written as `ask_read` (#1073): actor, the owner, the session (its name and the first 8 characters of its id) and the ask's id, never the question, plan or tool input. One row for a reading session (opens less than 30 minutes apart are one), written after the read is recorded and before the ask is sent. The owner is told in the console and in `podium-reporter` (see [7.1](07-01-endpoints.md#browser-routes-for-an-admins-read-of-a-persons-session-1073-1074)); the owner's own open writes nothing.
+- An Admin opening an ask that is not their own (`GET …/asks/:askId`) is written as `ask_read` (#1073): actor, the owner, the session (its name and the first 8 characters of its id) and the ask's id, never the question, plan or tool input. One row for each read record (opens of the same, unchanged ask less than 30 minutes apart are one; another ask, or this one changed, is a new record, [DECISIONS 98](../../decisions/98-an-admins-read-of-something-else-inside-a-reading-is-told-again.md)), written after the read is recorded and before the ask is sent. The owner is told in the console and in `podium-reporter` (see [7.1](07-01-endpoints.md#browser-routes-for-an-admins-read-of-a-persons-session-1073-1074)); the owner's own open writes nothing.
 - The server log has the same as `respond.sent`, `respond.result` and `respond.dropped`, and each refusal as
   `respond.refused` with its reason.
 - The text of an answer, a message, a question, a plan or a tool's input is never logged, shipped or stored on
-  disk ([7.2](07-02-database.md)).
+  disk ([7.2](07-02-database.md)). The exception is a keep policy of the Activity history
+  ([6.4](../06-reporter-protocol/06-04-failure-and-excerpt-rules.md)): the "You, from Podium" entry is stored, redacted (#1818).
 
 **An Admin responds only when the owner allows it (#1251).** An Admin, or the admin secret, can read a waiting ask in full (told to the owner, as above), but sends a message, runs `/clear` or `/compact`, or answers an ask on a person's session only when that person has allowed it for the reporter the session runs on. The allow is a link from `person:admin` to the reporter in `peer_rights`, off by default, and only the reporter's owner gives or takes it back (`PUT /respond/peers/reporters/:key/admin-respond`). A session owned by Admin or by no one needs no allow. A refused try is written to the Admin log as `respond_refused` and told to the owner on their `act:` thread and in their reporter, never with the text. The reporter puts every message in one frame that names the sender, quotes the text and closes it ([6.2](../06-reporter-protocol/06-02-the-report.md)). See DECISIONS 72.
 
@@ -658,7 +664,7 @@ This is the only way anything reaches a session from Podium, so every rule here 
 **Security note**
 - `.github/SECURITY.md` says what responding exposes: that it lets the server's people send answers and
   messages into sessions whose owners opted in, what the console shows to whom, and that the browser's token
-  and the session cookie travel over plain HTTP unless a TLS proxy or built-in TLS is used.
+  and the session cookie travel over plain HTTP unless a TLS proxy is in front (built-in TLS serves no browser).
 
 ## Orchestrator messaging (#347)
 
@@ -824,7 +830,17 @@ that it is off by default and needs the Admin's flag, authentication, and the `p
   before the Admin is answered, so a read that cannot be recorded is not made. An Admin who signs in with their own name is
   named by it; the admin secret has no name, and is named "Admin secret". The Admin's open thread pings every 15 seconds to say it is
   still read; a reading is live for 30 seconds after the last read or ping, and reads of one thread by one Admin less than 30 minutes
-  apart are one session. The Admin log records `chat_admin_read` once for each session. General and every public channel are public and are never recorded: an Admin's read of one raises no notice and writes no `chat_admin_reads` row (DECISIONS 69), because the content is readable by everyone signed in and there is no one to tell. An agent's read of one is the same owner-only call as its read of General (`channels.agentRead` in the Admin read registry): the admin secret and any other person are refused.
+  apart are one session. A read that comes back inside the session after it stopped being live wakes the consoles again, and a person the
+  session did not name yet (a member who joined, a maintainer appointed) is added to its record and owed it (#1458).
+  **A read of something else is told again** ([DECISIONS 98](../../decisions/98-an-admins-read-of-something-else-inside-a-reading-is-told-again.md), #1458): inside the session it makes a new record, with its own record line, callout and
+  Admin log line, while loading or repeating the same thing does not. A separate thing is new at once: another ask, memory, memory's log, request or search of group channels, and an agent's
+  words or a waiting ask that changed. The same conversation, recording, stored Activity, search, memory, request or list with something newer in it is new when the Admin reads it after the reading stopped being live, and **an edit counts as newer**: a message or memory edited since it was read, a request decided since, or an answer added to an ask by someone other than that Admin. The record is made from the very content that is served. A **return to a
+  live Activity feed** is new as well, even when nothing changed: a fetch made after that Admin's own viewer lease (the interval asked for plus 15
+  seconds, renewed by their fetches and never by a ping) ran out, or after a restart. Polling inside the lease is one visit. What arrives while the
+  read is live, older content paged back to and new entries in a project's log stay part of the record they are in. A record keeps ids, hashes and the newest
+  thing's time for this, never text, and the console names an Admin once however many of their records are live. This applies to every read that is recorded here and in
+  [7.1](07-01-endpoints.md#browser-routes-for-an-admins-read-of-a-persons-session-1073-1074), except a request's words (below), where every read is a record. "Once for each session" below and elsewhere means once for each record.
+  The Admin log records `chat_admin_read` once for each session. General and every public channel are public and are never recorded: an Admin's read of one raises no notice and writes no `chat_admin_reads` row (DECISIONS 69), because the content is readable by everyone signed in and there is no one to tell. An agent's read of one is the same owner-only call as its read of General (`channels.agentRead` in the Admin read registry): the admin secret and any other person are refused.
   An Admin can read, pause and resume any Direct Message link, and pause, resume, disconnect and remove all the messages of a
   person's My group; General for everyone (pause, remove all) is the Admin's already, and so is a public channel's. An Admin's power over a public channel is also told to the person it affects, in words and with the Admin's name (#1035): a pause for everyone and a remove all are told to every live reporter session and
   recorded as a line on the channel's thread (`chat_admin_reads`, kind `paused`, `resumed` or `cleared`, never any text), and an edit of the description or the removal of the channel is owed to the person who opened it (#1328): it is kept on their `act:<id>` thread (kind `channel_edited` or `channel_removed`, the words in `detail`, never any text) until they have seen it, and each reporter session of theirs shows it from that record ("<Admin> (an Admin) edited the description of the channel <name> you opened."), so an opener with no live session when the Admin acts, or a restart of the server, loses nothing. The Admin log's `channel_edited` and `channel_removed` rows name the opener and how many sessions were told. Removing a channel removes the records of it. An Admin cannot remove a link, allow a message,
@@ -848,11 +864,11 @@ that it is off by default and needs the Admin's flag, authentication, and the `p
 - **Search (#1036, DECISIONS 91).** A search is a read. It returns only messages the person can read at the moment of the search, checked against each audience's own store after the index has matched, so a message that the index still holds after the person lost access (a group channel they left, an archived one, a conversation they left, a revoked token) is never returned. There is one route for each audience, so no answer holds the text of two. The index is split into one part for each conversation (one for each owner of a Direct Message), and no figure of a search is worked out from a part the person may not read. The words are in the body of a `POST` and are never written to a URL, a log, the Admin log, the browser's storage or a notice.
   - **The admin secret cannot search Chat** (`403`, `needs-person`): it has no person and no conversations of its own, and it names no one, so no member could be told who searched. A person whose token is revoked is refused (`not-allowed`).
   - **An Admin reading as a person** searches their own conversations and never that person's.
-  - **An Admin's search of group channels (#1490).** A named Admin may search group channels they are not a member of, and only the ones they picked by id, never every group channel and never an archived one. It needs the confirmation of the warning; before anything is searched each picked live channel's read is recorded, and every current member is told as for a read: the red notice naming the Admin, the record line of a read (the search is recorded as one), the lower-right notice and the `podium-reporter` callout ("<Admin> (an Admin) is searching the group channel <name>, which you are in."). The open results keep the read live every 15 seconds. The Admin log records `chat_admin_read` with "searched", the Admin, the channel and the members told, and never what was searched for. A search that cannot be recorded searches nothing, a search with no words and no filter records nothing, and a refusal records nothing.
+  - **An Admin's search of group channels (#1490).** A named Admin may search group channels they are not a member of, and only the ones they picked by id, never every group channel and never an archived one. It needs the confirmation of the warning; before anything is answered each picked live channel's read is recorded, and every current member is told as for a read: the red notice naming the Admin, the record line of a read (the search is recorded as one), the lower-right notice and the `podium-reporter` callout ("<Admin> (an Admin) is searching the group channel <name>, which you are in."). The open results keep the read live every 15 seconds. The Admin log records `chat_admin_read` with "searched", the Admin, the channel and the members told, and never what was searched for. A search that cannot be recorded answers nothing, a search with no words and no filter records nothing, and a refusal records nothing.
 - **Audit events record the action and never the text.** For a channel: `group_sent`, `group_delivered`, `group_dropped`,
   `group_paused`, `group_resumed`, `group_disconnected`, `group_reconnected`, `group_cleared`, and the same with `general_` and, for a public channel beside General (#1035), with `channel_` (`channel_sent`, `channel_paused`, `channel_cleared` and the rest, the row naming the channel). A public channel's own life is `channel_opened`, `channel_edited` (its description) and `channel_removed`, each with the actor and the channel's name. For
   a Direct Message: `chat_sent` (a person's message), `chat_across_requested` and `chat_across_sent` (a person writing to another
-  person's agent), `chat_deleted`, and `chat_purged` for the hourly retention. A person's edit or delete of their own message (#1269) is `group_message_edited` and `group_message_deleted`, the same with `general_` and `channel_`, and `chat_message_edited` and `chat_message_deleted` for a Direct Message; each row has the actor, the place and the short message id, and never the text. An Admin's reading is `chat_admin_read` (the Admin, the scope and the names of the people told; "searched" and `search: true` for an Admin's search of group channels, #1036) and an Admin's browsing of a person's list is `chat_admin_browse`. A pin is `chat_pinned` and an unpin `chat_unpinned`; an Admin's removal of another person's pin is `chat_admin_unpinned`, naming whose pin it was and how many of their sessions were told (#1036). A remove all says how many messages were removed and that the pinned ones were kept. A row has the actor, the channel or conversation
+  person's agent), `chat_deleted`, and `chat_purged` for the hourly retention. A person's edit or delete of their own message (#1269) is `group_message_edited` and `group_message_deleted`, the same with `general_` and `channel_`, and `chat_message_edited` and `chat_message_deleted` for a Direct Message; each row has the actor, the place and the short message id, and never the text. An Admin's reading is `chat_admin_read` (the Admin, the scope and the names of the people told; "searched" and `search: true` for an Admin's search of group channels, #1036) and an Admin's browsing of a person's list is `chat_admin_browse`. An Admin's read or search of a group channel refused because orchestrator messaging is off is `chat_admin_read_refused` (the Admin and the channel, #1458). A pin is `chat_pinned` and an unpin `chat_unpinned`; an Admin's removal of another person's pin is `chat_admin_unpinned`, naming whose pin it was and how many of their sessions were told (#1036). A remove all says how many messages were removed and that the pinned ones were kept. A row has the actor, the channel or conversation
   and the short ids, and the server log has the same as `chat.*`. Opening, pausing, resuming or removing a person's link to another person's agent is `peer_person_link_opened`, `peer_person_link_paused`, `peer_person_link_resumed` or `peer_person_link_removed`. A change of the Chat limits is `chat_settings_changed`.
 - Message text is drawn as text nodes, never as HTML. A message's text, redacted before it is stored, is never in the state, the
   stream, the Admin log or the server log. The stream's `chat` event carries only a change counter and a coarse scope ([7.6](07-06-sse-stream.md)).
@@ -907,7 +923,9 @@ an owner reading their own tells no one, and the admin secret, which is no perso
   can open Admin for an Administrator), and every other route keeps its own flag.
 - **Reporter.** Every session of the owner that reports gets a callout through `adminNotices`, with messaging on or off in that session: "<Admin> (an Admin) is
   reading a held message in your Podium conversation between X and Y.", or "... is reading why X asks to see M." while the read is live, and "<Admin> (an Admin)
-  read ... on Nov 30 at 14:02 UTC." after it, under one id, so a session shows a read once. A read stays owed until the owner's console has drawn it, for at
+  read ... on Nov 30 at 14:02 UTC." after it. The line after has an id of its own, and `replaces` holds the live line's id, so a session shows a read's live
+  line once and then the line after it once (#1460). Claude Code adds the second line under the first in the transcript; OpenCode puts it in the first one's
+  place on the board above the prompt. Neither shows a live line after the one that replaced it. A read stays owed until the owner's console has drawn it, for at
   most 90 days, and a session that starts later gets it with its date. In a held message's words only, a session name
   over 60 characters is cut to 59 and `…`, so the longest line fits the 300 characters a reporter keeps.
 - **How many lines.** Every read has a line of its own, listed oldest first after the other notices, and a live one is `critical`. A read is never folded into a
@@ -1036,7 +1054,7 @@ read the open routes.
 - Successful requests are never counted. Every response of 400 or more counts, a `404` or `409` included.
 - Past the limit the next request gets `429 { ok: false, error: "too many failed requests", retryAfterSec }` with a
   `Retry-After` header, until the minute is over. That includes a valid request from the same address, a reporter
-  with a person's token or a certificate included.
+  with a certificate included.
 - The first refusal for an address in a window is logged as `auth.throttled` (`warn`). The counters are in memory only.
 - The address is the one Express sees, so behind a proxy it follows `PODIUM_TRUST_PROXY` (7.7, reverse proxy).
 - It is separate from the wrong-secret throttle and the Admin and sign-in lockout, which are unchanged.
@@ -1081,6 +1099,9 @@ Other places the warning shows:
   - name ≤ 80, text ≤ 240, excerpt ≤ 400;
   - `promptText` and `answerText` ≤ 20,100 (line breaks kept, other control characters removed);
   - arrays ≤ 200 agents, ≤ 100 events and ≤ 100 plan steps per report.
+- Background work (#119, #897): `background` lists at most 20 tasks (descriptions ≤ 120), and a loop at most 60
+  `backgroundItems` (labels ≤ 80, command and output ≤ 20,100 each). Over one report the commands and output share
+  200,000 characters, and an item that does not fit loses its output, then its command.
 - `toolCounts` takes at most 100 distinct tool names per agent, and per `session.loop`. The mod stops adding new
   names past 100 (they still count in `toolCalls`), and the server keeps the 100 most used (ties by name)
   instead of rejecting the report, so the counts then add up to less than `toolCalls`.

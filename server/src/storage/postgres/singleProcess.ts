@@ -3,16 +3,7 @@
 // second server finds the lock taken and refuses to start. The lock goes when the connection does, including when the process dies.
 import pg from 'pg';
 import { SINGLE_PROCESS_LOCK_KEY } from './conn.js';
-
-/** `host:port/dbname` for a PostgreSQL URL, with no user and no password, so it is safe to log and to show. */
-function pgLabel(url: string): string {
-  try {
-    const u = new URL(url);
-    return `${u.hostname}${u.port ? `:${u.port}` : ''}${u.pathname}`;
-  } catch {
-    return 'postgres://<unparseable>';
-  }
-}
+import { urlLabel } from '../urlLabel.js';
 
 export interface SingleProcessLock { release(): Promise<void> }
 
@@ -42,7 +33,7 @@ export function exitOnLockLost(err: Error): void {
 export async function acquireSingleProcessLock(url: string, opts: LockOptions = {}): Promise<SingleProcessLock> {
   const attempts = opts.attempts ?? 5;
   const delayMs = opts.delayMs ?? 500;
-  const label = pgLabel(url);
+  const label = urlLabel(url);
   let released = false;
   let lostOnce = false;
   let client: pg.Client;

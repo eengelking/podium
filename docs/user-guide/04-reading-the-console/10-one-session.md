@@ -100,7 +100,7 @@ it launched are counted in those agents' panels, not here.
 
 **Report.** The **Report** group has two buttons, **Task prompt** and **Final answer**.
 
-- Click one to read the text in a window over the console, with markdown shown as formatting (headings, lists, code,
+- Click one to read the text in a window over the console, with markdown shown as formatting (headings, lists, tables, code,
   links). Esc, the X or a click outside closes it, and **Copy** copies the raw text.
 - A button is dimmed until there is something to show. The answer stays dimmed while the agent runs.
 - By default Podium only has the first 400 characters of each, and the window says so. To see the whole text, turn on the
@@ -141,7 +141,8 @@ whether or not anyone is watching, until the Admin's period ends.
   and the record and the Admin log stay. Reading your own history
   tells no one.
 - It is a record of what the reporter sent, not a complete one: the mod keeps 20 entries per loop between reports, so a
-  busy session can miss some. Secrets are removed on your machine before anything is sent, and the Admin can delete
+  busy session can miss some. Secrets are removed on your machine before anything is sent, and the server removes them from
+  what you send from Podium before it shows or keeps it (the session still gets your words as you typed them). The Admin can delete
   stored history at any time ([Stored activity](../05-admin/11-stored-activity.md)).
 
 ### Turn on the feed
@@ -174,6 +175,10 @@ wake-up, is not waiting on you.
 - The moment the work ends, the card goes back to "Waiting for your input."
 
 The reporter reads the work from the Stop hook. A shell's command is never sent.
+
+A subagent or fork that has ended its turn while a shell or monitor of its own still runs is not done either. It reads
+"waiting on shell" (or "waiting on monitor", or a count of tasks) in the agent tree, and counts as running until the
+work ends.
 
 <!-- nav:start -->
 ---

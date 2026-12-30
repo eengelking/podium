@@ -27,7 +27,7 @@ function stepScript(file: string, name: string): string {
 }
 
 // The stand-in for scripts/e2e-all.sh. FAILING is "<database>.<shard>:<spec>,..." (a spec's row is printed as Cypress prints it, with a ✖), BROKEN
-// is "<database>.<shard>" for a shard that fails and names no spec, and RERUN is pass or fail for the run of one spec alone.
+// is "<database>.<shard>" for a shard that fails and names no spec, HUNG for one that scripts/e2e-watchdog.mjs stopped (#1461), and RERUN is pass or fail for the run of one spec alone.
 const FAKE_E2E_ALL = `#!/usr/bin/env bash
 out=""; dbs=""; spec=""
 while (($#)); do case "$1" in --out) out="$2"; shift 2;; --databases) dbs="$2"; shift 2;; --spec) spec="$2"; shift 2;; *) shift;; esac; done
@@ -47,6 +47,10 @@ for db in $dbs; do
     done
     n=$(grep -c '│ ✖' "$out/$name.log" || true)
     if [ "$n" -gt 0 ]; then echo "  ✖  $n of 3 failed (33%)   00:12   5   4   1   -   -" >> "$out/$name.log"; fi
+    if [ "\${HUNG:-}" = "$name" ]; then
+      echo 'e2e: FAIL  the run hung: nothing was printed for 360 s. It stopped in cypress/e2e/admin/a.cy.js, test "a > b" (the last one that started).' > "$out/$name.log"
+      res+=" $name=FAIL(2)"; code=2; continue
+    fi
     if [ -s "$out/$name.log" ] || [[ ",\${BROKEN:-}," == *",$name,"* ]]; then res+=" $name=FAIL(1)"; code=1; else res+=" $name=PASS"; fi
   done
 done
@@ -199,6 +203,14 @@ describe("e2e.yml's Run the suite step (DECISIONS 93)", () => {
     expect(r.status).toBe(1);
     expect(r.calls).not.toContain("rerun");
     expect(r.out).toContain("its log names no failing spec");
+  });
+
+  it("fails on a shard that hung, says which spec and test it hung in, and never reruns it (#1461)", () => {
+    const r = run({ HUNG: "postgres.1" });
+    expect(r.status).toBe(1);
+    expect(r.calls).not.toContain("rerun");
+    expect(r.out).toContain('::error::postgres.1=FAIL(2) is not a failing spec: the run hung: nothing was printed for 360 s. It stopped in cypress/e2e/admin/a.cy.js, test "a > b"');
+    expect(r.out).toContain("the suite failed on postgres");
   });
 
   it("goes on to the next database group after a failure, so one run names every failing database", () => {

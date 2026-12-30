@@ -48,7 +48,9 @@ The brain's routes, for reporters, the browser and the Admin API, are listed in 
 - 404 if the server holds neither. Needs a sign-in as the session's owner or an Admin (#1082): 401 with no sign-in, 403 for anyone else, so the text is never sent to them, and with no token configured nobody can sign in (403 `authentication is off`), so the route is refused there too. An Admin who reads another person's agent is recorded before the text is sent (a failure stops the read), the owner is told in the console and in `podium-reporter`, and the Admin log keeps `text_admin_read` (who, whose and when, never the text). The owner's own read, and a session nobody owns, tell no one.
 
 **`GET /api/fleet/sessions/:id/agents/:agentId/activity?every=`**
-- Body: `{ entries: (ActivityEntry & { seq })[], since, live, enabled, serverTime }`. `@orchestrator` is the main
+- Body: `{ entries: (ActivityEntry & { seq })[], background: BackgroundItem[], since, live, enabled, serverTime }`. `background`
+  is the loop's background shells and monitors (#897), oldest first, their command and output only while the Admin's
+  `background-output` flag is on. `@orchestrator` is the main
   loop. `seq` numbers entries in the order the server took them. An entry may carry the Bash fields of
   [6.2](../06-reporter-protocol/06-02-the-report.md) (`id`, `command`, `output`, `done`, `exitCode`, `failed` and the cut flags, #431); `output`
   only while the Admin's `activity-output` flag is on. `done`, `exitCode` and `failed` are not output and are served
@@ -227,6 +229,12 @@ Every route except `GET /respond/me` needs the browser's respond session ([7.7](
 
 **`POST /api/fleet/respond/sign-out`**
 - Ends this browser's respond session. `200 { ok: true }`.
+
+**`GET /api/fleet/respond/credentials?page=&pageSize=`** (#1434)
+- The signed-in person's own record of replaced credentials ([13.13](../13-the-brain/13-13-the-record.md)). Read-only, and it holds no credential.
+- `{ ok: true, serverTime, notices: [{ id, kind, at, byName, personName, mine, firstUsedAt, firstUsedDetail, projects }], history: { total, page, pageSize, rows: [{ id, kind, at, byName, firstUsedAt, firstUsedDetail }] } }`.
+  `notices` are the ones the person is owed: their own, and those of people in the projects they maintain.
+- `401` with no sign-in. `403` for the admin secret, which has no credentials of its own.
 
 **`GET /api/fleet/respond/usage/:report`** (#726)
 - A signed-in person's own figures, for the My usage page ([8.1](../08-ui/08-01-what-the-ui-must-do.md)). `:report` is `spend`, `sessions`, `failures` or `tools`; any
@@ -426,7 +434,8 @@ the channels, the direct messages, and what an agent may do with its reporter's 
 `peer_messages` row, and no direct-message route returns a channel message. A public channel's messages are in the public audience's table
 beside General's, keyed by the channel, so no route of a public channel can return a group's or a Direct Message's text (DECISIONS 69).
 
-- **Group channels (#1391, [DECISIONS 88](../../decisions/88-an-admin-group-has-a-private-channel-that-an-admin-reads-only-by-name-and-with-every-member-told.md)).** Each Admin group of two or more has a private channel kept in its own tables and routes, a fifth side beside the three above, and no route of it returns a channel, `peer_messages` or conversation row. It is addressed by its own id, never by its name, since a rename or a reused name must not move it, and its link to the group is null once the group is deleted. A member reads and posts; anyone else, an Admin who is not a member included, gets `404` until the Admin's warned read, which needs a named Admin (the admin secret is refused) and tells every current member ([7.7](07-07-hardening.md#chat-1034)).- `GET /api/fleet/respond/chat`: what the page opens with, counts and names and never a message's text. `{ enabled: true,
+- **Group channels (#1391, [DECISIONS 88](../../decisions/88-an-admin-group-has-a-private-channel-that-an-admin-reads-only-by-name-and-with-every-member-told.md)).** Each Admin group of two or more has a private channel kept in its own tables and routes, a fifth side beside the three above, and no route of it returns a channel, `peer_messages` or conversation row. It is addressed by its own id, never by its name, since a rename or a reused name must not move it, and its link to the group is null once the group is deleted. A member reads and posts; anyone else, an Admin who is not a member included, gets `404` until the Admin's warned read, which needs a named Admin (the admin secret is refused) and tells every current member ([7.7](07-07-hardening.md#chat-1034)).
+- `GET /api/fleet/respond/chat`: what the page opens with, counts and names and never a message's text. `{ enabled: true,
   serverTime, me: { id, name, actor, admin, person }, settings: { maxChars, perMinute, retainDays, graceHours, everyone },
   channels, directs, agents, people, approvals }`. `channels` has General, then every public channel by name, then My group for a person: each `{ id: "general" |
   "group" | <a public channel's name>, kind: "public" | "group", name, description, link, openedBy, thread, unread, mentions, messages, paused, pausedByAdmin, pausedForEveryone, disconnected,
@@ -560,7 +569,7 @@ beside General's, keyed by the channel, so no route of a public channel can retu
   `{ query, conversation?, author?, from?, to?, issue?, milestone?, offset?, limit? }`. `query` is at most 1,000 characters; `conversation` is one thread of the route's own audience, never a name; `author` is `{ kind: "person", id }` or `{ kind: "agent", sessionId }`; `from` and `to` are times in ms; `issue` is `#1521` or `1521` and `milestone` `v1.8` or `1.8`; `offset` is 0 to 10,000 and `limit` 1 to 100 (50 by default).
   `200 { ok: true, audience, items, total, offset, limit }`, pinned first, then the newest, then by id; each item `{ id, audience, thread, at, pinned, authorKind, author, authorName, text, editedAt }`, the message as its store has it now, after the access check. A request with no words and no filter answers an empty page.
   Refused with `code` `needs-person` (`403`, the admin secret, which searches no Chat), `not-allowed` (`403`, a person whose sign-in was revoked) and `invalid` (`400`). A search is a read: it returns only what the person can read at that moment ([7.7](07-07-hardening.md#chat-1034)). An Admin's search is their own and never names another person's group or conversations.
-  - `POST /chat/search/group-channels` also takes `picked` and `confirm` for a named Admin (#1490): `picked` is at most 200 ids of group channels the Admin is not a member of, and only those are added to the Admin's own. Without `confirm: true` it is a `409` `confirm` and searches nothing. The admin secret is a `403` `needs-named-admin` and a person who is not an Admin a `403` `not-admin`. Before anything is searched, each picked live channel's read is recorded, its members are told in the console and in `podium-reporter`, and the Admin log names the Admin and the channel, never the words; a search with no words and no filter records nothing, and a read that cannot be recorded is a `503` `not-recorded` and searches nothing. An archived channel is never searched. `400` `invalid` for a `picked` that is not a list of ids.
+  - `POST /chat/search/group-channels` also takes `picked` and `confirm` for a named Admin (#1490): `picked` is at most 200 ids of group channels the Admin is not a member of, and only those are added to the Admin's own. Without `confirm: true` it is a `409` `confirm` and searches nothing. The admin secret is a `403` `needs-named-admin` and a person who is not an Admin a `403` `not-admin`. Before anything is answered, each picked live channel's read is recorded, its members are told in the console and in `podium-reporter`, and the Admin log names the Admin and the channel, never the words; a search with no words and no filter records nothing, and a read that cannot be recorded is a `503` `not-recorded` and answers nothing. An archived channel is never searched. `400` `invalid` for a `picked` that is not a list of ids.
   - `POST /chat/search/group-channels/reading`: `{ picked }`, the Admin's open results say they are still open, every 15 seconds. `200 { ok: true, channels }`, the ids still read; `409` `confirm` when none is (the search has to be asked again).
 
 **For an agent.** An agent lists, posts to and reads channels with its reporter's certificate, the way the other mod routes do
@@ -595,6 +604,15 @@ otherwise to the one live session with the same reporter key and name; if neithe
 shows "Not delivered" and why. A mention's state is one of `waiting`, `working`, `done`, `not-delivered`, `held` (the channel
 is paused), `dropped` (the agent ended first) and `approval` (an agent of another person, waiting for its owner). The text an agent
 receives from a channel begins "From Podium Chat, <channel>, <name> wrote:".
+
+A name with spaces that the conversation does not have (`@Tester 2@box`) is read whole, so it never reaches the agent called by its
+first word (#1761, #1834). Words of up to 80 characters from an `@` to a later `@`, none of them ending a sentence, are one such
+address when what follows the second `@` is a machine the conversation knows (or `console`), nothing, or a hyphenated machine name,
+also when that stands inside quotes, brackets or formatting marks. An `@name@` with no machine typed after the second `@` (nothing,
+or a quote, a bracket or formatting first) names no one, and never falls back to everyone the message is for (#1834).
+It names no one: a Direct Message refuses it and a channel shows it as not delivered. So `@Tester run ssh admin@db-1` addresses no
+one, while `@Tester, run ssh admin@db-1` and `@Tester mail ed@example.com` reach Tester. Words that begin `group` or `everyone` are
+never read this way.
 
 **Another person's agent.** An `@` of another person's agent, in a channel or a direct message, is not delivered at once.
 It is held as a request in the agent owner's My reporters list (`fromPerson` above), and the sender sees "Waiting for <owner> to
@@ -710,7 +728,7 @@ as the Activity history, [7.7](07-07-hardening.md#activity-history-432)): `401` 
 
 ## Browser routes for an Admin's read of a person's session (#1073, #1074)
 
-An Admin never reads in silence. When an Admin reads the content of a session that is not their own (a waiting ask, kind `ask`; one loop's stored Activity, kind `activity`; an agent's full text, kind `text`; one loop's live feed, kind `live`), the read is recorded before anything is sent, the Admin log gets a line from the route that serves the read, the owner's console shows a red notice while the read is live and a quiet line after, and the owner's reporter sessions show a one-line callout (`Root (an Admin) is reading your waiting plan on history-paging.`). A session owned by the shared Admin name, or by no one, has no person to tell, and an owner's own read tells no one. A record is a row of `chat_admin_reads` under the thread `ask:<session>` or `activity:<session>:<loop>`, with the owner in `people`; reads of one thread by one Admin less than 30 minutes apart are one record. It holds a name and a time, never any text.
+An Admin never reads in silence. When an Admin reads the content of a session that is not their own (a waiting ask, kind `ask`; one loop's stored Activity, kind `activity`; an agent's full text, kind `text`; one loop's live feed, kind `live`), the read is recorded before anything is sent, the Admin log gets a line from the route that serves the read, the owner's console shows a red notice while the read is live and a quiet line after, and the owner's reporter sessions show a one-line callout (`Root (an Admin) is reading your waiting plan on history-paging.`). A session owned by the shared Admin name, or by no one, has no person to tell, and an owner's own read tells no one. A record is a row of `chat_admin_reads` under the thread `ask:<session>` or `activity:<session>:<loop>`, with the owner in `people`; reads of one thread by one Admin less than 30 minutes apart are one record, unless a later one reads something else: another ask, a changed ask, prompt or answer, newer entries read after the reading stopped being live, or a return to a live feed after the Admin's viewer lease ran out, which makes a new record, callout and log line ([7.7](07-07-hardening.md#chat-1034), DECISIONS 98). It holds a name, a time and what was included, never any text.
 
 On responding's `/respond` router, with its sign-in and `X-Podium-Respond: 1` on a change; `404` while authentication is off, `401` without a sign-in, `400` for a kind other than `ask`, `activity`, `text` or `live`, `404` for an unknown session.
 
@@ -803,7 +821,7 @@ The `/api/admin/*` routes ([7.7](07-07-hardening.md)):
     - `format=csv` returns the same `columns` and `rows` as text (RFC 4180; the header row is each column's `label`, not its `key`; a cell that starts with
       `=`, `+`, `-`, `@`, a tab or a carriage return is prefixed with `'`, except the placeholder `-`), `Content-Disposition: attachment`. The page's JSON export is the
       reply itself, so an export always matches the screen.
-    - Today is read from the live tables, and every earlier day from the rollups.
+    - Today is read from the live tables, and every earlier day from the rollups. The first report after midnight writes the rollups before it reads, so yesterday is whole in it (#1665).
     - **Columns.** Every report's `rows` are objects, and `columns` names their keys in order. `period` is the bucket's
       first day (`YYYY-MM-DD`, or `YYYY-MM` for `by=month`). A money field is `null` when no priced model was
       involved. `breakdown` is a query value that adds a `key` column.
@@ -973,7 +991,8 @@ The `/api/admin/*` routes ([7.7](07-07-hardening.md)):
       remove (counts by index, bytes from each session's average entry size), and `sessions` is the number of sessions
       that would lose at least one entry. For `default`, it is what is stored now, with `stopsCapturing` true when
       anything is stored. `bytes` is always the estimate of the entries' size, never the file's.
-    - `GET stored-activity?page=&pageSize=&q=&loop=&project=&owner=&olderThanDays=&from=&to=`: the stored sessions
+    - `GET stored-activity?page=&pageSize=&q=&loop=&project=&owner=&olderThanDays=&from=&to=&source=` (`source` is
+      `activity`, the default, or `recordings`, which lists the recordings in the same shape): the stored sessions
       (`{ total, page, pageSize, rows, totals, match, projects, owners }`; a row is `{ sessionId, name, project, owner,
       live, entries, bytes, oldestAt }`). `loop` is `all`, `main` or `agents`; `from` and `to` are epoch
       milliseconds on the server's clock. `match` is what the filter matches, for "Delete all N that match". When a
@@ -1027,7 +1046,7 @@ The `/api/admin/*` routes ([7.7](07-07-hardening.md)):
     (`{ from?, to, level }`, a proposal the owner must accept, `202 { ok, requestId }`; `409` for a level at or below
     the stored right, since a proposal only raises one), `PUT reporters/:key/peers/pause`
     (`{ paused }`, Pause all links, at once) and `DELETE reporters/:key/peers/:other` (removes that link, at once). Pause all links records the Admin as the pauser of each link it pauses (`pausedBy` `admin`, `pausedByAdmin` the Admin's name), so only an Admin resumes it. A pause, resume or removal is never quiet: the act is kept owed to the person (#1328) and every reporter session of theirs gets one `adminNotices` callout naming the Admin, once for a bulk change, until they have seen it in the console, and the Admin log gets `peer_links_paused`, `peer_links_resumed` or `peer_link_removed` with who and whose reporter, never text.
-  - `GET peers/conversations?range=` and `GET peers/conversations/:a/:b`, as the browser's reads, for every owner. An Admin's read of a conversation with a person at one end is refused with `403` (that is the person's Chat, read in Chat); when the server has no way to record the read, `GET peers/conversations/:a/:b` answers `503` (`conversations cannot be read here: the read cannot be recorded`) and sends nothing. Reading one conversation's text is never quiet (#1072): the read is recorded on the conversation's `dm:` thread before the text is answered (a record that cannot be written stops the read), the Admin log gets `chat_admin_read` with who and whose and never text, and the owner is told in the console and in their reporter sessions, as for an Admin's read in Chat.
+  - `GET peers/conversations?range=` and `GET peers/conversations/:a/:b`, as the browser's reads, for every owner. An Admin's read of a conversation with a person at one end is refused with `403` (that is the person's Chat, read in Chat); `GET peers/conversations/:a/:b` answers `403` (`orchestrator messaging is off`) while the flag is off, and reads and records nothing (#1458); when the server has no way to record the read, `GET peers/conversations/:a/:b` answers `503` (`conversations cannot be read here: the read cannot be recorded`) and sends nothing. Reading one conversation's text is never quiet (#1072): the read is recorded on the conversation's `dm:` thread before the text is answered (a record that cannot be written stops the read), the Admin log gets `chat_admin_read` with who and whose and never text, and the owner is told in the console and in their reporter sessions, as for an Admin's read in Chat.
   - `GET log`: one page of the Admin log, `{ total, page, pageSize, rows }`, and, when the server knows how long it keeps the log, `retainMs`, the keep time in milliseconds, so the Admin log page can say how far back it goes.
 - The people, groups and reporters lists take `page`, `pageSize` (default 50, at most 100) and, for people and reporters, `q`, and return
   `{ total, page, pageSize, rows }`. The stored-activity and recordings lists take `page` and `pageSize` too, but default to 25 and allow at most 200, and answer `400` for a value out of range. The reporters list also takes `state`, `sort` and `dir` and adds `counts`

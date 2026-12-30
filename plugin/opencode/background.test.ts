@@ -10,7 +10,7 @@ import type { FetchLike } from '../core/transport.ts';
 import { optionsOf } from './options.ts';
 import { buildReport } from './report.ts';
 import { Reporter } from './reporter.ts';
-import { apply, EVENT_TYPES, loopChain, newStore, setWatched, setWatchedBackground, type BusEvent } from './state.ts';
+import { apply, EVENT_TYPES, loopChain, newStore, setBackground, setWatched, setWatchedBackground, sweep, type BusEvent } from './state.ts';
 import { VERSION } from './version.ts';
 
 let n = 0;
@@ -185,6 +185,15 @@ describe('what a report carries', () => {
     expect(items.find((i) => i.id === 'sh3')).not.toHaveProperty('exitCode');
   });
 
+  // #1643: a console asks a finished loop for about 15 s only, so its shells cannot wait for a heartbeat.
+  it('has the next report go at once when a loop is newly listed and a shell is held', () => {
+    const s = setup();
+    const root = s.roots.get(ROOT)!;
+    root.dirty = false;
+    setWatched(root, [KID]);
+    expect(root.dirty).toBe(true);
+  });
+
   it('sends nothing with the feed off', () => {
     const s = setup();
     const root = s.roots.get(ROOT)!;
@@ -306,5 +315,95 @@ describe('Reporter: the shells follow the server, the person and the file', () =
     writeFileSync(file, 'changed after settling\n');
     await r.tick();
     expect(posts[posts.length - 1]!.session.backgroundItems![0]!.output).toBe('first\nlast\n');
+  });
+});
+
+// A child session whose run ends while a shell of its own still runs is not done (#1267): the same as a Claude Code subagent.
+describe('a child waiting on its own shell (#1267)', () => {
+  const run = (s: ReturnType<typeof begin>, e: BusEvent) => apply(s, e, e.created ?? 0);
+  const waiting = () => {
+    const s = begin();
+    run(s, ev('session.execution.started', { sessionID: ROOT }, 3));
+    run(s, ev('session.execution.started', { sessionID: KID }, 4));
+    run(s, created(KID, 'sh1', 'API_KEY=sk-live-123 /usr/bin/make all', null, 5));
+    run(s, ev('session.execution.succeeded', { sessionID: KID }, 6));
+    run(s, ev('session.execution.succeeded', { sessionID: ROOT }, 7));
+    return s;
+  };
+  const report = (s: ReturnType<typeof begin>) => buildReport(s.roots.get(ROOT)!, s.roots.get(ROOT)!.events, META);
+  const kidOf = (s: ReturnType<typeof begin>) => report(s).agents.find((a) => a.id === KID)!;
+
+  it('stays running with no end time, says what it waits on by the first word, and its root is running', () => {
+    const s = waiting();
+    expect(kidOf(s)).toMatchObject({ status: 'running', endedAt: null, background: { tasks: [{ type: 'shell', description: 'make', status: 'running' }], wakeAt: null } });
+    expect(report(s).session.status).toBe('running');
+    expect(JSON.stringify(report(s))).not.toContain('sk-live-123');
+    expect(s.roots.get(ROOT)!.events.filter((e) => e.agentId === KID && e.kind !== 'spawn').map((e) => [e.kind, e.text])).toEqual([['wait', 'waiting on background: 1 shell']]);
+  });
+
+  // OpenCode 2.2.5 wakes the child with the shell's result, seen live: it is not done in between, and has one finished row.
+  it('stays running after its shell ends until it is woken, and has one finished row when that run ends', () => {
+    const s = waiting();
+    run(s, exited('sh1', 900, 0));
+    sweep(s, 901, 3_600_000, true);
+    expect(kidOf(s)).toMatchObject({ status: 'running', endedAt: null });
+    expect(kidOf(s)).not.toHaveProperty('background');
+    run(s, ev('session.execution.started', { sessionID: KID }, 902));
+    run(s, ev('session.execution.succeeded', { sessionID: KID }, 950));
+    sweep(s, 100_000, 3_600_000, true);
+    expect(kidOf(s)).toMatchObject({ status: 'done', endedAt: 950 });
+    expect(s.roots.get(ROOT)!.events.filter((e) => e.agentId === KID && e.kind === 'done')).toHaveLength(1);
+  });
+
+  it('is done from when its shell ended when nothing wakes it, with its finished row', () => {
+    const s = waiting();
+    run(s, exited('sh1', 900, 0));
+    sweep(s, 900 + 15_000, 3_600_000, true);
+    expect(kidOf(s)).toMatchObject({ status: 'done', endedAt: 900 });
+    expect(kidOf(s)).not.toHaveProperty('background');
+    expect(report(s).session.status).toBe('waiting');
+    expect(s.roots.get(ROOT)!.events.filter((e) => e.agentId === KID && e.kind === 'done')).toHaveLength(1);
+  });
+
+  // Seen live on OpenCode 2.2.5: the woken child's run cleared what the orchestrator was idle on, and its card read "needs you".
+  it('leaves what the orchestrator waits on when a child is woken and ends its turn', () => {
+    const s = begin();
+    run(s, ev('session.execution.started', { sessionID: ROOT }, 3));
+    run(s, created(ROOT, 'sh0', 'sleep 120', null, 4));
+    run(s, ev('session.execution.started', { sessionID: KID }, 5));
+    run(s, created(KID, 'sh1', 'sleep 20', null, 6));
+    run(s, ev('session.execution.succeeded', { sessionID: KID }, 7));
+    setBackground(s.roots.get(ROOT)!, [{ kind: 'shell', shellID: 'sh0', command: 'sleep 120' }]);
+    run(s, ev('session.execution.succeeded', { sessionID: ROOT }, 8));
+    run(s, exited('sh1', 900, 0));
+    run(s, ev('session.execution.started', { sessionID: KID }, 902));
+    run(s, ev('session.execution.succeeded', { sessionID: KID }, 950));
+    expect(report(s).session).toMatchObject({ status: 'waiting', waitReason: null, background: { tasks: [{ type: 'shell', description: 'sleep', status: 'running' }], wakeAt: null } });
+  });
+
+  // OpenCode's idle list holds the shells of the whole tree, and it asks again only when the orchestrator next goes idle.
+  it('takes a child’s shell off what the orchestrator waits on when it ends', () => {
+    const s = waiting();
+    setBackground(s.roots.get(ROOT)!, [{ kind: 'shell', shellID: 'sh0', command: 'sleep 120' }, { kind: 'shell', shellID: 'sh1', command: 'make all' }]);
+    run(s, exited('sh1', 900, 0));
+    expect(s.roots.get(ROOT)!.background!.tasks.map((t) => t.description)).toEqual(['sleep']);
+  });
+
+  it('is waiting on the person once a child’s shell was all the orchestrator waited on and the woken child is done', () => {
+    const s = waiting();
+    setBackground(s.roots.get(ROOT)!, [{ kind: 'shell', shellID: 'sh1', command: 'make all' }]);
+    run(s, exited('sh1', 900, 0));
+    run(s, ev('session.execution.started', { sessionID: KID }, 902));
+    run(s, ev('session.execution.succeeded', { sessionID: KID }, 950));
+    expect(report(s).session).toMatchObject({ status: 'waiting', waitReason: 'input' });
+    expect(report(s).session).not.toHaveProperty('background');
+  });
+
+  it('is not waiting while it runs again, and a root with a running shell is not ended for being quiet', () => {
+    const s = waiting();
+    expect(sweep(s, 10_000_000, 1000)).toEqual([]);
+    run(s, ev('session.execution.started', { sessionID: KID }, 8));
+    expect(kidOf(s)).not.toHaveProperty('background');
+    expect(kidOf(s).status).toBe('running');
   });
 });

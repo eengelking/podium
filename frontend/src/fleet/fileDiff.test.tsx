@@ -591,6 +591,26 @@ describe("loading ahead (#631)", () => {
     await flush();
     expect(fileDiff.mock.calls.map((c) => c[1]).sort()).toEqual(["src/a.ts", "z.ts"]);
   });
+  it("gives the file in the open dialog its priority when reading ahead turns on, so a busy server's refusal is shown (#1799)", async () => {
+    const fileDiff = vi.fn(async (_id: string, _path: string, _ahead?: boolean): Promise<FileDiffReply> => {
+      throw new RespondError(429, {});
+    });
+    const api = withOpened(fileDiff);
+    const tree = (fileDiffPreload: boolean) => (
+      <RespondProvider api={api} flagsOn={false} diffOn>
+        <FilesList report={REPORT} hint={null} session={makeSession({ id: "sess-ed", owner: "Ed", ownerId: 1, status: "running", fileDiff: true, fileDiffPreload })} />
+      </RespondProvider>
+    );
+    const view = render(tree(false));
+    await flush();
+    fireEvent.click(screen.getByRole("button", { name: diffRow("img/logo.png") }));
+    await flush();
+    fileDiff.mockClear();
+    view.rerender(tree(true));
+    await flush();
+    expect(fileDiff.mock.calls[0]?.slice(1)).toEqual(["img/logo.png", false]);
+    expect(within(screen.getByRole("dialog")).getByRole("alert").textContent).toMatch(/^Too many diffs are waiting/);
+  });
   it("throws the diffs away when the page is left, and keeps nothing in the browser", async () => {
     const before = JSON.stringify({ ...localStorage });
     const fileDiff = vi.fn(async () => ok());

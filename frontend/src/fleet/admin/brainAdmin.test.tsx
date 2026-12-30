@@ -49,11 +49,16 @@ interface Opts {
   flaggedBy?: { personId: number; person: string; at: number; reason: string | null }[];
   /** What a project list row carries beyond the usual (a member Admin's flagged row, #1586). */
   listRow?: Partial<ListedMemory>;
+  /** The confirmation of one memory, who else a read of it told and the names it links to (#1850). */
+  confirmMemory?: ReadConfirm;
+  alsoTold?: Record<string, unknown>[];
+  linkNames?: Record<string, string>;
 }
 function server(o: Opts = {}) {
   const calls: string[] = [];
   const bodies: Record<string, unknown> = {};
   const need = (path: string, quiet = false) => {
+    if (o.confirmMemory && path.startsWith("/brain/memories/") && !path.includes("confirm=1")) throw new AdminError(409, "confirm it", undefined, { ok: false, code: "confirm", confirm: o.confirmMemory });
     if (quiet || path.includes("confirm=1")) return;
     const maintainers = confirmBody({ who: { names: ["Ed", "Kim"], more: 0 } });
     throw new AdminError(409, "confirm it", undefined, { ok: false, code: "confirm", confirm: o.confirm ?? (path.includes("/projects/") || path.includes("p1") ? maintainers : confirmBody()) });
@@ -81,6 +86,8 @@ function server(o: Opts = {}) {
         versions: [{ id: "v2", t: NOW - 1e8, authorKind: "person", authorName: "Sam", current: true }, { id: "v1", t: NOW - 9e8, authorKind: "agent", authorName: null, current: false }],
         told: o.member ? { names: [], more: 0 } : { names: ["Sam"], more: 0 },
         ...(o.flaggedBy ? { flaggedBy: o.flaggedBy } : {}),
+        ...(o.linkNames ? { linkNames: o.linkNames } : {}),
+        ...(o.alsoTold ? { alsoTold: o.alsoTold } : {}),
       };
     }
     if (url === "/brain/memories/gone") return { ok: true, memory: { id: "gone", kind: "personal", state: "deleted", deletedAt: NOW, deletedByName: "Dana", reason: "a key leaked", code: "secret" } };
@@ -1115,5 +1122,83 @@ describe("why a memory was flagged (#1586)", () => {
     const t2 = await screen.findByRole("table", { name: "Memories of podium" });
     expect(within(t2).getByText("Flagged")).toBeInTheDocument();
     expect(within(t2).queryByRole("tooltip", { hidden: true })).toBeNull();
+  });
+});
+
+describe("a memory's text as Markdown, and the names it links to (#1850)", () => {
+  const L = "aaaaaaaa-0000-4000-8000-000000000001";
+  const G = "aaaaaaaa-0000-4000-8000-000000000002";
+  const also = [{ scope: "project" as const, whose: "garden-api", who: { names: ["Ed", "Kim"], more: 0 }, console: "Dana (an Admin, not a member) saw the name of a memory of garden-api.", reporter: "Dana (an Admin, not a member) saw the name of a memory of garden-api.", sessions: 0, empty: false, noSession: true }];
+  const open = async (o: Opts) => {
+    const s = server(o);
+    render(<PeopleMemoriesTab api={s.api} onLocked={noop} />);
+    await readSam();
+    fireEvent.click(screen.getByTestId("memory-open-m1"));
+    return s;
+  };
+
+  it("draws the text and a resource as Markdown, with the linked memory's name as plain text", async () => {
+    await open({
+      memory: { body: `**Only** when green. See [[id:${L}]] and [[id:${G}]].\n\n<script>x</script>`, resources: [{ id: "r1", name: "steps", description: "", content: "1. one\n2. two" }] },
+      linkNames: { [L]: "release checklist" },
+    });
+    await yes();
+    const body = await screen.findByTestId("memory-body");
+    expect(within(body).getByText("Only").tagName).toBe("STRONG");
+    expect(body).toHaveTextContent("See release checklist and a memory that was deleted.");
+    expect(body).toHaveTextContent("<script>x</script>");
+    expect(body.querySelector("script, button")).toBeNull();
+    expect(screen.getByText("one").tagName).toBe("LI");
+  });
+
+  it("says in the dialog who else is told, in one sentence and both notices, and names them in the red line", async () => {
+    const t = keepAliveTimers();
+    const s = await open({ confirmMemory: { ...confirmBody(), also }, alsoTold: [{ scope: "project", id: 9, whose: "garden-api", names: ["Ed", "Kim"], more: 0 }] });
+    const dialog = await screen.findByRole("alertdialog", { name: "Open feedback_m1?" });
+    expect(dialog).toHaveTextContent("It links to a memory of garden-api, so Ed and Kim are told that you saw its name.");
+    expect(within(dialog).getByTestId("read-confirm-see")).toHaveTextContent("saw the name of a memory of garden-api.");
+    expect(within(dialog).getByTestId("read-confirm-yes")).toHaveTextContent("Open and tell them");
+    await yes();
+    await screen.findByTestId("memory-body");
+    expect(screen.getByTestId("read-banner")).toHaveTextContent("Ed and Kim are told you saw the name of a memory of garden-api.");
+    await t.fire();
+    expect(s.calls).toContain('POST /brain/projects/9/reading {"what":"memory-name"}');
+  });
+
+  it("asks a member Admin only about the other people, and shows the red line for them alone", async () => {
+    const quiet = { ...confirmBody({ who: { names: [], more: 0 } }), quiet: true, also: [{ ...also[0]!, scope: "person" as const, whose: "Priya", who: { names: ["Priya"], more: 0 }, console: "Dana (an Admin) saw the name of one of your memories." }] };
+    const t = keepAliveTimers();
+    const s = server({ member: true, confirmMemory: quiet, alsoTold: [{ scope: "person", id: 12, whose: "Priya", names: ["Priya"], more: 0 }] });
+    render(<ProjectMemoriesPage api={s.api} project={{ id: 3, name: "podium" }} start="memories" onBack={noop} onLocked={noop} />);
+    fireEvent.click(await screen.findByTestId("memory-open-p1"));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent("You read podium's memory as a maintainer. It links to a memory of Priya's, so Priya is told that you saw its name.");
+    expect(within(dialog).getByTestId("read-confirm-yes")).toHaveTextContent("Open and tell Priya");
+    await yes();
+    await screen.findByTestId("memory-body");
+    expect(screen.getByTestId("read-banner")).toHaveTextContent("Priya is told you saw the name of one of their memories.");
+    await t.fire();
+    expect(s.calls).toContain('POST /brain/people/12/reading {"what":"name"}');
+    expect(s.calls.some((c) => c.startsWith("POST /brain/projects/3/reading"))).toBe(false);
+  });
+});
+
+describe("a linked project with nobody to tell, and a ping that fails (#1850)", () => {
+  const none = { scope: "project" as const, whose: "shop", who: { names: [], more: 0 }, console: "c", reporter: "r", sessions: 0, empty: true, noSession: false };
+
+  it("says nobody else is there to tell, in the dialog and not in the red line, and pings every other one when one fails", async () => {
+    const t = keepAliveTimers();
+    const s = server({ confirmMemory: { ...confirmBody(), also: [none] }, alsoTold: [{ scope: "project", id: 9, whose: "shop", names: [], more: 0 }, { scope: "person", id: 12, whose: "Priya", names: ["Priya"], more: 0 }] });
+    const failing: AdminApi = ((m: Verb, path: string, body?: unknown, o?: never) => (path === "/brain/projects/9/reading" ? Promise.reject(new Error("gone")) : (s.api as (...a: unknown[]) => Promise<unknown>)(m, path, body, o))) as AdminApi;
+    render(<PeopleMemoriesTab api={failing} onLocked={noop} />);
+    await readSam();
+    fireEvent.click(screen.getByTestId("memory-open-m1"));
+    const dialog = await screen.findByRole("alertdialog", { name: "Open feedback_m1?" });
+    expect(dialog).toHaveTextContent("It links to a memory of shop. Nobody else is on that project to tell.");
+    await yes();
+    await screen.findByTestId("memory-body");
+    expect(screen.getByTestId("read-banner")).not.toHaveTextContent("a memory of shop");
+    await t.fire();
+    await waitFor(() => expect(s.calls).toContain('POST /brain/people/12/reading {"what":"name"}'));
   });
 });

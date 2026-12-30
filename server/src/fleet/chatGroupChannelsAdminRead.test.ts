@@ -14,6 +14,7 @@ import { createRespondBridge } from './respondBridge.js';
 import type { Report } from './protocol.js';
 import { fixtureReport } from './testing.js';
 import { ACTIVITY_FEED, PEER_MESSAGING, RESPOND } from '../storage/features.js';
+import type { GroupChannelsApi } from '../storage/types.js';
 import type { ChatViewer } from './chatTypes.js';
 
 const SECRET = 'admin-secret-for-the-group-channel-admin-read-tests';
@@ -263,6 +264,116 @@ describe('an Admin reads a group channel they are not in (#1490)', () => {
   });
 });
 
+// A read repeated within 30 minutes is one record. It is still told while it is live, and owed to a person the first read did not name (#1458).
+describe('an Admin repeats a read of a group channel within 30 minutes (#1458)', () => {
+  const chatSignals = (w: W) => {
+    const sse: string[] = [];
+    w.fleet.hub.add({ write: (c: string) => sse.push(c) });
+    return () => sse.join('').split('\n\n').filter((c) => c.includes('event: chat')).length;
+  };
+
+  it('tells the open consoles again when the read, or the search, comes back after it stopped being live', async () => {
+    const w = await world();
+    const signals = chatSignals(w);
+    await readAs(w.b.root, w).expect(200);
+    const first = signals();
+    w.tick(5 * 60_000);
+    await readAs(w.b.root, w).expect(200);
+    expect(signals()).toBe(first + 1);
+    w.tick(5 * 60_000);
+    await w.b.root.post(`${CH}/search/group-channels`).set(H).send({ query: 'words', picked: [w.id], confirm: true }).expect(200);
+    expect(signals()).toBe(first + 2);
+  });
+
+  it('records what the answer holds, when a message arrives while the read is made', async () => {
+    const w = await world();
+    await w.b.ed.post(url(w, '/messages')).set(H).send({ text: 'first' }).expect(201);
+    w.tick(1000);
+    await w.b.ed.post(url(w, '/messages')).set(H).send({ text: 'second' }).expect(201);
+    const store = (w.fleet.chat.groupChannels as unknown as { gc: GroupChannelsApi }).gc;
+    const page = store.page.bind(store);
+    // The first look at the page is made before `second` is there.
+    vi.spyOn(store, 'page').mockImplementationOnce(async (...args) => {
+      const got = await page(...args);
+      return got && { ...got, items: got.items.filter((i) => i.kind !== 'message' || i.message.text !== 'second') };
+    });
+    const note = vi.spyOn(w.fleet.chat.adminReads, 'note');
+    const got = await readAs(w.b.root, w).expect(200);
+    const served = (got.body.items as { kind: string; message?: { createdAt: number } }[]).flatMap((i) => (i.message ? [i.message.createdAt] : []));
+    expect(note.mock.calls[0]![3]!.newest).toBe(Math.max(...served));
+    expect(got.body.adminReads).toEqual([expect.objectContaining({ admin: 'Root' })]);
+  });
+
+  it('records a different search as a read of its own, and neither the same one again nor another page of it', async () => {
+    const w = await world();
+    const search = (query: string, extra: Record<string, unknown> = {}) => w.b.root.post(`${CH}/search/group-channels`).set(H).send({ query, picked: [w.id], confirm: true, ...extra }).expect(200);
+    const records = async () => (await w.fleet.chat.adminReads.list(`gch:${w.id}`)).length;
+    await readAs(w.b.root, w).expect(200);
+    await search('words');
+    expect(await records()).toBe(2);
+    await search('words', { offset: 20 });
+    await search('words');
+    expect(await records()).toBe(2);
+    await search('other words');
+    expect(await records()).toBe(3);
+    await search('words');
+    expect(await records()).toBe(3);
+    // One Admin is named once, however many records are live.
+    expect((await w.b.sam.get(`${CH}/group-channels`)).body.channels[0].adminReading).toHaveLength(1);
+    expect(await noticeTexts(w.sessions.ed())).toHaveLength(3);
+  });
+
+  it('owes the read to a member who joined after the first one, and not again to one who has seen it', async () => {
+    const w = await world();
+    await readAs(w.b.root, w).expect(200);
+    await w.b.sam.get(url(w, '/messages')).expect(200);
+    const nia = await w.people.createPerson('Nia', [w.id]);
+    w.tick(5 * 60_000);
+    await readAs(w.b.root, w).expect(200);
+    w.tick(5 * 60_000);
+    const ended = async (id: number) => (await w.fleet.chat.groupChannels.readsOf(id)).ended;
+    expect(await ended(nia.person.id)).toEqual([expect.objectContaining({ admin: 'Root' })]);
+    expect(await ended(w.sam.person.id)).toEqual([]);
+  });
+});
+
+// DECISIONS 88 item 2: refused with the rest of Chat while messaging is off, and the attempt is on record with who, whose and when.
+describe('an Admin’s read of a group channel while orchestrator messaging is off (#1458)', () => {
+  const off = async (w: W) => {
+    await w.b.ed.post(url(w, '/messages')).set(H).send({ text: PRIVATE }).expect(201);
+    await w.fleet.features.setFeature(PEER_MESSAGING, false);
+  };
+  const refusals = async (w: W) => (await logRows(w)).filter((r) => r.kind === 'chat_admin_read_refused').map((r) => `${r.actor}: ${r.detail}`);
+
+  it.each([
+    ['a page', (w: W) => readAs(w.b.root, w)],
+    ['a thread', (w: W) => w.b.root.post(url(w, '/messages/any/thread/read')).set(H).send({ confirm: true })],
+    ['a search', (w: W) => w.b.root.post(`${CH}/search/group-channels`).set(H).send({ query: 'words', picked: [w.id], confirm: true })],
+  ])('refuses %s, tells no one and logs who tried and whose channel, with no text', async (_name, read) => {
+    const w = await world();
+    await off(w);
+    const res = await read(w);
+    expect(res.status).toBe(403);
+    expect(res.body.error).toBe('orchestrator messaging is off');
+    expect(await refusals(w)).toEqual([`Root: Root was refused a read of the group channel crew: orchestrator messaging is off`]);
+    expect(JSON.stringify(await logRows(w))).not.toContain(PRIVATE);
+    expect(await noticeTexts(w.sessions.ed())).toEqual([]);
+    expect(await w.fleet.chat.adminReads.list(`gch:${w.id}`)).toEqual([]);
+  });
+
+  it('logs nothing for a member, a person who is not an Admin, no sign-in, a channel that is not there or a search that picks none', async () => {
+    const w = await world();
+    await off(w);
+    await w.people.addToGroup(w.boss.person.id, w.id);
+    const boss = await signedIn(w, 'Boss', w.boss.token);
+    for (const b of [w.b.ed, w.b.mia, boss, request(w.app) as unknown as B]) expect((await readAs(b, w)).status).toBe(403);
+    expect((await w.b.root.post(`${CH}/group-channels/999/read`).set(H).send({ confirm: true })).status).toBe(403);
+    expect((await w.b.root.post(`${CH}/search/group-channels`).set(H).send({ query: 'words' })).status).toBe(403);
+    expect((await w.b.root.post(`${CH}/search/group-channels`).set(H).send({ query: 'words', picked: 'all' })).status).toBe(403);
+    expect(await refusals(w)).toEqual([]);
+  });
+});
+
 describe('an Admin searches group channels (#1490, #1036)', () => {
   it('records one read of each picked live channel when the search runs and tells its members, never a channel that was not picked and never once per result', async () => {
     const w = await world();
@@ -308,7 +419,7 @@ describe('an Admin searches group channels (#1490, #1036)', () => {
     expect(await w.fleet.chat.groupChannels.noteSearch(w.viewer(w.root), [w.id], true)).toMatchObject({ ok: false, status: 409, code: 'confirm' });
   });
 
-  it('refuses the admin secret and a person who is not an Admin, and searches nothing when a record cannot be made', async () => {
+  it('refuses the admin secret and a person who is not an Admin, and answers nothing when a record cannot be made', async () => {
     const w = await world();
     const secret = await w.fleet.chat.groupChannels.noteSearch({ name: 'Admin', actor: 'Admin secret', admin: true, personId: null }, [w.id]);
     expect(secret).toMatchObject({ ok: false, status: 403, code: 'needs-named-admin' });

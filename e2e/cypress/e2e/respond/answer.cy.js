@@ -102,6 +102,49 @@ describe('respond: answering', () => {
     });
   });
 
+  it('wraps a long message inside its feed row, an unbroken path included, with no scroll bar on the row (#1575)', () => {
+    const long = `${'Run the whole pass again and tell me what failed. '.repeat(2)}/srv/work/${'a-very-long-folder-name/'.repeat(5)}report.log`;
+    open('idle');
+    dialog().find('textarea[aria-label="Message to turn-ended"]').type(long, { delay: 0 });
+    dialog().contains('button', /^Send$/).click();
+    cy.wait('@message');
+    dialog().contains('li.you', 'report.log').should(($li) => {
+      const li = $li[0];
+      expect(li.scrollWidth, 'the row has nothing to scroll').to.be.at.most(li.clientWidth);
+      expect(li.parentElement.scrollWidth, 'nor has the feed').to.be.at.most(li.parentElement.clientWidth);
+      const body = li.querySelector('.body');
+      expect(body.getBoundingClientRect().height, 'the text wraps to more than one line').to.be.greaterThan(2 * parseFloat(getComputedStyle(li).lineHeight));
+    });
+  });
+
+  it('keeps a message of 20,000 characters whole in its feed row (#1818)', () => {
+    const end = ' the end of the message';
+    const long = 'Run the whole pass again and tell me what failed. '.repeat(400).slice(0, 20000 - end.length) + end;
+    open('idle');
+    // Set as a paste would: typing 20,000 characters one key at a time takes minutes.
+    dialog().find('textarea[aria-label="Message to turn-ended"]').then(($t) => {
+      const win = $t[0].ownerDocument.defaultView;
+      Object.getOwnPropertyDescriptor(win.HTMLTextAreaElement.prototype, 'value').set.call($t[0], long);
+      $t[0].dispatchEvent(new win.Event('input', { bubbles: true }));
+    });
+    dialog().contains('button', /^Send$/).click();
+    cy.wait('@message').its('request.body.text').should('have.length', 20000);
+    dialog().contains('li.you', 'the end of the message').find('.body').should('have.text', `You, from Podium: ${long}`);
+  });
+
+  it('shows a secret in a sent message as [redacted], and hands the session the message as typed (#1818)', () => {
+    // A fake token, built in pieces so no scanner reads this file as holding one.
+    const token = `ghp_${'A1b2'.repeat(6)}`;
+    const message = `use ${token} for the push`;
+    open('idle');
+    dialog().find('textarea[aria-label="Message to turn-ended"]').type(message, { delay: 0 });
+    dialog().contains('button', /^Send$/).click();
+    dialog().contains('li.you', 'for the push').should('contain.text', 'use [redacted] for the push').and('not.contain.text', token);
+    cy.reportAgain('idle').then((checkIn) => {
+      expect(checkIn.deliveries.map((d) => d.text)).to.include(message);
+    });
+  });
+
   it('sends /clear and /compact as commands, and the check-in carries them', () => {
     open('idle');
     dialog().find('textarea[aria-label="Message to turn-ended"]').type('/');

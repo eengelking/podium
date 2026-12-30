@@ -20,7 +20,7 @@ The list below is built from each entry's frontmatter. Do not edit it by hand.
 
 ## Add an entry
 
-Copy `docs/templates/<entry template>.md` into this folder, name the file `<number>-<short-slug>.md` and fill in its
+Copy `docs/templates/<entry template>.md` into this folder, name the file `<short-slug>.md` (with the number first in a folder that numbers its entries) and fill in its
 frontmatter. Then run `node scripts/build-doc-indexes.mjs` to rebuild the list above.
 
 Copy this file to `README.md` in the topic's folder. `entries` is `list`, `table` or `by-area`: it says how the generated list is

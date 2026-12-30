@@ -183,9 +183,12 @@ export function brainOffersStoreOver(db: BrainOffersDb): BrainOffersApi {
       checkTime(now);
       const expired: { id: string; recipientId: number; projectId: number }[] = [];
       for (;;) {
-        const lapsed = await db.lapsedRows(now, SWEEP_BATCH);
-        if (lapsed.length === 0) break;
-        await db.expireRows(lapsed.map((l) => l.id), now);
+        // Read and lapsed in one transaction, so that no answer lands between.
+        const lapsed = await db.tx(async () => {
+          const rows = await db.lapsedRows(now, SWEEP_BATCH);
+          if (rows.length > 0) await db.expireRows(rows.map((l) => l.id), now);
+          return rows;
+        });
         for (const l of lapsed) if (l.state === 'open') expired.push({ id: l.id, recipientId: Number(l.recipient_id), projectId: Number(l.project_id) });
         if (lapsed.length < SWEEP_BATCH) break;
       }

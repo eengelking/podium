@@ -29,10 +29,11 @@ export class AdminNoticeSeen {
     }
   }
 
-  /** The notices of a reply not shown before, oldest first. */
+  /** The notices of a reply not shown before, oldest first. A line that takes an earlier one's place (#1460) marks that one as shown, so one still on its way is not said after it. */
   fresh(list: readonly AdminNotice[]): AdminNotice[] {
     const out: AdminNotice[] = [];
     for (const n of list) {
+      if (typeof n.replaces === 'string') this.ids.add(n.replaces);
       if (this.ids.has(n.id)) continue;
       this.ids.add(n.id);
       out.push(n);

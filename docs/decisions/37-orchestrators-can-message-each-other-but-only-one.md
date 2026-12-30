@@ -10,6 +10,8 @@ order: 37
 
 # 37. Orchestrators can message each other, but only one person's own (#347)
 
+*Amended by 61 (#1034): Chat replaced the Traffic page.*
+
 *Amended by 61 (#1034): messaging between people was blocked on the terms of use; one narrow path is now open, a person writing in Chat to another person's agent with the owner's approval.*
 
 *Amended by [70](70-a-message-is-handed-over-while-the-agent-works-and-the-host-decides-when-it-is-read.md) and [71](71-a-message-handed-over-mid-turn-is-read-between-tool-calls.md): a message is handed over while the receiver works and read between its tool calls.*

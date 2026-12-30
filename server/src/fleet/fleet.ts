@@ -2,7 +2,9 @@
 // answers the read endpoints. Storage is the async `Storage` (#313); rules are in ingest.ts and derive.ts. The clock is
 // injected so the lifecycle tests can move time without waiting.
 import { ROLLUP_KEEP_MS, SAME_USAGE, BRAIN, ACTIVITY_FEED, ACTIVITY_OUTPUT, BACKGROUND_OUTPUT, FILE_DIFF, PEER_MESSAGING, RESPOND, SESSION_RECORDING, UPDATE_CHECK, type AgentRow, type BlowoutRow, type CostOf, type RetentionPolicy, type SampleRow, type SessionRow, type SessionMeta } from '../storage/rows.js';
-import { costFn, writeRollups } from './rollups.js';
+import { costFn, localDay, writeRollups } from './rollups.js';
+import { redact } from './secretPatterns.js';
+import { scrubStored } from '../logging/redact.js';
 import type { ActivityHistoryApi, FleetStore, PeerStoreApi, SessionRecordingsApi, Storage } from '../storage/types.js';
 import { activityView, computeKpis, family, isUnused, repriced, sessionStatus, sessionView, shortenHome, staleAfterFor, startOfDay, type DeriveConfig } from './derive.js';
 import { serverBuild, serverNightly } from './build.js';
@@ -11,7 +13,7 @@ import { canonicalReporterName } from './reporterNames.js';
 import { ingestReport, type IngestResult } from './ingest.js';
 import { hookSessionId, hookToReport } from './hookIngest.js';
 import { validateReport } from './protocol.js';
-import type { ActivityView, HistoryRow, Kpis, RemovedReason, RecordingView, Report, ReporterSupport, SessionStatusView, SessionView, StateBody, WallSettingsView } from './protocol.js';
+import type { ActivityView, BackgroundWait, HistoryRow,Kpis, RemovedReason, RecordingView, Report, ReporterSupport, SessionStatusView, SessionView, StateBody, WallSettingsView } from './protocol.js';
 import { formatSse, SseHub, type SseEventName, type SseSink } from './sse.js';
 import { Serializer } from './serial.js';
 import { LiveActivityHistorySettings, LiveFeatureFlags, LiveModelPrices, LiveRecordingSettings, LiveWallSettings } from './liveSettings.js';
@@ -233,7 +235,14 @@ export class Fleet {
   private readonly live = new Map<string, LiveEntry>();
   private readonly pending = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly startedAt: number;
+  /** The day (server's zone) the daily rollups were last written on (#1665). Null when they are due whatever the day is: before the first run, once a new session has started on a day already written (#1716), and once a session has reported on a later day than before (#1798). */
+  private rolledDay: string | null = null;
   private readonly clockSkew = new Map<string, number>();
+  /**
+   * What each stopped agent of a session waits on (#1267), from its newest report. Held in memory, as the options a report names are: every report repeats it,
+   * and a session not heard since a restart reads stale until the next one.
+   */
+  private readonly agentWaits = new Map<string, Map<string, BackgroundWait>>();
   private costMinuteCache: { at: number; rows: { m: number; v: number }[] } | null = null;
   /** Today's spend as the two-second tick last read it, reused for 5 s (#749). A snapshot or `/api/fleet/state` always reads it fresh. */
   private spendCache: { at: number; day: number; epoch: number; spend: { total: number; byOwner: { owner: string | null; group: string | null; costUsd: number }[] } } | null = null;
@@ -346,10 +355,13 @@ export class Fleet {
         add: (sid, loop, ref, e, delivery) => {
           // The feed, the history and the recordings are the reporter's activityFeed option's to fill (#1051): a reporter that has it off, or has not said, gets no Podium entry.
           if (this.activity.feedOn(sid) !== true) return;
-          this.activity.addPodium(sid, loop ?? MAIN_LOOP, ref, e);
+          // What is shown and stored is redacted, whole and before any cut (#1818); what the session is handed stays as it was typed.
+          // Podium's own credentials go first, then the reporter's rules.
+          const kept = { ...e, text: redact(scrubStored(e.text, history.secret ? [history.secret] : [], false)) };
+          this.activity.addPodium(sid, loop ?? MAIN_LOOP, ref, kept);
           this.historySafely('add', sid, async () => {
             const meta = await this.historyMeta(sid);
-            if (meta) await this.activityHistory.addPodium(sid, loop ?? MAIN_LOOP, ref, e, meta);
+            if (meta) await this.activityHistory.addPodium(sid, loop ?? MAIN_LOOP, ref, kept, meta);
           });
           // A message's prompt entry, when it arrives from the mod, gets the sender as its marker (#353), when its text matches exactly. An answer, an
           // approval, a permission decision and /clear and /compact are recorded by the mod itself, where it takes them. A Chat message has no text here to match.
@@ -634,10 +646,16 @@ export class Fleet {
   private async ingestNow(report: Report, owner: string | null, ownerId: number | null): Promise<IngestResult> {
     const res = await ingestReport(this.storage, report, this.now(), owner, ownerId);
     this.clockSkew.set(res.sessionId, res.clockSkewMs);
+    const waits = new Map(report.agents.flatMap((a) => (a.background ? [[a.id, a.background] as const] : [])));
+    if (waits.size) this.agentWaits.set(res.sessionId, waits);
+    else this.agentWaits.delete(res.sessionId);
     this.activity.ingest(report, res.clockSkewMs);
     // The stored session, read once: the Stored activity table and a recording's carry-over start from it, and so does the live set below.
     const row = await this.db.getSession(res.sessionId);
     const meta = metaOfRow(row);
+    // A reported start is believed up to two minutes back, so just after midnight a new session can have started yesterday, which the rollups already hold without it (#1716).
+    // The same for a session that reports on a later day than before: the rollup of the day it left still counts it (#1798).
+    if (res.leftDay || (res.created && row && localDay(row.started_at) < localDay(row.last_seen_at))) this.rolledDay = null;
     // The report is already saved: a failure of the second file (a full disk, say) is logged and must not refuse the report.
     try {
       if (this.activityHistory.enabled()) await this.activityHistory.ingest(report, res.clockSkewMs, meta ?? { name: report.session.name, project: null, owner });
@@ -834,6 +852,7 @@ export class Fleet {
         ownerGroup,
         ownerGroups,
         pricing: this.prices.pricing(),
+        agentWaits: this.agentWaits.get(row.id),
         activityFeed: this.activity.feedOn(row.id),
         activityOutput: this.activity.outputOptionOn(row.id),
         backgroundOutput: this.activity.backgroundOptionOn(row.id),
@@ -1259,6 +1278,7 @@ export class Fleet {
     if (check?.byAdmin !== undefined) await this.adminActs.onSession(check.byAdmin, 'session_deleted', id);
     const wasLive = this.live.delete(id);
     this.clockSkew.delete(id);
+    this.agentWaits.delete(id);
     this.activity.dropSession(id);
     // The rows go in chunks, after this returns; a failure is logged, and the session is gone from the main database regardless.
     this.activityHistory.deleteSession(id).catch((err: Error) => this.logger.error('activity.delete_failed', `podium: could not remove the activity history of session ${id}: ${err.message}`, { session_id: id, reason: err.message }));
@@ -1312,6 +1332,7 @@ export class Fleet {
     }
     this.live.delete(row.id);
     this.clockSkew.delete(row.id);
+    this.agentWaits.delete(row.id);
     this.activity.dropSession(row.id);
     this.activityHistory.forgetSession(row.id);
     this.recordings.forgetSession(row.id);
@@ -1448,14 +1469,32 @@ export class Fleet {
     return this.serial.exclusive(() => this.retainNow());
   }
 
-  private async retainNow(): Promise<{ samples: number; events: number; sessions: number; adminLog: number; peerMessages: number; peerRequests: number }> {
-    // The daily rollups first (#484), so what retention is about to delete is counted before it goes.
-    // A failure here must not stop the pruning below, or every table would grow without limit.
+  /** Writes the daily rollups and keeps the day they were written on. A failure is logged, and the next hourly run tries again. */
+  private async rollUp(): Promise<void> {
+    const now = this.now();
     try {
-      await writeRollups(this.storage, this.now(), costFn(this.prices.pricing()), this.cfg.retention);
+      await writeRollups(this.storage, now, costFn(this.prices.pricing()), this.cfg.retention);
     } catch (err) {
       this.logger.error('retention.rollups_failed', `podium: could not write the daily rollups: ${(err as Error).message}`, { reason: (err as Error).message });
     }
+    // Set last, so a report that asks while they are being written waits for them.
+    this.rolledDay = localDay(now);
+  }
+
+  /**
+   * Before a report reads: writes the rollups when none have been written since midnight (#1665). A report takes every day before today from them, so without this
+   * what yesterday added after its last hourly run is in no report until the next one. At start they are due until the first run is done, so a report waits for it: a server that
+   * was stopped has whole days no run has written (#1716).
+   */
+  async rollUpNewDay(): Promise<void> {
+    const due = () => this.rolledDay !== localDay(this.now());
+    if (due()) await this.serial.exclusive(async () => void (due() && (await this.rollUp())));
+  }
+
+  private async retainNow(): Promise<{ samples: number; events: number; sessions: number; adminLog: number; peerMessages: number; peerRequests: number }> {
+    // The daily rollups first (#484), so what retention is about to delete is counted before it goes.
+    // A failure here must not stop the pruning below, or every table would grow without limit.
+    await this.rollUp();
     const out = await this.db.retain(this.now(), this.cfg.retention);
     // What an access notice and an alert no longer owe: the windows older than 24 hours, who was told of a notice or an alert more than 30 days ago (#1433). The record lines stay.
     try {

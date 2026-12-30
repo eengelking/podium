@@ -1339,6 +1339,8 @@ export interface ReviewProposalDetail {
   /** The memory's text now, for the person to read the proposal against; null when it is gone or not theirs to read. */
   current: { version: string; content: Pick<RequestContent, "type" | "name" | "description" | "body" | "tags"> } | null;
   target: { id: string; name: string } | null;
+  /** The names of the memories the current text links to that the person may read, by ID (#1850). */
+  linkNames?: Record<string, string>;
 }
 
 /** The reviewer a project member runs by hand (#1407, SPEC 13.6 and 13.8): the person's switch, starting and ending a run, and deciding the proposals of their own runs. There is no Admin read of a proposal, so there is no Admin route here. */

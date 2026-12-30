@@ -35,6 +35,32 @@ const report = (userName: string | null, id = 'sess-1') => {
 };
 const WORDS = /reporter config/;
 
+describe('the stand-in certificate', () => {
+  it('goes with its request, so the next one on the same connection starts with no TLS on its socket', async () => {
+    const storage = openSqliteStorage(':memory:');
+    closers.push(() => void storage.close());
+    const { token } = await storage.people.createPerson('Dana');
+    const seen: { socket: unknown; before: unknown }[] = [];
+    const stamped: unknown[] = [];
+    const tls = (s: unknown) => (s as { encrypted?: boolean }).encrypted;
+    const app = express();
+    app.use((req, _res, next) => {
+      seen.push({ socket: req.socket, before: tls(req.socket) });
+      next();
+    });
+    app.use(standInCertificates({ people: storage.people, store: storage.personCerts }).stamp);
+    app.get('/', (req, res) => {
+      stamped.push(tls(req.socket));
+      res.end();
+    });
+    await request(app).get('/').set('X-Podium-Token', token);
+    await request(app).get('/');
+    expect(seen[1].socket).toBe(seen[0].socket);
+    expect(seen.map((s) => s.before)).toEqual([undefined, undefined]);
+    expect(stamped).toEqual([true, false]);
+  });
+});
+
 describe('a reporter route takes a certificate and nothing else', () => {
   it('refuses a person token on a report and says to use a reporter config', async () => {
     const { app, storage, fleet } = await setup();

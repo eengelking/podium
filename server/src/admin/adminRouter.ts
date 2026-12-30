@@ -1197,6 +1197,8 @@ export function createAdminRouter(opts: AdminRouterOptions): Router {
 
   router.get('/peers/conversations/:a/:b', asyncHandler(async (req, res) => {
     if (!peers) return void res.status(404).json({ ok: false, error: 'not available' });
+    // With messaging off Chat is gone from the person's console, so a read could not be shown to them there: it is refused, as the browser's read of the same conversation is (#1458).
+    if (!peers.flagOn()) return void res.status(403).json({ ok: false, error: 'orchestrator messaging is off' });
     const rows = await peers.messages.conversation(req.params.a, req.params.b);
     if (!rows.length) return void res.status(404).json({ ok: false, error: 'no such conversation' });
     // A person's Chat is read in Chat, where it is recorded and its people are told (#1051).

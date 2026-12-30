@@ -122,7 +122,7 @@ With the `activityFeed` option on, the mod can send a loop's recent work.
   `failed` or `done`.
 - It holds a Bash entry's output in memory only, on the lease, with the rest of the live window, and ignores it
   while the Admin's `activity-output` flag is off or the session's `activityOutput` is not true. Output is never
-  written to `podium.sqlite` or `activity.sqlite`, and never put in the state, the stream or a log.
+  written to the database (on SQLite, `podium.sqlite` or `activity.sqlite`), and never put in the state, the stream or a log.
 - It holds and serves `done`, `failed` and `exitCode` the same way, in memory with the entry, but without those two
   switches: they are not output (#598). They attach to a held entry that arrived without them, and a call the lease
   did not hold when it started is not held when it finishes. They survive the `activity-output` flag turning off and
@@ -150,14 +150,20 @@ With the `activityFeed` option on, the mod can send a loop's recent work.
   *Not stored* and refuses to save another, because nobody could be told apart as the one who may read it.
 - Entries go to a second SQLite file, `activity.sqlite`, in the same folder as `PODIUM_DB`, so the main
   database's backups, vacuum and retention are not slowed by it. The file has its own schema version
-  (`PRAGMA user_version`), WAL, and incremental auto-vacuum. `entries` holds one row per entry (session, loop,
+  (`PRAGMA user_version`), WAL, and incremental auto-vacuum. (This is SQLite. PostgreSQL keeps these tables in the
+  `podium_activity` schema and MariaDB in the same database as the main tables, [7.2](../07-server/07-02-database.md).) `entries` holds one row per entry (session, loop,
   a sequence number per session and loop, the entry's own time `at`, the server-clock time `t` that the purge
   and the filters use, kind, text, a Bash entry's whole command and whether the mod cut it (schema version 5, #431),
   and, for an entry sent from Podium, who sent it and its note);
   `stored_sessions` holds the name, project and owner so the Admin pages need no join into the main database.
 - Every entry is stored: tool calls, text, and the answers and messages sent from Podium, each keeping its
-  marker. Each was already redacted and cut to 300 characters before it left the machine, and the server adds
-  no second pass. The overlapping 20-entry snapshots the mod resends are stored once.
+  marker. Each entry the reporter sends was already redacted and cut to 300 characters before it left the machine,
+  and the server adds no second pass. An entry sent from Podium is the server's own line and is not cut to 300: it
+  keeps the whole message, up to the message limit of 20,000 characters, after the words that say what was done
+  (#1818), with its control characters other than tab and line break replaced. The server redacts it, whole and
+  before any cut: Podium's own credentials first, then the reporter's own rules (the `redact` that an Activity
+  entry goes through on the machine, imported from `plugin/core/`). The live window and the history hold that
+  redacted text (cut at 20,100 characters, which only a message near the limit that redaction made longer could reach), and the session is handed the message as it was typed. It is best effort, as on the machine. The overlapping 20-entry snapshots the mod resends are stored once.
 - It is not a complete record. The mod keeps 20 entries per loop and one report carries 60,000 characters, so
   a busy session can lose entries or a whole loop's feed between two reports, and nothing is replayed after
   an outage. Capture starts when the server first lists the loop.
@@ -210,7 +216,8 @@ Admin turning the flag off also stops every recording, and what was recorded is 
   entry for it arrives (same loop, within 10 minutes, the same text once runs of whitespace are folded to one space), adds
   the sender as the entry's marker (`by`), as the Activity history marks them. The match is exact, never "contains": a
   short message such as "ok" does not mark a later, longer prompt that holds it. The server writes no prompt of its own: a
-  delivery the mod never records leaves nothing in the recording. Redaction differs between mod and server, and Claude
+  delivery the mod never records leaves nothing in the recording. The server redacts the copy it remembers as the mod
+  redacts its own (#1818), so a message that holds a secret still matches; Claude
   Code may rewrap or rewrite a message before the mod sees it, so a prompt whose text no longer matches exactly stays
   unmarked (it fails safe: an unmarked prompt, never a wrong sender). Only a message is remembered this way: an answer, an approval and
   `/clear` and `/compact` do not arrive as a prompt, and the mod records them itself (`decision`, `clear`, `compact`).
@@ -284,7 +291,7 @@ change to this section.
 (`POST /api/fleet/sessions/:id/recording`, [7.1](../07-server/07-01-endpoints.md)), inside the 512 KB body limit. Each entry has a
 `seq` per session and loop, so a retry or a resend is dropped on the server and an entry is stored once. The server
 keeps recordings in the Activity history's second file, `activity.sqlite` ([6.4](#activity-feed-opt-in-observed-only-118),
-*Activity history*), in their own table, so the main database's backups, vacuum and retention are not slowed by
+*Activity history*, which also says where PostgreSQL and MariaDB keep them), in their own table, so the main database's backups, vacuum and retention are not slowed by
 them, and they appear on *Stored activity* with the Source set to Recordings. Capture does not wait for a viewer and
 does not need the `activityFeed` option or a keep policy.
 
@@ -467,19 +474,19 @@ file in the list while the owner has the session's page open.
   - provider tokens: `sk-…` keys, GitHub (`ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_`, `github_pat_`), GitLab
     `glpat-`, AWS access key ids (`AKIA`, `ASIA`) and a 40-character secret after `aws_secret`, Google
     `AIza…`, Slack `xox[abprs]-…`, Stripe `sk_live_`, `sk_test_`, `rk_live_`, `rk_test_`, `pk_live_` and `whsec_`, npm `npm_…`, SendGrid `SG.…`,
-    Twilio `SK…`, Azure storage `AccountKey=…`, and Anthropic and OpenAI keys;
+    Twilio `SK…`, Azure storage `AccountKey=…` and `SharedAccessKey=…`, and Anthropic and OpenAI keys;
   - JSON Web Tokens (three base64url parts, the first two starting `eyJ`);
   - a private key block (`-----BEGIN … PRIVATE KEY-----` to the matching `END`), every line of its body, with
     the line count kept;
   - a password or token in a URL (`scheme://user:secret@host`, a password with `@`, an empty user, and a token alone as
     the user of an `http(s)` URL) and in a connection string;
   - a password in a command line the rules know: `curl -u user:secret` (and `--user`), `docker login -p`,
-    `az login -p`, `mongosh -p`, `redis-cli -a`, `sqlcmd -P`, `--passphrase`, `openssl ... pass:secret`,
+    `az login -p`, `mongosh -p`, `redis-cli -a`, `sqlcmd -P`, `bcp -P`, `mysql -p` (also `mysqldump` and `mariadb`), `sshpass -p`, `--passphrase`, `openssl ... pass:secret`,
     `htpasswd -b`, `smbclient -U user%secret`, `curl -b name=value`, an `.npmrc` `_authToken`, and
     `aws configure set` of a secret;
   - an `Authorization`, `Proxy-Authorization`, `Cookie`, `Set-Cookie` or `X-Api-Key` header value, and a
     `Basic …` or `Bearer …` credential;
-  - the value of a key whose name says it is a secret (`password`, `passwd`, `pwd`, `secret`, `token`,
+  - the value of a key whose name says it is a secret (`password`, `passwd`, `pwd`, `pw`, `secret`, `token`,
     `api_key`, `apikey`, `access_key`, `private_key`, `client_secret`, `auth`, `credential`, `salt`, with any
     prefix or suffix, in any case and with `-` or `_`), written with `=`, `:` or `:=`, bare or quoted, in env,
     JSON, YAML, TOML, code or a command line, including `--password foo` and `-p foo` after a known client;

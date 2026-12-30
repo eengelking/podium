@@ -20,7 +20,7 @@ const ids = {};
 
 const admin = (method, url) => cy.request({ method, url: `/api/admin${url}`, headers: ADMIN, failOnStatusCode: false, log: false });
 /** Unlocks Admin as the admin secret with a request, which leaves the open page as it is. */
-const unlock = () => cy.env(['ADMIN_SECRET']).then(({ ADMIN_SECRET }) => cy.request({ method: 'POST', url: '/api/admin/unlock', headers: ADMIN, body: { name: 'Admin', token: ADMIN_SECRET }, log: false }));
+const unlock = () => cy.adminSecret().then((ADMIN_SECRET) => cy.request({ method: 'POST', url: '/api/admin/unlock', headers: ADMIN, body: { name: 'Admin', token: ADMIN_SECRET }, log: false }));
 const asSecret = (method, url) => {
   unlock();
   return admin(method, url).its('status').should('eq', 200);

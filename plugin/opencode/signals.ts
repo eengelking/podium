@@ -9,7 +9,7 @@ export const OPENCODE_EVENTS: readonly string[] = [
 ];
 
 export const OPENCODE_FIELDS: Readonly<Record<string, readonly string[]>> = {
-  'session.created': ['agent', 'slug', 'title'],
+  'session.created': ['agent', 'title'],
   'session.renamed': ['title'],
   'session.inbox.enqueued': ['item'],
   'session.execution.interrupted': ['error'],

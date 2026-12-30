@@ -261,3 +261,31 @@ describe('a secret in a background shell’s output', () => {
     expect(JSON.stringify(await s.fleet.state())).not.toContain(SECRET);
   });
 });
+
+// What an agent or fork that has stopped still waits on (#1267): the report says it, the wall's session view carries it, and it stays `running` under it.
+describe('an agent’s background wait (#1267)', () => {
+  const wait = { tasks: [{ type: 'shell' as const, description: 'Run the e2e specs', status: 'running' }], wakeAt: null };
+  const withWait = (s: Awaited<ReturnType<typeof server>>, status: 'running' | 'done', background: unknown = wait) => {
+    const r = s.live(undefined);
+    r.agents[0] = { ...r.agents[0]!, status, endedAt: status === 'done' ? clock : null, background: background as never };
+    return r;
+  };
+  const agentOf = async (s: Awaited<ReturnType<typeof server>>) => (await s.fleet.view(SID))!.agents.find((a) => a.id === AID)!;
+
+  it('is on the agent’s view while it is running, gone with the next report without it, and never on a finished one', async () => {
+    const s = await server();
+    expect((await s.send(withWait(s, 'running'))).status).toBe(200);
+    expect(await agentOf(s)).toMatchObject({ status: 'running', background: wait });
+    await s.send(s.live(undefined));
+    expect(await agentOf(s)).not.toHaveProperty('background');
+    await s.send(withWait(s, 'running'));
+    await s.send(withWait(s, 'done'));
+    expect(await agentOf(s)).not.toHaveProperty('background');
+  });
+
+  it('is checked as a session’s wait is', () => {
+    const r = fixtureReport();
+    (r.agents[0] as { background?: unknown }).background = { tasks: [{ type: 'cron', description: 'x', status: 'running' }], wakeAt: null };
+    expect(validateReport(r)).toMatchObject({ ok: false, path: '$.agents[0].background.tasks[0].type' });
+  });
+});

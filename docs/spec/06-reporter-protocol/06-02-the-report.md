@@ -148,6 +148,10 @@ interface AgentReport {
   answerText?: string;                  // the same for the final answer, sent once when the agent finishes (again if a later answer replaces it)
   activity?: ActivityEntry[];           // this agent's activity feed, sent only while the reply's `watch` lists its id (6.4)
   backgroundItems?: BackgroundItem[];   // this agent's or fork's background shells and monitors (#897); see below
+  background?: {                        // what an agent or fork that has stopped still waits on (#1267): its own running shells and monitors, `status` staying
+    tasks: { type: 'shell' | 'monitor'; description: string; status: string }[];   //   'running'; sent with no option and no viewer. A description is the call's own, else the
+    wakeAt: number | null;              //   command's first word, redacted, ≤ 120 chars, never the command; wakeAt is null. Absent otherwise, and from an older reporter
+  };
   failure: Failure | null;
 }
 

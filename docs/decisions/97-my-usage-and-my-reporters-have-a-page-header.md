@@ -31,5 +31,5 @@ The page's name is on the screen twice, and the header's description repeats muc
 <!-- nav:start -->
 ---
 
-Previous: [96. Settings > Tags changes only what you may change, and turning the brain off resets a machine](96-settings-tags-changes-only-what-you-may-change-and-turning-the-brain-off-resets-a-machine.md) · Up: [Decisions](README.md)
+Previous: [96. Settings > Tags changes only what you may change, and turning the brain off resets a machine](96-settings-tags-changes-only-what-you-may-change-and-turning-the-brain-off-resets-a-machine.md) · Up: [Decisions](README.md) · Next: [98. An Admin's read of something else inside one reading is told again](98-an-admins-read-of-something-else-inside-a-reading-is-told-again.md)
 <!-- nav:end -->

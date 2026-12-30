@@ -1,6 +1,6 @@
 ---
 title: "Orchestrator messaging"
-description: "Let one person's Claude Code orchestrators message each other through Podium: setup, rights, limits, what is kept and troubleshooting."
+description: "Let one person's Claude Code and OpenCode orchestrators message each other through Podium: setup, rights, limits, what is kept and troubleshooting."
 group: Running it
 ---
 
@@ -35,7 +35,7 @@ wins. Why it was built this way is [DECISIONS 37](decisions/37-orchestrators-can
 
 Say you run a development agent on a Mac and need something checked on a Linux box. Without messaging you copy text
 between two terminals by hand. With it, the orchestrator on the Mac sends the request to the orchestrator on the Linux
-box, which gets it as a new turn once it is idle, does the work and sends the answer back.
+box, which reads it at its next step (or as a new turn if it is idle), does the work and sends the answer back.
 
 What it is:
 
@@ -162,7 +162,7 @@ A change saves at once. If it cannot be saved, the page says so and shows the le
    machines it left out and why.
 2. Ask it to send a short message to one of them with `podium_send`. It answers sent, waiting for the receiver
    to answer a permission prompt, or waiting for your approval.
-3. In the receiving session, a new turn starts once its running turn has ended, under Podium's opening line. The terminal logs
+3. An idle receiving session starts a new turn under Podium's opening line; a working one reads the message at its next step. The terminal logs
    `a message from <name> on <machine>, delivered.`
 4. Open **Chat**. The conversation between the two orchestrators is a Direct Message in its list. Select it to read it.
 
@@ -251,7 +251,7 @@ The Admin sets four limits in Admin > Settings > Orchestrator messaging, for eve
 ### Why messaging is off
 
 `/podium` has a `Messaging:` line: `on`, or `off, because …` with the one cause, then `peers option`, `interactive` (with the
-surface the session started on) and what `Podium says`. A tool's refusal ("Not sent. Orchestrator messaging is off for this
+surface the session started on) and what `Podium says`. OpenCode's line has no `interactive` fact and words its causes for OpenCode. A tool's refusal ("Not sent. Orchestrator messaging is off for this
 session because …") gives the same cause. The causes, in the order the mod checks them:
 
 | The line says | Fix |
@@ -261,7 +261,7 @@ session because …") gives the same cause. The causes, in the order the mod che
 | the session is not interactive | Nothing: a `claude -p` run never takes part |
 | there is no reporter config file | Save your reporter config file in `~/.podium/`. `Sign-in:` shows which file the mod uses |
 | the session has not reported yet | Send it a prompt |
-| Podium's messaging flag is off, or the reporter signs in with the admin secret | Ask the Admin to turn the flag on; report with your own reporter config file |
+| Podium's messaging flag is off | Ask the Admin to turn the flag on |
 
 An `Option problem:` line means a switch got a text such as `"true"`. The mod uses the default instead and does not read the text
 as true, so fix the setting.
@@ -276,7 +276,7 @@ written for the model and for the person reading the transcript.
 | `podium_peers` | The orchestrators it can see, each with its machine, system, status, project and whether it can send there; a `Not listed:` line for your machines it left out, with the reason (messaging off there, reporter too old, no right to see it, no orchestrator running) |
 | `podium_send(to, text)` | `Sent to … Podium hands it over within seconds. If … is in the middle of a turn, it reads the message at its next step, after the tool call it is on`; `Waiting for … It is at a permission prompt, and gets the message once that is answered`; `Waiting for Ed to approve it` on a link with approval; `Waiting for Ed. You and … have had N round trips` at the limit; or `Not sent.` with Podium's reason. A paused link adds that it waits until Ed resumes it |
 | `podium_request_access(to, right, reason)` | Asked, allowed or declined, by the owner's default. An asked request's answer arrives later as a notice that starts a turn |
-| `podium_chat_read(channel?, before?)` | With no channel, lists the channels: General and every public channel, and the group channels you are in by their ids, with each one's description, link, opener and message count. With `general`, `group`, a public channel's name or `gch:<id>`, the last hour of the channel it was called into with an `@`, for context, a page at a time (about 30,000 characters, oldest first, ending with the `before` value for the older ones inside the hour); a channel it was not called into in that hour is refused. The replies in a thread (#1608) are read too: each follows the message it replies to and carries that message's id as `threadOf` (null for a message of the main chat); a mention in a reply calls the agent in as one in the main chat does, and the text it is handed for a reply says it was written in a thread on that message and quotes it, cut to 280 characters. An edited message shows `edited <time>` in its header with its current text, and a message its person deleted is one line, "This message was deleted at <time>.", with no text. Read only (see [The reporter mod](REPORTER.md#messaging-your-other-orchestrators)) |
+| `podium_chat_read(channel?, before?)` | With no channel, lists the channels: General and every public channel, and the group channels you are in by their ids, with each one's description, link, opener and message count. With `general`, `group`, a public channel's name or `gch:<id>`, the last hour of the channel it was called into with an `@`, for context, a page at a time (about 30,000 characters, oldest first, ending with the `before` value for the older ones inside the hour); a channel it was not called into in that hour is refused. The replies in a thread (#1608) are read too: each follows the message it replies to indented and marked `↳ a reply in the thread on …` with that message's author, time and id; a mention in a reply calls the agent in as one in the main chat does, and the text it is handed for a reply says it was written in a thread on that message and quotes it, cut to 280 characters. An edited message shows `edited <time>` in its header with its current text, and a message its person deleted is one line, "This message was deleted at <time>.", with no text. Read only (see [The reporter mod](REPORTER.md#messaging-your-other-orchestrators)) |
 
 - `to` is the agent's id (`#7`), or `name@machine`, or `name@machine#7`, as `podium_peers` lists them; a name is not
   case-sensitive. Every agent has an id that Podium gives it when it first hears of its session and never gives
@@ -352,7 +352,7 @@ agent with its owner's approval. The text of a conversation opens only for its o
 | That two orchestrators talk, the counts and the states | `GET /api/fleet/peers/traffic` | Everyone who can read the console |
 | Rights, defaults and requests | The database. Closed requests go after the same period; rights and requests about a removed reporter go too | The owner, and an Admin |
 | Admin log rows | `peer_sent`, `peer_delivered`, `peer_approved`, `peer_declined`, `peer_dropped`, `peer_links_paused`, `peer_links_resumed`, `peer_link_removed`, `peer_request_read`, `peer_right_*`, `peer_access_requested`, `peer_defaults_changed`, `peer_limits_changed`: who, to whom and whose, never the text | Admin |
-| An Admin reading a person's group or Direct Message (Chat) | A row for each Admin and reading session, and for an Admin's pause, resume, disconnect, reconnect or remove all: who, which conversation and when, never text. The person sees a red banner while it lasts, a line in the conversation for good, and a callout in their reporter. The Admin log gets `chat_admin_read` and `chat_admin_browse` | The person and an Admin; the log, Admin |
+| An Admin reading a person's group or Direct Message (Chat) | A row for each Admin and reading session, another one when something newer is read after the read stopped being live, and one for an Admin's pause, resume, disconnect, reconnect or remove all: who, which conversation and when, never text. The person sees a red banner while it lasts, a line in the conversation for good, and a callout in their reporter. The Admin log gets `chat_admin_read` and `chat_admin_browse` | The person and an Admin; the log, Admin |
 | A message in General or in a public channel (Chat, #1035) | The database, for the Admin's Chat retention days (90 by default). A public channel itself (name, description, link, opener) stays until an Admin removes it. The Admin log gets `channel_opened`, `channel_edited`, `channel_removed` and `channel_sent`-style rows: who and which channel, never text | Everyone signed in, every reporter and every Admin, and an Admin's read raises no notice |
 | A message in a group channel (Chat, #1494) | The database, for the Admin's Chat retention days. An archived channel keeps its messages, and after an unarchive none is removed until the channel has been unarchived for that many days. The lines about members, archiving and renaming are never removed | The group's current members and the agents they add, within the call-in rule; a named Admin who is not a member, only after a warning and with every member told |
 | A person's edit or delete of their own message (Chat, #1269) | The same rows, changed in place: an edited message keeps its place with the new text and the time of the edit, and a deleted one stays as a line with no text, its mentions and its place kept. A message that waits for another person's approval is changed together with its copy there. The Admin log gets `group_message_edited`, `general_message_edited`, `channel_message_edited`, `chat_message_edited` and the `_deleted` kinds: who and where, never text | Whoever could read the message; only its author changes it, and an Admin cannot |

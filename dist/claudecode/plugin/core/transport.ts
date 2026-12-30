@@ -108,6 +108,18 @@ export function errorCode(out: { text: string }): string | null {
 }
 
 /**
+ * What a `fetch` that makes the TLS connection itself (OpenCode) throws when it failed with one of the helper's codes: the words for a person,
+ * and the code, so a wait judges the failure as it judges the helper's 502 (#1764).
+ */
+export const linkError = (message: string, code: string): Error => Object.assign(new Error(message), { linkCode: code });
+
+/** The code of a `linkError`; null for any other error, whatever `code` it carries (a socket's own error is not one). */
+export function linkCode(err: unknown): string | null {
+  const code = (err as { linkCode?: unknown } | null)?.linkCode;
+  return typeof code === 'string' && code ? code : null;
+}
+
+/**
  * A connection that failed. Where a call goes through the TLS helper (Claude Code), a refused, reset or unresolvable connection is not a thrown
  * error but a 502 (or 504) from the helper whose body names it (`{"error":"ECONNREFUSED"}`); where the harness connects itself (OpenCode) it is
  * `unreachable`. Only a 502, 504 or 0 whose `error` is such a name counts: Podium's own answers, a 5xx included, carry other words.
@@ -188,8 +200,11 @@ export class Transport {
   peers = false;
   /** Messages and notices for this orchestrator from the last reply (#347); empty while `peers` is false. */
   peerDeliveries: PeerDelivery[] = [];
-  /** The owner's open requests about this reporter, from the last reply (#347); empty while `peers` is false. */
-  peerRequests: PeerRequest[] = [];
+  /**
+   * The owner's open requests about this reporter, from the last reply (#347); empty while `peers` is false. null when no reply with a body has listed them since a
+   * mod took them: a 200 without one (a proxy's, say) says nothing about what is open (#1761).
+   */
+  peerRequests: PeerRequest[] | null = null;
   /** Callouts for the person from the last reply (#1034), whatever the `peers` option: a mod shows each once, to the person only, and empties this. */
   adminNotices: AdminNotice[] = [];
   /** Session recording's state from the last accepted report's reply (#353); null from a server that predates it, which a mod reads as off. */

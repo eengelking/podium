@@ -64,7 +64,7 @@ describe("an e2e restart has no avoidable wait", () => {
 
   it("polls the health route in one node process every 25 ms, with a deadline", () => {
     expect(text()).toMatch(/setTimeout\(go, 25\)/);
-    expect(text()).toMatch(/end = Date\.now\(\) \+ Number\(max\)/);
+    expect(text()).toMatch(/end = performance\.now\(\) \+ Number\(max\)/);
   });
 
   it("kills the server and waits for the new one in the same exec", () => {

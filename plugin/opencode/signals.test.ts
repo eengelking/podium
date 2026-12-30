@@ -11,14 +11,14 @@ const ROOT = 'ses_root';
 
 function signalsOf(...events: BusEvent[]): Record<string, number> | undefined {
   const s = newStore();
-  for (const e of [ev('session.created', { sessionID: ROOT, slug: 'x', title: 't' }, 1), ...events]) apply(s, e, e.created ?? 0);
+  for (const e of [ev('session.created', { sessionID: ROOT, title: 't' }, 1), ...events]) apply(s, e, e.created ?? 0);
   return buildReport(s.roots.get(ROOT)!, [], META).signals;
 }
 
 describe('signals', () => {
   it('count each event that ran and each listed field it carried', () => {
     const sig = signalsOf(ev('session.step.started', { sessionID: ROOT, agent: 'build', model: 'm' }, 2), ev('session.step.started', { sessionID: ROOT, agent: 'build' }, 3));
-    expect(sig).toMatchObject({ 'hook:session.created': 1, 'field:session.created.slug': 1, 'field:session.created.title': 1, 'hook:session.step.started': 2, 'field:session.step.started.agent': 2, 'field:session.step.started.model': 1 });
+    expect(sig).toMatchObject({ 'hook:session.created': 1, 'field:session.created.title': 1, 'hook:session.step.started': 2, 'field:session.step.started.agent': 2, 'field:session.step.started.model': 1 });
   });
 
   it('show a field that went missing: the event still counts and the field does not', () => {

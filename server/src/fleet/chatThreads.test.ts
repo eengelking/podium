@@ -659,6 +659,136 @@ describe('a reply to a message sent to two agents', () => {
   });
 });
 
+// A thread read repeated within 30 minutes is the same record, so only the stream tells an open console that it is live again (#1458).
+describe('an Admin repeats the read of a thread after it stopped being live (#1458)', () => {
+  const signalsOf = (w: W) => {
+    const sse: string[] = [];
+    w.fleet.hub.add({ write: (c: string) => sse.push(c) });
+    return () => sse.join('').split('\n\n').filter((c) => c.includes('event: chat')).length;
+  };
+  const again = async (w: W, read: () => PromiseLike<{ status: number }>) => {
+    const signals = signalsOf(w);
+    expect((await read()).status).toBe(200);
+    const first = signals();
+    w.tick(5 * 60_000);
+    expect((await read()).status).toBe(200);
+    expect(signals()).toBe(first + 1);
+  };
+
+  it('records a new read when a reply or a message arrived since the last one, for a group channel and a conversation', async () => {
+    const w = await world();
+    const post = (text: string, extra: Record<string, unknown> = {}) => w.b.ed.post(`${w.gch}/messages`).set(H).send({ text, ...extra });
+    const root = (await post('crew root')).body.message;
+    const c = (await w.b.ed.post(`${CH}/conversations`).set(H).send({ members: [{ kind: 'agent', sessionId: 'sess-tester' }], text: 'run the suite' })).body;
+    const id = c.conversation.id as string;
+    const page = () => w.b.root.post(`${w.gch}/read`).set(H).send({ confirm: true });
+    const thread = () => w.b.root.post(`${w.gch}/messages/${root.id}/thread/read`).set(H).send({ confirm: true });
+    const conv = () => w.b.root.get(`${CH}/conversations/${id}/messages`);
+    const convThread = () => w.b.root.get(`${CH}/conversations/${id}/messages/${c.message.id}/thread`);
+    const records = async (prefix: string) => (await w.fleet.chat.core.store.adminReads.under(prefix)).length;
+    await page().expect(200);
+    await conv().expect(200);
+    w.tick(1000);
+    await post(PRIVATE, { threadOf: root.id }).expect(201);
+    await w.b.ed.post(`${CH}/conversations/${id}/messages`).set(H).send({ text: PRIVATE, threadOf: c.message.id });
+    w.tick(5 * 60_000);
+    await thread().expect(200);
+    await convThread().expect(200);
+    expect([await records('gch:'), await records('convo:')]).toEqual([2, 2]);
+    w.tick(5 * 60_000);
+    await thread().expect(200);
+    await convThread().expect(200);
+    await page().expect(200);
+    await conv().expect(200);
+    expect([await records('gch:'), await records('convo:')]).toEqual([2, 2]);
+    w.tick(1000);
+    await post('newer').expect(201);
+    await w.b.ed.post(`${CH}/conversations/${id}/messages`).set(H).send({ text: 'newer' });
+    w.tick(5 * 60_000);
+    await page().expect(200);
+    await conv().expect(200);
+    expect([await records('gch:'), await records('convo:')]).toEqual([3, 3]);
+  });
+
+  it('counts an edit as newer content: the next read after the reading stopped is told, on every audience and in a search (#1458)', async () => {
+    const w = await world();
+    const records = async (prefix: string) => (await w.fleet.chat.core.store.adminReads.under(prefix)).length;
+    const mine = (await say(w.b.ed, 'group', 'root of mine')).body.message;
+    const crew = (await w.b.ed.post(`${w.gch}/messages`).set(H).send({ text: 'crew words' })).body.message;
+    const c = (await w.b.ed.post(`${CH}/conversations`).set(H).send({ members: [{ kind: 'person', name: 'Alex' }, { kind: 'agent', sessionId: 'sess-tester' }] })).body;
+    const convo = `${CH}/conversations/${c.conversation.id as string}/messages`;
+    // It names a person, so no agent takes it and its author can still edit it.
+    const named = (await w.b.ed.post(convo).set(H).send({ text: '@Alex look' })).body.message;
+    // Another person's message to Ed's agent waits for Ed, so its author can still edit it.
+    const dmMine = (await w.b.alex.post(`${CH}/dm/me/sess-dev/messages`).set(H).send({ text: 'can you help' }).expect(202)).body.message;
+    const [a, b] = ((await w.b.alex.get(`${CH}/dm/me/sess-dev/messages`)).body.thread as string).slice('dm:'.length).split('|') as [string, string];
+
+    const places: [string, () => PromiseLike<unknown>, () => PromiseLike<unknown>][] = [
+      ['group:', () => readChannel(w.b.secret, 'group', '?owner=Ed').expect(200), () => w.b.ed.patch(`${CH}/channels/group/messages/${mine.id}`).set(H).send({ text: PRIVATE }).expect(200)],
+      ['gch:', () => w.b.root.post(`${w.gch}/read`).set(H).send({ confirm: true }).expect(200), () => w.b.ed.patch(`${w.gch}/messages/${crew.id}`).set(H).send({ text: PRIVATE }).expect(200)],
+      ['convo:', () => w.b.root.get(convo).expect(200), () => w.b.ed.patch(`${convo}/${named.id}`).set(H).send({ text: `@Alex ${PRIVATE}` }).expect(200)],
+      ['dm:', () => w.b.root.get(`${CH}/dm/${a}/${b}/messages`).expect(200), () => w.b.alex.patch(`${CH}/dm/me/sess-dev/messages/${dmMine.id}`).set(H).send({ text: PRIVATE }).expect(200)],
+    ];
+    for (const [prefix, read, edit] of places) {
+      await read();
+      w.tick(1000);
+      await edit();
+      w.tick(5 * 60_000);
+      await read();
+      expect([prefix, await records(prefix)]).toEqual([prefix, 2]);
+      w.tick(5 * 60_000);
+      await read();
+      expect([prefix, await records(prefix)]).toEqual([prefix, 2]);
+    }
+
+    w.tick(31 * 60_000);
+    const search = () => w.b.root.post(`${CH}/search/group-channels`).set(H).send({ query: 'words', picked: [w.crew.id], confirm: true }).expect(200);
+    const before = await records('gch:');
+    await search();
+    const searched = await records('gch:');
+    expect(searched).toBe(before + 1);
+    w.tick(1000);
+    await w.b.ed.patch(`${w.gch}/messages/${crew.id}`).set(H).send({ text: 'other words' }).expect(200);
+    w.tick(5 * 60_000);
+    await search();
+    expect(await records('gch:')).toBe(searched + 1);
+  });
+
+  it('tells the open console for a thread of My group', async () => {
+    const w = await world();
+    const root = (await say(w.b.ed, 'group', 'root of mine')).body.message;
+    await say(w.b.ed, 'group', PRIVATE, { threadOf: root.id });
+    await again(w, () => threadOfChannel(w.b.secret, 'group', root.id, '?owner=Ed'));
+  });
+
+  it('tells the open console for a thread of a group channel', async () => {
+    const w = await world();
+    const root = (await w.b.ed.post(`${w.gch}/messages`).set(H).send({ text: 'crew root' })).body.message;
+    await w.b.ed.post(`${w.gch}/messages`).set(H).send({ text: PRIVATE, threadOf: root.id });
+    await again(w, () => w.b.root.post(`${w.gch}/messages/${root.id}/thread/read`).set(H).send({ confirm: true }));
+  });
+
+  it('tells the open console for a thread and a page of a conversation with an agent in it', async () => {
+    const w = await world();
+    const c = (await w.b.ed.post(`${CH}/conversations`).set(H).send({ members: [{ kind: 'agent', sessionId: 'sess-tester' }], text: 'run the suite' })).body;
+    const id = c.conversation.id as string;
+    await w.b.ed.post(`${CH}/conversations/${id}/messages`).set(H).send({ text: PRIVATE, threadOf: c.message.id });
+    await again(w, () => w.b.root.get(`${CH}/conversations/${id}/messages/${c.message.id}/thread`));
+    w.tick(5 * 60_000);
+    await again(w, () => w.b.root.get(`${CH}/conversations/${id}/messages`));
+  });
+
+  it('tells the open console for a thread of a Direct Message', async () => {
+    const w = await world();
+    const send = (text: string, extra: Record<string, unknown> = {}) => w.b.ed.post(`${CH}/dm/me/sess-dev/messages`).set(H).send({ text, ...extra });
+    const root = (await send('start here')).body.message;
+    await send(PRIVATE, { threadOf: root.id });
+    const thread = (await w.b.ed.get(`${CH}/dm/me/sess-dev/messages`)).body.thread as string;
+    const [a, b] = thread.slice('dm:'.length).split('|') as [string, string];
+    await again(w, () => w.b.root.get(`${CH}/dm/${a}/${b}/messages/${root.id}/thread`));
+  });
+});
+
 describe('a reply in a Direct Message across owners', () => {
   it("checks its root as any reply does, before the owner's rule that one message waits for them", async () => {
     const w = await world();

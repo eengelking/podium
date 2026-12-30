@@ -117,6 +117,72 @@ describe("the page reads the switches again when the stream says they changed (#
   });
 });
 
+describe("two changes made faster than the server answers (#1617)", () => {
+  /** A server that answers a save only when told to, and keeps what it was sent in the order it came. */
+  const slow = () => {
+    let held: BrainReporter = laptop;
+    const sent: string[] = [];
+    const answers: ((ok: boolean) => void)[] = [];
+    const save = (name: string, to: Partial<BrainReporter>) => {
+      sent.push(name);
+      return new Promise((done, fail) => answers.push((ok) => (ok ? ((held = { ...held, ...to }), done({ ok: true })) : fail(new Error("The server said no")))));
+    };
+    const a = {
+      access: vi.fn(async () => ({ ...base, reporters: [held] })),
+      setAccess: (_key: string, access: BrainReporter["access"], turnOn: boolean) => save(`access ${access} ${turnOn}`, { access, ...(turnOn ? { on: true, mode: "sync" as const } : {}) }),
+      setMode: (_key: string, mode: "sync" | "memory") => save(`mode ${mode}`, { mode, on: true }),
+    } as unknown as BrainSwitchesApi;
+    return { a, sent, answer: (i: number, ok = true) => act(async () => answers[i]!(ok)) };
+  };
+  const start = async (x: ReturnType<typeof slow>) => {
+    const hook = renderHook(({ rev }) => useBrainAccess(x.a, true, true, rev), { initialProps: { rev: 0 } });
+    await act(async () => {});
+    const shown = () => hook.result.current.data!.reporters[0]!;
+    return { hook, shown };
+  };
+
+  it("sends the second only once the first is saved, so the server cannot store them the wrong way round", async () => {
+    const x = slow();
+    const { hook, shown } = await start(x);
+    await act(async () => void hook.result.current.setAccess(shown(), "read"));
+    await act(async () => void hook.result.current.setMode(shown(), "memory"));
+    // Both are on the page at once, and only the first is on its way.
+    expect(shown()).toMatchObject({ on: true, mode: "memory" });
+    expect(x.sent).toEqual(["access read true"]);
+    await x.answer(0);
+    expect(x.sent).toEqual(["access read true", "mode memory"]);
+    await x.answer(1);
+    expect(shown()).toMatchObject({ on: true, mode: "memory" });
+  });
+
+  it("does not take the second back when the first is saved, or when the stream says something changed", async () => {
+    const x = slow();
+    const { hook, shown } = await start(x);
+    await act(async () => void hook.result.current.setAccess(shown(), "read"));
+    await act(async () => void hook.result.current.setMode(shown(), "memory"));
+    await x.answer(0);
+    expect(shown().mode).toBe("memory");
+    // The server signals the first save on the stream while the second is still out.
+    hook.rerender({ rev: 1 });
+    await act(async () => {});
+    expect(shown().mode).toBe("memory");
+    await x.answer(1);
+    expect(shown().mode).toBe("memory");
+  });
+
+  it("still sends the second when the first is refused, and says the first was not saved", async () => {
+    const x = slow();
+    const { hook, shown } = await start(x);
+    await act(async () => void hook.result.current.setAccess(shown(), "read"));
+    await act(async () => void hook.result.current.setMode(shown(), "memory"));
+    await x.answer(0, false);
+    expect(hook.result.current.err).toContain("Could not save the change: The server said no.");
+    expect(x.sent).toEqual(["access read true", "mode memory"]);
+    await x.answer(1);
+    expect(shown()).toMatchObject({ on: true, mode: "memory" });
+  });
+});
+
 describe("why a mode is not what sessions do", () => {
   it("says nothing when the brain is off or the mode is what runs", () => {
     expect(whyNot(true, laptop)).toBeNull();

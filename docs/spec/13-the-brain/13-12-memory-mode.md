@@ -9,7 +9,7 @@ order: 12
 # 13.12 The brain as the harness's memory
 
 In `memory` mode the brain takes the place of the harness's own memory ([DECISIONS 82](../../decisions/82-a-memory-is-a-persons-or-the-projects-the-brain-can-be-the-harness-memory-and-who-looked-is-on-record.md)). It needs the consent of
-[13.1](13-01-what-the-brain-is.md). What each harness allows was tried live before this is built, and is recorded in
+[13.1](13-01-what-the-brain-is.md). What each harness allows was tried live before this was built, and is recorded in
 [13.5](13-05-sync-with-local-memory-files.md).
 
 ## 13.12 Native memory

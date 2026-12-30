@@ -1,6 +1,6 @@
 import { useEffect, useRef, type CSSProperties } from "react";
 import { fmtDur, fmtPct, fmtTok } from "../format";
-import { agentOrder, buildTree, COST_HINT_HEADER, COST_HINT_ORCHESTRATOR, delegateText, ORCHESTRATOR_ROW, orchestratorCostUsd, sessionElapsedSec, TOKENS_HINT, treeDepth, type AgentSortKey } from "../logic";
+import { agentOrder, agentWait,buildTree, COST_HINT_HEADER, COST_HINT_ORCHESTRATOR, delegateText, ORCHESTRATOR_ROW, orchestratorCostUsd, sessionElapsedSec, TOKENS_HINT, treeDepth, type AgentSortKey } from "../logic";
 import type { AgentView, SessionView } from "../types";
 import { AgentRow } from "./AgentRow";
 import { backgroundOf, BlowBadge, Cost, ContextBar, EffortMeter, ModelChip, StatusChip } from "./Chips";
@@ -129,6 +129,7 @@ export function AgentTree(props: {
               selected={props.selectedAgent === r.agent.id}
               flash={props.flashAgent === r.agent.id}
               delegating={delegating(r.agent.id)}
+              waiting={agentWait(s.agents, r.agent)}
               context={context}
               effort={effort}
               onSelect={props.onSelect}

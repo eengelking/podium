@@ -127,7 +127,7 @@ export async function startTls(o: StartTlsOptions): Promise<TlsListener | null> 
   const renewer = new ServingRenewer({ dir, names, server, serving: material.serving, settings, logger: o.logger, openssl: o.openssl, now: o.now, checkEveryMs: o.checkEveryMs, trust, key: material.key }, material.cert);
   // Renew at start if it is due, before the first connection is accepted; a failure is logged and the current certificate serves.
   await renewer.start();
-  server.once('close', () => renewer.stop());
+  server.once('close', () => void renewer.stop());
   // Narrowing the client `ca` list does not drop a keep-alive connection that is already authorized, so the open ones are kept to be closed (#588).
   const open = new Set<TLSSocket>();
   server.on('secureConnection', (socket) => {
@@ -188,7 +188,7 @@ export async function startTls(o: StartTlsOptions): Promise<TlsListener | null> 
     });
   } catch (err) {
     const reason = (err as Error).message;
-    renewer.stop();
+    await renewer.stop();
     return fail('TLS_LISTEN', `podium: HTTPS could not listen on port ${p.port}: ${reason}; Podium will not start without TLS (free the port or set PODIUM_TLS_PORT)`, reason, { port: p.port });
   }
   // Without a handler a later socket-level error would be an uncaught exception that takes HTTP down with it.

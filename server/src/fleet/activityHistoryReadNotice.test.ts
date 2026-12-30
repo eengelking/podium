@@ -38,7 +38,8 @@ function report(sid: string, owner: string): Report {
 
 async function setup() {
   const storage = openSqliteStorage(':memory:');
-  const fleet = new Fleet(storage, { ...DEFAULT_CONFIG, home: '/Users/dev', dbPath: ':memory:' }, () => T0, undefined, { authOn: true });
+  const clock = { now: T0 };
+  const fleet = new Fleet(storage, { ...DEFAULT_CONFIG, home: '/Users/dev', dbPath: ':memory:' }, () => clock.now, undefined, { authOn: true });
   await fleet.init();
   const people = storage.people;
   const app = express();
@@ -57,7 +58,7 @@ async function setup() {
   const reads = (sid = SID, loop = MAIN_LOOP) => fleet.chat.adminReads.list(`activity:${sid}:${loop}`);
   const logRows = async () => (await people.listLog({ page: 1, pageSize: 200 })).rows.filter((r) => r.kind === 'activity_admin_read');
   const notices = async () => ((await send(ed.token, report(SID, 'Ed'))).body as { adminNotices?: { text: string }[] }).adminNotices ?? [];
-  return { app, fleet, people, ed, alex, boss, send, agentId, name, reads, logRows, notices };
+  return { app, fleet, people, clock, ed, alex, boss, send, agentId, name, reads, logRows, notices };
 }
 
 async function signedIn(app: express.Express, name: string, token: string) {
@@ -79,6 +80,24 @@ describe('an Admin paging through stored Activity (#1074)', () => {
     expect(rows[0]!.detail).toContain('Boss');
     expect(rows[0]!.detail).toContain(SID.slice(0, 8));
     expect(JSON.stringify(rows)).not.toContain(TEXT);
+  });
+
+  it('is a second record when the Admin comes back and more has been stored since, and not for the same entries or an older page (#1458)', async () => {
+    const s = await setup();
+    const boss = await signedIn(s.app, 'Boss', s.boss.token);
+    const first = await boss.get(`${READ()}?limit=2`);
+    expect(first.status).toBe(200);
+    s.clock.now += 5 * 60_000;
+    await boss.get(`${READ()}?limit=2`).expect(200);
+    await boss.get(`${READ()}?limit=2&before=${first.body.olderBefore}`).expect(200);
+    expect(await s.reads()).toHaveLength(1);
+    const more = report(SID, 'Ed');
+    more.session.activity = [...entries(5), { at: T0 + 1, kind: 'tool', text: `${TEXT} later` }];
+    expect((await s.send(s.ed.token, more)).status).toBe(200);
+    s.clock.now += 5 * 60_000;
+    await boss.get(`${READ()}?limit=2`).expect(200);
+    expect(await s.reads()).toHaveLength(2);
+    expect(await s.logRows()).toHaveLength(2);
   });
 
   it('writes the one Admin log line when a ping began the reading first (#1166)', async () => {

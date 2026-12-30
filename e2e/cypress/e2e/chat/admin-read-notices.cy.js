@@ -77,6 +77,11 @@ describe('an Admin never reads in silence: what the person is told', () => {
     // The read is not pinged again, so it clears about 10 seconds after (the test window), and the record line stays.
     cy.tid('chat-reading-banner', { timeout: 60000 }).should('not.exist');
     cy.tid('chat-record').first().should('contain.text', `${AS_ADMIN} read this conversation on `);
+    // The Admin reads it again, once and with no ping, inside the same 30 minutes (#1458): the banner comes back on the page Ed still has open. Then it is waited out,
+    // so that no read is live for the test below.
+    cy.task('respond:as', { as: 'Admin', method: 'GET', path: `/peers/conversations/${A}/${B}` }, { log: false }).its('status').should('eq', 200);
+    cy.tid('chat-reading-banner').should('contain.text', `${AS_ADMIN} is reading this conversation.`);
+    cy.tid('chat-reading-banner', { timeout: 60000 }).should('not.exist');
   });
 
   // Before the owner-or-Admin read below, so that no Admin read of this conversation is live when Ed's own read is made (the one above ended and was waited out).

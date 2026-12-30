@@ -27,7 +27,7 @@ const ids = {};
 
 const admin = (method, url) => cy.request({ method, url: `/api/admin${url}`, headers: ADMIN, failOnStatusCode: false, log: false });
 /** Unlocks Admin as the admin secret with a request, which leaves the open page as it is. */
-const unlock = () => cy.env(['ADMIN_SECRET']).then(({ ADMIN_SECRET }) => cy.request({ method: 'POST', url: '/api/admin/unlock', headers: ADMIN, body: { name: 'Admin', token: ADMIN_SECRET }, log: false }));
+const unlock = () => cy.adminSecret().then((ADMIN_SECRET) => cy.request({ method: 'POST', url: '/api/admin/unlock', headers: ADMIN, body: { name: 'Admin', token: ADMIN_SECRET }, log: false }));
 const personId = (name) => cy.request({ url: '/api/admin/people?pageSize=100', log: false }).its('body.rows', { log: false }).then((rows) => rows.find((r) => r.name === name).id);
 const call = (method, url, body) => cy.request({ method, url: `${API}${url}`, headers: H, body, failOnStatusCode: false, log: false });
 /** Acknowledges what the person is owed, so a notice left in the lower-right corner never covers what a test clicks. */
@@ -200,8 +200,8 @@ describe('chat: an Admin reads a group channel', () => {
       cy.tid('chat-group-confirm-read').click();
       cy.tid('chat-search-admin-reading').should('contain.text', `You are searching ${CREW} as an Admin. You cannot send here.`).and('contain.text', 'All 2 members are told, in the console and in the reporter, while you search.').and('contain.text', 'never the text');
       cy.tid('chat-search-hit').should('have.length', 1).first().should('contain.text', TEXT);
-      // Reads of one channel by one Admin less than 30 minutes apart are one record (the earlier read by Dana), so the search adds no second line; the record stays and holds no text.
-      reads(gid).should('have.length', before.length);
+      // A search is a read of something else than the page Dana read earlier, so inside the same 30 minutes it adds a line of its own (DECISIONS 98, #1458); no line holds text.
+      reads(gid).should('have.length', before.length + 1);
     });
     cy.tid('chat-search-stop').should('have.text', 'Stop').click();
     cy.tid('chat-search-admin-reading').should('not.exist');

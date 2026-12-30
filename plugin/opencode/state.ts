@@ -4,11 +4,11 @@
 import { isBrainCall } from '../core/brainName.ts';
 import { isLaunchId } from '../core/launch.ts';
 import { activityText, clip, whole, excerpt, cap, candidateFrom, classify, buildFailure, evidence, fullText, tailLines, LIMITS, type FailureCandidate } from '../core/failures.ts';
-import { BACKGROUND_KEPT_FINISHED, loopChain as chainOf } from '../core/background.ts';
+import { BACKGROUND_KEPT_FINISHED, loopChain as chainOf, waitOf } from '../core/background.ts';
 import { ACTIVITY_KEPT } from '../core/feed.ts';
 import { emptyPlan, todoWrite, type PlanState } from '../core/plan.ts';
 import type { Place } from '../core/place.ts';
-import { MAIN_LOOP, type ToolStat, type ActivityEntry, type BackgroundWait, type ActivityEvent, type Failure, type FilesReport, type GitInfo, type ModelUsage } from '../core/protocol.ts';
+import { backgroundSummary, MAIN_LOOP, type ToolStat,type ActivityEntry, type BackgroundWait, type ActivityEvent, type Failure, type FilesReport, type GitInfo, type ModelUsage } from '../core/protocol.ts';
 import { askEndedEvent, bumpStat, callEndedEvent, MAX_TOOL_NAMES } from '../core/toolStats.ts';
 import { bumpSignals, type Signals } from '../core/signals.ts';
 import { OPENCODE_EVENTS, OPENCODE_FIELDS } from './signals.ts';
@@ -78,7 +78,7 @@ export interface Sess {
   startedAt: number;
   endedAt: number | null;
   lastAt: number;
-  /** The title OpenCode gave it (`session.renamed`), else its slug. */
+  /** The title OpenCode gave it (`session.renamed`); null until then. The slug it generates is not a name (#1503). */
   title: string | null;
   /** OpenCode's own agent name for the session, such as `build` or `general`. */
   agent: string | null;
@@ -92,6 +92,10 @@ export interface Sess {
   executing: boolean;
   /** A child that never reported its end was taken as over by `sweep` (#1262); later work from it makes it run again. */
   swept?: boolean;
+  /** What the last feed row for a child's wait on its own shells said it waits on ("1 shell"); null or absent when there is none (#1267). */
+  waitSummary?: string | null;
+  /** When the last shell a waiting child held ended: OpenCode wakes the child with the result, so it is not done until `SETTLE_MS` passes without a run (#1267). */
+  settling?: number | null;
   end: SessEnd;
   calls: Map<string, Call>;
   toolCalls: number;
@@ -199,6 +203,8 @@ export interface Root {
   storedName: string | null;
   /** What the root is idle on, as `experimental.idle` last listed it (#987); null while it works again, and when nothing is running. */
   background: BackgroundWait | null;
+  /** The list `background` was made from, the shells of the whole tree with their ids, so a child's shell that ends can be taken off it (#1267). */
+  idleJobs: readonly IdleJob[];
   /** The folder `place` was read for, so a root that moves is read again. */
   placeFor: string | null;
   /** What OpenCode sent this root: each event that ran and the fields the reporter reads from it, as counts (#724). */
@@ -272,7 +278,7 @@ function newRoot(id: string, cwd: string | null, at: number): Root {
   recorder.begin(id);
   return {
     id, cwd, startedAt: at, lastAt: at, sessions: new Map([[id, newSess(id, null, at)]]), children: [], plan: emptyPlan,
-    asks: new Map(), compacting: false, compactions: 0, done: false, endReason: null, git: null, place: null, storedName: null, background: null, placeFor: null, signals: {}, files: null, gitBase: null, events: [], seq: 0, dirty: true,
+    asks: new Map(), compacting: false, compactions: 0, done: false, endReason: null, git: null, place: null, storedName: null, background: null, idleJobs: [], placeFor: null, signals: {}, files: null, gitBase: null, events: [], seq: 0, dirty: true,
     watched: [], watchedOutput: [], watchedBackground: [], recorder, sentFromPodium: [], podiumCompact: null, podiumAnswered: new Set(),
   };
 }
@@ -423,6 +429,29 @@ function addUsage(s: Sess, k: Tokens): void {
 const freshCandidate = (s: Sess, at: number): FailureCandidate | null => (s.candidate && at - s.candidate.at <= LIMITS.candidateMaxAgeMs ? s.candidate : null);
 
 /**
+ * What a child whose run has ended is still waiting on: its own running shells (#1267). It is not done while one runs. null for the orchestrator, for a child
+ * that works or failed, and once the root is over.
+ */
+export function childWait(root: Root, s: Sess): BackgroundWait | null {
+  if (root.done || s.id === root.id || s.end !== 'done') return null;
+  return waitOf([...s.shells.values()].filter((x) => !x.exited).map((x) => ({ kind: 'shell', command: x.command })));
+}
+
+/** Whether a child is not done although its run has ended: a shell of its own runs, or the last one just ended and OpenCode is about to wake it (#1267). */
+export const childHeld = (root: Root, s: Sess): boolean => !!childWait(root, s) || (!root.done && s.end === 'done' && s.settling != null);
+
+/** One feed row, naming the child, each time what it waits on changes (#1267); whether it waits now. */
+function noteChildWait(root: Root, s: Sess, at: number): boolean {
+  const wait = childWait(root, s);
+  const summary = wait ? backgroundSummary(wait) : null;
+  if (summary !== (s.waitSummary ?? null)) {
+    s.waitSummary = summary;
+    if (summary) emit(root, at, 'wait', s.id, `waiting on background: ${summary}`);
+  }
+  return !!wait;
+}
+
+/**
  * Records why a session's run ended badly, as the Claude Code reporter does for an agent: the class, the failing call
  * it blames, the lines the engine gave, and the facts observed (a denial, a call that kept failing). `errText` is the engine's own
  * error and is kept when no failing call explains the end.
@@ -551,6 +580,10 @@ function applyShell(store: Store, ev: BusEvent, at: number): Root | null {
   sh.exitCode = typeof info.exit === 'number' && Number.isInteger(info.exit) ? info.exit : null;
   sh.settled = false;
   pruneShells(store, owner);
+  // A child's shell does not wake the orchestrator, so it is taken off what the orchestrator waits on here (#1267). Its own shell's end wakes it, and that run drops the list.
+  if (owner.id !== root.id && root.idleJobs.some((j) => j.shellID === id)) setBackground(root, root.idleJobs.filter((j) => j.shellID !== id));
+  // The last shell a waiting child held ends its wait (#1267). It is done only if it is not woken for the result (`sweep`).
+  if (owner.waitSummary && !noteChildWait(root, owner, sh.endedAt) && owner.end === 'done') owner.settling = sh.endedAt;
   root.dirty = true;
   return root;
 }
@@ -591,7 +624,7 @@ export function apply(store: Store, ev: BusEvent, at: number): Root | null {
   switch (type) {
     case 'session.created':
       s.agent = str(d.agent) ?? s.agent;
-      s.title = str(d.title) ?? str(d.slug) ?? s.title;
+      s.title = str(d.title) ?? s.title;
       break;
     case 'session.renamed':
       s.title = str(d.title) ?? s.title;
@@ -611,11 +644,10 @@ export function apply(store: Store, ev: BusEvent, at: number): Root | null {
     case 'session.execution.started':
       s.executing = true;
       s.swept = false;
-      // The list was true when the session went idle; a new run makes it stale.
-      if (root.background) {
-        root.background = null;
-        root.dirty = true;
-      }
+      s.waitSummary = null;
+      s.settling = null;
+      // The list was true when the orchestrator went idle; a new run of its own makes it stale. A child's run is its own: what the orchestrator waits on stays (#1267).
+      if (s.id === root.id) setBackground(root, []);
       s.end = 'running';
       s.endedAt = null;
       // A new run starts its own count: compactions of an earlier run do not make this run's failure a spent window.
@@ -626,7 +658,7 @@ export function apply(store: Store, ev: BusEvent, at: number): Root | null {
       if (s.id !== root.id) {
         s.end = 'done';
         s.endedAt = t;
-        emit(root, t, 'done', s.id, 'finished');
+        if (!noteChildWait(root, s, t)) emit(root, t, 'done', s.id, 'finished');
       }
       break;
     case 'session.execution.failed':
@@ -813,7 +845,8 @@ export function finish(root: Root, at: number, reason: string): void {
 /** Whether a root is quiet: nothing runs, nothing is open, and nothing happened for `idleMs`. */
 export function idleFor(root: Root, now: number, idleMs: number): boolean {
   if (root.done || root.asks.size > 0 || root.compacting) return false;
-  for (const s of root.sessions.values()) if (s.executing) return false;
+  // A shell still running is work that is not over, whichever session started it (#1267).
+  for (const s of root.sessions.values()) if (s.executing || s.settling != null || [...s.shells.values()].some((sh) => !sh.exited)) return false;
   return now - root.lastAt >= idleMs;
 }
 
@@ -824,10 +857,19 @@ export function idleFor(root: Root, now: number, idleMs: number): boolean {
  */
 const LOST_CHILD_MS = 10 * 60_000;
 
+/** How long after its last shell ended a child is given to be woken before it is taken as done (#1267). OpenCode 2.2.5 wakes it within seconds. */
+const SETTLE_MS = 15_000;
+
 /** A child that never reported its stop stops holding the root at running. The root's own execution is left alone: only its end can be lost harmlessly. */
 function sweepLost(root: Root, now: number): void {
   if (root.done) return;
   for (const s of root.sessions.values()) {
+    if (s.settling != null && now - s.settling >= SETTLE_MS) {
+      s.endedAt = s.settling;
+      s.settling = null;
+      emit(root, s.endedAt, 'done', s.id, 'finished');
+      root.dirty = true;
+    }
     if (s.id === root.id || !s.executing || now - s.lastAt < LOST_CHILD_MS) continue;
     if ([...s.calls.values()].some((c) => !c.done) || [...s.shells.values()].some((sh) => !sh.exited) || [...root.asks.values()].some((a) => a.sessionId === s.id)) continue;
     s.executing = false;
@@ -872,9 +914,10 @@ export function endQuiet(store: Store, now: number, reason: string): Root[] {
   return out;
 }
 
-/** One job `experimental.idle` lists: a shell has a `command`, a subagent a `description`. */
+/** One job `experimental.idle` lists: a shell has a `command` and a `shellID`, a subagent a `description`. */
 export interface IdleJob {
   kind: string;
+  shellID?: string;
   command?: string;
   description?: string;
 }
@@ -890,6 +933,7 @@ function firstWord(command: string | undefined): string {
 
 /** The work an idle root still runs, as a background wait: a shell by its first word, never its command. */
 export function setBackground(root: Root, jobs: readonly IdleJob[]): void {
+  root.idleJobs = jobs;
   const tasks: BackgroundWait['tasks'] = jobs.slice(0, MAX_BACKGROUND_TASKS).map((j) => {
     if (j.kind === 'shell') return { type: 'shell', description: clip(firstWord(j.command), 60), status: 'running' };
     if (j.kind === 'subagent') return { type: 'agent', description: excerpt(j.description, 120) || 'subagent', status: 'running' };

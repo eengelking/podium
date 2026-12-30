@@ -10,6 +10,8 @@ order: 61
 
 # 61. Chat keeps each audience in its own table, and a person may write to another person's agent only with its owner's approval (#1034)
 
+*Amended by 69 (public channels), 71 (a message is delivered mid-turn), 74 (conversations of people, in tables of their own) and 75 (a finished agent's Direct Message is deleted).*
+
 *Amended by [88](88-an-admin-group-has-a-private-channel-that-an-admin-reads-only-by-name-and-with-every-member-told.md) (#1391): a group channel is a fifth audience, an Admin may read, pause and disconnect it and never clear it (an Admin may still clear My group), and every current member is told.*
 
 *Amended by 66 (#1113): a hidden Direct Message is kept for the harness's resume window when it is known, not only the Admin's flat grace period.*

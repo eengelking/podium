@@ -5,7 +5,7 @@ import { expect, it } from 'vitest';
 import { onEachAdapter, sameOnAll, type Openers } from './contractSame.js';
 import type { ChannelChange, ChannelMessage, ChannelPage, ChannelPostInput, ChannelThreadPage, ChatStoreApi, MentionState, ReplyCounts, ThreadReadState } from './types.js';
 import { setUp } from './contractPeers.js';
-import { counted } from './statementCount.js';
+import { costOf, counted } from './statementCount.js';
 import { personKeyOf } from '../fleet/peerTypes.js';
 
 const T0 = 1_800_000_000_000;
@@ -280,30 +280,24 @@ export function chatCases(o: Openers): void {
     expect(large.statements).toBe(1);
   });
 
-  onEachAdapter(o, 'finds the held mentions of a channel without reading the pages of a large history (#1046)', async (s) => {
+  // This case and the one across channels below count the rows that reach Node and time nothing (#1729), so a busy machine cannot fail them. The database still scans the messages, which they do not hold.
+  onEachAdapter(o, 'finds the held mentions of a channel without loading the pages of a large history (#1046)', async (s) => {
     const clock = { now: T0 };
     const pub = s.chat({ now: () => clock.now }).public;
     const held = (sessionId: string): ChannelPostInput['mentions'] => [{ sessionId, peerKey: 'k', typed: `${sessionId}@box`, state: 'held' }];
-    const cost = async (): Promise<number> => {
-      let best = Infinity;
-      for (let r = 0; r < 3; r++) {
-        const t0 = performance.now();
-        for (let i = 0; i < 20; i++) await pub.heldMentions('general', { sessionId: 'sa' });
-        best = Math.min(best, performance.now() - t0);
-      }
-      return best;
-    };
+    const cost = () => costOf(() => pub.heldMentions('general', { sessionId: 'sa' }));
     for (let i = 0; i < 100; i++) await pub.post('general', input(`old ${i}`));
     await pub.post('general', input('held early', { mentions: held('sa') }));
     const small = await cost();
     for (let i = 0; i < 3000; i++) await pub.post('general', input(`later ${i}`));
-    await pub.post('general', input('held late', { mentions: held('sa') }));
     await pub.post('general', input('held for another', { mentions: held('sb') }));
-    const large = await cost();
+    // 30 times the history and the same one message found: the same one row.
+    expect(await cost()).toEqual(small);
+    expect(small).toEqual({ statements: 1, rows: 1 });
+    await pub.post('general', input('held late', { mentions: held('sa') }));
     // The early one is further back than the 1,000 messages the pages used to reach: it is found now.
     expect((await pub.heldMentions('general', { sessionId: 'sa' })).map((x) => x.text)).toEqual(['held early', 'held late']);
     expect((await pub.heldMentions('general', {})).length).toBe(3);
-    expect(large).toBeLessThan(Math.max(small * 5, 250));
   }, 300_000);
 
   it('agrees on every adapter for the unread and mention counts of one person in one thread, and keeps no row for a thread at zero (#1296)', async () => {
@@ -595,6 +589,91 @@ export function chatCases(o: Openers): void {
     expect(t.get('seen (the group, Ed)')).toBe(1);
     expect(t.get('purge (seen now)')).toBe(1);
     expect(t.get('threads (after)')).toEqual(['group:zed', 'list:ed']);
+  });
+
+  it('owes a repeated read to a person the reading did not name yet, and never again to one who has seen it (#1458)', async () => {
+    const MIN = 60_000;
+    const GAP = 30 * MIN;
+    const t = await sameOnAll(o, async (s, rec) => {
+      const clock = { now: T0 };
+      const reads = s.chat({ now: () => clock.now }).adminReads;
+      const brief = (l: { thread: string; startedAt: number; lastSeenAt: number }[]) => l.map((r) => `${r.thread}:${r.startedAt - T0}:${r.lastSeenAt - T0}`);
+      await reads.touch('gch:9', 'Root', null, GAP, ['ed'].map(pid));
+      await reads.seen('gch:9', pid('ed'));
+      clock.now += MIN;
+      await rec('touch (the same reading, one more person)', reads.touch('gch:9', 'Root', null, GAP, ['ed', 'eve'].map(pid)));
+      await rec('owed to the new person', reads.unseenFor(pid('eve')).then(brief));
+      await rec('not owed again to the one who saw it', reads.unseenFor(pid('ed')).then(brief));
+      await rec('seen by the new person', reads.seen('gch:9', pid('eve')));
+      clock.now += MIN;
+      await reads.touch('gch:9', 'Root', null, GAP, ['eve', 'zoe'].map(pid));
+      await rec('not owed again to the new person', reads.unseenFor(pid('eve')).then(brief));
+      await rec('owed to a later one', reads.unseenFor(pid('zoe')).then(brief));
+      await rec('one record', reads.list('gch:9').then((l) => l.length));
+    });
+    expect(t.get('touch (the same reading, one more person)')).toMatchObject({ started: false, previousSeenAt: T0 });
+    expect(t.get('owed to the new person')).toEqual([`gch:9:0:${MIN}`]);
+    expect(t.get('not owed again to the one who saw it')).toEqual([]);
+    expect(t.get('seen by the new person')).toBe(1);
+    expect(t.get('not owed again to the new person')).toEqual([]);
+    expect(t.get('owed to a later one')).toEqual([`gch:9:0:${2 * MIN}`]);
+    expect(t.get('one record')).toBe(1);
+  });
+
+  it('starts a new record inside one reading for a read of something else, and none for the same things again (DECISIONS 98, #1458)', async () => {
+    const SEC = 1000;
+    const GAP = 30 * 60 * SEC;
+    const LIVE = 30 * SEC;
+    const t = await sameOnAll(o, async (s, rec) => {
+      const clock = { now: T0 };
+      const reads = s.chat({ now: () => clock.now }).adminReads;
+      const read = async (thread: string, items?: string[], newest?: number) => {
+        const got = await reads.touch(thread, 'Root', null, GAP, ['ed'].map(pid), { items, newest, liveMs: LIVE });
+        return `${got.started ? 'new' : 'same'}:${got.record.startedAt - T0}:${got.record.lastSeenAt - T0}`;
+      };
+      // Separate things: new at once, and never again once the reading holds it.
+      await rec('the first ask', read('ask:s', ['a']));
+      clock.now += SEC;
+      await rec('the same ask', read('ask:s', ['a']));
+      clock.now += SEC;
+      await rec('another ask while the first is live', read('ask:s', ['b']));
+      clock.now += SEC;
+      await rec('the first again', read('ask:s', ['a']));
+      await rec('the second again', read('ask:s', ['b']));
+      // Something newer in the same conversation: new only when the read comes back after it stopped being live.
+      await rec('a conversation', read('dm:x|y', undefined, 100));
+      clock.now += 10 * SEC;
+      await rec('newer while live', read('dm:x|y', undefined, 200));
+      clock.now += 60 * SEC;
+      await rec('the same after a lapse', read('dm:x|y', undefined, 200));
+      clock.now += 60 * SEC;
+      await rec('older after a lapse', read('dm:x|y', undefined, 150));
+      clock.now += 60 * SEC;
+      await rec('newer after a lapse', read('dm:x|y', undefined, 300));
+      // A record a ping or an older version made holds nothing, so it takes the first read without a new one.
+      await reads.touch('group:ed', 'Root', null, GAP, ['ed'].map(pid));
+      clock.now += 60 * SEC;
+      await rec('into a record that holds nothing', read('group:ed', ['a'], 100));
+      await rec('then something else', read('group:ed', ['b']));
+      await rec('owed for each record', reads.unseenFor(pid('ed')).then((l) => l.map((r) => r.thread).sort((a, b) => a.localeCompare(b))));
+      await rec('no record says what it holds', reads.list('ask:s'));
+    });
+    expect(t.get('the first ask')).toBe('new:0:0');
+    expect(t.get('the same ask')).toBe(`same:0:${SEC}`);
+    expect(t.get('another ask while the first is live')).toBe(`new:${2 * SEC}:${2 * SEC}`);
+    expect(t.get('the first again')).toBe(`same:${2 * SEC}:${3 * SEC}`);
+    expect(t.get('the second again')).toBe(`same:${2 * SEC}:${3 * SEC}`);
+    expect(t.get('newer while live')).toBe(`same:${3 * SEC}:${13 * SEC}`);
+    expect(t.get('the same after a lapse')).toBe(`same:${3 * SEC}:${73 * SEC}`);
+    expect(t.get('older after a lapse')).toBe(`same:${3 * SEC}:${133 * SEC}`);
+    expect(t.get('newer after a lapse')).toBe(`new:${193 * SEC}:${193 * SEC}`);
+    expect(t.get('into a record that holds nothing')).toMatch(/^same:/);
+    expect(t.get('then something else')).toMatch(/^new:/);
+    expect(t.get('owed for each record')).toEqual(['ask:s', 'ask:s', 'dm:x|y', 'dm:x|y', 'group:ed', 'group:ed']);
+    expect(t.get('no record says what it holds')).toEqual([
+      { admin: 'Root', startedAt: T0, lastSeenAt: T0 + SEC, kind: 'read' },
+      { admin: 'Root', startedAt: T0 + 2 * SEC, lastSeenAt: T0 + 3 * SEC, kind: 'read' },
+    ]);
   });
 
   it('lists the records a person has not seen, newest first, and stops listing a thread\'s once the person has seen it (#1051)', async () => {
@@ -1099,31 +1178,23 @@ export function chatCases(o: Openers): void {
     expect(t.get('no state')).toEqual([]);
   });
 
-  onEachAdapter(o, 'finds the mentions across channels without reading the pages of a large history (#1213)', async (s) => {
+  onEachAdapter(o, 'finds the mentions across channels without loading the pages of a large history (#1213)', async (s) => {
     const clock = { now: T0 };
     const chat = s.chat({ now: () => clock.now });
     const pub = chat.public;
     await chat.channels.create({ name: 'alpha', createdBy: 'ed', createdById: pid('ed') }, T0);
     const held = (sessionId: string): ChannelPostInput['mentions'] => [{ sessionId, peerKey: 'k', typed: `${sessionId}@box`, state: 'held' }];
-    const cost = async (): Promise<number> => {
-      let best = Infinity;
-      for (let r = 0; r < 3; r++) {
-        const t0 = performance.now();
-        for (let i = 0; i < 20; i++) await pub.mentionsAcross({ sessionId: 'sa', states: ['held'] });
-        best = Math.min(best, performance.now() - t0);
-      }
-      return best;
-    };
+    const cost = () => costOf(() => pub.mentionsAcross({ sessionId: 'sa', states: ['held'] }));
     for (let i = 0; i < 100; i++) await pub.post('general', input(`old ${i}`));
     await pub.post('alpha', input('held early', { mentions: held('sa') }));
     const small = await cost();
     for (let i = 0; i < 3000; i++) await pub.post(i % 2 ? 'alpha' : 'general', input(`later ${i}`));
-    await pub.post('general', input('held late', { mentions: held('sa') }));
     await pub.post('alpha', input('held for another', { mentions: held('sb') }));
-    const large = await cost();
+    expect(await cost()).toEqual(small);
+    expect(small).toEqual({ statements: 1, rows: 1 });
+    await pub.post('general', input('held late', { mentions: held('sa') }));
     expect((await pub.mentionsAcross({ sessionId: 'sa', states: ['held'] })).map((x) => x.text)).toEqual(['held early', 'held late']);
     expect((await pub.mentionsAcross({ sessionId: 'sb', states: ['held'] })).length).toBe(1);
-    expect(large).toBeLessThan(Math.max(small * 5, 250));
   }, 300_000);
 
   it('refuses the 51st channel besides General, and lets only 50 of 60 opened at once in', async () => {

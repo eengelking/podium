@@ -74,8 +74,8 @@ the reporter's `respond` option ([5.9](05-mod-api/05-09-mod-configuration-userco
 Admin can use it ([7.7](07-server/07-07-hardening.md)).
 
 Podium also carries messages between one person's own orchestrators, on any of that person's machines
-(#347, DECISIONS 37). A message is a new turn in an orchestrator whose turn has ended, written by another
-orchestrator. It is off unless the Admin turns on **Orchestrator messaging**, the reporter's `peers` option is on
+(#347, DECISIONS 37). A message is written by another orchestrator. It is a new turn in an orchestrator
+whose turn has ended, and one for a running orchestrator is handed over mid-turn (DECISIONS 70, 71). It is off unless the Admin turns on **Orchestrator messaging**, the reporter's `peers` option is on
 at both machines, and the owner gave that pair of reporters the right
 ([5.3](05-mod-api/05-03-events-the-reporter-hooks.md#orchestrator-messaging-from-the-reporter-347), [7.7](07-server/07-07-hardening.md#orchestrator-messaging-347)).
 
@@ -104,7 +104,7 @@ view early ([7.5](07-server/07-05-lifecycle-timers.md)). Neither sends anything 
 
 **Hosting.**
 
-- No hosted service. Several people may report to one server, each with their own token
+- No hosted service. Several people may report to one server, each with their own reporter certificate
   ([7.7](07-server/07-07-hardening.md)), but it is still one server you run yourself. The server binds to `127.0.0.1` by
   default. In the container image it listens on all interfaces inside the container, and the port is published
   only on the host's `127.0.0.1` ([4.4](04-architecture.md#44-packaging-running-and-distribution)). Reaching it from other
@@ -117,7 +117,7 @@ view early ([7.5](07-server/07-05-lifecycle-timers.md)). Neither sends anything 
 it as an estimate. Never present it as an invoice.
 
 **Conversation content.** No reading of conversation transcripts. Podium sends short excerpts only
-([section 6.4](06-reporter-protocol/06-04-failure-and-excerpt-rules.md)), never whole messages or files. There are six opt-in exceptions:
+([section 6.4](06-reporter-protocol/06-04-failure-and-excerpt-rules.md)), never whole messages or files. There are nine opt-in exceptions:
 
 - With the `fullPrompts` option on, an agent's own task prompt and final answer go out whole (up to 20,000
   characters each, [6.4](06-reporter-protocol/06-04-failure-and-excerpt-rules.md)), never the conversation around them.
@@ -142,12 +142,18 @@ it as an estimate. Never present it as an invoice.
   it is kept for 6 hours unless the Admin sets longer (7 days at most), and only the session's owner and an Admin can
   read it. The session is marked as recorded on its card and its page for as long as it is, and the owner's terminal
   says so ([6.4](06-reporter-protocol/06-04-failure-and-excerpt-rules.md#session-recording-opt-in-353), [7.7](07-server/07-07-hardening.md#session-recording-353)).
-- With the brain on (section 13, DECISIONS 79 and 82), whole memory notes (a body of up to 10,000 characters and up to 10 resources
-  of 8,000 each) go to the server and stay until deleted, with secrets refused on the machine and again on the server. The text of
+- With the brain on (section 13, DECISIONS 79 and 82), whole memory notes (by default a body of up to 10,000 characters and up to 10
+  resources of 8,000 each; the Admin can change these limits, [13.9](13-the-brain/13-09-storage-limits-and-retention.md)) go to the server and stay until deleted, with secrets refused on the machine and again on the server. The text of
   each memory search, which in `memory` mode is the prompt a person submits, is kept 30 days and read only by that person. It needs
   the Admin flag, the reporter's `brain` option and the owner's mode for that reporter, all off by default. A personal memory is its
   owner's; a project memory is read by the project's members. An Admin who reads a person's memory tells them, and an Admin who is
   not a member tells the project's maintainers.
+- With the Admin's `file-diff` flag and the reporter's `fileDiff` option on, the diff of a changed file goes to the server when the
+  session's owner asks for it, redacted on the machine ([6.4](06-reporter-protocol/06-04-failure-and-excerpt-rules.md#file-diff-opt-in-on-request-319)).
+- With the Admin's `background-output` flag and the reporter's `backgroundOutput` option on, a background shell's or monitor's whole
+  command and its output go to the server while a viewer has the Background tab open (#897, [6.1](06-reporter-protocol/06-01-endpoint.md)).
+- With responding on (**Respond from Podium** and the reporter's `respond` option), a waiting ask goes to the server in full: the
+  question, the plan or the tool's input, held in memory and never stored ([7.7](07-server/07-07-hardening.md)).
 
 The model's thinking text is never sent. A recording marks where the model thought and says that the text is not
 available ([6.4](06-reporter-protocol/06-04-failure-and-excerpt-rules.md#session-recording-opt-in-353)).

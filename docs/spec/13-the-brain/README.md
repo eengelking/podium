@@ -37,9 +37,9 @@ How to read this section:
 | How local memory files and the brain stay in line | [13.5](13-05-sync-with-local-memory-files.md) |
 | The review of problem memories | [13.6](13-06-the-reviewer.md) |
 | The tools an agent gets | [13.7](13-07-the-reporters-tools.md) |
-| The two console pages | [13.8](13-08-the-console.md) |
+| The console: My reporters, My memories, the Memory tab, Admin > Memories and notices | [13.8](13-08-the-console.md) |
 | Tables, limits and retention | [13.9](13-09-storage-limits-and-retention.md) |
-| What was decided, how unclear points are read, and what is proposed | [13.10](13-10-open-questions.md) |
+| What was decided, what is assumed, known limits and what had to be proved first | [13.10](13-10-open-questions.md) |
 | Route, event, error and interface names | [13.11](13-11-interfaces.md) |
 | The brain as a harness's memory | [13.12](13-12-memory-mode.md) |
 | Who looked: the log, queries and notices | [13.13](13-13-the-record.md) |

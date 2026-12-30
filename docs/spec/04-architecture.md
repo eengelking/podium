@@ -71,7 +71,7 @@ scripts/podium-golden.mjs            captures a server's answers on every read r
 scripts/promise-misuse.mjs            finds a Promise used as a value or left floating (a store call without await) in a tsconfig's files; `// promise-ok: <why>` allows a deliberate case; run over the repo by npm test (#809; has --help)
 scripts/podium-respond-demo.mjs      seeds a throwaway server with waiting sessions to answer (#206; has --help)
 scripts/podium-peers-demo.mjs        plays two people's reporters against a throwaway server to check messaging (#412; has --help)
-scripts/podium-peers-seed.mjs        seeds one person's reporters and requests (and with --talk, conversations), and prints their token, to view My reporters and Traffic (#415, #417; has --help)
+scripts/podium-peers-seed.mjs        seeds one person's reporters and requests (and with --talk, conversations), and prints their token, to view My reporters and Chat (#415, #417; has --help)
 scripts/podium-peers-e2e.sh          starts a throwaway server from the checkout, seeds it, and runs real Claude Code sessions in tmux that load the mod with --plugin-dir, to try messaging end to end (#347; up and down, has --help and --dry-run)
 scripts/podium-peers-e2e.test.ts     tests its help, argument checks and --dry-run
 scripts/podiumctl.test.ts            tests for podiumctl (4.4)

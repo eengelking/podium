@@ -22,9 +22,9 @@ async function control(cmd, opts = {}) {
   }
   fs.writeFileSync(path.join(CTL, 'req.tmp'), `${lines.join('\n')}\n`);
   fs.renameSync(path.join(CTL, 'req.tmp'), path.join(CTL, 'req'));
-  // Checked every 25 ms (#1623): a restart's answer is read as soon as it is written, and a check is one stat of a mounted file.
-  const end = Date.now() + 120_000;
-  while (Date.now() < end) {
+  // Checked every 25 ms (#1623): a restart's answer is read as soon as it is written, and a check is one stat of a mounted file. The 120 s are elapsed time (#1580).
+  const end = performance.now() + 120_000;
+  while (performance.now() < end) {
     if (fs.existsSync(path.join(CTL, 'ack'))) {
       const answer = fs.readFileSync(path.join(CTL, 'ack'), 'utf8').trim();
       if (answer !== 'ok') throw new Error(`the server control request "${cmd}" failed (see the run log)`);
@@ -41,9 +41,19 @@ function registerTasks(on, config) {
   let manifest = null;
   let stopDiffs = null;
   const seedModule = async () => (seedMod ??= await import(SEED));
+  // Where the run is, for scripts/e2e-watchdog.mjs to name if nothing is printed any more (#1461).
+  const at = (where) => {
+    fs.writeFileSync(path.join(CTL, 'at.json'), JSON.stringify(where));
+    return null;
+  };
+  let spec = '';
   const readManifest = () => JSON.parse(fs.readFileSync(path.join(CTL, 'seed.json'), 'utf8'));
 
+  on('before:spec', (s) => void at({ spec: (spec = s.relative) }));
+  on('after:spec', (s) => void at({ spec: s.relative, ended: true }));
   on('task', {
+    /** Notes the test that starts (e2e/support/e2e.js calls it before each one), as "suite > title". */
+    'test:started': (test) => at({ spec, test }),
     /** Restarts the server on a wiped database and reseeds it. Returns the manifest: person tokens, session ids, machine ids. */
     async 'server:reset'(opts) {
       await stopDiffs?.();
@@ -62,7 +72,7 @@ function registerTasks(on, config) {
       return null;
     },
     /** Reports one seeded session again with `over` merged into its `session` and `agents` merged into its agents, as the reporter's next report would. */
-    async 'fleet:report'({ key, over, who, agents, steps, v2, reporter, machine }) {
+    async 'fleet:report'({ key, over, who, agents, steps, v2, reporter, machine, events }) {
       const seed = await seedModule();
       const m = manifest ?? readManifest();
       const r = seed.fleetReports({}, { rich: true, reporters: true }).find((x) => x.key === key);
@@ -81,6 +91,8 @@ function registerTasks(on, config) {
       if (steps && body.session.plan) body.session.plan = { ...body.session.plan, steps: body.session.plan.steps.map((st) => (steps[st.id] ? { ...st, state: steps[st.id] } : st)) };
       // `agents` maps an agent id to the fields to change on it.
       if (agents) body.agents = r.body.agents.map((a) => (agents[a.id] ? { ...a, ...agents[a.id] } : a));
+      // `events` are sent beside the seeded ones, which the server already holds.
+      if (events) body.events = [...r.body.events, ...events];
       const res = await seed.client(origin).mod(m.people[who ?? r.who].config, 'POST', '/report', body);
       if (res.status >= 300) throw new Error(`report ${key}: ${res.status} ${JSON.stringify(res.body)}`);
       return res.body;

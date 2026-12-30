@@ -223,7 +223,7 @@ export class MariaActivityHistory {
     if (!this.enabled()) return;
     await this.tx(sessionId, async () => {
       const tail = await this.tail(sessionId, loop);
-      const b = await this.insert(sessionId, loop, ++tail.seq, e.at, e.at, 'podium', e.text.slice(0, LIMITS.activityText), e.by, e.note, ref);
+      const b = await this.insert(sessionId, loop, ++tail.seq, e.at, e.at, 'podium', e.text.slice(0, LIMITS.podiumText), e.by, e.note, ref);
       await this.touchSession(sessionId, meta, e.at, e.at, 1, b);
       await this.touchLoop(sessionId, loop, 1, e.at, e.at);
     });

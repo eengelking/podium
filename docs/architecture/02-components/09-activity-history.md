@@ -31,7 +31,8 @@ reasoning and the alternatives are DECISIONS 39. The seeder for load tests is `s
   file after a restart, and skips an entry it already has or one older than that. Each entry gets the next `seq` for
   its session and loop, and two times: `at` as the feed shows it, and `t` on the server's clock (`at` minus the
   report's clock skew), which the purge and the filters use. Entries sent from Podium are written through the
-  respond bridge with their ref, sender and note.
+  respond bridge with their ref, sender and note, their text already redacted by `Fleet` (#1818), so the live
+  window and every adapter get the same words.
 - **Aggregates, so nothing scans the table.** `stored_sessions` also holds each session's `entries`, `bytes` (an
   estimate: text, a Bash command and labels plus 48 bytes a row) and `oldest_t` (schema version 2), and a `loops` table
   holds each loop's entry count and its first and last times (schema version 3), kept in step in the same

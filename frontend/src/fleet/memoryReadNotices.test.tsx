@@ -156,3 +156,13 @@ describe("reading what Admins did", () => {
     expect(screen.queryByTestId("memory-act")).toBeNull();
   });
 });
+
+describe("a name seen beside a full read (#1850)", () => {
+  const seen = (over: Partial<MemoryReadNotice> = {}) => live({ thread: "pmr:7:name", text: "Dana (an Admin) saw the name of one of your memories.", ...over });
+
+  it("keeps a full read and a name seen as two notices, each naming its Admins, so neither hides the other", async () => {
+    await open(api({ live: [seen(), live({ admin: "Priya", text: "Priya (an Admin) is reading your memories." }), seen({ admin: "Kim", text: "Kim (an Admin) saw the name of one of your memories." }), live()] }));
+    const texts = list().getAllByTestId("memory-read-live").map((n) => n.querySelector("b")!.textContent).sort();
+    expect(texts).toEqual(["Dana (an Admin) and Kim (an Admin) saw the name of one of your memories.", "Priya (an Admin) and Dana (an Admin) are reading your memories."]);
+  });
+});

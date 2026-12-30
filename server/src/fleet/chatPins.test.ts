@@ -247,6 +247,30 @@ describe('pins in a group channel (#1036)', () => {
     expect((await pin(w.b.root, w.gc, id)).body.code).toBe('not-a-member');
   });
 
+  it('keeps an Admin\'s read live and on record when they read its pins, and sends no chat signal for it (#1616, #1639)', async () => {
+    const w = await world();
+    const mine = `${CH}/channels/group`;
+    await say(w.b.ed, mine, 'a note in my group');
+    const thread = (await w.b.ed.get(CH)).body.channels.find((c: { id: string }) => c.id === 'group').thread as string;
+    const until = async (t: string) => ((await w.fleet.chat.adminReads.liveFor([t])).get(t) ?? []).map((r) => r.until);
+    // The read that opens each place, which tells its people: a person's My group, and a group channel after the warning.
+    const places = [
+      { base: mine, q: '?owner=Ed', t: thread, open: () => w.b.root.get(`${mine}/messages?owner=Ed`) },
+      { base: w.gc, q: '', t: `gch:${w.crew.id}`, open: () => w.b.root.post(`${w.gc}/read`).set(H).send({ confirm: true }) },
+    ];
+    for (const { base, q, t, open } of places) {
+      expect((await open()).status).toBe(200);
+      const [before] = await until(t);
+      w.tick(1_000);
+      const stream = watchStream(w);
+      expect((await strip(w.b.root, base, q)).status).toBe(200);
+      expect((await pins(w.b.root, base, q)).status).toBe(200);
+      // The console reads the strip and the messages again on every `chat` signal, so a signal here would make it read, and signal, without end.
+      expect(stream.count()).toBe(0);
+      expect(await until(t)).toEqual([before! + 1_000]);
+    }
+  });
+
   it('lets an Admin remove a pin only inside a live read, tells the pinner as a warning naming the Admin in the console and in the reporter reply, tells the others, and logs it with no text', async () => {
     const w = await world();
     const id = await say(w.b.alex, w.gc, PRIVATE);
@@ -490,6 +514,15 @@ describe('memoryText and the words of a pin notice (#1515)', () => {
 });
 
 describe('a pin makes a memory (#1515)', () => {
+  it('makes the memory with the Brain switch off too, which is what the pin\'s words say (#1759)', async () => {
+    const w = await world();
+    expect((await w.b.ed.get('/api/fleet/state')).body.features.brain).toBe(false);
+    const group = `${CH}/channels/group`;
+    const id = await say(w.b.ed, group, 'Deploy from the release branch.');
+    expect((await pin(w.b.ed, group, id, {})).status).toBe(201);
+    expect(await fromPin(w.b.ed, id)).toMatchObject({ kind: 'personal', state: 'active', heldByPin: true });
+  });
+
   it('makes a personal memory of a pin in My group, holds it against the trash, and an unpin of a memory with nothing more trashes it', async () => {
     const w = await world();
     const group = `${CH}/channels/group`;

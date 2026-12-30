@@ -49,7 +49,6 @@ export class DiffPreloader {
       if (keep.has(path)) continue;
       this.entries.delete(path);
       this.flying.delete(path);
-      this.priority.delete(path);
       this.queue = this.queue.filter((p) => p !== path);
     }
     for (const f of files) {
@@ -57,12 +56,12 @@ export class DiffPreloader {
       const e = this.entries.get(f.path);
       if (!e) {
         this.entries.set(f.path, { mark, slot: { state: "queued", reply: null }, run: 0 });
-        this.queue.push(f.path);
+        this.enqueue(f.path);
       } else if (e.mark !== mark) {
         e.mark = mark;
         // The old text stays on screen until the new one arrives.
         e.slot = { state: "queued", reply: e.slot.reply };
-        if (!this.queue.includes(f.path) && !this.flying.has(f.path)) this.queue.push(f.path);
+        if (!this.queue.includes(f.path) && !this.flying.has(f.path)) this.enqueue(f.path);
         else if (this.flying.has(f.path)) this.restart(f.path);
       }
     }
@@ -75,11 +74,15 @@ export class DiffPreloader {
     return this.entries.get(path)?.slot;
   }
 
-  /** The person opened this file: move it to the front, and retry it if it had failed. */
+  /**
+   * The person opened this file: move it to the front, and retry it if it had failed. The file need not be listed yet
+   * (the open dialog asks before the first sync when reading ahead turns on), so the priority is held until release.
+   */
   want(path: string): void {
-    const e = this.entries.get(path);
-    if (!e || this.disposed) return;
+    if (this.disposed) return;
     this.priority.add(path);
+    const e = this.entries.get(path);
+    if (!e) return;
     if (e.slot.state === "failed") e.slot = { state: "queued", reply: null };
     if (e.slot.state === "queued") {
       this.queue = [path, ...this.queue.filter((p) => p !== path)];
@@ -128,6 +131,11 @@ export class DiffPreloader {
   private changed(): void {
     this.version++;
     for (const cb of [...this.listeners]) cb();
+  }
+
+  private enqueue(path: string): void {
+    if (this.priority.has(path)) this.queue.unshift(path);
+    else this.queue.push(path);
   }
 
   private restart(path: string): void {

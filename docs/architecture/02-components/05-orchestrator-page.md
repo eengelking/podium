@@ -23,6 +23,8 @@ File: `FocusView.tsx`. Issues #165, #197 and #287. Mockup: `mockup/podium-orches
 - The band reuses the card's `cardKind`, `bandLine` and `waitSummary`. `stateKind` in `Chips.tsx` adds `deleg`
   (SPEC 8.1). The card, the rail item and this page all call it, with `delegatesOf` giving the delegates, so they
   cannot disagree.
+- An agent that has stopped while its own shell or monitor still runs stays `running` and carries `background` (#1267).
+  The server holds these waits in memory (`Fleet.agentWaits`), so they are not stored.
 - `FocusView` computes `waitingOnByRow` and the kind once per render and passes them to `FocusHeader`,
   `StatusBand` and `AgentTree`, so the shape beside the name, the band and the tree rows never disagree.
 

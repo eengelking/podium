@@ -585,6 +585,24 @@ describe('the owner’s routes (#412)', () => {
     expect((await s.edBrowser.get('/api/fleet/respond/peers/conversations/sess-dev/sess-tester')).status).toBe(200);
     expect(await reads()).toHaveLength(1);
   });
+
+  // With messaging off the person's Chat is gone, so a read could not be shown to them in the console: it is refused, as the other reads of messaging are (#1458).
+  it('refuses an Admin’s read on both conversation routes while orchestrator messaging is off, and records nothing (#1458)', async () => {
+    const s = await linked('send');
+    await send(s, 'private to Ed and the Admin');
+    const admin = await adminAgent(s);
+    const signed = await signedIn(s, 'Admin', SECRET);
+    await s.fleet.features.setFeature(PEER_MESSAGING, false);
+    for (const res of [await admin.get('/api/admin/peers/conversations/sess-dev/sess-tester'), await signed.get('/api/fleet/respond/peers/conversations/sess-dev/sess-tester')]) {
+      expect(res.status).toBe(403);
+      expect(res.body.error).toBe('orchestrator messaging is off');
+      expect(JSON.stringify(res.body)).not.toContain('private to Ed');
+    }
+    expect(await s.fleet.chat.adminReads.list('dm:sess-dev|sess-tester')).toEqual([]);
+    expect(await logKinds(s)).not.toContain('chat_admin_read');
+    await s.fleet.features.setFeature(PEER_MESSAGING, true);
+    expect((await admin.get('/api/admin/peers/conversations/sess-dev/sess-tester')).status).toBe(200);
+  });
 });
 
 describe('Traffic’s open read (#412)', () => {

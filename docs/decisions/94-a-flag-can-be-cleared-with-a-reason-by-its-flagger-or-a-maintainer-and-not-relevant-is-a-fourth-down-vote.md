@@ -1,6 +1,6 @@
 ---
 title: "94. A flag can be cleared with a reason by its flagger or a maintainer, and \"Not relevant\" is a fourth down vote"
-description: "A flagger or a maintainer clears a flag with a reason that is never kept; an unsafe vote and its flag go together; Not relevant is a fourth down vote."
+description: "A flagger or a maintainer clears a flag with a reason (kept, per 95); an unsafe vote and its flag go together; Not relevant is a fourth down vote."
 group: "Project internals"
 number: 94
 date: "2026-12-18"

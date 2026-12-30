@@ -1871,6 +1871,11 @@ CREATE TABLE brain_reporter_status (
 CREATE INDEX brain_reporter_status_person ON brain_reporter_status(person_id, reporter_key);
 `,
   },
+  {
+    version: 100,
+    // What an Admin's reading has included (DECISIONS 98): ids, hashes and a time as one JSON text that no query looks inside, so a later read of something else is told again. Empty for every record there already, which the next read fills without telling again. The same step is PostgreSQL step 75 and MariaDB step 75.
+    sql: `ALTER TABLE chat_admin_reads ADD COLUMN covered TEXT NOT NULL DEFAULT '';`,
+  },
 ];
 const storedCost: CostOf = (r) => r.cost_usd;
 

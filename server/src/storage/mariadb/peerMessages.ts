@@ -509,7 +509,7 @@ export class MariaPeerMessages {
       if (m?.state !== 'approval') return false;
       const row = await this.setState(messageId, 'declined');
       await this.trail({ kind: 'declined', message: row, actor });
-      this.notice(row.fromSession, `Your message to ${row.toName} on ${row.toMachine} was declined by ${actor.name}. It stays in Podium > Traffic.`);
+      this.notice(row.fromSession, `Your message to ${row.toName} on ${row.toMachine} was declined by ${actor.name}. It stays in Podium > Chat.`);
       return true;
     });
   }
@@ -529,7 +529,7 @@ export class MariaPeerMessages {
     const row = await this.setState(m.id, 'dropped', why);
     await this.trail({ kind: 'dropped', message: row, why });
     await this.rights.closeMessageRequest(m.id, 'dropped');
-    if (why !== 'messaging-off' && row.author === 'agent') this.notice(row.fromSession, `Your message to ${row.toName} on ${row.toMachine} was not delivered: ${dropReason(row, why)}. It stays in Podium > Traffic.`);
+    if (why !== 'messaging-off' && row.author === 'agent') this.notice(row.fromSession, `Your message to ${row.toName} on ${row.toMachine} was not delivered: ${dropReason(row, why)}. It stays in Podium > Chat.`);
   }
 
   ended(sessionId: string): Promise<void> {

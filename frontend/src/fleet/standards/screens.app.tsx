@@ -33,6 +33,9 @@ const agents = [
   makeAgent({ id: "f", kind: "fork", description: "Try the second approach", status: "running", effort: "max", failure: failure as never, blowouts: 2 }),
 ];
 
+// A running agent whose turn ended while its own shell still runs (#1267).
+const waiter = makeSession({ id: "s1", name: "api-refactor", agents: [makeAgent({ id: "w", description: "Run the integration suite", status: "running", background: { tasks: [{ type: "shell", description: "npm run e2e", status: "running" }], wakeAt: null } })] });
+const waiterEvents = [makeEvent({ id: "bg", kind: "wait", text: "waiting on background: 1 shell", agentId: "w" })];
 const withAgents = (over: Partial<SessionView> = {}) => makeSession({ id: "s1", name: "api-refactor", agents, ...over });
 const events = [makeEvent({ id: "e1", kind: "note", text: "Started the port" }), makeEvent({ id: "e2", kind: "spawn", text: "Launched Port the invoice endpoints", agentId: "p" })];
 
@@ -70,6 +73,9 @@ export const APP_SCREENS: Record<string, Screen> = {
   "app-agent": app([withAgents()], (b) => openAgent(b, "p")),
   "app-agent-failed": app([withAgents()], (b) => openAgent(b, "f")),
   "app-agent-done": app([withAgents()], (b) => openAgent(b, "c")),
+  "app-agent-waits": app([waiter], (b) => openAgent(b, "w")),
+  "app-agent-waits-tree": app([waiter], openSession),
+  "app-agent-waits-feed": { ...app([waiter]), make: () => <FleetView state={stateFrom({ sessions: [waiter], events: waiterEvents, features: DEFAULT_FEATURES, wall: DEFAULT_WALL, kpis: makeKpis({ live: 1 }) })} /> },
   "app-notices": app(
     [makeSession({ id: "s1", name: "api-refactor" }), makeSession({ id: "s9", name: "spare", attached: false, hideAt: 1_000_000, status: "stale" })],
   ),

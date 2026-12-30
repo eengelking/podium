@@ -1,0 +1,629 @@
+<!doctype html>
+<html lang="en" data-theme-name="podium" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>Podium: settings window alignment board</title>
+<meta name="claude:search" content="An alignment board for the Podium settings window that /podium config opens in a terminal. It shows how the key help line can be pinned to the bottom of the pane and made to stand out, at wide, narrow and short terminal sizes. The reader answers three questions, flags anything wrong and copies the answers. Light and dark.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,300..800&family=Hanken+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Schibsted+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<!-- The app's own look, used only inside .al-app frames. Add the stylesheet of the element you draw (chat.css, myMemories.css, ...). -->
+<link rel="stylesheet" href="../frontend/src/fleet/tokens.css">
+<link rel="stylesheet" href="../frontend/src/fleet/fleet.css">
+<link rel="stylesheet" href="../frontend/src/fleet/admin/admin.css">
+<style>
+/*TEMPLATE-CSS-START: scripts/mockup-board-template.test.ts keeps this block identical in every board built from the template. Put a board's own rules after TEMPLATE-CSS-END.*/
+/* ALIGNMENT BOARD TEMPLATE (.claude/skills/podium-mockup). Fill in the marked placeholders, the sample sections and the BOARD data. Keep the CSS and the script.
+   Two looks live on this page and never mix: the SHELL (nav, hero, register, bar) uses the demo palette below, as --al-* variables on .al-shell, and the
+   APP (everything inside a .al-app frame) uses tokens.css and the app's own classes. No block of its own on the root element. No color outside the --al-* block. No scrollbar except the page's. */
+.al-shell {
+  --al-bg: #F3F5F9; --al-surface: #FFFFFF; --al-sunk: #E9EDF4; --al-ink: #0D1424; --al-ink2: #46506A; --al-mute: #6B7690; --al-line: #D8DEEA; --al-line2: #9AA5BD;
+  --al-accent: #2F4BFF; --al-accent-ink: #FFFFFF; --al-hot: #D61F69; --al-hot-ink: #FFFFFF; --al-shadow: 0 -8px 24px -12px rgba(13,20,36,.25); --al-ok: #14804A; --al-bad: #C0262D; --al-warn: #9A5B00;
+  --al-band: color-mix(in srgb, var(--al-accent) 10%, var(--al-surface));
+  --al-display: "Bricolage Grotesque", "Helvetica Neue", Arial, sans-serif; --al-sans: "Hanken Grotesk", system-ui, sans-serif; --al-mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+}
+html[data-theme="dark"] .al-shell {
+  --al-bg: #090E1B; --al-surface: #121A2E; --al-sunk: #0E1526; --al-ink: #E8ECF6; --al-ink2: #A5AFC6; --al-mute: #8791AB; --al-line: #25304A; --al-line2: #4A5878;
+  --al-accent: #8CA0FF; --al-accent-ink: #0A1030; --al-hot: #FF5C9A; --al-hot-ink: #2A0716; --al-shadow: 0 -8px 24px -12px rgba(0,0,0,.6); --al-ok: #4CC38A; --al-bad: #FF7A80; --al-warn: #E8B64A;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+.al-shell { background: var(--al-bg); color: var(--al-ink); font: 15px/1.5 var(--al-sans); min-height: 100vh; -webkit-font-smoothing: antialiased; padding-bottom: 96px; }
+/* The shell's element styles stop at the frame: nothing inside .al-app (the app) takes the board's link, code, button or textarea look. */
+.al-shell button:not(.al-app *) { font: inherit; color: inherit; cursor: pointer; }
+.al-shell :focus-visible:not(.al-app *) { outline: 2px solid var(--al-accent); outline-offset: 2px; }
+.al-shell a:not(.al-app *) { color: var(--al-accent); text-underline-offset: 3px; }
+.al-shell code:not(.al-app *) { font: 12.5px var(--al-mono); background: var(--al-sunk); border: 1px solid var(--al-line); border-radius: 4px; padding: 0 5px; overflow-wrap: anywhere; }
+.al-shell textarea:not(.al-app *) { overflow: hidden; resize: none; }
+
+/* layout: the nav on the left, the page on the right. The page is the only thing that scrolls. */
+.al-layout { display: grid; grid-template-columns: 224px minmax(0, 1fr); gap: 40px; max-width: 1560px; margin: 0 auto; padding: 0 28px; }
+.al-nav { position: sticky; top: 0; align-self: start; padding: 28px 0; font-size: 14px; }
+.al-brand { font: 700 19px var(--al-display); letter-spacing: -.01em; margin: 0 0 18px; }
+.al-nav ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.al-nav a { display: flex; justify-content: space-between; gap: 8px; padding: 6px 10px; border-radius: 8px; color: var(--al-ink2); text-decoration: none; border: 1px solid transparent; }
+.al-nav a:hover { background: var(--al-sunk); color: var(--al-ink); }
+.al-nav a[aria-current="true"] { background: var(--al-band); color: var(--al-ink); border-color: var(--al-line); font-weight: 600; }
+.al-nav .n { font: 600 11.5px var(--al-mono); color: var(--al-mute); white-space: nowrap; }
+.al-nav .n.open { color: var(--al-hot); }
+.al-nav hr { border: 0; border-top: 1px solid var(--al-line); margin: 10px 0; }
+@media (max-height: 640px), (max-width: 980px) { .al-nav { position: static; padding-bottom: 8px; } }
+@media (max-width: 980px) { .al-layout { grid-template-columns: minmax(0, 1fr); gap: 0; padding: 0 14px; } .al-nav ol { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); } }
+.al-main { min-width: 0; padding: 28px 0 40px; }
+
+/* hero */
+.al-hero { display: grid; gap: 14px; padding-bottom: 8px; }
+.al-hero h1 { margin: 0; font: 700 clamp(30px, 4vw, 52px)/1.02 var(--al-display); font-stretch: 85%; letter-spacing: -.025em; text-wrap: balance; }
+.al-lede { margin: 0; max-width: 78ch; color: var(--al-ink2); font-size: 16px; }
+.al-tallies { display: flex; flex-wrap: wrap; gap: 8px; }
+.al-tally { display: inline-flex; align-items: baseline; gap: 8px; padding: 8px 14px; background: var(--al-surface); border: 1px solid var(--al-line); border-radius: 10px; }
+.al-tally b { font: 700 22px var(--al-display); font-variant-numeric: tabular-nums; }
+.al-tally:hover { border-color: var(--al-line2); }
+.al-ctl { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; color: var(--al-ink2); font-size: 13px; }
+.al-seg { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--al-line); border-radius: 16px; background: var(--al-surface); }
+.al-seg button { border: 0; border-radius: 16px; background: none; padding: 5px 13px; font-size: 13px; font-weight: 600; color: var(--al-ink2); }
+.al-seg button[aria-pressed="true"] { background: var(--al-accent); color: var(--al-accent-ink); }
+
+/* pills: a glyph, a word and a color, so the status never rests on color alone */
+.al-pill { display: inline-flex; align-items: center; gap: 5px; padding: 1px 9px; border-radius: 999px; border: 1px solid currentColor; font: 600 12px/1.6 var(--al-sans); white-space: nowrap; background: var(--al-surface); }
+.al-pill.decided { color: var(--al-ok); } .al-pill.open { color: var(--al-hot); } .al-pill.assumed { color: var(--al-accent); }
+.al-pill.changed { color: var(--al-warn); } .al-pill.prove { color: var(--al-bad); } .al-pill.gap { color: var(--al-mute); }
+.al-pill.flagged { color: var(--al-hot); background: color-mix(in srgb, var(--al-hot) 12%, var(--al-surface)); } .al-pill.rec { color: var(--al-ok); }
+
+/* sections: a lot of air between them, one idea each */
+.al-sec { margin-top: 88px; padding-top: 28px; border-top: 2px solid var(--al-line); scroll-margin-top: 12px; }
+.al-sec > header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; }
+.al-sec > header h2 { margin: 0; font: 700 28px/1.15 var(--al-display); letter-spacing: -.015em; }
+.al-sec > header .num { font: 700 28px/1.15 var(--al-display); letter-spacing: -.015em; color: var(--al-accent); }
+.al-sec > header .grow { flex: 1; }
+.al-look { margin: 10px 0 20px; max-width: 86ch; color: var(--al-ink2); }
+.al-look b { color: var(--al-ink); }
+.al-sub { margin: 36px 0 10px; font: 700 15px var(--al-sans); color: var(--al-ink); }
+.al-btn { background: var(--al-surface); border: 1px solid var(--al-line2); border-radius: 999px; padding: 6px 15px; font-weight: 600; font-size: 13px; }
+.al-btn:hover { background: var(--al-sunk); } .al-btn.pri { background: var(--al-accent); color: var(--al-accent-ink); border-color: var(--al-accent); }
+.al-btn.sm { padding: 2px 11px; font-size: 12px; } .al-btn[aria-pressed="true"] { border-color: var(--al-hot); color: var(--al-hot); }
+.al-flagpanel { margin: 12px 0 0; padding: 12px 14px; border: 1px solid var(--al-hot); border-radius: 10px; background: color-mix(in srgb, var(--al-hot) 6%, var(--al-surface)); }
+.al-flagpanel label { display: block; font-weight: 600; margin-bottom: 4px; }
+.al-flagpanel textarea, .al-note textarea { width: 100%; min-height: 44px; padding: 8px 10px; border: 1px solid var(--al-line2); border-radius: 8px; background: var(--al-surface); color: var(--al-ink); font: 14px/1.45 var(--al-sans); }
+.al-flagpanel[hidden] { display: none; }
+
+/* the APP, in its own dotted frame. Everything inside .al-app is the app: its tokens, its classes, its words. */
+.al-frame { position: relative; border: 2px dotted var(--al-line2); border-radius: 14px; padding: 30px 14px 14px; background: var(--al-sunk); margin: 0 0 18px; }
+.al-frame > .tag { position: absolute; top: 6px; left: 14px; font: 600 11.5px var(--al-mono); color: var(--al-mute); }
+.al-app.podium { height: auto; min-height: 0; overflow: visible; border-radius: 8px; padding: 16px; display: block; }
+.al-app .adminv { display: block; height: auto; overflow: visible; }
+/* the app's narrow Admin menu is a strip that scrolls sideways; on a board nothing scrolls, so it wraps instead (found in the Backups eval run) */
+.al-app .adminv .nav { overflow: visible; } .al-app .adminv .navin, .al-app .adminv .ngroup { flex-wrap: wrap; }
+.al-narrow .al-frame { max-width: 400px; } .al-narrow .al-two { grid-template-columns: minmax(0, 1fr); }
+.al-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; align-items: start; }
+@media (max-width: 1180px) { .al-two { grid-template-columns: minmax(0, 1fr); } }
+.al-cap { margin: 0 0 8px; font-weight: 600; } .al-cap .al-pill { margin-left: 6px; }
+/* a callout points at what is proposed: a dotted ring in the hot color with a label. A whole new section takes the ring on its frame. */
+.al-mark { position: relative; outline: 2px dashed var(--al-hot); outline-offset: 5px; border-radius: 6px; margin-top: 18px; }
+.al-mark::before { content: attr(data-label); position: absolute; top: -29px; left: 0; padding: 0 9px; border-radius: 999px; background: var(--al-hot); color: var(--al-hot-ink); font: 600 11.5px/1.7 var(--al-sans); white-space: nowrap; }
+.al-frame.al-new { border-color: var(--al-hot); } .al-frame.al-new > .tag { color: var(--al-hot); }
+/* variants never pile up: one frame, one switcher, at most five states, and a line saying what changed in each */
+.al-states > .al-seg { margin: 0 0 8px; } .al-states .al-state[hidden] { display: none; }
+.al-states .chg { margin: 0 0 10px; color: var(--al-ink2); } .al-states .chg b { color: var(--al-ink); }
+
+/* diagrams */
+.al-dg { margin: 0 0 18px; padding: 14px; background: var(--al-surface); border: 1px solid var(--al-line); border-radius: 12px; }
+.al-dg svg { width: 100%; height: auto; display: block; }
+.al-dg .dg-n { display: none; }
+@media (max-width: 700px) { .al-dg .dg-w { display: none; } .al-dg .dg-n { display: block; } }
+.al-dg figcaption { margin-top: 8px; color: var(--al-ink2); font-size: 14px; max-width: 90ch; }
+.al-dg text { fill: var(--al-ink); font: 12.5px var(--al-sans); } .al-dg .hd { font-weight: 700; } .al-dg .sm { font-size: 11.5px; fill: var(--al-mute); }
+.al-dg .nd { fill: var(--al-surface); stroke: var(--al-line2); stroke-width: 1.4; } .al-dg .nd.hi { fill: var(--al-band); stroke: var(--al-accent); }
+.al-dg .nd.good { stroke: var(--al-ok); } .al-dg .nd.bad { stroke: var(--al-bad); } .al-dg .nd.zone { fill: var(--al-sunk); stroke: var(--al-line); stroke-dasharray: 5 4; } .al-dg .nd.new { stroke: var(--al-hot); stroke-dasharray: 5 4; }
+.al-dg .ed { fill: none; stroke: var(--al-ink2); stroke-width: 1.5; } .al-dg .ed.dash { stroke-dasharray: 5 4; } .al-dg .ed.acc { stroke: var(--al-accent); } .al-dg marker path { fill: var(--al-ink2); }
+
+/* question cards, inside their section */
+.al-q { margin: 18px 0 0; padding: 18px 20px; background: var(--al-surface); border: 1px solid var(--al-line); border-left: 4px solid var(--al-hot); border-radius: 12px; scroll-margin-top: 12px; }
+.al-q.dec { border-left-color: var(--al-ok); padding: 12px 20px; }
+.al-q h3 { margin: 0 0 6px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; font-size: 16px; }
+.al-q h3 .id { font: 600 12.5px var(--al-mono); color: var(--al-accent); }
+.al-q p { margin: 0 0 8px; max-width: 84ch; } .al-q .why { color: var(--al-ink2); }
+.al-q fieldset { margin: 10px 0; padding: 0; border: 0; display: grid; gap: 8px; min-width: 0; } .al-q legend { font-weight: 600; margin-bottom: 6px; padding: 0; }
+.al-opt { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; padding: 9px 12px; border: 1px solid var(--al-line); border-radius: 10px; background: var(--al-bg); }
+.al-opt:has(input:checked) { border-color: var(--al-accent); background: var(--al-band); }
+.al-opt label { font-weight: 600; cursor: pointer; display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; } .al-opt .d { grid-column: 2; color: var(--al-ink2); font-size: 14px; }
+.al-dep { color: var(--al-warn); } .al-q p.al-dep { margin: 0 0 8px; }
+.al-q .recline { color: var(--al-ink2); } .al-q .recline b { color: var(--al-ok); }
+.al-q .al-note label { display: block; font-weight: 600; margin-bottom: 4px; }
+.al-q .foot { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-top: 10px; }
+
+/* the register: a dedicated status column, a lot of air between sections, every row takes you back to its section */
+.al-reg h3 { margin: 56px 0 0; padding: 0 0 8px; border-bottom: 2px solid var(--al-line2); font: 700 17px var(--al-display); }
+.al-reg h3 a { color: var(--al-ink); text-decoration: none; } .al-reg h3 a:hover { color: var(--al-accent); text-decoration: underline; }
+.al-row { display: grid; grid-template-columns: 52px minmax(0, 1.4fr) 128px minmax(0, 1fr) 64px; gap: 4px 16px; padding: 12px 6px; border-bottom: 1px solid var(--al-line); align-items: start; cursor: pointer; }
+.al-row:hover { background: var(--al-band); }
+.al-row .id { font: 600 12.5px var(--al-mono); color: var(--al-accent); } .al-row .t b { display: block; } .al-row .t span, .al-row .ans { color: var(--al-ink2); font-size: 14px; overflow-wrap: anywhere; }
+.al-row.head { cursor: default; font: 600 12px var(--al-mono); color: var(--al-mute); border-bottom: 1px solid var(--al-line2); padding-top: 8px; } .al-row.head:hover { background: none; }
+.al-rowflag { grid-column: 2 / -1; } .al-row[hidden], .al-reg h3[hidden] { display: none; }
+@media (max-width: 760px) { .al-row { grid-template-columns: 44px minmax(0, 1fr); } .al-row.head { display: none; } .al-row > :nth-child(n+3) { grid-column: 2; } }
+.al-find { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; margin: 16px 0 0; }
+.al-find input { min-width: 240px; padding: 6px 12px; border: 1px solid var(--al-line2); border-radius: 999px; background: var(--al-surface); color: var(--al-ink); font: inherit; }
+
+/* the bar: the count, Copy, Read, Clear. One row, so it never covers much. Read scrolls to the answers, which are a section of the page. */
+.al-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 50; background: var(--al-surface); border-top: 2px solid var(--al-line2); box-shadow: var(--al-shadow); }
+.al-bar .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 24px; max-width: 1560px; margin: 0 auto; }
+.al-bar .cnt { font-weight: 600; margin-right: auto; font-variant-numeric: tabular-nums; }
+.al-paste { width: 100%; min-height: 140px; padding: 12px 14px; border: 1px solid var(--al-line2); border-radius: 10px; background: var(--al-surface); color: var(--al-ink); font: 12.5px/1.55 var(--al-mono); }
+@media (max-width: 600px) { .al-frame { padding-top: 44px; } }
+.al-list-plain { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.al-howto { margin-top: 88px; } .al-howto ol { max-width: 84ch; padding-left: 20px; } .al-howto li { margin-bottom: 6px; }
+@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+/*TEMPLATE-CSS-END*/
+/* The settings pane is a terminal, not the console: a stand-in drawn with the console's tokens, because the real colors are the person's terminal theme. */
+.al-term { background: var(--surface); color: var(--ink); font: 12.5px/1.55 var(--font-mono); padding: 8px 12px; max-width: 100%; min-width: 0; margin: 0; }
+.al-term.al-dock { border-left: 1px solid var(--axis); }
+.al-term.al-inline { border: 1px solid var(--axis); border-radius: 8px; }
+.al-term .al-l { white-space: pre-wrap; overflow-wrap: anywhere; min-height: 1.55em; }
+.al-term .al-x { display: flex; justify-content: flex-end; color: var(--muted); }
+.al-term .al-dim { color: var(--muted); }
+.al-term .al-b { font-weight: 700; }
+.al-term .al-key { font-weight: 700; color: var(--deleg-text); }
+.al-term .al-cur { background: var(--ink); color: var(--surface); }
+.al-term .al-warnt { color: var(--warn); }
+.al-term .al-rule { border-top: 1px solid var(--axis); margin: 0.75em 0; }
+.al-term .al-box { border: 1px solid var(--deleg); border-radius: 6px; padding: 3px 1ch; font-weight: 700; white-space: pre-wrap; margin: 2px 0; }
+.al-term .al-barline { background: var(--sel); padding: 0 1ch; font-weight: 700; white-space: pre-wrap; }
+.al-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; min-width: 0; }
+.al-stack > div, .al-narrow .al-stack > .al-frame { max-width: 100%; min-width: 0; }
+@media (max-width: 600px) { .al-term { font-size: min(12.5px, 2.5vw); padding: 6px 8px; } }
+.al-term .al-mark { margin: 34px 0 10px; }
+.al-facts { max-width: 90ch; padding-left: 20px; } .al-facts li { margin-bottom: 6px; }
+</style>
+</head>
+<body>
+<div class="al-shell" id="shell">
+<div class="al-layout">
+
+<nav class="al-nav" aria-label="Sections">
+  <p class="al-brand">Podium</p>
+  <ol id="nav"></ol>
+</nav>
+
+<main class="al-main">
+<header class="al-hero" id="top">
+  <h1>Settings window: the key help line</h1>
+  <p class="al-lede">For issue #1555 (spec 5.4, the settings window of #1001). The words of the line are decided. This board asks how it stands out from the settings, what it says in a narrow pane and what stays pinned with it. It concerns the <code>/podium config</code> pane in Claude Code; OpenCode is covered in section 5. This page is not the spec. Names and addresses are made up.</p>
+  <div class="al-tallies" id="tallies" aria-label="Where this board stands"></div>
+  <div class="al-ctl">
+    <span>Theme <span class="al-seg" id="c-theme" role="group" aria-label="Theme"><button type="button" data-v="dark" aria-pressed="true">Dark</button><button type="button" data-v="light" aria-pressed="false">Light</button></span></span>
+    <span>App width <span class="al-seg" id="c-width" role="group" aria-label="App width"><button type="button" data-v="full" aria-pressed="true">Full</button><button type="button" data-v="narrow" aria-pressed="false">400 px</button></span></span>
+  </div>
+</header>
+
+<section class="al-sec" id="s1" data-sec="s1" data-title="Today">
+  <header><span class="num">1</span><h2>Today</h2><span class="grow"></span><button type="button" class="al-btn sm" data-flag="s1" aria-pressed="false">Flag this section</button></header>
+  <div class="al-flagpanel" data-flagpanel="s1" hidden><label for="fl-s1">What is wrong or missing in section 1?</label><textarea id="fl-s1" rows="2"></textarea></div>
+  <p class="al-look"><b>What you are looking at.</b> The pane as the code on the issue branch draws it (PR #1857, not merged): your words are in, still dim and still the second-to-last line. A terminal drawn with the console's colors as a stand-in. Two things are worse than blending in: <b>a pane under 60 columns shows no key line at all</b>, and <b>a short terminal hides the line below the fold</b>.</p>
+  <div class="al-stack">
+    <div><p class="al-cap">Wide: docked beside the transcript, 200-column terminal</p><div class="al-frame"><span class="tag">Claude Code terminal, stand-in colors</span><div class="al-app podium"><div data-pane='{"cols":89,"foot":"today"}'></div></div></div></div>
+    <div><p class="al-cap">Narrow: docked, 120-column terminal (a 49-column pane). No key line</p><div class="al-frame"><span class="tag">Claude Code terminal</span><div class="al-app podium"><div data-pane='{"cols":49,"foot":"today"}'></div></div></div></div>
+    <div><p class="al-cap">Short: inline above the prompt, 80 by 24. The footer is cut off</p><div class="al-frame"><span class="tag">Claude Code terminal</span><div class="al-app podium"><div data-pane='{"cols":76,"foot":"today","show":11,"seat":"inline"}'></div></div></div></div>
+  </div>
+  <div data-items="s1"></div>
+  <div data-slot="s1"></div>
+</section>
+
+<section class="al-sec" id="s2" data-sec="s2" data-title="Make it stand out">
+  <header><span class="num">2</span><h2>Make it stand out</h2><span class="grow"></span><button type="button" class="al-btn sm" data-flag="s2" aria-pressed="false">Flag this section</button></header>
+  <div class="al-flagpanel" data-flagpanel="s2" hidden><label for="fl-s2">What is wrong or missing in section 2?</label><textarea id="fl-s2" rows="2"></textarea></div>
+  <p class="al-look"><b>What you are looking at.</b> Four ways to draw the line, each wide and then narrow and short (120 by 24, a 49-column pane). In the first three the settings scroll and the line stays at the bottom of the pane. The dotted ring marks the proposed part.</p>
+  <div class="al-states" data-states>
+    <div class="al-seg" role="group" aria-label="Footer treatment"></div>
+    <div class="al-state" data-name="A: rule and key names" data-chg="Pinned under a rule. The line is in normal ink, the key names bold in the theme's accent color. Two or three rows.">
+      <div class="al-stack">
+        <div class="al-frame"><span class="tag">Wide</span><div class="al-app podium"><div data-pane='{"cols":89,"foot":"rule","mark":true}'></div></div></div>
+        <div class="al-frame"><span class="tag">Narrow and short</span><div class="al-app podium"><div data-pane='{"cols":49,"foot":"rule","show":13,"mark":true}'></div></div></div>
+      </div></div>
+    <div class="al-state" data-name="B: framed box" data-chg="Pinned in a rounded border in the accent color, all of it bold. The border takes two more rows from the settings.">
+      <div class="al-stack">
+        <div class="al-frame"><span class="tag">Wide</span><div class="al-app podium"><div data-pane='{"cols":89,"foot":"box","mark":true}'></div></div></div>
+        <div class="al-frame"><span class="tag">Narrow and short</span><div class="al-app podium"><div data-pane='{"cols":49,"foot":"box","show":12,"mark":true}'></div></div></div>
+      </div></div>
+    <div class="al-state" data-name="C: shaded bar" data-chg="Pinned on a shaded background, all of it bold. Short, but the shade is faint in some terminal themes.">
+      <div class="al-stack">
+        <div class="al-frame"><span class="tag">Wide</span><div class="al-app podium"><div data-pane='{"cols":89,"foot":"bar","mark":true}'></div></div></div>
+        <div class="al-frame"><span class="tag">Narrow and short</span><div class="al-app podium"><div data-pane='{"cols":49,"foot":"bar","show":13,"mark":true}'></div></div></div>
+      </div></div>
+    <div class="al-state" data-name="D: restyle only" data-chg="Styled as in A but not pinned: it stays at the end of the list, so a short terminal still hides it.">
+      <div class="al-stack">
+        <div class="al-frame"><span class="tag">Wide</span><div class="al-app podium"><div data-pane='{"cols":89,"foot":"end","mark":true}'></div></div></div>
+        <div class="al-frame"><span class="tag">Narrow and short: the line is below the fold</span><div class="al-app podium"><div data-pane='{"cols":49,"foot":"end","show":18}'></div></div></div>
+      </div></div>
+  </div>
+  <div data-items="s2"></div>
+  <div data-slot="s2"></div>
+</section>
+
+<section class="al-sec" id="s3" data-sec="s3" data-title="Narrow, and what is pinned">
+  <header><span class="num">3</span><h2>Narrow, and what else is pinned</h2><span class="grow"></span><button type="button" class="al-btn sm" data-flag="s3" aria-pressed="false">Flag this section</button></header>
+  <div class="al-flagpanel" data-flagpanel="s3" hidden><label for="fl-s3">What is wrong or missing in section 3?</label><textarea id="fl-s3" rows="2"></textarea></div>
+  <p class="al-look"><b>What you are looking at.</b> The default docked pane at 120 columns is 49 wide, which the code counts as narrow. Below it, the two other footer lines, "Changes take effect at the next start" and "No keyboard here?", either scroll with the settings or stay pinned too. Treatment A is used throughout.</p>
+  <div class="al-two">
+    <div><p class="al-cap">Narrow: your full sentence</p><div class="al-frame"><span class="tag">49 columns</span><div class="al-app podium"><div data-pane='{"cols":49,"foot":"rule","show":10,"mark":true}'></div></div></div></div>
+    <div><p class="al-cap">Narrow: a shorter sentence</p><div class="al-frame"><span class="tag">49 columns</span><div class="al-app podium"><div data-pane='{"cols":49,"foot":"rule","show":10,"words":"short","mark":true}'></div></div></div></div>
+  </div>
+  <div data-slot="s3-words"></div>
+  <div class="al-two">
+    <div><p class="al-cap">80 by 24: only the key line is pinned</p><div class="al-frame"><span class="tag">Inline pane, 11 rows</span><div class="al-app podium"><div data-pane='{"cols":76,"foot":"rule","show":7,"seat":"inline","mark":true}'></div></div></div></div>
+    <div><p class="al-cap">80 by 24: all three lines pinned</p><div class="al-frame"><span class="tag">Inline pane, 11 rows</span><div class="al-app podium"><div data-pane='{"cols":76,"foot":"rule","show":5,"seat":"inline","all":true,"mark":true}'></div></div></div></div>
+  </div>
+  <div data-items="s3"></div>
+  <div data-slot="s3"></div>
+</section>
+
+<section class="al-sec" id="s4" data-sec="s4" data-title="What the pane can do">
+  <header><span class="num">4</span><h2>What the pane can do</h2><span class="grow"></span><button type="button" class="al-btn sm" data-flag="s4" aria-pressed="false">Flag this section</button></header>
+  <div class="al-flagpanel" data-flagpanel="s4" hidden><label for="fl-s4">What is wrong or missing in section 4?</label><textarea id="fl-s4" rows="2"></textarea></div>
+  <p class="al-look"><b>What you are looking at.</b> How the line ends up on screen. Checked in the engine's types and in a real run of Claude Code 2.1.358 with a throwaway mod that draws rows like these.</p>
+  <figure class="al-dg" id="fig-flow"></figure>
+  <ul class="al-facts">
+    <li><b>Pinning works.</b> Wrapping the settings in a scrolling box keeps the lines under it in place, docked (at the bottom of the window) and inline (at the bottom edge of the pane, above the prompt). The pane shows "1 more" counts, and Tab scrolls the focused setting into view.</li>
+    <li><b>Also works:</b> a border with a color, a background shade, bold, color and dim text.</li>
+    <li><b>Does not work:</b> setting the pane's height and pushing the line down with flex. In a short terminal the rows print over each other and part of the line is lost, so it is not offered.</li>
+    <li><b>Limit:</b> the pinned lines must be shorter than the pane. At 80 by 14 the pane has 2 rows and no setting can be seen.</li>
+  </ul>
+  <div data-items="s4"></div>
+  <div data-slot="s4"></div>
+</section>
+
+<section class="al-sec" id="s5" data-sec="s5" data-title="OpenCode">
+  <header><span class="num">5</span><h2>OpenCode</h2><span class="grow"></span><button type="button" class="al-btn sm" data-flag="s5" aria-pressed="false">Flag this section</button></header>
+  <div class="al-flagpanel" data-flagpanel="s5" hidden><label for="fl-s5">What is wrong or missing in section 5?</label><textarea id="fl-s5" rows="2"></textarea></div>
+  <p class="al-look"><b>What you are looking at.</b> OpenCode draws the window as its own dialogs. Its help words are the hint in the menu's search field, at the top, and they are already right there: arrows move between rows and Enter opens one. The dialog calls Podium uses offer a title, that hint and the rows, with no footer. No change is proposed.</p>
+  <div class="al-two">
+    <div><p class="al-cap">Menu, wide (unchanged)</p><div class="al-frame"><span class="tag">OpenCode terminal, stand-in colors</span><div class="al-app podium"><div data-oc="wide"></div></div></div></div>
+    <div><p class="al-cap">Menu, narrow: short labels (unchanged)</p><div class="al-frame"><span class="tag">OpenCode terminal</span><div class="al-app podium"><div data-oc="narrow"></div></div></div></div>
+  </div>
+  <div data-items="s5"></div>
+  <div data-slot="s5"></div>
+</section>
+
+<section class="al-sec" id="s6" data-sec="s6" data-title="Other states">
+  <header><span class="num">6</span><h2>Other states, carried over</h2><span class="grow"></span><button type="button" class="al-btn sm" data-flag="s6" aria-pressed="false">Flag this section</button></header>
+  <div class="al-flagpanel" data-flagpanel="s6" hidden><label for="fl-s6">What is wrong or missing in section 6?</label><textarea id="fl-s6" rows="2"></textarea></div>
+  <p class="al-look"><b>What you are looking at.</b> States from the earlier mockup of this window, unchanged by this issue. The same settings, groups and words are shown in every harness.</p>
+  <div class="al-states" data-states>
+    <div class="al-seg" role="group" aria-label="State"></div>
+    <div class="al-state" data-name="Locked row" data-chg="Something else decides a setting: it says what, and offers no control.">
+      <div class="al-frame"><span class="tag">Claude Code</span><div class="al-app podium"><div class="al-term al-inline" style="width:80ch"><div class="al-l al-b">Consent (your choice)</div><div class="al-l">Respond from Podium   everything   <span class="al-warnt">▲ set by managed settings</span></div><div class="al-l al-dim">Change it where it is set. This window cannot.</div></div></div></div></div>
+    <div class="al-state" data-name="No window" data-chg="Where no pane can be drawn, the command answers with text.">
+      <div class="al-frame"><span class="tag">Claude Code with no pane</span><div class="al-app podium"><div class="al-term" style="width:56ch"><div class="al-l">No settings window in this mode.</div><div class="al-l">Run /plugin configure podium-reporter.</div></div></div></div>
+      <div class="al-frame"><span class="tag">OpenCode with no terminal UI</span><div class="al-app podium"><div class="al-term" style="width:56ch"><div class="al-l">The settings window needs the terminal UI.</div><div class="al-l">Your settings are in ~/.podium/config.env.</div><div class="al-l">Edit it, or set the PODIUM_* variables.</div><div class="al-l">They are read at the next start.</div></div></div></div></div>
+  </div>
+  <div data-items="s6"></div>
+  <div data-slot="s6"></div>
+</section>
+<!-- ============ THE REGISTER ============ -->
+<section class="al-sec" id="register" data-sec="register" data-title="Register">
+  <header><h2>Register</h2></header>
+  <p class="al-look">Every decision, assumption, change, thing to prove first, gap and open question, with an id. Click any row to go back to its section. Flag a row to say what is wrong.</p>
+  <div class="al-find">
+    <span class="al-seg" id="f-st" role="group" aria-label="Filter by status"></span>
+    <input id="f-q" type="search" placeholder="A word or an id such as Q2" aria-label="Search the register">
+    <span id="f-count" role="status"></span>
+  </div>
+  <div class="al-reg" id="reg"><div class="al-row head" aria-hidden="true"><span>Id</span><span>Item</span><span>Status</span><span>Answer or note</span><span>Flag</span></div></div>
+  <p id="reg-empty" class="al-look" hidden><b>No item matches.</b> Clear the search or choose All.</p>
+</section>
+
+<section class="al-sec" id="folded" data-sec="folded" data-title="Pages folded in">
+  <header><h2>Pages folded in</h2></header>
+  <p class="al-look">The earlier mockup of this window (#1001). <b>Folded in</b> means its states are on this board and the old file waits for your approval to be removed. Its table of differences between harnesses is not repeated: the parts this issue touches are in sections 1 to 5.</p>
+  <ul class="al-list-plain"><li><span class="al-pill decided">✓ Folded in</span> <code>mockup/podium-config-window.html</code></li></ul>
+</section>
+
+<!-- The answers are a section at the end of the page, never a panel over it: a long text then grows the page, and the page is the only thing that scrolls. -->
+<section class="al-sec" id="answers" data-sec="answers" data-title="Your answers">
+  <header><h2>Your answers</h2></header>
+  <p class="al-look">This is the text Copy puts on the clipboard. Edit it here first if you like. Changing an answer builds it again, and an edit made here is replaced then.</p>
+  <textarea class="al-paste" id="paste" aria-label="Your answers, ready to paste"></textarea>
+</section>
+
+<section class="al-sec al-howto" id="howto" data-sec="howto" data-title="How to use this page">
+  <header><h2>How to use this page</h2></header>
+  <ol>
+    <li>Read a section: what you are looking at, the drawing, then its questions. A dotted ring marks what is new or proposed.</li>
+    <li>Answer a question by choosing one option. One is marked Recommended, with the reason. Nothing is chosen for you. Add a note, or choose Other and say what you want.</li>
+    <li>Press <b>Flag</b> on a section or a register row and say what is wrong. It goes into the text too.</li>
+    <li>Press <b>Copy</b> in the bar and paste into the chat. <b>Read</b> takes you to the same text, under "Your answers", so you can edit it first.</li>
+    <li>Your answers stay in this browser only. Nothing is sent anywhere.</li>
+  </ol>
+</section>
+</main>
+</div>
+
+<div class="al-bar" role="region" aria-label="Your answers">
+  <div class="row"><span class="cnt" id="bar-count"></span>
+    <button type="button" class="al-btn pri" id="copy">Copy</button><button type="button" class="al-btn" id="read">Read</button>
+    <button type="button" class="al-btn" id="clear">Clear</button><button type="button" class="al-btn" id="keep" hidden>Keep them</button></div>
+</div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  /* ======== BOARD DATA: the only part an author rewrites besides the sections above ======== */
+  var BOARD = { id: "config-window", file: "mockup/podium-align-config-window.html" };
+  /* st: decided | assumed | changed | prove | gap | open. */
+  var ITEMS = [
+    { id: "D1", st: "decided", sec: "s1", t: "The words of the line", x: "\"Tab and Shift+Tab move between settings, Up/Down picks a value, Enter saves, Esc closes.\" Your decision of 2026-12-27." },
+    { id: "D2", st: "decided", sec: "s2", t: "The line must stand out from the settings", x: "Your decision of 2026-12-27. Your suggestion: options at the top, this line pinned at the bottom of the window." },
+    { id: "Q1", sec: "s2", t: "How the line stands out", q: "Which treatment should the key line have?", why: "It decides what a person sees first at the bottom of the pane, and how many rows the settings lose in a short terminal.",
+      opts: [["A: pinned, rule and bold key names", "A rule, then the line in normal ink with the key names bold and colored. Two rows wide, three narrow."], ["B: pinned, framed box", "The loudest. Five rows narrow, so the settings lose two more than with A."], ["C: pinned, shaded bar", "Two rows narrow. How strong the shade is depends on the terminal theme."], ["D: restyle only, not pinned", "Smallest change, works where pinning is not supported, but a short terminal still hides the line."]],
+      rec: 0, recWhy: "It is pinned as you suggested, it stands out by weight and color rather than by taking rows, and the key names can be found at a glance in any theme.", dec: 0, chg: true },
+    { id: "Q2", slot: "s3-words", sec: "s3", t: "The line in a narrow pane", q: "Under 60 columns (the default docked pane at 120 columns is 49), what does the line say?", why: "Today's code drops the key words there, so many people never see them.",
+      opts: [["Your full sentence, wrapped", "The same words at every width. Two lines at 49 columns."], ["A shorter sentence", "\"Tab moves, Up/Down picks, Enter saves, Esc closes.\" Drops Shift+Tab. It also wraps to two lines at 49 columns."], ["No key line, as today", "Saves two rows and leaves a narrow pane with no key help."]],
+      rec: 0, recWhy: "It costs the same rows as the shorter one, keeps your words and names Shift+Tab.", dec: 0, chg: true },
+    { id: "Q3", sec: "s3", t: "What stays pinned", q: "Do \"Changes take effect at the next start\" and \"No keyboard here?\" stay pinned with the key line?", why: "Each pinned line is a row the settings do not get. An inline pane at 80 by 24 has 11 rows.",
+      opts: [["Only the key line; the other two scroll", "They follow the last setting. The pane keeps the most room for settings."], ["All three pinned", "Always visible. At 80 by 24 about 5 rows are left for settings."], ["Key line and next-start note pinned", "The note is seen at the moment of a save; only the no-keyboard line scrolls."]],
+      rec: 0, recWhy: "A save already says it takes effect at the next start in a toast, and wide panes mark each row \"next start\".", dec: 0, chg: true },
+    { id: "A1", st: "assumed", sec: "s3", t: "Bottom of the window means bottom of the pane", x: "Docked, that is the bottom of the window. Inline, the pane sits above the prompt and the line is on its bottom edge. A mod cannot draw outside its pane." },
+    { id: "A2", st: "assumed", sec: "s4", t: "A very short pane is not pinned", x: "Under 8 rows of room the line is drawn at the end of the list instead, so that settings stay visible. The number is mine." },
+    { id: "A3", st: "assumed", sec: "s5", t: "OpenCode is unchanged", x: "Its words are in the search hint at the top and match how its dialogs work." },
+    { id: "P1", st: "prove", sec: "s4", t: "Older Claude Code versions", x: "An engine that does not know the scrolling box refuses the whole drawing. The build needs a fallback that draws without it. Which version first accepts it is not known; only 2.1.358 was run." },
+    { id: "P2", st: "prove", sec: "s4", t: "The pane still opens tall enough", x: "The pane asks for a number of rows when it opens, and that count must include the new footer and an open list. The test kit does not measure layout, so it takes a live run." },
+    { id: "D3", st: "decided", sec: "s6", t: "Server and name are read-only", x: "With a pointer to /plugin configure podium-reporter. The token is never shown. From the #1001 mockup." },
+    { id: "D4", st: "decided", sec: "s6", t: "Keyboard first", x: "The pane asks for the keyboard; where it cannot have it, /plugin configure stays the way in. From the #1001 mockup." },
+    { id: "D5", st: "decided", sec: "s6", t: "Settings take effect at the next start", x: "In both harnesses, until a live reload is shown. From the #1001 mockup." },
+    { id: "G1", st: "gap", sec: "s4", t: "Desktop and web apps", x: "Not run (#1122). Per the types, only a terminal pins: other surfaces scroll the whole pane, so the line is at its end." },
+    { id: "G2", st: "gap", sec: "s2", t: "Light terminal themes", x: "The real run used a dark theme. The colors are theme names, so they follow the terminal, but no light theme was looked at." }
+  ];
+  var ST_ORDER = ["open", "decided", "assumed", "changed", "prove", "gap"];
+  var ST_LABEL = { open: "○ Open", decided: "✓ Decided", assumed: "≈ Assumed", changed: "Δ Changed this round", prove: "▲ Prove first", gap: "◇ Gap left" };
+  var PILL = { open: "○ Open", decided: "✓ Decided", assumed: "≈ Assumed", changed: "Δ Changed", prove: "▲ Prove first", gap: "◇ Gap" };
+
+  /*TEMPLATE-JS1-START: the diagram helpers. Kept identical in every board by scripts/mockup-board-template.test.ts.*/
+  /* ======== DIAGRAMS: boxes and arrows, drawn as one SVG that shrinks to fit, so it never scrolls ======== */
+  var NS = "http://www.w3.org/2000/svg";
+  function el(p, n, a, t) { var e = document.createElementNS(NS, n); Object.keys(a || {}).forEach(function (k) { e.setAttribute(k, a[k]); }); if (t != null) e.textContent = t; p.appendChild(e); return e; }
+  function canvas(fig, id, w, h, label, cls) {
+    var s = el(fig, "svg", { viewBox: "0 0 " + w + " " + h, role: "img", "aria-label": label, "class": cls || "" }); s._id = id;
+    var d = el(s, "defs", {}), m = el(d, "marker", { id: id + "-a", viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto-start-reverse" }); el(m, "path", { d: "M0 0L10 5L0 10z" }); return s;
+  }
+  function lines(s, x, y, arr, cls) { arr.forEach(function (t, i) { el(s, "text", { x: x, y: y + (i - (arr.length - 1) / 2) * 15 + 4.5, "text-anchor": "middle", "class": cls || "" }, t); }); }
+  function box(s, x, y, w, h, arr, cls) { el(s, "rect", { x: x, y: y, width: w, height: h, rx: 8, "class": "nd " + (cls || "") }); lines(s, x + w / 2, y + h / 2, arr); }
+  function edge(s, pts, o) { o = o || {}; el(s, "path", { d: pts.map(function (p, i) { return (i ? "L" : "M") + p[0] + " " + p[1]; }).join(""), "class": "ed" + (o.dash ? " dash" : "") + (o.acc ? " acc" : ""), "marker-end": "url(#" + s._id + "-a)" }); if (o.label) el(s, "text", { x: o.lx, y: o.ly, "text-anchor": o.anchor || "middle", "class": "sm" }, o.label); }
+  function note(s, x, y, t, anchor, cls) { el(s, "text", { x: x, y: y, "text-anchor": anchor || "start", "class": cls || "sm" }, t); }
+  function caption(fig, t) { var c = document.createElement("figcaption"); c.textContent = t; fig.appendChild(c); }
+  /* A narrow screen cannot shrink a 1000-unit drawing and keep its text, so every diagram is drawn twice: wide (class dg-w) and a vertical stack for
+     narrow (class dg-n, 420 units wide, so its text stays near real size at 400 px). stack() draws a vertical chain of boxes with labelled arrows. */
+  function stack(s, items, o) {
+    o = o || {}; var x = o.x || 20, w = o.w || 380, h = o.h || 52, gap = o.gap || 36, y = o.y || 10;
+    items.forEach(function (it, i) {
+      box(s, x, y, w, h, it.t, it.cls || "");
+      if (i < items.length - 1) edge(s, [[x + w / 2, y + h], [x + w / 2, y + h + gap]], { label: it.next, lx: x + w / 2 + 10, ly: y + h + gap / 2 + 4, anchor: "start" });
+      y += h + gap;
+    });
+    return y - gap;
+  }
+  /*TEMPLATE-JS1-END*/
+  (function () {
+    var fig = document.getElementById("fig-flow");
+    var label = "The command opens the pane. In a terminal with 8 or more rows of room the settings scroll and the key line is pinned below them. Otherwise, or if the engine refuses the scrolling box, the line is drawn at the end of the settings.";
+    var n = canvas(fig, "flow-n", 420, 404, label, "dg-n");
+    stack(n, [{ t: ["/podium config", "asks for a pane of so many rows"], next: "gets its room" }, { t: ["Terminal, 8 rows or more,", "engine takes the scrolling box?"], cls: "hi", next: "yes" }, { t: ["Settings scroll,", "key line pinned below"], cls: "new" }], { y: 10 });
+    edge(n, [[20, 124], [8, 124], [8, 324], [20, 324]], { dash: true });
+    box(n, 20, 298, 380, 52, ["No: line at the end of the list"], "");
+    note(n, 20, 372, "The dashed path is \"no\". The person can still scroll.", "start");
+    var s = canvas(fig, "flow", 1000, 210, label, "dg-w");
+    box(s, 20, 30, 230, 64, ["/podium config", "asks for a pane"], ""); box(s, 370, 30, 260, 64, ["Terminal, 8 rows or more,", "scrolling box accepted?"], "hi"); box(s, 750, 30, 230, 64, ["Settings scroll,", "key line pinned"], "new");
+    box(s, 370, 140, 260, 56, ["Line at the end of the list"], "");
+    edge(s, [[250, 62], [370, 62]], { label: "gets its room", lx: 310, ly: 54 }); edge(s, [[630, 62], [750, 62]], { label: "yes", lx: 690, ly: 54 });
+    edge(s, [[500, 94], [500, 140]], { dash: true, label: "no", lx: 514, ly: 122, anchor: "start" });
+    caption(fig, "Pinning is the extra, never the only way: every path still draws the line.");
+  })();
+  /*TEMPLATE-JS2-START: the board logic (register, questions, flags, bar). Kept identical in every board by scripts/mockup-board-template.test.ts.*/
+  /* ======== the board itself ======== */
+  var $ = function (id) { return document.getElementById(id); }, qa = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  var SECS = qa("section[data-sec]").map(function (s) { return { id: s.dataset.sec, t: s.dataset.title, el: s }; });
+  var secOf = function (id) { return SECS.filter(function (s) { return s.id === id; })[0]; };
+  ITEMS.forEach(function (x) { if (x.opts) { x.opts = x.opts.concat([["Other, see note", "Say what you want in the note."]]); x.st = x.dec !== undefined ? "decided" : "open"; } });
+  var KEY = "podium-board-" + BOARD.id, S = { a: {}, n: {}, f: {} };
+  try { S = Object.assign(S, JSON.parse(localStorage.getItem(KEY) || "{}")); } catch (e) { /* storage refused: answers last until reload */ }
+  function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* ignore */ } }
+  function grow(t) { t.style.height = "auto"; t.style.height = t.scrollHeight + 2 + "px"; }
+  /* an answer is kept as the option's label, not its number, so a round that reorders or rewrites options never moves an old answer onto another option */
+  var isQ = function (x) { return !!x.opts; };
+  function idxOf(x) { for (var i = 0; i < x.opts.length; i++) if (x.opts[i][0] === S.a[x.id]) return i; return -1; }
+  var answered = function (x) { return isQ(x) && x.dec === undefined && idxOf(x) >= 0; };
+  var has = function (x, k) { return x.st === k || (k === "changed" && !!x.chg); }; /* chg: true puts the Δ pill beside any status, a decided question included */
+  var flagged = function (k) { return S.f[k] !== undefined; };
+
+  /* question cards go to their section's slot */
+  function card(x) {
+    if (x.dec !== undefined) { var c = x.opts[x.dec];
+      return '<div class="al-q dec" id="' + x.id + '"><h3><span class="id">' + x.id + "</span><span>" + esc(x.t) + '</span><span class="al-pill decided">' + PILL.decided + "</span></h3><p>" + esc(x.q) + "</p><p><b>Your answer:</b> " + esc(c[0]) + (x.decNote ? ". <b>Your note:</b> " + esc(x.decNote) : "") + '</p><p class="why">' + esc(c[1]) + '</p><p class="recline">' + (x.dec === x.rec ? "You chose the recommended option." : "<b>Changed from the recommendation.</b> Recommended was: " + esc(x.opts[x.rec][0])) + "</p>" + (x.dep ? '<p class="al-dep"><b>Departs from a standard, as you decided.</b> ' + esc(x.dep) + "</p>" : "") + "</div>"; }
+    var o = x.opts.map(function (v, i) { return '<div class="al-opt"><input type="radio" name="r-' + x.id + '" id="r-' + x.id + "-" + i + '" value="' + i + '"><label for="r-' + x.id + "-" + i + '">' + esc(v[0]) + (i === x.rec ? ' <span class="al-pill rec">✓ Recommended</span>' : "") + '</label><span class="d">' + esc(v[1]) + "</span></div>"; }).join("");
+    return '<div class="al-q" id="' + x.id + '"><h3><span class="id">' + x.id + "</span><span>" + esc(x.t) + '</span><span class="al-pill open">' + PILL.open + "</span></h3><p>" + esc(x.q) + '</p><p class="why">' + esc(x.why) + "</p><fieldset><legend>Your answer to " + x.id + "</legend>" + o + '</fieldset><p class="recline"><b>Recommended:</b> ' + esc(x.opts[x.rec][0]) + ". " + esc(x.recWhy) + '</p>' + (x.dep ? '<p class="al-dep"><b>Departs from a standard.</b> ' + esc(x.dep) + "</p>" : "") + '<div class="al-note"><label for="n-' + x.id + '">Your note for ' + x.id + ' (optional)</label><textarea id="n-' + x.id + '" rows="1"></textarea></div></div>';
+  }
+  /* a question goes to the slot named by its slot field (a [data-slot] element right beside the frame it asks about), else to its section's slot */
+  ITEMS.filter(isQ).forEach(function (x) { var slot = document.querySelector('[data-slot="' + (x.slot || x.sec) + '"]') || document.querySelector('[data-slot="' + x.sec + '"]'); if (slot) slot.insertAdjacentHTML("beforeend", card(x)); });
+  /* the other items (decided, assumed, changed, prove first, gap) are listed in their section too, where [data-items] is, so a section reads whole */
+  qa("[data-items]").forEach(function (c) { var own = ITEMS.filter(function (x) { return x.sec === c.dataset.items && !isQ(x); });
+    c.innerHTML = own.length ? '<ul class="al-list-plain">' + own.map(function (x) { return '<li><span class="al-pill ' + x.st + '">' + PILL[x.st] + '</span> <b>' + x.id + "</b> " + esc(x.t) + (x.dep ? ' <span class="al-dep">Departs from a standard: ' + esc(x.dep) + "</span>" : "") + "</li>"; }).join("") + "</ul>" : ""; });
+
+  /* the nav, the tallies and the register are built from the data, so the three never disagree */
+  var navEl = $("nav"), regEl = $("reg"), fSt = "all", needle = "";
+  navEl.innerHTML = SECS.map(function (s) { return '<li><a href="#' + s.id + '" data-nav="' + s.id + '"><span>' + esc(s.t) + '</span><span class="n" data-n="' + s.id + '"></span></a></li>'; }).join("");
+  regEl.insertAdjacentHTML("beforeend", SECS.filter(function (s) { return ITEMS.some(function (x) { return x.sec === s.id; }); }).map(function (s) {
+    return '<h3 data-g="' + s.id + '"><a href="#' + s.id + '">' + esc(s.t) + "</a></h3>" + ITEMS.filter(function (x) { return x.sec === s.id; }).map(function (x) {
+      return '<div class="al-row" data-id="' + x.id + '" data-sec="' + x.sec + '"><a class="id" href="#' + (isQ(x) ? x.id : x.sec) + '" aria-label="' + x.id + ', go to it">' + x.id + '</a><span class="t"><b>' + esc(x.t) + "</b><span>" + esc(x.x || x.q) + '</span></span><span data-stc></span><span class="ans" data-ans></span><span><button type="button" class="al-btn sm" data-flag="' + x.id + '" aria-pressed="false">Flag</button></span>' +
+        '<div class="al-flagpanel al-rowflag" data-flagpanel="' + x.id + '" hidden><label for="fl-' + x.id + '">What is wrong with ' + x.id + "?</label><textarea id=\"fl-" + x.id + '" rows="1"></textarea></div></div>';
+    }).join("");
+  }).join(""));
+  $("f-st").innerHTML = ["all"].concat(ST_ORDER).map(function (k) { return '<button type="button" data-v="' + k + '" aria-pressed="' + (k === "all") + '">' + (k === "all" ? "All" : ST_LABEL[k].replace(/^\S+ /, "")) + "</button>"; }).join("");
+
+  function secOpen(id) { return ITEMS.filter(function (x) { return x.sec === id && x.st === "open" && !answered(x); }).length; }
+  function tallies() {
+    var n = {}; ST_ORDER.forEach(function (k) { n[k] = ITEMS.filter(function (x) { return has(x, k); }).length; }); n.flagged = Object.keys(S.f).length;
+    $("tallies").innerHTML = ST_ORDER.concat(["flagged"]).map(function (k) { return '<button type="button" class="al-tally" data-t="' + k + '"><b>' + n[k] + '</b><span class="al-pill ' + k + '">' + (k === "flagged" ? "⚑ Flagged" : ST_LABEL[k]) + "</span></button>"; }).join("");
+  }
+  function build() {
+    var qs = ITEMS.filter(function (x) { return isQ(x) && x.dec === undefined; }), out = [], fl = [];
+    qs.forEach(function (x) { var note = (S.n[x.id] || "").replace(/\s+/g, " ").trim(), a = idxOf(x);
+      out.push(x.id + " | " + x.t + " | " + (a < 0 ? "UNANSWERED" : "Answer: " + x.opts[a][0] + " | " + (a === x.rec ? "recommended" : "NOT the recommendation")) + (note ? " | Note: " + note : "")); });
+    Object.keys(S.f).forEach(function (k) { var it = ITEMS.filter(function (x) { return x.id === k; })[0], sc = secOf(k), txt = (S.f[k] || "").replace(/\s+/g, " ").trim();
+      fl.push(k + " | " + (it ? it.t : sc ? sc.t : k) + " | FLAG: " + (txt || "(no text)")); });
+    return "Board: " + BOARD.file + " | " + qs.filter(answered).length + " of " + qs.length + " open questions answered | " + fl.length + " flagged\nANSWERS\n" + (out.join("\n") || "(no open questions)") + "\nFLAGS\n" + (fl.join("\n") || "(none)");
+  }
+  function refresh(rebuild) {
+    tallies();
+    SECS.forEach(function (s) { var n = secOpen(s.id), e = document.querySelector('[data-n="' + s.id + '"]'); e.textContent = n ? n + " open" : ""; e.classList.toggle("open", n > 0); });
+    ITEMS.forEach(function (x) {
+      var r = document.querySelector('.al-row[data-id="' + x.id + '"]'), st = x.st, a = isQ(x) ? idxOf(x) : -1;
+      r.querySelector("[data-stc]").innerHTML = '<span class="al-pill ' + st + '">' + PILL[st] + "</span>" + (x.chg && st !== "changed" ? ' <span class="al-pill changed">' + PILL.changed + "</span>" : "") + (flagged(x.id) ? ' <span class="al-pill flagged">⚑</span>' : "");
+      r.querySelector("[data-ans]").textContent = !isQ(x) ? "" : x.dec !== undefined ? x.opts[x.dec][0] + (x.decNote ? ": " + x.decNote : "") : a >= 0 ? "Answered: " + x.opts[a][0] : "Not answered";
+      var show = (fSt === "all" || (fSt === "flagged" ? flagged(x.id) : has(x, fSt))) && (!needle || (x.id + " " + x.t + " " + (x.x || x.q)).toLowerCase().indexOf(needle) >= 0);
+      r.hidden = !show;
+    });
+    qa("[data-g]").forEach(function (h) { var any = qa('.al-row[data-sec="' + h.dataset.g + '"]').some(function (r) { return !r.hidden; }); h.hidden = !any; });
+    $("reg-empty").hidden = qa(".al-row:not(.head):not([hidden])").length > 0;
+    var qs = ITEMS.filter(function (x) { return isQ(x) && x.dec === undefined; });
+    $("bar-count").textContent = qs.filter(answered).length + " of " + qs.length + " open questions answered, " + Object.keys(S.f).length + " flagged";
+    $("f-count").textContent = qa(".al-row:not(.head):not([hidden])").length + " shown";
+    qa("[data-flag]").forEach(function (b) { var on = flagged(b.dataset.flag); b.setAttribute("aria-pressed", on); b.textContent = (b.closest("header") ? "Flag this section" : "Flag") .replace(/^(Flag.*)$/, on ? "Unflag" : "$1"); });
+    qa("[data-flagpanel]").forEach(function (p) { p.hidden = !flagged(p.dataset.flagpanel); });
+    if (rebuild) { $("paste").value = build(); grow($("paste")); }
+    pad();
+  }
+  function load() {
+    ITEMS.filter(isQ).forEach(function (x) { if (x.dec !== undefined) return; var c = $(x.id); qa("input", c).forEach(function (r) { r.checked = idxOf(x) === +r.value; }); $("n-" + x.id).value = S.n[x.id] || ""; });
+    Object.keys(S.f).forEach(function (k) { var t = $("fl-" + k); if (t) t.value = S.f[k] || ""; });
+    qa("textarea").forEach(grow);
+  }
+  function pad() { $("shell").style.paddingBottom = document.querySelector(".al-bar").offsetHeight + 24 + "px"; }
+
+  document.addEventListener("change", function (e) { var r = e.target; if (r.matches('.al-q input[type="radio"]')) { var qid = r.closest(".al-q").id, qx = ITEMS.filter(function (i) { return i.id === qid; })[0]; S.a[qid] = qx.opts[+r.value][0]; save(); refresh(true); } });
+  document.addEventListener("input", function (e) {
+    var t = e.target; if (!t.matches || !t.matches("textarea, #f-q")) return; grow(t);
+    if (t.id === "paste") return; /* an edit here is only for Copy: the next change to an answer builds the text again */
+    if (t.id === "f-q") { needle = t.value.trim().toLowerCase(); refresh(false); return; }
+    if (t.id.indexOf("n-") === 0) S.n[t.id.slice(2)] = t.value; else if (t.id.indexOf("fl-") === 0) S.f[t.id.slice(3)] = t.value; save(); refresh(true);
+  });
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest("[data-flag]");
+    if (b) { var k = b.dataset.flag; if (flagged(k)) delete S.f[k]; else S.f[k] = ""; save(); refresh(true); if (flagged(k)) { var t = $("fl-" + k); t.hidden = false; grow(t); t.focus(); } return; }
+    var tl = e.target.closest("[data-t]"); if (tl) { fSt = tl.dataset.t; qa("#f-st button").forEach(function (x) { x.setAttribute("aria-pressed", x.dataset.v === fSt); }); refresh(false); $("register").scrollIntoView(); return; }
+    var row = e.target.closest(".al-row"); if (row && !row.classList.contains("head") && !e.target.closest("a, button, textarea, label")) {
+      var x = ITEMS.filter(function (i) { return i.id === row.dataset.id; })[0], target = isQ(x) ? $(x.id) : secOf(x.sec).el; target.scrollIntoView(); return; }
+  });
+  function seg(id, fn) { $(id).addEventListener("click", function (e) { var b = e.target.closest("button"); if (!b) return; qa("button", $(id)).forEach(function (x) { x.setAttribute("aria-pressed", x === b); }); fn(b.dataset.v); }); }
+  seg("f-st", function (v) { fSt = v; refresh(false); });
+  seg("c-theme", function (v) { document.documentElement.dataset.theme = v; });
+  seg("c-width", function (v) { $("shell").classList.toggle("al-narrow", v === "narrow"); });
+
+  /* state switchers: one frame at a time, a line saying what changed */
+  qa("[data-states]").forEach(function (g) {
+    var sts = qa(".al-state", g), bar = g.querySelector(".al-seg");
+    sts.forEach(function (s, i) { var ch = document.createElement("p"); ch.className = "chg"; ch.innerHTML = "<b>State " + (i + 1) + " of " + sts.length + ", " + esc(s.dataset.name) + ".</b> " + esc(s.dataset.chg); s.insertBefore(ch, s.firstChild);
+      var b = document.createElement("button"); b.type = "button"; b.textContent = s.dataset.name; bar.appendChild(b); b.addEventListener("click", function () { show(i); }); });
+    function show(i) { sts.forEach(function (s, j) { s.hidden = j !== i; }); qa("button", bar).forEach(function (b, j) { b.setAttribute("aria-pressed", j === i); }); }
+    show(0);
+  });
+
+  /* the bar: Copy, Read (goes to the answers section), Clear (asks twice) */
+  var paste = $("paste");
+  function toAnswers() { $("answers").scrollIntoView(); grow(paste); paste.focus(); }
+  $("read").addEventListener("click", toAnswers);
+  $("copy").addEventListener("click", function () {
+    var b = $("copy"), done = function () { b.textContent = "Copied"; setTimeout(function () { b.textContent = "Copy"; }, 1600); }, fail = function () { toAnswers(); paste.select(); };
+    try { paste.select(); if (document.execCommand("copy")) { paste.setSelectionRange(0, 0); done(); return; } } catch (err) { /* try the clipboard API */ }
+    var settled = false, wd = setTimeout(function () { if (!settled) { settled = true; fail(); } }, 1200);
+    try { navigator.clipboard.writeText(paste.value).then(function () { if (!settled) { settled = true; clearTimeout(wd); done(); } }, function () { if (!settled) { settled = true; clearTimeout(wd); fail(); } }); } catch (err2) { clearTimeout(wd); fail(); }
+  });
+  var armT = 0, clr = $("clear"), keep = $("keep");
+  function disarm() { clearTimeout(armT); clr.textContent = "Clear"; keep.hidden = true; clr.removeAttribute("data-armed"); }
+  clr.addEventListener("click", function () { if (!clr.getAttribute("data-armed")) { clr.setAttribute("data-armed", "1"); clr.textContent = "Clear all: press again"; keep.hidden = false; armT = setTimeout(disarm, 8000); return; } disarm(); S = { a: {}, n: {}, f: {} }; save(); qa("textarea").forEach(function (t) { t.value = ""; }); load(); refresh(true); });
+  keep.addEventListener("click", disarm);
+
+  /* the nav marks the section being read */
+  if ("IntersectionObserver" in window) { var io = new IntersectionObserver(function (es) { es.forEach(function (en) { if (en.isIntersecting) qa("[data-nav]").forEach(function (a) { a.setAttribute("aria-current", a.dataset.nav === en.target.dataset.sec); }); }); }, { rootMargin: "-10% 0px -80% 0px" }); SECS.forEach(function (s) { io.observe(s.el); }); }
+  /* a host may strip the html attributes (an Artifact page does): set the theme here, from the system, so the shell palette always applies */
+  var root = document.documentElement.dataset; if (!root.theme) root.theme = matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark"; if (!root.themeName) root.themeName = "podium";
+  qa("#c-theme button").forEach(function (b) { b.setAttribute("aria-pressed", b.dataset.v === root.theme); });
+  var q = new URLSearchParams(location.search); if (q.get("theme")) document.documentElement.dataset.theme = q.get("theme"); if (q.get("w") === "narrow") $("shell").classList.add("al-narrow");
+  window.addEventListener("resize", pad); load(); refresh(true);
+  /*TEMPLATE-JS2-END*/
+})();
+</script>
+<script>
+/* Draws the terminal frames. The rows, their order and their words follow plugin/claudecode/hooks/configPane.tsx and plugin/core/settingsWindow.ts. */
+(function () {
+  "use strict";
+  function line(html, cls) { return '<div class="al-l' + (cls ? " " + cls : "") + '">' + html + "</div>"; }
+  var DIM = function (t) { return '<span class="al-dim">' + t + "</span>"; };
+  function settings(cols) {
+    var n = cols < 60, when = n ? "" : "  " + DIM("next start");
+    var head = function (t) { return line(t, "al-b"); };
+    var sel = function (l, v) { return line(l + ": " + v + " " + DIM("▾") + when); };
+    return [
+      head(n ? "Consent (yours)" : "Consent (your choice)"),
+      line("<b>" + (n ? "Respond" : "Respond from Podium") + ":</b> everything " + DIM("▴") + when),
+      line("  off"), line("  questions"), line("  questions-and-plans"), line('<span class="al-cur">  everything</span>'),
+      sel(n ? "Peers" : "Message my other orchestrators", "on"),
+      sel(n ? "Activity feed" : "Share the activity feed", "off"),
+      head("Connection"),
+      line("Server   " + DIM("https://192.0.2.10:4317")),
+      line((n ? "Name" : "Your name") + "   " + DIM("dana")),
+      line(DIM("The server is in your reporter config file. Name: /plugin configure podium-reporter")),
+      head("Timing"),
+      line((n ? "Interval (ms)" : "Report interval (ms)") + ": 1000" + when),
+      line("Heartbeat (ms): 5000" + when),
+      head("Context"),
+      line((n ? "Context" : "Podium context") + "   " + DIM("work")),
+      line(DIM("Switch it with /podium context use &lt;name&gt;."))
+    ];
+  }
+  var NEXT = "Changes take effect at the next start.";
+  var CLICK = "No keyboard here? Click the pane, or use /plugin configure podium-reporter.";
+  var FULL = "Tab and Shift+Tab move between settings, Up/Down picks a value, Enter saves, Esc closes.";
+  var SHORT = "Tab moves, Up/Down picks, Enter saves, Esc closes.";
+  function keyed(t) { return t.replace(/Shift\+Tab|Tab|Up\/Down|Enter|Esc/g, function (k) { return '<span class="al-key">' + k + "</span>"; }); }
+  function pane(o) {
+    var n = o.cols < 60, words = o.words === "short" ? SHORT : FULL, body = settings(o.cols), foot = "";
+    var rest = [line(DIM(NEXT)), line(DIM(CLICK))];
+    if (o.foot === "today") body = body.concat([line(DIM(n ? NEXT : NEXT + " " + FULL)), line(DIM(CLICK))]);
+    else {
+      var mark = o.mark ? ' class="al-mark" data-label="Proposed: the key line"' : "";
+      var keys = o.foot === "box" ? '<div class="al-box">' + words + "</div>"
+        : o.foot === "bar" ? '<div class="al-barline">' + words + "</div>"
+        : '<div class="al-rule"></div>' + line(keyed(words));
+      var block = "<div" + mark + ">" + keys + "</div>";
+      if (o.foot === "end") body = body.concat([block], rest);
+      else if (o.all) foot = block + rest.join("");
+      else { body = body.concat(rest); foot = block; }
+    }
+    var shown = body, more = "";
+    if (o.show && body.length > o.show) {
+      shown = body.slice(0, o.show);
+      more = line(DIM("↓ " + (body.length - o.show) + " more"));
+      if (o.foot === "today" || o.foot === "end") more = "";
+    }
+    var inline = o.seat === "inline";
+    var blank = !o.show && !inline && foot ? line("") + line("") + line("") : "";
+    return '<div class="al-term ' + (inline ? "al-inline" : "al-dock") + '" style="width:calc(' + o.cols + 'ch + 26px)"><div class="al-x">✕</div>' + shown.join("") + more + blank + foot + "</div>";
+  }
+  function opencode(narrow) {
+    var row = function (l, s) { return line(l, s ? "al-b" : ""); };
+    var d = function (t) { return narrow ? "" : "  " + DIM(t); };
+    return '<div class="al-term al-inline" style="width:' + (narrow ? 46 : 62) + 'ch">' +
+      line("<b>Podium settings</b>  " + DIM("esc")) + line(DIM("Enter changes a setting. Esc closes. " + NEXT)) +
+      row(narrow ? "Consent (yours)" : "Consent (your choice)", true) +
+      line('<span class="al-cur">' + (narrow ? "Respond" : "Respond from Podium") + ": everything</span>" + d("off, questions, ...")) +
+      line((narrow ? "Peers" : "Message my other orchestrators") + ": on" + d("on or off")) +
+      row("Timing", true) + line((narrow ? "Idle (s)" : "Idle seconds") + ": 60" + d("at least 5")) + "</div>";
+  }
+  Array.prototype.forEach.call(document.querySelectorAll("[data-pane]"), function (e) { e.innerHTML = pane(JSON.parse(e.getAttribute("data-pane"))); });
+  Array.prototype.forEach.call(document.querySelectorAll("[data-oc]"), function (e) { e.innerHTML = opencode(e.getAttribute("data-oc") === "narrow"); });
+})();
+</script>
+
+</body>
+</html>

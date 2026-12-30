@@ -174,7 +174,8 @@ export function backgroundOf(s: Pick<SessionView, "status" | "waitReason" | "bac
 }
 
 export function StatusChip({ status, delegating, background }: { status: StatusKind; delegating?: string; background?: BackgroundWait }) {
-  if (background && status === "waiting") {
+  // A session idle on it is `waiting` (#119); an agent that has stopped on its own work is still `running` (#1267). The words and the look are the same.
+  if (background && (status === "waiting" || status === "running")) {
     const title = backgroundTitle(background);
     return (
       <span className="st bg" title={title}>

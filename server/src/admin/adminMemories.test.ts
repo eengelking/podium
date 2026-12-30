@@ -298,6 +298,85 @@ describe("an Admin's read of a person's memories", () => {
     expect((await request(w.app).get(`${url}?confirm=1`)).status).toBe(401);
   });
 
+  it('tells a person again when an Admin opens another of their memories in the same reading, and not when the same one is opened again (#1458)', async () => {
+    const w = await setup();
+    const other = await w.storage.brain.createMemory({ kind: 'personal', ownerId: w.ed.person.id, projectId: null, content: text('second of mine', 'feedback'), author: AGENT }, NOW + 5);
+    const open = (id: string) => w.admin.dana.get(`${A}/memories/${id}?confirm=1`).expect(200);
+    const records = () => w.fleet.chat.adminReads.list(`pmr:${w.ed.person.id}`);
+    await open(w.secret.id);
+    await open(w.secret.id);
+    expect(await records()).toHaveLength(1);
+    await open(other.id);
+    expect(await records()).toHaveLength(2);
+    await open(w.secret.id);
+    await open(other.id);
+    expect(await records()).toHaveLength(2);
+    expect((await w.sessionOf('Ed', w.ed.token, 'sess-ed')).filter((t) => t.includes('reading your memories'))).toHaveLength(2);
+    // Both records are live, and the console names the Admin once.
+    expect((await feed(w, 'ed')).live).toHaveLength(1);
+  });
+
+  it('tells again when an Admin comes back to a list of memories that holds something newer, and not for the same list (#1458)', async () => {
+    const w = await setup();
+    const person = () => w.admin.dana.get(`${A}/people/${w.ed.person.id}/memories?confirm=1`).expect(200);
+    const project = () => w.admin.dana.get(`${A}/projects/${w.shop.id}/memories?confirm=1`).expect(200);
+    const records = async () => [(await w.fleet.chat.adminReads.list(`pmr:${w.ed.person.id}`)).length, (await w.fleet.chat.adminReads.list(`pm:${w.shop.id}:mem`)).length];
+    await person();
+    await project();
+    w.tick(5 * 60_000);
+    await person();
+    await project();
+    expect(await records()).toEqual([1, 1]);
+    await w.storage.brain.createMemory({ kind: 'personal', ownerId: w.ed.person.id, projectId: null, content: text('newer of mine', 'feedback'), author: AGENT }, NOW + 1000);
+    await w.storage.brain.createMemory({ kind: 'project', projectId: w.shop.id, content: text('newer of ours'), author: AGENT }, NOW + 1000);
+    w.tick(5 * 60_000);
+    await person();
+    await project();
+    expect(await records()).toEqual([2, 2]);
+  });
+
+  it('tells again when a memory the Admin opened, or searched for, was edited since (#1458)', async () => {
+    const w = await setup();
+    await w.fleet.brainSearch.start();
+    const open = (id: string) => w.admin.dana.get(`${A}/memories/${id}?confirm=1`).expect(200);
+    const search = () => w.admin.dana.get(`${A}/projects/${w.shop.id}/memories?q=deploy&confirm=1`).expect(200);
+    const records = async () => [
+      (await w.fleet.chat.adminReads.list(`pmr:${w.ed.person.id}`)).length,
+      (await w.fleet.chat.adminReads.list(`pm:${w.shop.id}:mem`)).length,
+      (await w.fleet.chat.core.store.adminReads.under(`pm:${w.shop.id}:q:`)).length,
+    ];
+    const all = async () => {
+      await open(w.secret.id);
+      await open(w.shared.id);
+      await search();
+    };
+    await all();
+    const first = await records();
+    w.tick(1000);
+    for (const m of [w.secret, w.shared]) await w.storage.brain.saveMemory(m.id, { version: m.versionId!, content: text('shared deploy', 'feedback', { body: 'edited words' }), author: AGENT }, NOW + 1000);
+    w.tick(5 * 60_000);
+    await all();
+    const second = await records();
+    expect(second).toEqual(first.map((n) => n + 1));
+    w.tick(5 * 60_000);
+    await all();
+    expect(await records()).toEqual(second);
+  });
+
+  it('tells the maintainers again for another memory’s text or log, and not for the same one (#1458)', async () => {
+    const w = await setup();
+    const other = await w.storage.brain.createMemory({ kind: 'project', projectId: w.shop.id, content: text('release train'), author: AGENT }, NOW + 5);
+    const records = async (what: string) => (await w.fleet.chat.adminReads.list(`pm:${w.shop.id}:${what}`)).length;
+    for (const [path, what] of [['', 'mem'], ['/log', 'mlog']] as const) {
+      const open = (id: string) => w.admin.dana.get(`${A}/memories/${id}${path}?confirm=1`).expect(200);
+      await open(w.shared.id);
+      await open(w.shared.id);
+      expect(await records(what)).toBe(1);
+      await open(other.id);
+      expect(await records(what)).toBe(2);
+    }
+  });
+
   it('tells a person when an Admin opens one of their memories, and the maintainers when an Admin who is not a member opens a project memory', async () => {
     const w = await setup();
     // A person's own memory: a confirmation, then the text, with the person told and the touch in the person's own log.
@@ -787,5 +866,67 @@ describe("a flagged memory's reason (#1586)", () => {
     // Only the non-member Admin's reads tell anyone: the member's list read told no one.
     expect((await w.fleet.projectReads.readsOf(w.kim.person.id)).live.every((r) => r.admin === 'Dana')).toBe(true);
     expect(JSON.stringify(await w.logged())).not.toContain('PRIVATE-REASON-WORDS');
+  });
+});
+
+describe("linked memories' names (#1850)", () => {
+  const link = (id: string): string => `[[id:${id}]]`;
+  const note = (w: World, owner: number | null, name: string, over: Partial<BrainContentIn> = {}) =>
+    w.storage.brain.createMemory(owner === null ? { kind: 'project', projectId: w.shop.id, content: text(name, 'project', over), author: AGENT } : { kind: 'personal', ownerId: owner, projectId: null, content: text(name, 'feedback', over), author: AGENT }, NOW + 20);
+
+  it('names a link of the same person with the read it is part of, and names nothing deleted', async () => {
+    const w = await setup();
+    const gone = await note(w, w.eve.person.id, 'thrown away');
+    await w.storage.brain.trashMemory(gone.id, { kind: 'person', id: String(w.eve.person.id), name: 'Eve' }, NOW + 21);
+    const from = await note(w, w.eve.person.id, 'from', { body: `see ${link(w.evens.id)} and ${link(gone.id)}`, resources: [{ name: 'r', description: '', content: `and ${link(w.evens.id)}` } as never] });
+    const ask = await w.admin.dana.get(`${A}/memories/${from.id}`);
+    expect(ask.status).toBe(409);
+    expect(ask.body.confirm.also).toBeUndefined();
+    const got = await w.admin.dana.get(`${A}/memories/${from.id}?confirm=1`);
+    expect(got.body.linkNames).toEqual({ [w.evens.id]: 'eves own' });
+    expect(got.body.alsoTold).toBeUndefined();
+  });
+
+  it('asks first about a link into a project the Admin is not in, then tells its maintainers that a name was seen', async () => {
+    const w = await setup();
+    const from = await note(w, w.eve.person.id, 'from', { body: `see ${link(w.shared.id)}` });
+    const ask = await w.admin.dana.get(`${A}/memories/${from.id}`);
+    expect(ask.status).toBe(409);
+    expect(ask.body.confirm.also).toEqual([expect.objectContaining({ scope: 'project', whose: 'shop', who: { names: ['Kim', 'Rita'], more: 0 }, console: 'Dana (an Admin, not a member) saw the name of a memory of shop.' })]);
+    expect(JSON.stringify(ask.body)).not.toContain('shared deploy');
+    expect((await feed(w, 'kim')).live).toEqual([]);
+    const got = await w.admin.dana.get(`${A}/memories/${from.id}?confirm=1`);
+    expect(got.body.linkNames).toEqual({ [w.shared.id]: 'shared deploy' });
+    expect(got.body.alsoTold).toEqual([{ scope: 'project', id: w.shop.id, whose: 'shop', names: ['Kim', 'Rita'], more: 0 }]);
+    expect((await w.fleet.projectReads.readsOf(w.kim.person.id)).live.map((r) => r.text)).toEqual(['Dana (an Admin, not a member) saw the name of a memory of shop.']);
+    expect((await w.logged()).map((l) => l[1])).toContain('Dana saw the name of a memory of shop, not being a member');
+    expect((await w.admin.dana.post(`${A}/projects/${w.shop.id}/reading`).set(HA).send({ what: 'memory-name' })).status).toBe(200);
+    noText(ask.body, got.body);
+  });
+
+  it("asks a member Admin too about a link to a person's memory, and tells that person only that a name was seen", async () => {
+    const w = await setup();
+    const from = await note(w, null, 'release order', { body: `see ${link(w.evens.id)}` });
+    const ask = await w.admin.rita.get(`${A}/memories/${from.id}`);
+    expect(ask.status).toBe(409);
+    expect(ask.body.confirm).toMatchObject({ quiet: true, also: [{ scope: 'person', whose: 'Eve', console: 'Rita (an Admin) saw the name of one of your memories.' }] });
+    expect((await feed(w, 'eve')).live).toEqual([]);
+    const got = await w.admin.rita.get(`${A}/memories/${from.id}?confirm=1`);
+    expect(got.body.linkNames).toEqual({ [w.evens.id]: 'eves own' });
+    expect((await feed(w, 'eve')).live).toEqual([expect.objectContaining({ text: 'Rita (an Admin) saw the name of one of your memories.', thread: `pmr:${w.eve.person.id}:name` })]);
+    expect((await w.logged()).map((l) => l[1])).toContain('Rita saw the name of a memory of Eve’s');
+    expect((await w.fleet.memoryReads.recordRows()).map((r) => r.text)).toContain('Rita (an Admin) saw the name of one of Eve’s memories');
+    expect((await w.admin.rita.post(`${A}/people/${w.eve.person.id}/reading`).set(HA).send({ what: 'name' })).status).toBe(200);
+  });
+});
+
+describe('a memory that links to itself (#1850)', () => {
+  it('names itself, and tells no one more', async () => {
+    const w = await setup();
+    const own = await w.storage.brain.createMemory({ kind: 'personal', ownerId: w.eve.person.id, projectId: null, content: text('selfish'), author: AGENT }, NOW + 20);
+    await w.storage.brain.saveMemory(own.id, { version: own.versionId!, content: text('selfish', 'feedback', { body: `[[id:${own.id}]]` }), author: AGENT }, NOW + 21, await w.storage.brain.brainLimits());
+    const got = await w.admin.dana.get(`${A}/memories/${own.id}?confirm=1`);
+    expect(got.body.linkNames).toEqual({ [own.id]: 'selfish' });
+    expect(got.body.alsoTold).toBeUndefined();
   });
 });

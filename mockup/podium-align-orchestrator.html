@@ -1,0 +1,725 @@
+<!doctype html>
+<html lang="en" data-theme-name="podium" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>Podium: Orchestrator alignment board</title>
+<meta name="claude:search" content="An alignment board for the Podium console's orchestrator page: how a subagent or fork that still runs a background shell or monitor reads as waiting instead of done, in the agent tree, its panel, the Background tab, the card, the feed and Chat. Also the earlier round about the footer words under the Activity feed. Its questions are answered; you can flag anything wrong and copy the answers back.">
+
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,300..800&family=Hanken+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Schibsted+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<!-- The app's own look, used only inside .al-app frames. Add the stylesheet of the element you draw (chat.css, myMemories.css, ...). -->
+<link rel="stylesheet" href="../frontend/src/fleet/tokens.css">
+<link rel="stylesheet" href="../frontend/src/fleet/fleet.css">
+<link rel="stylesheet" href="../frontend/src/fleet/admin/admin.css">
+<link rel="stylesheet" href="../frontend/src/fleet/chat.css">
+<style>
+/*TEMPLATE-CSS-START: scripts/mockup-board-template.test.ts keeps this block identical in every board built from the template. Put a board's own rules after TEMPLATE-CSS-END.*/
+/* ALIGNMENT BOARD TEMPLATE (.claude/skills/podium-mockup). Fill in the marked placeholders, the sample sections and the BOARD data. Keep the CSS and the script.
+   Two looks live on this page and never mix: the SHELL (nav, hero, register, bar) uses the demo palette below, as --al-* variables on .al-shell, and the
+   APP (everything inside a .al-app frame) uses tokens.css and the app's own classes. No block of its own on the root element. No color outside the --al-* block. No scrollbar except the page's. */
+.al-shell {
+  --al-bg: #F3F5F9; --al-surface: #FFFFFF; --al-sunk: #E9EDF4; --al-ink: #0D1424; --al-ink2: #46506A; --al-mute: #6B7690; --al-line: #D8DEEA; --al-line2: #9AA5BD;
+  --al-accent: #2F4BFF; --al-accent-ink: #FFFFFF; --al-hot: #D61F69; --al-hot-ink: #FFFFFF; --al-shadow: 0 -8px 24px -12px rgba(13,20,36,.25); --al-ok: #14804A; --al-bad: #C0262D; --al-warn: #9A5B00;
+  --al-band: color-mix(in srgb, var(--al-accent) 10%, var(--al-surface));
+  --al-display: "Bricolage Grotesque", "Helvetica Neue", Arial, sans-serif; --al-sans: "Hanken Grotesk", system-ui, sans-serif; --al-mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+}
+html[data-theme="dark"] .al-shell {
+  --al-bg: #090E1B; --al-surface: #121A2E; --al-sunk: #0E1526; --al-ink: #E8ECF6; --al-ink2: #A5AFC6; --al-mute: #8791AB; --al-line: #25304A; --al-line2: #4A5878;
+  --al-accent: #8CA0FF; --al-accent-ink: #0A1030; --al-hot: #FF5C9A; --al-hot-ink: #2A0716; --al-shadow: 0 -8px 24px -12px rgba(0,0,0,.6); --al-ok: #4CC38A; --al-bad: #FF7A80; --al-warn: #E8B64A;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+.al-shell { background: var(--al-bg); color: var(--al-ink); font: 15px/1.5 var(--al-sans); min-height: 100vh; -webkit-font-smoothing: antialiased; padding-bottom: 96px; }
+/* The shell's element styles stop at the frame: nothing inside .al-app (the app) takes the board's link, code, button or textarea look. */
+.al-shell button:not(.al-app *) { font: inherit; color: inherit; cursor: pointer; }
+.al-shell :focus-visible:not(.al-app *) { outline: 2px solid var(--al-accent); outline-offset: 2px; }
+.al-shell a:not(.al-app *) { color: var(--al-accent); text-underline-offset: 3px; }
+.al-shell code:not(.al-app *) { font: 12.5px var(--al-mono); background: var(--al-sunk); border: 1px solid var(--al-line); border-radius: 4px; padding: 0 5px; overflow-wrap: anywhere; }
+.al-shell textarea:not(.al-app *) { overflow: hidden; resize: none; }
+
+/* layout: the nav on the left, the page on the right. The page is the only thing that scrolls. */
+.al-layout { display: grid; grid-template-columns: 224px minmax(0, 1fr); gap: 40px; max-width: 1560px; margin: 0 auto; padding: 0 28px; }
+.al-nav { position: sticky; top: 0; align-self: start; padding: 28px 0; font-size: 14px; }
+.al-brand { font: 700 19px var(--al-display); letter-spacing: -.01em; margin: 0 0 18px; }
+.al-nav ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.al-nav a { display: flex; justify-content: space-between; gap: 8px; padding: 6px 10px; border-radius: 8px; color: var(--al-ink2); text-decoration: none; border: 1px solid transparent; }
+.al-nav a:hover { background: var(--al-sunk); color: var(--al-ink); }
+.al-nav a[aria-current="true"] { background: var(--al-band); color: var(--al-ink); border-color: var(--al-line); font-weight: 600; }
+.al-nav .n { font: 600 11.5px var(--al-mono); color: var(--al-mute); white-space: nowrap; }
+.al-nav .n.open { color: var(--al-hot); }
+.al-nav hr { border: 0; border-top: 1px solid var(--al-line); margin: 10px 0; }
+@media (max-height: 640px), (max-width: 980px) { .al-nav { position: static; padding-bottom: 8px; } }
+@media (max-width: 980px) { .al-layout { grid-template-columns: minmax(0, 1fr); gap: 0; padding: 0 14px; } .al-nav ol { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); } }
+.al-main { min-width: 0; padding: 28px 0 40px; }
+
+/* hero */
+.al-hero { display: grid; gap: 14px; padding-bottom: 8px; }
+.al-hero h1 { margin: 0; font: 700 clamp(30px, 4vw, 52px)/1.02 var(--al-display); font-stretch: 85%; letter-spacing: -.025em; text-wrap: balance; }
+.al-lede { margin: 0; max-width: 78ch; color: var(--al-ink2); font-size: 16px; }
+.al-tallies { display: flex; flex-wrap: wrap; gap: 8px; }
+.al-tally { display: inline-flex; align-items: baseline; gap: 8px; padding: 8px 14px; background: var(--al-surface); border: 1px solid var(--al-line); border-radius: 10px; }
+.al-tally b { font: 700 22px var(--al-display); font-variant-numeric: tabular-nums; }
+.al-tally:hover { border-color: var(--al-line2); }
+.al-ctl { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; color: var(--al-ink2); font-size: 13px; }
+.al-seg { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--al-line); border-radius: 16px; background: var(--al-surface); }
+.al-seg button { border: 0; border-radius: 16px; background: none; padding: 5px 13px; font-size: 13px; font-weight: 600; color: var(--al-ink2); }
+.al-seg button[aria-pressed="true"] { background: var(--al-accent); color: var(--al-accent-ink); }
+
+/* pills: a glyph, a word and a color, so the status never rests on color alone */
+.al-pill { display: inline-flex; align-items: center; gap: 5px; padding: 1px 9px; border-radius: 999px; border: 1px solid currentColor; font: 600 12px/1.6 var(--al-sans); white-space: nowrap; background: var(--al-surface); }
+.al-pill.decided { color: var(--al-ok); } .al-pill.open { color: var(--al-hot); } .al-pill.assumed { color: var(--al-accent); }
+.al-pill.changed { color: var(--al-warn); } .al-pill.prove { color: var(--al-bad); } .al-pill.gap { color: var(--al-mute); }
+.al-pill.flagged { color: var(--al-hot); background: color-mix(in srgb, var(--al-hot) 12%, var(--al-surface)); } .al-pill.rec { color: var(--al-ok); }
+
+/* sections: a lot of air between them, one idea each */
+.al-sec { margin-top: 88px; padding-top: 28px; border-top: 2px solid var(--al-line); scroll-margin-top: 12px; }
+.al-sec > header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; }
+.al-sec > header h2 { margin: 0; font: 700 28px/1.15 var(--al-display); letter-spacing: -.015em; }
+.al-sec > header .num { font: 700 28px/1.15 var(--al-display); letter-spacing: -.015em; color: var(--al-accent); }
+.al-sec > header .grow { flex: 1; }
+.al-look { margin: 10px 0 20px; max-width: 86ch; color: var(--al-ink2); }
+.al-look b { color: var(--al-ink); }
+.al-sub { margin: 36px 0 10px; font: 700 15px var(--al-sans); color: var(--al-ink); }
+.al-btn { background: var(--al-surface); border: 1px solid var(--al-line2); border-radius: 999px; padding: 6px 15px; font-weight: 600; font-size: 13px; }
+.al-btn:hover { background: var(--al-sunk); } .al-btn.pri { background: var(--al-accent); color: var(--al-accent-ink); border-color: var(--al-accent); }
+.al-btn.sm { padding: 2px 11px; font-size: 12px; } .al-btn[aria-pressed="true"] { border-color: var(--al-hot); color: var(--al-hot); }
+.al-flagpanel { margin: 12px 0 0; padding: 12px 14px; border: 1px solid var(--al-hot); border-radius: 10px; background: color-mix(in srgb, var(--al-hot) 6%, var(--al-surface)); }
+.al-flagpanel label { display: block; font-weight: 600; margin-bottom: 4px; }
+.al-flagpanel textarea, .al-note textarea { width: 100%; min-height: 44px; padding: 8px 10px; border: 1px solid var(--al-line2); border-radius: 8px; background: var(--al-surface); color: var(--al-ink); font: 14px/1.45 var(--al-sans); }
+.al-flagpanel[hidden] { display: none; }
+
+/* the APP, in its own dotted frame. Everything inside .al-app is the app: its tokens, its classes, its words. */
+.al-frame { position: relative; border: 2px dotted var(--al-line2); border-radius: 14px; padding: 30px 14px 14px; background: var(--al-sunk); margin: 0 0 18px; }
+.al-frame > .tag { position: absolute; top: 6px; left: 14px; font: 600 11.5px var(--al-mono); color: var(--al-mute); }
+.al-app.podium { height: auto; min-height: 0; overflow: visible; border-radius: 8px; padding: 16px; display: block; }
+.al-app .adminv { display: block; height: auto; overflow: visible; }
+/* the app's narrow Admin menu is a strip that scrolls sideways; on a board nothing scrolls, so it wraps instead (found in the Backups eval run) */
+.al-app .adminv .nav { overflow: visible; } .al-app .adminv .navin, .al-app .adminv .ngroup { flex-wrap: wrap; }
+.al-narrow .al-frame { max-width: 400px; } .al-narrow .al-two { grid-template-columns: minmax(0, 1fr); }
+.al-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; align-items: start; }
+@media (max-width: 1180px) { .al-two { grid-template-columns: minmax(0, 1fr); } }
+.al-cap { margin: 0 0 8px; font-weight: 600; } .al-cap .al-pill { margin-left: 6px; }
+/* a callout points at what is proposed: a dotted ring in the hot color with a label. A whole new section takes the ring on its frame. */
+.al-mark { position: relative; outline: 2px dashed var(--al-hot); outline-offset: 5px; border-radius: 6px; margin-top: 18px; }
+.al-mark::before { content: attr(data-label); position: absolute; top: -29px; left: 0; padding: 0 9px; border-radius: 999px; background: var(--al-hot); color: var(--al-hot-ink); font: 600 11.5px/1.7 var(--al-sans); white-space: nowrap; }
+.al-frame.al-new { border-color: var(--al-hot); } .al-frame.al-new > .tag { color: var(--al-hot); }
+/* variants never pile up: one frame, one switcher, at most five states, and a line saying what changed in each */
+.al-states > .al-seg { margin: 0 0 8px; } .al-states .al-state[hidden] { display: none; }
+.al-states .chg { margin: 0 0 10px; color: var(--al-ink2); } .al-states .chg b { color: var(--al-ink); }
+
+/* diagrams */
+.al-dg { margin: 0 0 18px; padding: 14px; background: var(--al-surface); border: 1px solid var(--al-line); border-radius: 12px; }
+.al-dg svg { width: 100%; height: auto; display: block; }
+.al-dg .dg-n { display: none; }
+@media (max-width: 700px) { .al-dg .dg-w { display: none; } .al-dg .dg-n { display: block; } }
+.al-dg figcaption { margin-top: 8px; color: var(--al-ink2); font-size: 14px; max-width: 90ch; }
+.al-dg text { fill: var(--al-ink); font: 12.5px var(--al-sans); } .al-dg .hd { font-weight: 700; } .al-dg .sm { font-size: 11.5px; fill: var(--al-mute); }
+.al-dg .nd { fill: var(--al-surface); stroke: var(--al-line2); stroke-width: 1.4; } .al-dg .nd.hi { fill: var(--al-band); stroke: var(--al-accent); }
+.al-dg .nd.good { stroke: var(--al-ok); } .al-dg .nd.bad { stroke: var(--al-bad); } .al-dg .nd.zone { fill: var(--al-sunk); stroke: var(--al-line); stroke-dasharray: 5 4; } .al-dg .nd.new { stroke: var(--al-hot); stroke-dasharray: 5 4; }
+.al-dg .ed { fill: none; stroke: var(--al-ink2); stroke-width: 1.5; } .al-dg .ed.dash { stroke-dasharray: 5 4; } .al-dg .ed.acc { stroke: var(--al-accent); } .al-dg marker path { fill: var(--al-ink2); }
+
+/* question cards, inside their section */
+.al-q { margin: 18px 0 0; padding: 18px 20px; background: var(--al-surface); border: 1px solid var(--al-line); border-left: 4px solid var(--al-hot); border-radius: 12px; scroll-margin-top: 12px; }
+.al-q.dec { border-left-color: var(--al-ok); padding: 12px 20px; }
+.al-q h3 { margin: 0 0 6px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; font-size: 16px; }
+.al-q h3 .id { font: 600 12.5px var(--al-mono); color: var(--al-accent); }
+.al-q p { margin: 0 0 8px; max-width: 84ch; } .al-q .why { color: var(--al-ink2); }
+.al-q fieldset { margin: 10px 0; padding: 0; border: 0; display: grid; gap: 8px; min-width: 0; } .al-q legend { font-weight: 600; margin-bottom: 6px; padding: 0; }
+.al-opt { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; padding: 9px 12px; border: 1px solid var(--al-line); border-radius: 10px; background: var(--al-bg); }
+.al-opt:has(input:checked) { border-color: var(--al-accent); background: var(--al-band); }
+.al-opt label { font-weight: 600; cursor: pointer; display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; } .al-opt .d { grid-column: 2; color: var(--al-ink2); font-size: 14px; }
+.al-dep { color: var(--al-warn); } .al-q p.al-dep { margin: 0 0 8px; }
+.al-q .recline { color: var(--al-ink2); } .al-q .recline b { color: var(--al-ok); }
+.al-q .al-note label { display: block; font-weight: 600; margin-bottom: 4px; }
+.al-q .foot { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-top: 10px; }
+
+/* the register: a dedicated status column, a lot of air between sections, every row takes you back to its section */
+.al-reg h3 { margin: 56px 0 0; padding: 0 0 8px; border-bottom: 2px solid var(--al-line2); font: 700 17px var(--al-display); }
+.al-reg h3 a { color: var(--al-ink); text-decoration: none; } .al-reg h3 a:hover { color: var(--al-accent); text-decoration: underline; }
+.al-row { display: grid; grid-template-columns: 52px minmax(0, 1.4fr) 128px minmax(0, 1fr) 64px; gap: 4px 16px; padding: 12px 6px; border-bottom: 1px solid var(--al-line); align-items: start; cursor: pointer; }
+.al-row:hover { background: var(--al-band); }
+.al-row .id { font: 600 12.5px var(--al-mono); color: var(--al-accent); } .al-row .t b { display: block; } .al-row .t span, .al-row .ans { color: var(--al-ink2); font-size: 14px; overflow-wrap: anywhere; }
+.al-row.head { cursor: default; font: 600 12px var(--al-mono); color: var(--al-mute); border-bottom: 1px solid var(--al-line2); padding-top: 8px; } .al-row.head:hover { background: none; }
+.al-rowflag { grid-column: 2 / -1; } .al-row[hidden], .al-reg h3[hidden] { display: none; }
+@media (max-width: 760px) { .al-row { grid-template-columns: 44px minmax(0, 1fr); } .al-row.head { display: none; } .al-row > :nth-child(n+3) { grid-column: 2; } }
+.al-find { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; margin: 16px 0 0; }
+.al-find input { min-width: 240px; padding: 6px 12px; border: 1px solid var(--al-line2); border-radius: 999px; background: var(--al-surface); color: var(--al-ink); font: inherit; }
+
+/* the bar: the count, Copy, Read, Clear. One row, so it never covers much. Read scrolls to the answers, which are a section of the page. */
+.al-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 50; background: var(--al-surface); border-top: 2px solid var(--al-line2); box-shadow: var(--al-shadow); }
+.al-bar .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 24px; max-width: 1560px; margin: 0 auto; }
+.al-bar .cnt { font-weight: 600; margin-right: auto; font-variant-numeric: tabular-nums; }
+.al-paste { width: 100%; min-height: 140px; padding: 12px 14px; border: 1px solid var(--al-line2); border-radius: 10px; background: var(--al-surface); color: var(--al-ink); font: 12.5px/1.55 var(--al-mono); }
+@media (max-width: 600px) { .al-frame { padding-top: 44px; } }
+.al-list-plain { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.al-howto { margin-top: 88px; } .al-howto ol { max-width: 84ch; padding-left: 20px; } .al-howto li { margin-bottom: 6px; }
+@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+/*TEMPLATE-CSS-END*/
+/* This board's own rules: the app frames only. The app's own clipping is lifted, so only the page scrolls. */
+.al-app.podium .feed, .al-app.podium .modal .mb.feedmb .feed { height: auto; overflow: visible; }
+.al-app.podium .modal { width: 100%; height: auto; max-height: none; box-shadow: none; overflow: visible; }
+.al-app.podium .modal.modal-feed { width: 100%; height: auto; }
+.al-app.podium .modal .mb.feedmb { overflow: visible; flex: none; }
+.al-app.podium .modal .mh { flex-wrap: wrap; }
+.al-app.podium .feedfoot.stat { height: auto; flex-wrap: wrap; }
+.al-app.podium .feedfoot.stat .count, .al-app.podium .feedfoot.stat .when { flex: 0 1 auto; white-space: normal; }
+.al-app.podium .feedfoot.al-mark { margin-top: 34px; }
+/* The agent tree, the chat members list and the panel (#1267). The app scrolls the table sideways in its own box; a board may not. */
+.al-app.podium .tw, .al-app.podium .ch-mem-list { overflow: visible; }
+.al-app.podium .al-tree { container: altree / inline-size; }
+.al-app.podium .al-panel, .al-app.podium .al-mem { max-width: 340px; }
+.al-app.podium .al-mem .ch-mem { border: 1px solid var(--border); border-radius: 8px; }
+.al-app.podium .al-feed { max-width: 420px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; }
+.al-app.podium .al-tree .st.al-mark { margin: 0; outline-offset: 2px; }
+.al-app.podium .al-tree .st.al-mark::before { display: none; }
+.al-app.podium .al-tree .al-under { display: block; color: var(--deleg-text); font-size: 11.5px; white-space: normal; }
+.al-app.podium .al-tree .al-wrap .st { white-space: normal; }
+@container altree (max-width: 960px) {
+  .al-app.podium .al-tree .trow.hd { display: none; }
+  .al-app.podium .al-tree .trow { grid-template-columns: repeat(3, minmax(0, 1fr)); min-width: 0; row-gap: 4px; padding-bottom: 8px; }
+  .al-app.podium .al-tree .trow .nm { grid-column: 1 / -1; }
+  .al-app.podium .al-tree .trow .nm .tx { white-space: normal; }
+  .al-app.podium .al-tree .trow .c-tok { display: none; }
+  .al-app.podium .al-tree .trow .cell:last-child { grid-column: span 2; }
+}
+</style>
+</head>
+<body>
+<div class="al-shell" id="shell">
+<div class="al-layout">
+
+<nav class="al-nav" aria-label="Sections">
+  <p class="al-brand">Podium</p>
+  <ol id="nav"></ol>
+</nav>
+
+<main class="al-main">
+<header class="al-hero" id="top">
+  <h1>Orchestrator: agents waiting on background work, and the Activity footer</h1>
+  <p class="al-lede">This round is for issue #1267 (spec 5.3 and 8.1): a subagent or fork that has stopped but still runs a background shell or monitor shows as done today, and should read as waiting. It starts at section 5. Sections 1 to 4 are the earlier round for #1818, about the words under the feed. This page is not the spec. Names and data are made up.</p>
+  <div class="al-tallies" id="tallies" aria-label="Where this board stands"></div>
+  <div class="al-ctl">
+    <span>Theme <span class="al-seg" id="c-theme" role="group" aria-label="Theme"><button type="button" data-v="dark" aria-pressed="true">Dark</button><button type="button" data-v="light" aria-pressed="false">Light</button></span></span>
+    <span>App width <span class="al-seg" id="c-width" role="group" aria-label="App width"><button type="button" data-v="full" aria-pressed="true">Full</button><button type="button" data-v="narrow" aria-pressed="false">400 px</button></span></span>
+  </div>
+</header>
+
+<!-- ============ SECTIONS. One idea each. ============ -->
+
+<section class="al-sec" id="round" data-sec="round" data-title="What changed in this round">
+  <header><h2>What changed in this round</h2></header>
+  <p class="al-look">Added for <b>issue #1267</b>: a subagent or fork that has stopped but still runs a background shell or monitor. Sections <a href="#s5">5</a> to <a href="#s10">10</a> are new, with questions Q2 to Q5. Sections 1 to 4 are the earlier round about the footer words (#1818) and are kept as the record. The app's activity footer now has the new words of sections 2 and 3, so their "Today" frames show the app before that change.</p>
+</section>
+
+<section class="al-sec" id="s1" data-sec="s1" data-title="Why the words must change">
+  <header><span class="num">1</span><h2>Why the words must change</h2><span class="grow"></span><button type="button" class="al-btn sm" data-flag="s1" aria-pressed="false">Flag this section</button></header>
+  <div class="al-flagpanel" data-flagpanel="s1" hidden><label for="fl-s1">What is wrong or missing in section 1?</label><textarea id="fl-s1" rows="2"></textarea></div>
+  <p class="al-look"><b>What you are looking at.</b> The two ways a row reaches the feed since #1818. Today's sentence is true of the upper path only.</p>
+  <figure class="al-dg" id="fig-flow"></figure>
+  <div data-items="s1"></div>
+  <div data-slot="s1"></div>
+</section>
+
+<section class="al-sec" id="s2" data-sec="s2" data-title="The footer under the feed">
+  <header><span class="num">2</span><h2>The footer under the feed</h2><span class="grow"></span><button type="button" class="al-btn sm" data-flag="s2" aria-pressed="false">Flag this section</button></header>
+  <div class="al-flagpanel" data-flagpanel="s2" hidden><label for="fl-s2">What is wrong or missing in section 2?</label><textarea id="fl-s2" rows="2"></textarea></div>
+  <p class="al-look"><b>What you are looking at.</b> The panel on the orchestrator page, seen by the session's owner. Agent panels and the History page use the same one. The dotted ring marks the only change. First the live feed, then stored history in its three forms.</p>
+  <h3 class="al-sub">Live feed, nothing stored</h3><div class="al-two"><div><p class="al-cap">Today</p><div class="al-frame"><span class="tag">App look</span><div class="al-app podium"><div class="det"><div class="lab feedlab"><span class="tools"><span>Activity</span><button type="button" class="expand"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5 9 7M2.5 13.5 7 9"/></svg> Expand</button></span><span class="live"><label class="sub">Refresh every</label><select aria-label="Refresh interval"><option>5s</option></select></span></div><div class="feedwrap"><ol class="feed" aria-label="Recent activity, newest last"><li class="tool"><span class="at">12:51</span><span class="k" role="img" aria-label="Tool call"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="m3 4 4 4-4 4M8.5 12.5H13"/></svg></span><span class="body"><span class="name">Bash</span> <span class="arg">npm run smoke</span></span></li><li class="you"><span class="at">12:52</span><span class="k" role="img" aria-label="Sent from Podium"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="5.5" r="2.7"/><path d="M2.8 13.5c.7-2.6 2.8-4 5.2-4s4.5 1.4 5.2 4"/></svg></span><span class="body"><span class="who">You, from Podium:</span> Use the staging key <span>[redacted]</span> for the smoke test.</span></li></ol></div><div class="feedfoot stat"><span class="count">Last 2 of 2 since you started watching</span><span class="when">Updated 2s ago</span></div><div class="feedfoot"><span>Kept only while someone is watching. Closing this clears it. Secrets are removed before they leave the session.</span></div></div></div></div></div><div><p class="al-cap">Proposed (answer A)</p><div class="al-frame"><span class="tag">App look</span><div class="al-app podium"><div class="det"><div class="lab feedlab"><span class="tools"><span>Activity</span><button type="button" class="expand"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5 9 7M2.5 13.5 7 9"/></svg> Expand</button></span><span class="live"><label class="sub">Refresh every</label><select aria-label="Refresh interval"><option>5s</option></select></span></div><div class="feedwrap"><ol class="feed" aria-label="Recent activity, newest last"><li class="tool"><span class="at">12:51</span><span class="k" role="img" aria-label="Tool call"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="m3 4 4 4-4 4M8.5 12.5H13"/></svg></span><span class="body"><span class="name">Bash</span> <span class="arg">npm run smoke</span></span></li><li class="you"><span class="at">12:52</span><span class="k" role="img" aria-label="Sent from Podium"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="5.5" r="2.7"/><path d="M2.8 13.5c.7-2.6 2.8-4 5.2-4s4.5 1.4 5.2 4"/></svg></span><span class="body"><span class="who">You, from Podium:</span> Use the staging key <span>[redacted]</span> for the smoke test.</span></li></ol></div><div class="feedfoot stat"><span class="count">Last 2 of 2 since you started watching</span><span class="when">Updated 2s ago</span></div><div class="feedfoot al-mark" data-label="New words"><span>Kept only while someone is watching. Closing this clears it. Recognized secrets are removed before anything is shown or kept.</span></div></div></div></div></div></div>
+  <h3 class="al-sub">Stored history</h3>
+  <div class="al-states" data-states><div class="al-seg" role="group" aria-label="How long history is kept"></div>
+  <div class="al-state" data-name="Until a date" data-chg="The policy purges after a set time."><div class="al-two"><div><p class="al-cap">Today</p><div class="al-frame"><span class="tag">App look</span><div class="al-app podium"><div class="det"><div class="lab feedlab"><span class="tools"><span>Activity</span><button type="button" class="expand"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5 9 7M2.5 13.5 7 9"/></svg> Expand</button></span><span class="live"><label class="sub">Refresh every</label><select aria-label="Refresh interval"><option>5s</option></select></span></div><div class="feedwrap"><ol class="feed" aria-label="Recent activity, newest last"><li class="tool"><span class="at">12:51</span><span class="k" role="img" aria-label="Tool call"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="m3 4 4 4-4 4M8.5 12.5H13"/></svg></span><span class="body"><span class="name">Bash</span> <span class="arg">npm run smoke</span></span></li><li class="you"><span class="at">12:52</span><span class="k" role="img" aria-label="Sent from Podium"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="5.5" r="2.7"/><path d="M2.8 13.5c.7-2.6 2.8-4 5.2-4s4.5 1.4 5.2 4"/></svg></span><span class="body"><span class="who">You, from Podium:</span> Use the staging key <span>[redacted]</span> for the smoke test.</span></li></ol></div><div class="feedfoot stat older"><span class="count">Showing the newest 100</span><button type="button" class="btn sm">Show older</button></div><div class="feedfoot stat"><span class="count">412 stored entries since 2026-10-12</span><span class="when">Updated 4s ago</span></div><div class="feedfoot"><span>Kept until 2026-11-11, then purged. Only the owner and the Admin can open it. Secrets are removed before they leave the session.</span></div></div></div></div></div><div><p class="al-cap">Proposed (answer A)</p><div class="al-frame"><span class="tag">App look</span><div class="al-app podium"><div class="det"><div class="lab feedlab"><span class="tools"><span>Activity</span><button type="button" class="expand"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5 9 7M2.5 13.5 7 9"/></svg> Expand</button></span><span class="live"><label class="sub">Refresh every</label><select aria-label="Refresh interval"><option>5s</option></select></span></div><div class="feedwrap"><ol class="feed" aria-label="Recent activity, newest last"><li class="tool"><span class="at">12:51</span><span class="k" role="img" aria-label="Tool call"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="m3 4 4 4-4 4M8.5 12.5H13"/></svg></span><span class="body"><span class="name">Bash</span> <span class="arg">npm run smoke</span></span></li><li class="you"><span class="at">12:52</span><span class="k" role="img" aria-label="Sent from Podium"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="5.5" r="2.7"/><path d="M2.8 13.5c.7-2.6 2.8-4 5.2-4s4.5 1.4 5.2 4"/></svg></span><span class="body"><span class="who">You, from Podium:</span> Use the staging key <span>[redacted]</span> for the smoke test.</span></li></ol></div><div class="feedfoot stat older"><span class="count">Showing the newest 100</span><button type="button" class="btn sm">Show older</button></div><div class="feedfoot stat"><span class="count">412 stored entries since 2026-10-12</span><span class="when">Updated 4s ago</span></div><div class="feedfoot al-mark" data-label="New words"><span>Kept until 2026-11-11, then purged. Only the owner and the Admin can open it. Recognized secrets are removed before anything is shown or kept.</span></div></div></div></div></div></div></div>
+  <div class="al-state" data-name="Until the session ends" data-chg="Only the first words differ from state 1."><div class="al-two"><div><p class="al-cap">Today</p><div class="al-frame"><span class="tag">App look</span><div class="al-app podium"><div class="det"><div class="lab feedlab"><span class="tools"><span>Activity</span><button type="button" class="expand"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5 9 7M2.5 13.5 7 9"/></svg> Expand</button></span><span class="live"><label class="sub">Refresh every</label><select aria-label="Refresh interval"><option>5s</option></select></span></div><div class="feedwrap"><ol class="feed" aria-label="Recent activity, newest last"><li class="tool"><span class="at">12:51</span><span class="k" role="img" aria-label="Tool call"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="m3 4 4 4-4 4M8.5 12.5H13"/></svg></span><span class="body"><span class="name">Bash</span> <span class="arg">npm run smoke</span></span></li><li class="you"><span class="at">12:52</span><span class="k" role="img" aria-label="Sent from Podium"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="5.5" r="2.7"/><path d="M2.8 13.5c.7-2.6 2.8-4 5.2-4s4.5 1.4 5.2 4"/></svg></span><span class="body"><span class="who">You, from Podium:</span> Use the staging key <span>[redacted]</span> for the smoke test.</span></li></ol></div><div class="feedfoot stat older"><span class="count">Showing the newest 100</span><button type="button" class="btn sm">Show older</button></div><div class="feedfoot stat"><span class="count">412 stored entries since 2026-10-12</span><span class="when">Updated 4s ago</span></div><div class="feedfoot"><span>Kept until the session ends, then removed. Only the owner and the Admin can open it. Secrets are removed before they leave the session.</span></div></div></div></div></div><div><p class="al-cap">Proposed (answer A)</p><div class="al-frame"><span class="tag">App look</span><div class="al-app podium"><div class="det"><div class="lab feedlab"><span class="tools"><span>Activity</span><button type="button" class="expand"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5 9 7M2.5 13.5 7 9"/></svg> Expand</button></span><span class="live"><label class="sub">Refresh every</label><select aria-label="Refresh interval"><option>5s</option></select></span></div><div class="feedwrap"><ol class="feed" aria-label="Recent activity, newest last"><li class="tool"><span class="at">12:51</span><span class="k" role="img" aria-label="Tool call"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="m3 4 4 4-4 4M8.5 12.5H13"/></svg></span><span class="body"><span class="name">Bash</span> <span class="arg">npm run smoke</span></span></li><li class="you"><span class="at">12:52</span><span class="k" role="img" aria-label="Sent from Podium"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="5.5" r="2.7"/><path d="M2.8 13.5c.7-2.6 2.8-4 5.2-4s4.5 1.4 5.2 4"/></svg></span><span class="body"><span class="who">You, from Podium:</span> Use the staging key <span>[redacted]</span> for the smoke test.</span></li></ol></div><div class="feedfoot stat older"><span class="count">Showing the newest 100</span><button type="button" class="btn sm">Show older</button></div><div class="feedfoot stat"><span class="count">412 stored entries since 2026-10-12</span><span class="when">Updated 4s ago</span></div><div class="feedfoot al-mark" data-label="New words"><span>Kept until the session ends, then removed. Only the owner and the Admin can open it. Recognized secrets are removed before anything is shown or kept.</span></div></div></div></div></div></div></div>
+  <div class="al-state" data-name="Until removed" data-chg="Only the first words differ from state 1."><div class="al-two"><div><p class="al-cap">Today</p><div class="al-frame"><span class="tag">App look</span><div class="al-app podium"><div class="det"><div class="lab feedlab"><span class="tools"><span>Activity</span><button type="button" class="expand"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5 9 7M2.5 13.5 7 9"/></svg> Expand</button></span><span class="live"><label class="sub">Refresh every</label><select aria-label="Refresh interval"><option>5s</option></select></span></div><div class="feedwrap"><ol class="feed" aria-label="Recent activity, newest last"><li class="tool"><span class="at">12:51</span><span class="k" role="img" aria-label="Tool call"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="m3 4 4 4-4 4M8.5 12.5H13"/></svg></span><span class="body"><span class="name">Bash</span> <span class="arg">npm run smoke</span></span></li><li class="you"><span class="at">12:52</span><span class="k" role="img" aria-label="Sent from Podium"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="5.5" r="2.7"/><path d="M2.8 13.5c.7-2.6 2.8-4 5.2-4s4.5 1.4 5.2 4"/></svg></span><span class="body"><span class="who">You, from Podium:</span> Use the staging key <span>[redacted]</span> for the smoke test.</span></li></ol></div><div class="feedfoot stat older"><span class="count">Showing the newest 100</span><button type="button" class="btn sm">Show older</button></div><div class="feedfoot stat"><span class="count">412 stored entries since 2026-10-12</span><span class="when">Updated 4s ago</span></div><div class="feedfoot"><span>Kept until the session is removed from Podium. Only the owner and the Admin can open it. Secrets are removed before they leave the session.</span></div></div></div></div></div><div><p class="al-cap">Proposed (answer A)</p><div class="al-frame"><span class="tag">App look</span><div class="al-app podium"><div class="det"><div class="lab feedlab"><span class="tools"><span>Activity</span><button type="button" class="expand"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5 9 7M2.5 13.5 7 9"/></svg> Expand</button></span><span class="live"><label class="sub">Refresh every</label><select aria-label="Refresh interval"><option>5s</option></select></span></div><div class="feedwrap"><ol class="feed" aria-label="Recent activity, newest last"><li class="tool"><span class="at">12:51</span><span class="k" role="img" aria-label="Tool call"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="m3 4 4 4-4 4M8.5 12.5H13"/></svg></span><span class="body"><span class="name">Bash</span> <span class="arg">npm run smoke</span></span></li><li class="you"><span class="at">12:52</span><span class="k" role="img" aria-label="Sent from Podium"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="5.5" r="2.7"/><path d="M2.8 13.5c.7-2.6 2.8-4 5.2-4s4.5 1.4 5.2 4"/></svg></span><span class="body"><span class="who">You, from Podium:</span> Use the staging key <span>[redacted]</span> for the smoke test.</span></li></ol></div><div class="feedfoot stat older"><span class="count">Showing the newest 100</span><button type="button" class="btn sm">Show older</button></div><div class="feedfoot stat"><span class="count">412 stored entries since 2026-10-12</span><span class="when">Updated 4s ago</span></div><div class="feedfoot al-mark" data-label="New words"><span>Kept until the session is removed from Podium. Only the owner and the Admin can open it. Recognized secrets are removed before anything is shown or kept.</span></div></div></div></div></div></div></div>
+  </div>
+  <div data-items="s2"></div>
+  <div data-slot="s2"></div>
+</section>
+
+<section class="al-sec" id="s3" data-sec="s3" data-title="The Activity window, Output tab">
+  <header><span class="num">3</span><h2>The Activity window, Output tab</h2><span class="grow"></span><button type="button" class="al-btn sm" data-flag="s3" aria-pressed="false">Flag this section</button></header>
+  <div class="al-flagpanel" data-flagpanel="s3" hidden><label for="fl-s3">What is wrong or missing in section 3?</label><textarea id="fl-s3" rows="2"></textarea></div>
+  <p class="al-look"><b>What you are looking at.</b> The window behind Expand, here for an orchestrator with stored history. An agent's window carries the same line. The answer box and message box of the window are left out: nothing there changes.</p>
+  <div class="al-two"><div><p class="al-cap">Today</p><div class="al-frame"><span class="tag">App look</span><div class="al-app podium"><div class="modal modal-feed" role="group" aria-label="Activity window"><div class="mh"><div class="ttl"><h2>Activity</h2><div class="sub2">Silverbolt · orchestrator</div></div><span class="live"><label class="sub">Refresh every</label><select aria-label="Refresh interval"><option>5s</option></select></span><button type="button" class="x" aria-label="Close (Esc)">✕</button></div><div class="tabs" role="tablist" aria-label="Activity"><button type="button" role="tab" aria-selected="true">Output</button><button type="button" role="tab" aria-selected="false">Background<span class="ct">1</span></button></div><div class="mb feedmb"><div class="feedwrap"><ol class="feed" aria-label="Recent activity, newest last"><li class="tool"><span class="at">12:51</span><span class="k" role="img" aria-label="Tool call"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="m3 4 4 4-4 4M8.5 12.5H13"/></svg></span><span class="body"><span class="name">Bash</span> <span class="arg">npm run smoke</span></span></li><li class="you"><span class="at">12:52</span><span class="k" role="img" aria-label="Sent from Podium"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="5.5" r="2.7"/><path d="M2.8 13.5c.7-2.6 2.8-4 5.2-4s4.5 1.4 5.2 4"/></svg></span><span class="body"><span class="who">You, from Podium:</span> Use the staging key <span>[redacted]</span> for the smoke test.</span></li></ol></div><div class="feedfoot stat older"><span class="count">Showing the newest 100</span><button type="button" class="btn sm">Show older</button></div><div class="feedfoot stat"><span class="count">412 stored entries since 2026-10-12</span><span class="when">Updated 4s ago</span></div><div class="feedfoot"><span>Kept until 2026-11-11, then purged. Only the owner and the Admin can open it. Secrets are removed before they leave the session.</span></div></div></div></div></div></div><div><p class="al-cap">Proposed (answer A)</p><div class="al-frame"><span class="tag">App look</span><div class="al-app podium"><div class="modal modal-feed" role="group" aria-label="Activity window"><div class="mh"><div class="ttl"><h2>Activity</h2><div class="sub2">Silverbolt · orchestrator</div></div><span class="live"><label class="sub">Refresh every</label><select aria-label="Refresh interval"><option>5s</option></select></span><button type="button" class="x" aria-label="Close (Esc)">✕</button></div><div class="tabs" role="tablist" aria-label="Activity"><button type="button" role="tab" aria-selected="true">Output</button><button type="button" role="tab" aria-selected="false">Background<span class="ct">1</span></button></div><div class="mb feedmb"><div class="feedwrap"><ol class="feed" aria-label="Recent activity, newest last"><li class="tool"><span class="at">12:51</span><span class="k" role="img" aria-label="Tool call"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="m3 4 4 4-4 4M8.5 12.5H13"/></svg></span><span class="body"><span class="name">Bash</span> <span class="arg">npm run smoke</span></span></li><li class="you"><span class="at">12:52</span><span class="k" role="img" aria-label="Sent from Podium"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="5.5" r="2.7"/><path d="M2.8 13.5c.7-2.6 2.8-4 5.2-4s4.5 1.4 5.2 4"/></svg></span><span class="body"><span class="who">You, from Podium:</span> Use the staging key <span>[redacted]</span> for the smoke test.</span></li></ol></div><div class="feedfoot stat older"><span class="count">Showing the newest 100</span><button type="button" class="btn sm">Show older</button></div><div class="feedfoot stat"><span class="count">412 stored entries since 2026-10-12</span><span class="when">Updated 4s ago</span></div><div class="feedfoot al-mark" data-label="New words"><span>Kept until 2026-11-11, then purged. Only the owner and the Admin can open it. Recognized secrets are removed before anything is shown or kept.</span></div></div></div></div></div></div></div>
+  <div data-items="s3"></div>
+  <div data-slot="s3"></div>
+</section>
+
+<section class="al-sec" id="s4" data-sec="s4" data-title="Where the words stay">
+  <header><span class="num">4</span><h2>Where the words stay</h2><span class="grow"></span><button type="button" class="al-btn sm" data-flag="s4" aria-pressed="false">Flag this section</button></header>
+  <div class="al-flagpanel" data-flagpanel="s4" hidden><label for="fl-s4">What is wrong or missing in section 4?</label><textarea id="fl-s4" rows="2"></textarea></div>
+  <p class="al-look"><b>What you are looking at.</b> Two places that look alike and do not change.</p>
+  <div class="al-two"><div><p class="al-cap">Background tab: keeps today's sentence</p><div class="al-frame"><span class="tag">App look, unchanged</span><div class="al-app podium"><div class="modal modal-feed" role="group" aria-label="Activity window"><div class="mh"><div class="ttl"><h2>Activity</h2><div class="sub2">Silverbolt · orchestrator</div></div><span class="live"><label class="sub">Refresh every</label><select aria-label="Refresh interval"><option>5s</option></select></span><button type="button" class="x" aria-label="Close (Esc)">✕</button></div><div class="tabs" role="tablist" aria-label="Activity"><button type="button" role="tab" aria-selected="false">Output</button><button type="button" role="tab" aria-selected="true">Background<span class="ct">1</span></button></div><div class="mb feedmb"><div class="feedwrap"><ol class="feed" aria-label="Recent activity, newest last"><li class="tool"><span class="at">12:40</span><span class="k run" role="img" aria-label="Running"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="m3 4 4 4-4 4M8.5 12.5H13"/></svg></span><span class="body"><span class="name">Shell</span> <span class="arg">npm run dev</span><span class="bgline"><span class="bgs run">Running</span> · <span class="mono">14:02</span> · last output 3 s ago</span></span></li></ol></div><div class="feedfoot stat"><span class="count">Showing the newest 1 of 1</span><span class="when">Updated 4s ago</span></div><div class="feedfoot"><span>Kept only while someone is watching. Closing this clears it. Secrets are removed before they leave the session.</span></div><div class="feedfoot"><span>Only the running items and the 20 latest finished ones are kept. Quiet means no output for 5 minutes.</span></div></div></div></div></div></div><div><p class="al-cap">A viewer who may not read stored history: never had it</p><div class="al-frame"><span class="tag">App look, unchanged</span><div class="al-app podium"><div class="det"><div class="lab feedlab"><span class="tools"><span>Activity</span><button type="button" class="expand"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5 9 7M2.5 13.5 7 9"/></svg> Expand</button></span><span class="live"><label class="sub">Refresh every</label><select aria-label="Refresh interval"><option>5s</option></select></span></div><div class="feedwrap"><ol class="feed" aria-label="Recent activity, newest last"><li class="empty">History is kept for this session. Only Maya Okafor and the Admin can open it.</li></ol></div><div class="feedfoot stat"><span class="count">Nothing to show</span><span class="when">Updated 4s ago</span></div><div class="feedfoot"><span>Stored activity can hold anything an agent read or ran, so it is not shown to other viewers.</span></div></div></div></div></div></div>
+  <div data-items="s4"></div>
+  <div data-slot="s4"></div>
+</section>
+
+<section class="al-sec" id="s5" data-sec="s5" data-title="A stopped agent that is still waiting">
+  <header><span class="num">5</span><h2>A stopped agent that is still waiting</h2><span class="grow"></span><button type="button" class="al-btn sm" data-flag="s5" aria-pressed="false">Flag this section</button></header>
+  <div class="al-flagpanel" data-flagpanel="s5" hidden><label for="fl-s5">What is wrong or missing in section 5?</label><textarea id="fl-s5" rows="2"></textarea></div>
+  <p class="al-look"><b>What you are looking at.</b> What the wall says about an agent from the moment its turn ends. Today a stop means done, even while its shell runs on. The dotted boxes are new.</p>
+  <figure class="al-dg" id="fig-wait"></figure>
+  <div data-items="s5"></div>
+  <div data-slot="s5"></div>
+</section>
+
+<section class="al-sec" id="s6" data-sec="s6" data-title="The agent tree row">
+  <header><span class="num">6</span><h2>The agent tree row</h2><span class="grow"></span><button type="button" class="al-btn sm" data-flag="s6" aria-pressed="false">Flag this section</button></header>
+  <div class="al-flagpanel" data-flagpanel="s6" hidden><label for="fl-s6">What is wrong or missing in section 6?</label><textarea id="fl-s6" rows="2"></textarea></div>
+  <p class="al-look"><b>What you are looking at.</b> First what the orchestrator already does when its own turn ends on a shell (#119), which does not change. Then the same words on an agent's row. The orchestrator above keeps reading <b>delegating</b>, because the agent is still running underneath. On a narrow screen the app scrolls this table sideways; this board wraps the columns instead.</p>
+  <h3 class="al-sub">Already in the app, unchanged: the orchestrator's own wait</h3>
+  <div class="al-frame"><span class="tag">App look, unchanged</span><div class="al-app podium" data-r="orch"></div></div>
+  <h3 class="al-sub">An agent that waits</h3>
+  <div class="al-states" data-states data-r="cases"><div class="al-seg" role="group" aria-label="Which agent waits"></div></div>
+  <h3 class="al-sub">How the words fit in the row (Q2)</h3>
+  <div class="al-states" data-states data-r="fit"><div class="al-seg" role="group" aria-label="How the words fit"></div></div>
+  <div data-items="s6"></div>
+  <div data-slot="s6"></div>
+</section>
+
+<section class="al-sec" id="s7" data-sec="s7" data-title="The agent's panel">
+  <header><span class="num">7</span><h2>The agent's panel</h2><span class="grow"></span><button type="button" class="al-btn sm" data-flag="s7" aria-pressed="false">Flag this section</button></header>
+  <div class="al-flagpanel" data-flagpanel="s7" hidden><label for="fl-s7">What is wrong or missing in section 7?</label><textarea id="fl-s7" rows="2"></textarea></div>
+  <p class="al-look"><b>What you are looking at.</b> The side panel after a click on the agent's row. It shows the status chip only, as you decided in Q3. The full sentence is the chip's tooltip.</p>
+  <div class="al-two"><div><p class="al-cap">Today</p><div class="al-frame"><span class="tag">App look</span><div class="al-app podium" data-r="panel-today"></div></div></div>
+    <div><p class="al-cap">Proposed</p><div class="al-states" data-states data-r="panel"><div class="al-seg" role="group" aria-label="What the panel says"></div></div></div></div>
+  <div data-items="s7"></div>
+  <div data-slot="s7"></div>
+</section>
+
+<section class="al-sec" id="s8" data-sec="s8" data-title="The Background tab">
+  <header><span class="num">8</span><h2>The Background tab</h2><span class="grow"></span><button type="button" class="al-btn sm" data-flag="s8" aria-pressed="false">Flag this section</button></header>
+  <div class="al-flagpanel" data-flagpanel="s8" hidden><label for="fl-s8">What is wrong or missing in section 8?</label><textarea id="fl-s8" rows="2"></textarea></div>
+  <p class="al-look"><b>What you are looking at.</b> The orchestrator's Activity window lists the shells its agents started. Today the line under a running shell says the agent has finished. It must not, while the agent waits.</p>
+  <div class="al-two"><div><p class="al-cap">Today</p><div class="al-frame"><span class="tag">App look</span><div class="al-app podium" data-r="bg-today"></div></div></div>
+    <div><p class="al-cap">Proposed</p><div class="al-frame"><span class="tag">App look</span><div class="al-app podium" data-r="bg-new"></div></div></div></div>
+  <div data-items="s8"></div>
+  <div data-slot="s8"></div>
+</section>
+
+<section class="al-sec" id="s9" data-sec="s9" data-title="Everywhere else">
+  <header><span class="num">9</span><h2>Everywhere else an agent's state shows</h2><span class="grow"></span><button type="button" class="al-btn sm" data-flag="s9" aria-pressed="false">Flag this section</button></header>
+  <div class="al-flagpanel" data-flagpanel="s9" hidden><label for="fl-s9">What is wrong or missing in section 9?</label><textarea id="fl-s9" rows="2"></textarea></div>
+  <p class="al-look"><b>What you are looking at.</b> The card's row of squares, the Activity feed and Chat's member list. The rail, the Board page and the facts bar show only counts, which do not change (section 10). Chat's sidebar lists orchestrators only, so it does not change.</p>
+  <h3 class="al-sub">The card: its band and its row of agent squares</h3>
+  <div class="al-two"><div><p class="al-cap">Today</p><div class="al-frame"><span class="tag">App look</span><div class="al-app podium" data-r="card-today"></div></div></div>
+    <div><p class="al-cap">Proposed</p><div class="al-frame"><span class="tag">App look</span><div class="al-app podium" data-r="card-new"></div></div></div></div>
+  <h3 class="al-sub">The Activity feed (Q4)</h3>
+  <div class="al-states" data-states data-r="feed"><div class="al-seg" role="group" aria-label="Whether the wait has a feed row"></div></div>
+  <div data-slot="s9-feed"></div>
+  <h3 class="al-sub">Chat, the Members list of My group (Q5)</h3>
+  <div class="al-two"><div><p class="al-cap">Today</p><div class="al-frame"><span class="tag">App look</span><div class="al-app podium" data-r="mem-today"></div></div></div>
+    <div><p class="al-cap">Proposed</p><div class="al-frame"><span class="tag">App look</span><div class="al-app podium" data-r="mem-new"></div></div></div></div>
+  <div data-slot="s9-mem"></div>
+  <div data-items="s9"></div>
+</section>
+
+<section class="al-sec" id="s10" data-sec="s10" data-title="Filters and counts">
+  <header><span class="num">10</span><h2>Filters and counts</h2><span class="grow"></span><button type="button" class="al-btn sm" data-flag="s10" aria-pressed="false">Flag this section</button></header>
+  <div class="al-flagpanel" data-flagpanel="s10" hidden><label for="fl-s10">What is wrong or missing in section 10?</label><textarea id="fl-s10" rows="2"></textarea></div>
+  <p class="al-look"><b>What you are looking at.</b> No new agent status exists, so the agent stays <b>running</b> underneath and every number treats it that way.</p>
+  <ul class="al-list-plain">
+    <li><b>The wall's status filter</b> filters orchestrators, not agents. This one is running, so it stays under Running and All, reads delegating, and is not under Waiting.</li>
+    <li><b>"Waiting on you"</b> totals and the amber look: the agent is in neither.</li>
+    <li><b>Subagents running</b> (wall KPI and Board page) counts it. <b>Subagents waiting</b> on the Board page means queued agents, and does not count it.</li>
+    <li><b>The card's "N running · N done"</b>, the rail's running/total and the facts bar's Agents figure count it as running.</li>
+    <li><b>Sort by Status</b> in the agent tree sorts it with running. <b>Time</b> keeps counting until the agent is done.</li>
+  </ul>
+  <div data-items="s10"></div>
+  <div data-slot="s10"></div>
+</section>
+
+<!-- ============ THE REGISTER ============ -->
+<section class="al-sec" id="register" data-sec="register" data-title="Register">
+  <header><h2>Register</h2></header>
+  <p class="al-look">Every decision, assumption, change, thing to prove first, gap and open question, with an id. Click any row to go back to its section. Flag a row to say what is wrong.</p>
+  <div class="al-find">
+    <span class="al-seg" id="f-st" role="group" aria-label="Filter by status"></span>
+    <input id="f-q" type="search" placeholder="A word or an id such as Q2" aria-label="Search the register">
+    <span id="f-count" role="status"></span>
+  </div>
+  <div class="al-reg" id="reg"><div class="al-row head" aria-hidden="true"><span>Id</span><span>Item</span><span>Status</span><span>Answer or note</span><span>Flag</span></div></div>
+  <p id="reg-empty" class="al-look" hidden><b>No item matches.</b> Clear the search or choose All.</p>
+</section>
+
+<!-- Old pages of this element, folded into this board or not yet. The first conversion of an element lists every old page here; each later change folds in the pages it touches. -->
+<section class="al-sec" id="folded" data-sec="folded" data-title="Pages folded in">
+  <header><h2>Pages folded in</h2></header>
+  <p class="al-look">This board's rounds draw the footer under Activity and the look of a waiting agent. No old page is wholly folded in, so every one still stands on its own. None was edited. The list is the pages <code>mockup-inventory --find</code> returned that draw a part of the orchestrator page or its windows. From <code>podium-background-wait.html</code> (#119), section 6 redraws the orchestrator's wait in the tree and its band; its card, rail, hover and wake-up cases are not folded in.</p>
+  <ul class="al-list-plain"><li><span class="al-pill gap">◇ Not yet folded in</span> <code>mockup/podium-activity-history.html</code> Admin Data and Stored activity screens, and the Activity window with the old line. Only its footer is redrawn here.</li><li><span class="al-pill gap">◇ Not yet folded in</span> <code>mockup/podium-agent-feed.html</code> Has the old line.</li><li><span class="al-pill gap">◇ Not yet folded in</span> <code>mockup/podium-feed-expand.html</code> Has the old line.</li><li><span class="al-pill gap">◇ Not yet folded in</span> <code>mockup/podium-background-items.html</code> Has the old line, which stays on the Background tab.</li><li><span class="al-pill gap">◇ Not yet folded in</span> <code>mockup/podium-feed-expand-admin.html</code> </li><li><span class="al-pill gap">◇ Not yet folded in</span> <code>mockup/podium-orchestrator.html</code> </li><li><span class="al-pill gap">◇ Not yet folded in</span> <code>mockup/podium-respond.html</code> </li><li><span class="al-pill gap">◇ Not yet folded in</span> <code>mockup/podium-prompt-modal.html</code> </li><li><span class="al-pill gap">◇ Not yet folded in</span> <code>mockup/podium-terminal.html</code> </li><li><span class="al-pill gap">◇ Not yet folded in</span> <code>mockup/podium-plan-files-fold.html</code> </li><li><span class="al-pill gap">◇ Not yet folded in</span> <code>mockup/podium-orchestrator-chat-button.html</code> </li><li><span class="al-pill gap">◇ Not yet folded in</span> <code>mockup/podium-harness-tree-capabilities.html</code> </li><li><span class="al-pill gap">◇ Not yet folded in</span> <code>mockup/podium-facts-reporter.html</code> </li><li><span class="al-pill gap">◇ Not yet folded in</span> <code>mockup/podium-facts-system.html</code> </li><li><span class="al-pill gap">◇ Not yet folded in</span> <code>mockup/podium-nested-agents.html</code> </li><li><span class="al-pill gap">◇ Not yet folded in</span> <code>mockup/podium-model-long-name.html</code> </li><li><span class="al-pill gap">◇ Not yet folded in</span> <code>mockup/podium-session-name.html</code> </li><li><span class="al-pill gap">◇ Not yet folded in</span> <code>mockup/podium-fork.html</code> </li><li><span class="al-pill gap">◇ Not yet folded in</span> <code>mockup/podium-peer-messages.html</code> </li><li><span class="al-pill gap">◇ Not yet folded in</span> <code>mockup/podium-recording.html</code> </li><li><span class="al-pill gap">◇ Not yet folded in</span> <code>mockup/podium-admin-read-notices.html</code> </li><li><span class="al-pill gap">◇ Not yet folded in</span> <code>mockup/podium-admin-respond-allow.html</code> </li><li><span class="al-pill gap">◇ Not yet folded in</span> <code>mockup/podium-background-wait.html</code> </li></ul>
+</section>
+
+<!-- The answers are a section at the end of the page, never a panel over it: a long text then grows the page, and the page is the only thing that scrolls. -->
+<section class="al-sec" id="answers" data-sec="answers" data-title="Your answers">
+  <header><h2>Your answers</h2></header>
+  <p class="al-look">This is the text Copy puts on the clipboard. Edit it here first if you like. Changing an answer builds it again, and an edit made here is replaced then.</p>
+  <textarea class="al-paste" id="paste" aria-label="Your answers, ready to paste"></textarea>
+</section>
+
+<section class="al-sec al-howto" id="howto" data-sec="howto" data-title="How to use this page">
+  <header><h2>How to use this page</h2></header>
+  <ol>
+    <li>Read a section: what you are looking at, the drawing, then its questions. A dotted ring marks what is new or proposed.</li>
+    <li>Answer a question by choosing one option. One is marked Recommended, with the reason. Nothing is chosen for you. Add a note, or choose Other and say what you want.</li>
+    <li>Press <b>Flag</b> on a section or a register row and say what is wrong. It goes into the text too.</li>
+    <li>Press <b>Copy</b> in the bar and paste into the chat. <b>Read</b> takes you to the same text, under "Your answers", so you can edit it first.</li>
+    <li>Your answers stay in this browser only. Nothing is sent anywhere.</li>
+  </ol>
+</section>
+</main>
+</div>
+
+<div class="al-bar" role="region" aria-label="Your answers">
+  <div class="row"><span class="cnt" id="bar-count"></span>
+    <button type="button" class="al-btn pri" id="copy">Copy</button><button type="button" class="al-btn" id="read">Read</button>
+    <button type="button" class="al-btn" id="clear">Clear</button><button type="button" class="al-btn" id="keep" hidden>Keep them</button></div>
+</div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  /* ======== BOARD DATA: the only part an author rewrites besides the sections above ======== */
+  var BOARD = { id: "orchestrator", file: "mockup/podium-align-orchestrator.html" };
+  /* st: decided | assumed | changed | prove | gap | open. A question (opts) is open until it has dec (an option index you already chose), then it is decided.
+     Keep a question's Q id when it is answered; set dec (and decNote if they added one). chg: true adds the Δ Changed pill to any item that moved this round.
+     Every item names its section. Every question has 2 to 4 options, exactly one rec, and recWhy. "Other, see note" is added for you. */
+  var ITEMS = [
+    { id: "D1", st: "decided", sec: "s2", t: "The words change in this release", x: "Your earlier answer: fix the footer words in this batch." },
+    { id: "A1", st: "assumed", sec: "s2", t: "US spelling: Recognized", x: "The console's other copy says it that way: Podium hides the secrets it recognizes." },
+    { id: "A2", st: "assumed", sec: "s4", t: "The Background tab keeps today's sentence", x: "Its shells and monitors come only from the session, so the old words are still true there." },
+    { id: "G1", st: "gap", sec: "s3", t: "A live Activity window has no such line", x: "Seen, not changed: the window shows the line only with stored history, while the panel shows it always. Yours to file if wanted." },
+    { id: "G2", st: "gap", sec: "s4", t: "Recording's wording is left as it is", x: "Admin, Recording says secrets are removed on the machine before it is sent. A recording stores the reporter's own entry, so this reads as still true (read in the code, not run)." },
+    { id: "Q1", sec: "s2", t: "Footer words", q: "Which words replace \"Secrets are removed before they leave the session\"?", why: "The line is what a person relies on when deciding what to type. It shows under the feed and in the Activity window.",
+      opts: [["Recognized secrets are removed before anything is shown or kept", "True for both paths, and does not promise to catch every secret. It does not say the session gets your message as typed."], ["Recognized secrets are removed from what is shown and kept here. The session gets your message as typed", "Also warns that redaction does not protect the session. Two sentences on a line that already wraps."], ["Podium removes recognized secrets before showing or keeping anything", "Shorter, and names who does it. Entries from the session are already redacted on its own machine, so naming only Podium tells half of that."]], rec: 0, recWhy: "It is the shortest line that is true for every row. The Proposed frames show it.", dec: 0 },
+    { id: "D2", st: "decided", sec: "s5", chg: true, t: "A stopped subagent or fork with a running shell or monitor is not done", x: "Your answer of 2026-12-27 (issue #1267): the same waiting-on-background look and words the orchestrator has (#119), in blue, never amber. As the app draws it: a pulsing blue ring dot in the tree row, the dashed clock in the band and in Chat." },
+    { id: "D3", st: "decided", sec: "s5", chg: true, t: "No new agent status, and the orchestrator is unchanged", x: "Issue #1267: the agent stays running underneath; only the drawing differs." },
+    { id: "P1", st: "prove", sec: "s5", chg: true, t: "The console learns each agent's running shells and monitors even when nobody watches", x: "Today an agent's items are sent only while someone watches it, so this needs a new field. Prove with a test that fails first, then the live test (C24) on Claude Code." },
+    { id: "P2", st: "prove", sec: "s5", chg: true, t: "OpenCode child sessions behave the same", x: "Run an OpenCode child session with a background shell before code; the wall must read the same, or the PR says why OpenCode needs nothing." },
+    { id: "G3", st: "gap", sec: "s5", chg: true, t: "An agent's scheduled wake-up or workflow", x: "The decision names shells and monitors. A wake-up or workflow owned by an agent is not drawn; yours to add." },
+    { id: "A3", st: "assumed", sec: "s6", chg: true, t: "The square stays solid", x: "In the tree and on the card it is the running square, not the faded done one." },
+    { id: "A4", st: "assumed", sec: "s6", chg: true, t: "A waiting agent with a running child of its own reads delegating", x: "That is the rule for any running row with a running child (#98). When the child ends, it reads waiting on shell." },
+    { id: "G4", st: "gap", sec: "s6", chg: true, t: "Once the orchestrator's own turn has ended, a parent agent reads running, not delegating", x: "Read in the code, not run: delegating is worked out only while the orchestrator is running. The orchestrator's own line may then also count the agent's shell. Not changed here." },
+    { id: "G5", st: "gap", sec: "s6", chg: true, t: "Two short forms are wider than the Status column", x: "Measured at 1440 px: \"waiting on monitor\" is 116 px and \"waiting on 2 tasks\" 112 px in a 104 px column. They run into the row's 12 px right padding and are not cut. The orchestrator's row does the same today." },
+    { id: "A5", st: "assumed", sec: "s8", chg: true, t: "The Background tab drops \"which has finished\" and adds nothing", x: "The line follows the agent's status, which stays running." },
+    { id: "A6", st: "assumed", sec: "s9", chg: true, t: "A card square's hover words say waiting on shell", x: "Today they say the status (running or done). The counts beside the squares still say running." },
+    { id: "A7", st: "assumed", sec: "s10", chg: true, t: "Filters, counts, sort and time treat the agent as running", x: "It follows from D3." },
+    { id: "Q2", dec: 0, sec: "s6", chg: true, t: "How the words fit in the row", q: "How should an agent's row carry the waiting words?", why: "The Status column is narrow (104 px on a wide screen) and the full sentence is far longer than a status word. \"waiting on shell\" fits (99 px).",
+      opts: [["Short form, as the orchestrator's row", "\"waiting on shell\", \"waiting on monitor\", \"waiting on 2 tasks\". The full sentence is the tooltip and is in the panel."], ["Short form and a second line under the task", "The sentence shows without hovering; the row is taller than its neighbours."], ["Full sentence in the Status column", "The words as you quoted them, wrapped over several lines in a narrow column."]], rec: 0, recWhy: "It is exactly what the orchestrator's row in the same table already says, so the two read alike and no row changes height." },
+    { id: "Q3", dec: 1, sec: "s7", chg: true, t: "What the agent's panel says", q: "Does the agent's panel show the full sentence?", why: "An agent has no band at the top of a page, so without this the full sentence is only in a tooltip, which a touch screen cannot open.",
+      opts: [["Chip and sentence", "The blue band of the orchestrator page, under the chip, with the task's description."], ["Chip only", "As the orchestrator's own side panel does today. Less to build."]], rec: 0, recWhy: "It is the one place with room for the words you quoted, and it reuses an existing component." },
+    { id: "Q4", dec: 0, sec: "s9", slot: "s9-feed", chg: true, t: "A row in the Activity feed", q: "Does an agent's wait get its own row in the Activity feed?", why: "#119 put the orchestrator's wait in the feed. Without a row, nothing in the history says why the agent stayed running.",
+      opts: [["Yes, a row naming the agent", "The same blue row and kind pill, with the agent's name at the end. One row each time what it waits on changes."], ["No row", "The feed stays as it is. Less noise when many agents run shells."]], rec: 0, recWhy: "The feed is one of the places #119 gave these words, and you asked for the same look." },
+    { id: "Q5", dec: 0, sec: "s9", slot: "s9-mem", chg: true, t: "Chat's Members list", q: "What does a waiting subagent read in Chat's Members list, and does it stay in the Running filter?", why: "There an orchestrator idle on background work reads \"Idle\" with the dashed clock, and leaves the Running filter.",
+      opts: [["Idle, and still under Running", "The orchestrator's mark and word; the Running count keeps it, because underneath it is running."], ["Idle, and out of Running", "Exactly what an idle orchestrator does in that list."], ["Keep Running", "No change in Chat."]], rec: 0, recWhy: "The look matches the orchestrator, and filters and counts follow the status underneath, as section 10 has them." }
+  ];
+  var ST_ORDER = ["open", "decided", "assumed", "changed", "prove", "gap"];
+  var ST_LABEL = { open: "○ Open", decided: "✓ Decided", assumed: "≈ Assumed", changed: "Δ Changed this round", prove: "▲ Prove first", gap: "◇ Gap left" };
+  var PILL = { open: "○ Open", decided: "✓ Decided", assumed: "≈ Assumed", changed: "Δ Changed", prove: "▲ Prove first", gap: "◇ Gap" };
+
+  /*TEMPLATE-JS1-START: the diagram helpers. Kept identical in every board by scripts/mockup-board-template.test.ts.*/
+  /* ======== DIAGRAMS: boxes and arrows, drawn as one SVG that shrinks to fit, so it never scrolls ======== */
+  var NS = "http://www.w3.org/2000/svg";
+  function el(p, n, a, t) { var e = document.createElementNS(NS, n); Object.keys(a || {}).forEach(function (k) { e.setAttribute(k, a[k]); }); if (t != null) e.textContent = t; p.appendChild(e); return e; }
+  function canvas(fig, id, w, h, label, cls) {
+    var s = el(fig, "svg", { viewBox: "0 0 " + w + " " + h, role: "img", "aria-label": label, "class": cls || "" }); s._id = id;
+    var d = el(s, "defs", {}), m = el(d, "marker", { id: id + "-a", viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto-start-reverse" }); el(m, "path", { d: "M0 0L10 5L0 10z" }); return s;
+  }
+  function lines(s, x, y, arr, cls) { arr.forEach(function (t, i) { el(s, "text", { x: x, y: y + (i - (arr.length - 1) / 2) * 15 + 4.5, "text-anchor": "middle", "class": cls || "" }, t); }); }
+  function box(s, x, y, w, h, arr, cls) { el(s, "rect", { x: x, y: y, width: w, height: h, rx: 8, "class": "nd " + (cls || "") }); lines(s, x + w / 2, y + h / 2, arr); }
+  function edge(s, pts, o) { o = o || {}; el(s, "path", { d: pts.map(function (p, i) { return (i ? "L" : "M") + p[0] + " " + p[1]; }).join(""), "class": "ed" + (o.dash ? " dash" : "") + (o.acc ? " acc" : ""), "marker-end": "url(#" + s._id + "-a)" }); if (o.label) el(s, "text", { x: o.lx, y: o.ly, "text-anchor": o.anchor || "middle", "class": "sm" }, o.label); }
+  function note(s, x, y, t, anchor, cls) { el(s, "text", { x: x, y: y, "text-anchor": anchor || "start", "class": cls || "sm" }, t); }
+  function caption(fig, t) { var c = document.createElement("figcaption"); c.textContent = t; fig.appendChild(c); }
+  /* A narrow screen cannot shrink a 1000-unit drawing and keep its text, so every diagram is drawn twice: wide (class dg-w) and a vertical stack for
+     narrow (class dg-n, 420 units wide, so its text stays near real size at 400 px). stack() draws a vertical chain of boxes with labelled arrows. */
+  function stack(s, items, o) {
+    o = o || {}; var x = o.x || 20, w = o.w || 380, h = o.h || 52, gap = o.gap || 36, y = o.y || 10;
+    items.forEach(function (it, i) {
+      box(s, x, y, w, h, it.t, it.cls || "");
+      if (i < items.length - 1) edge(s, [[x + w / 2, y + h], [x + w / 2, y + h + gap]], { label: it.next, lx: x + w / 2 + 10, ly: y + h + gap / 2 + 4, anchor: "start" });
+      y += h + gap;
+    });
+    return y - gap;
+  }
+  /*TEMPLATE-JS1-END*/
+  (function () { /* the two paths a row takes to the feed (server/src/fleet/fleet.ts, spec 6.4) */
+    var fig = document.getElementById("fig-flow");
+    var n = canvas(fig, "flow-n", 420, 728, "Two paths. The session's tool calls and text are redacted by podium-reporter on its machine, sent to the Podium server, then shown and kept. What you type in the console goes to the Podium server, which sends it to the session as typed and redacts the copy it shows and keeps.", "dg-n");
+    note(n, 20, 18, "From the session", "start", "hd");
+    stack(n, [{ t: ["The session", "tool calls and text"], next: "raw" }, { t: ["podium-reporter, on that machine", "redacts, then cuts to 300"], cls: "hi", next: "redacted" }, { t: ["Console", "shown, and kept if history is on"] }], { y: 30, w: 340 });
+    note(n, 20, 312, "Typed in the console", "start", "hd");
+    stack(n, [{ t: ["You", "type a message"], next: "as typed" }, { t: ["Podium server", "takes it"], next: "as typed, to the session" }, { t: ["The session", "gets the secret too"] }], { y: 324, w: 340 });
+    stack(n, [{ t: ["Podium server: a copy", "redacts it, whole"], cls: "hi", next: "redacted" }, { t: ["Console", "shown, and kept if history is on"] }], { y: 568, w: 340 });
+    edge(n, [[360, 438], [396, 438], [396, 594], [360, 594]], { label: "a copy", lx: 392, ly: 488, anchor: "end" });
+    note(n, 20, 724, "Best effort: a secret no rule knows stays.", "start");
+    var s = canvas(fig, "flow", 1000, 290, "Two paths. Above: the session's tool calls and text are redacted by podium-reporter on its machine, then sent to the Podium server and shown in the console. Below: what you type goes to the server, which sends it to the session as typed and redacts the copy that is shown and kept.", "dg-w");
+    box(s, 30, 30, 170, 64, ["The session", "tool calls, text"]); box(s, 300, 30, 230, 64, ["podium-reporter, its machine", "redacts, then cuts to 300"], "hi");
+    box(s, 620, 30, 160, 190, ["Podium server", "", "redacts its copy", "of what you type"], "hi"); box(s, 850, 30, 140, 64, ["Console", "shows, keeps"]); box(s, 30, 156, 170, 64, ["You", "in the console"]);
+    edge(s, [[200, 62], [300, 62]], { label: "raw", lx: 250, ly: 54 }); edge(s, [[530, 62], [620, 62]], { label: "redacted", lx: 575, ly: 54 }); edge(s, [[780, 62], [850, 62]], { label: "redacted", lx: 815, ly: 54 });
+    edge(s, [[200, 188], [620, 188]], { label: "your message, as typed", lx: 410, ly: 180, acc: true });
+    edge(s, [[700, 220], [700, 254], [12, 254], [12, 62], [30, 62]], { dash: true, label: "the session gets it as typed, secret included", lx: 356, ly: 246 });
+    note(s, 990, 280, "Best effort: a secret no rule knows stays.", "end");
+    caption(fig, "Notice that your message reaches the session with the secret in it. Only what Podium shows or keeps is redacted, so \"before they leave the session\" cannot be said of it.");
+  })();
+
+  (function () { /* what the wall says after an agent's turn ends (#1267; reporter side: plugin/claudecode/hooks/state.ts) */
+    var fig = document.getElementById("fig-wait");
+    var n = canvas(fig, "wait-n", 420, 640, "An agent's turn ends. Today it is marked done at once. Proposed: if it still has a running shell or monitor, it stays running and reads waiting on shell; when the work ends it goes on and is later done. If it has none it is done. If the reporter loses the agent for 2 minutes it is marked done.", "dg-n");
+    note(n, 20, 18, "Today", "start", "hd");
+    stack(n, [{ t: ["The agent's turn ends"], next: "stop event" }, { t: ["done", "even with a shell running"], cls: "bad" }], { y: 30, w: 340, h: 48, gap: 30 });
+    note(n, 20, 184, "Proposed", "start", "hd");
+    stack(n, [{ t: ["The agent's turn ends"], next: "stop event" }, { t: ["Own shell or monitor", "still running?"], cls: "new", next: "yes" }, { t: ["Running, reads", "waiting on shell"], cls: "new", next: "work ends" }, { t: ["The agent goes on, ends"], next: "nothing left running" }, { t: ["done"], cls: "good" }], { y: 196, w: 340, h: 48, gap: 30 });
+    edge(n, [[360, 298], [396, 298], [396, 532], [360, 532]], { label: "no", lx: 392, ly: 320, anchor: "end" });
+    note(n, 20, 624, "Lost: not listed for 2 minutes, so done (#1262).", "start");
+    var s = canvas(fig, "wait", 1000, 300, "An agent's turn ends. If it has no running shell or monitor of its own it is done. If it has one it stays running and reads waiting on shell; when the work ends the agent goes on and later is done. If the reporter loses the agent for 2 minutes it is marked done. Today every stop is done at once.", "dg-w");
+    box(s, 20, 60, 160, 56, ["The agent's", "turn ends"]); box(s, 260, 60, 200, 56, ["Own shell or", "monitor running?"], "new"); box(s, 560, 60, 180, 56, ["Running, reads", "waiting on shell"], "new"); box(s, 840, 60, 140, 56, ["done"], "good");
+    box(s, 560, 200, 180, 56, ["The agent goes on"]); box(s, 20, 200, 160, 56, ["Today: done", "shell still running"], "bad");
+    edge(s, [[180, 88], [260, 88]], { label: "stop", lx: 220, ly: 80 }); edge(s, [[460, 88], [560, 88]], { label: "yes", lx: 510, ly: 80 });
+    edge(s, [[360, 60], [360, 24], [910, 24], [910, 60]], { label: "no: nothing to wait for", lx: 620, ly: 16 });
+    edge(s, [[650, 116], [650, 200]], { label: "the work ends", lx: 660, ly: 162, anchor: "start" });
+    edge(s, [[740, 228], [910, 228], [910, 116]], { label: "ends, nothing left", lx: 825, ly: 220 });
+    edge(s, [[100, 116], [100, 200]], { dash: true, label: "today", lx: 110, ly: 162, anchor: "start" });
+    note(s, 990, 290, "Lost: an agent the harness stops listing for 2 minutes is done, never left running (#1262).", "end");
+    caption(fig, "Notice that \"waiting\" is a look on a running agent, not a new status, and that the lost-stop rule still ends an agent the harness has stopped listing.");
+  })();
+
+  (function () { /* the app frames of sections 6 to 9: the app's own markup (AgentTree, AgentRow, AgentDetail, BackgroundList, SessionCard, ActivityList, ChatMembers) */
+    var TICK = '<svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg>';
+    var SI = function (k, p) { return '<svg class="si si-' + k + '" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + p + "</svg>"; };
+    var BG = SI("bg", '<circle cx="8" cy="8" r="6" stroke-dasharray="2.4 2.2"/><path d="M8 5v3.2l2 1.2"/>');
+    var DELEG = SI("deleg", '<circle cx="8" cy="8" r="6"/><circle cx="8" cy="8" r="2.2" fill="currentColor" stroke="none"/>');
+    var DONE = SI("done", '<circle cx="8" cy="8" r="6"/><path d="M5.2 8.2l2 2 3.6-4"/>');
+    var one = "Waiting for 1 background shell to finish.", mon = "Waiting for 1 background monitor to finish.", two = "Waiting for 1 background shell and 1 background monitor to finish.";
+    var tip = function (lead, d) { return lead + " Not waiting on you. " + d; };
+    function chip(k, a, mark) {
+      if (k === "running") return '<span class="st running"><i class="dot running" aria-hidden="true"></i>running</span>';
+      if (k === "done") return '<span class="st done">' + TICK + "done</span>";
+      if (k === "deleg") return '<span class="st deleg" title="Waiting on ' + a + '. Not waiting on you."><i class="dot ring" aria-hidden="true"></i>delegating</span>';
+      return '<span class="st bg' + (mark ? " al-mark" : "") + '" title="' + a + '"><i class="dot ring bgwait" aria-hidden="true"></i>' + k + '<span class="vh">. Not waiting on you.</span></span>';
+    }
+    var fam = { s: ["sonnet", "Sonnet"], h: ["haiku", "Haiku"], o: ["opus", "Opus"] };
+    function model(f) { return '<span class="chip model" style="--c:var(--' + fam[f][0] + ')"><i></i><span>' + fam[f][1] + "</span></span>"; }
+    function eff() { return '<span class="eff eff-high" role="img" aria-label="Effort: high" title="Effort: high">' + [1, 2, 3, 4, 5].map(function (i) { return "<b" + (i <= 3 ? ' class="on"' : "") + "></b>"; }).join("") + "</span>"; }
+    function ctx(p) { return '<div class="ctxc"><div class="bar ctx" role="img" aria-label="Context ' + p + '%"><i style="width:' + p + '%"></i></div><span>' + p + "%</span></div>"; }
+    function cells(r) { return '<div class="cell">' + model(r.m) + '</div><div class="cell">' + eff() + "</div>" + ctx(r.c) + '<div class="num c-tok">' + r.k + '</div><div class="num">' + r.u + '</div><div class="num">' + r.t + "</div>"; }
+    function row(r) {
+      var ind = (r.g || []).map(function (g) { return '<s class="' + g + '"></s>'; }).join("");
+      return '<div class="trow"><div class="nm">' + (ind ? '<span class="indent" aria-hidden="true">' + ind + "</span>" : "") + '<span class="a ' + (r.a || "running") + (r.fork ? " fork" : "") + '" style="--c:var(--' + fam[r.m][0] + ')" aria-hidden="true"></span><span class="tx"><b>' + r.n + "</b><em>" + r.y + "</em>" + (r.under || "") + "</span></div>" + cells(r) + '<div class="cell' + (r.wrap ? " al-wrap" : "") + '">' + r.st + "</div></div>";
+    }
+    var ORCH = '<svg class="i" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="4" r="2"/><path d="M8 6v3M3 13v-2.5a1.5 1.5 0 0 1 1.5-1.5h7a1.5 1.5 0 0 1 1.5 1.5V13M8 9v4"/></svg>';
+    function tree(rootChip, rows) {
+      var hd = ["Task", "Model", "Effort", "Context", "Tokens", "Cost", "Time", "Status"].map(function (h, i) { return '<div class="' + (i === 4 ? "num c-tok" : i === 5 || i === 6 ? "num" : "") + '">' + h + "</div>"; }).join("");
+      var root = '<div class="trow root"><div class="nm">' + ORCH + '<span class="tx"><b>Silverbolt</b><em>orchestrator</em></span></div>' + cells({ m: "o", c: 41, k: "82k", u: "$1.84", t: "22m 04s" }) + '<div class="cell">' + rootChip + "</div></div>";
+      return '<div class="al-tree"><section class="sec" aria-label="Agents"><div class="sh"><h2>Agents</h2><span class="src">' + rows.length + ' launched · click a header to sort</span></div><div class="tw"><div class="trow hd">' + hd + "</div>" + root + rows.map(row).join("") + "</div></section></div>";
+    }
+    function band(lead, detail) { return '<div class="osum"><div class="band bg"><span class="bi">' + BG + '</span><span class="bt"><span class="bl">' + lead + '</span><span class="bd">' + detail + "</span></span></div></div>"; }
+    function put(k, h) { document.querySelector('[data-r="' + k + '"]').insertAdjacentHTML("beforeend", h); }
+    function state(k, name, chg, body) { put(k, '<div class="al-state" data-name="' + name + '" data-chg="' + chg + '">' + body + "</div>"); }
+    function frame(html, isNew) { return '<div class="al-frame' + (isNew ? " al-new" : "") + '"><span class="tag">App look</span><div class="al-app podium">' + html + "</div></div>"; }
+
+    var review = { n: "Review the storage layer", y: "general-purpose", m: "s", c: 22, k: "44k", u: "$0.41", t: "6m 10s", g: ["last"], st: chip("running") };
+    var e2e = function (o) { return Object.assign({ n: "Update the e2e suite", y: "general-purpose", m: "s", c: 18, k: "36k", u: "$0.33", t: "5m 12s", g: ["tee"] }, o); };
+
+    put("orch", tree(chip("waiting on shell", tip(one, "shell: Run the e2e specs")), [{ n: "Read the spec", y: "Explore", m: "h", c: 9, k: "18k", u: "$0.02", t: "1m 03s", g: ["last"], st: chip("done"), a: "done" }]) + '<div style="margin-top:12px">' + band(one, "Shell: Run the e2e specs") + "</div>");
+
+    [["One shell", "The agent ended its turn with a shell still running.", "waiting on shell", one, "shell: Run the e2e specs"],
+     ["A monitor", "The same with a monitor. Claude Code only: OpenCode has no monitors.", "waiting on monitor", mon, "monitor: Watch the CI run"],
+     ["Several items", "A shell and a monitor: the row counts them; the tooltip and the panel name each.", "waiting on 2 tasks", two, "shell: Run the e2e specs · monitor: Watch the CI run"],
+     ["A fork", "A fork reads the same as a subagent; only its square is round.", "waiting on shell", one, "shell: Try the other index", true]
+    ].forEach(function (c) {
+      var base = c[5] ? { n: "Try the other index", y: "fork", fork: true, m: "o", c: 39, k: "78k", u: "$0.90" } : {};
+      var before = tree(chip("deleg", "1 agent: Review the storage layer"), [e2e(Object.assign({}, base, { a: "done", st: chip("done") })), review]);
+      var after = tree(chip("deleg", "2 agents"), [e2e(Object.assign({}, base, { st: chip(c[2], tip(c[3], c[4]), true) })), review]);
+      state("cases", c[0], c[1], '<p class="al-cap">Today</p>' + frame(before) + '<p class="al-cap">Proposed</p>' + frame(after, true));
+    });
+    var par = { n: "Plan the migration", y: "Plan", m: "s", c: 27, k: "54k", u: "$0.52", t: "8m 40s", g: ["last"] };
+    var kid = function (o) { return Object.assign({ n: "Run the slow tests", y: "general-purpose", m: "h", c: 12, k: "24k", u: "$0.05", t: "4m 02s", g: ["blank", "last"] }, o); };
+    state("cases", "Under a parent", "The parent reads delegating while its child waits, because the child is still running underneath.",
+      '<p class="al-cap">Today</p>' + frame(tree(chip("deleg", "1 agent: Plan the migration"), [Object.assign({ st: chip("running") }, par), kid({ a: "done", st: chip("done") })])) +
+      '<p class="al-cap">Proposed</p>' + frame(tree(chip("deleg", "1 agent: Plan the migration"), [Object.assign({ st: chip("deleg", "1 agent: Run the slow tests") }, par), kid({ st: chip("waiting on shell", tip(one, "shell: Run the slow tests"), true) })]), true));
+
+    var t = tip(one, "shell: Run the e2e specs");
+    [["A, short form", "The words the orchestrator's row uses. The whole sentence is the tooltip and is in the panel.", e2e({ st: chip("waiting on shell", t) })],
+     ["B, second line", "The short form, and the sentence on a second line under the task. The row grows taller.", e2e({ st: chip("waiting on shell", t), under: '<span class="al-under">' + one + "</span>" })],
+     ["C, sentence in Status", "The whole sentence in the Status column, wrapped. The column is narrow, so the row grows to several lines.", e2e({ st: chip("Waiting for 1 background shell to finish", t), wrap: true })]
+    ].forEach(function (f) { state("fit", f[0], f[1], frame(tree(chip("deleg", "2 agents"), [f[2], review]), true)); });
+
+    function panel(status, more) {
+      return '<div class="al-panel"><button type="button" class="back"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3L5 8l5 5"/></svg>Back to activity</button><div class="det"><h3>Update the e2e suite</h3><div>' + status + "</div>" + (more || "") + '<dl class="grid2"><dt>Orchestrator</dt><dd>Silverbolt</dd><dt>Launched by</dt><dd>the orchestrator</dd><dt>Type</dt><dd class="mono">general-purpose</dd><dt>Model</dt><dd>' + model("s") + '</dd><dt>Time</dt><dd class="mono">5m 12s</dd></dl></div></div>';
+    }
+    put("panel-today", panel(chip("done")));
+    state("panel", "Chip only", "Only the chip, as the orchestrator's own panel does. The sentence is in the tooltip.", frame(panel(chip("waiting on shell", t)), true));
+
+    function bgTab(owner, mark) {
+      return '<div class="modal modal-feed" role="group" aria-label="Activity window"><div class="mh"><div class="ttl"><h2>Activity</h2><div class="sub2">Silverbolt · orchestrator</div></div></div><div class="tabs" role="tablist" aria-label="Activity"><button type="button" role="tab" aria-selected="false">Output</button><button type="button" role="tab" aria-selected="true">Background<span class="ct">1</span></button></div><div class="mb feedmb"><div class="feedwrap"><ol class="feed" aria-label="Background items, newest last"><li class="tool can"><span class="at">12:40</span><span class="k run" role="img" aria-label="Running"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M8 4.5V8l2.2 1.4"/></svg></span><span class="body"><span class="name">Shell</span> <span class="arg">npm run e2e:fast</span><span class="bgline"><span class="bgs run">Running</span> · <span class="mono">4:02</span></span>' +
+        '<span class="bgline' + (mark ? " al-mark" : "") + '"' + (mark ? ' data-label="Changed" style="display:table;margin:34px 0 10px"' : "") + ">" + owner + '</span><span class="bgline">last output 3 s ago</span></span></li></ol></div><div class="feedfoot stat"><span class="count">Showing the newest 1 of 1</span><span class="when">Updated 4s ago</span></div><div class="feedfoot"><span>Kept only while someone is watching. Closing this clears it. Secrets are removed before they leave the session.</span></div></div></div>';
+    }
+    put("bg-today", bgTab("Started by <b>Update the e2e suite</b>, which has finished"));
+    put("bg-new", bgTab("Started by <b>Update the e2e suite</b>", true));
+
+    function card(run, done, st, title, mark) {
+      var sq = function (cls, ti) { return '<span class="a ' + cls + '" style="--c:var(--sonnet)" title="' + ti + '"></span>'; };
+      return '<div class="card"><div class="band deleg"><span class="bi">' + DELEG + '</span><span class="bl">Delegating to ' + run + " agent" + (run > 1 ? "s" : "") + '.</span></div><div class="crew' + (mark ? " al-mark" : "") + '"' + (mark ? ' data-label="New hover words" style="margin-top:36px"' : "") + ">" + sq(st, title) + sq("running", "Review the storage layer · running") + '<span class="mono cnt">' + run + " running · " + done + " done</span></div></div>";
+    }
+    put("card-today", card(1, 1, "done", "Update the e2e suite · done"));
+    put("card-new", card(2, 0, "running", "Update the e2e suite · waiting on shell", true));
+
+    function feed(rows) { return '<div class="al-feed"><ul class="ev">' + rows + "</ul></div>"; }
+    var waitRow = '<li class="bgw"><div class="evb"><time class="mono">12:41:06</time><i class="ed" style="--c:var(--sonnet)" aria-hidden="true"></i><div class="tt"><b>Silverbolt </b><span class="lead">' + one + '</span><span class="tool">shell</span><span class="by"> · Update the e2e suite</span><span class="go">Open agent</span></div></div></li>';
+    var spawnRow = '<li><div class="evb"><time class="mono">12:36:02</time><i class="ed" style="--c:var(--sonnet)" aria-hidden="true"></i><div class="tt"><b>Silverbolt </b>Update the e2e suite launched<span class="go">Open agent</span></div></div></li>';
+    state("feed", "A row for the wait", "The blue row the orchestrator's wait gets, with the agent named at its end. It turns plain, in the past tense, when the wait ends.", frame(feed(waitRow + spawnRow), true));
+    state("feed", "No row", "The feed says nothing about the wait. The next news about the agent is that it finished.", frame(feed(spawnRow)));
+
+    var CHIP = '<svg class="ch-av-chip" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/><rect x="10" y="10" width="4" height="4" rx=".6" fill="currentColor" stroke="none"/></svg>';
+    function mem(icon, word, running, mark) {
+      var li = function (f, name, line, ic, w, m) { return '<li class="ch-mem-row"><span class="ch-av agent s28" style="--c:var(--' + f + ')" aria-hidden="true">' + CHIP + '<span class="ch-av-st">' + ic + '</span></span><span class="ch-mem-t"><b>' + name + "</b><span>" + line + '</span></span><span class="ch-mem-st' + (m ? " al-mark" : "") + '">' + ic + w + "</span></li>"; };
+      return '<div class="al-mem"><div class="ch-mem"><div class="ch-mem-q"><div class="ch-mem-filt" role="group" aria-label="Filter members"><button type="button" aria-pressed="true">All</button><button type="button" aria-pressed="false">Waiting 0</button><button type="button" aria-pressed="false">Running ' + running + '</button></div></div><div class="ch-mem-list"><h4>Agents <span class="n">2</span></h4><ul>' + li("opus", "Silverbolt", "Opus · orchestrator", DELEG, "Delegating") + li("sonnet", "Update the e2e suite", "Sonnet · subagent of Silverbolt", icon, word, mark) + "</ul></div></div></div>";
+    }
+    put("mem-today", mem(DONE, "Done", 1));
+    put("mem-new", mem(BG, "Idle", 2, true));
+
+    var beat = 0, rm = window.matchMedia("(prefers-reduced-motion: reduce)");
+    function tick() { beat = rm.matches ? 0 : (beat + 1) % 4; Array.prototype.forEach.call(document.querySelectorAll(".al-app.podium"), function (e) { e.setAttribute("data-beat", String(beat)); }); }
+    tick(); setInterval(tick, 450);
+  })();
+
+  /*TEMPLATE-JS2-START: the board logic (register, questions, flags, bar). Kept identical in every board by scripts/mockup-board-template.test.ts.*/
+  /* ======== the board itself ======== */
+  var $ = function (id) { return document.getElementById(id); }, qa = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  var SECS = qa("section[data-sec]").map(function (s) { return { id: s.dataset.sec, t: s.dataset.title, el: s }; });
+  var secOf = function (id) { return SECS.filter(function (s) { return s.id === id; })[0]; };
+  ITEMS.forEach(function (x) { if (x.opts) { x.opts = x.opts.concat([["Other, see note", "Say what you want in the note."]]); x.st = x.dec !== undefined ? "decided" : "open"; } });
+  var KEY = "podium-board-" + BOARD.id, S = { a: {}, n: {}, f: {} };
+  try { S = Object.assign(S, JSON.parse(localStorage.getItem(KEY) || "{}")); } catch (e) { /* storage refused: answers last until reload */ }
+  function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* ignore */ } }
+  function grow(t) { t.style.height = "auto"; t.style.height = t.scrollHeight + 2 + "px"; }
+  /* an answer is kept as the option's label, not its number, so a round that reorders or rewrites options never moves an old answer onto another option */
+  var isQ = function (x) { return !!x.opts; };
+  function idxOf(x) { for (var i = 0; i < x.opts.length; i++) if (x.opts[i][0] === S.a[x.id]) return i; return -1; }
+  var answered = function (x) { return isQ(x) && x.dec === undefined && idxOf(x) >= 0; };
+  var has = function (x, k) { return x.st === k || (k === "changed" && !!x.chg); }; /* chg: true puts the Δ pill beside any status, a decided question included */
+  var flagged = function (k) { return S.f[k] !== undefined; };
+
+  /* question cards go to their section's slot */
+  function card(x) {
+    if (x.dec !== undefined) { var c = x.opts[x.dec];
+      return '<div class="al-q dec" id="' + x.id + '"><h3><span class="id">' + x.id + "</span><span>" + esc(x.t) + '</span><span class="al-pill decided">' + PILL.decided + "</span></h3><p>" + esc(x.q) + "</p><p><b>Your answer:</b> " + esc(c[0]) + (x.decNote ? ". <b>Your note:</b> " + esc(x.decNote) : "") + '</p><p class="why">' + esc(c[1]) + '</p><p class="recline">' + (x.dec === x.rec ? "You chose the recommended option." : "<b>Changed from the recommendation.</b> Recommended was: " + esc(x.opts[x.rec][0])) + "</p>" + (x.dep ? '<p class="al-dep"><b>Departs from a standard, as you decided.</b> ' + esc(x.dep) + "</p>" : "") + "</div>"; }
+    var o = x.opts.map(function (v, i) { return '<div class="al-opt"><input type="radio" name="r-' + x.id + '" id="r-' + x.id + "-" + i + '" value="' + i + '"><label for="r-' + x.id + "-" + i + '">' + esc(v[0]) + (i === x.rec ? ' <span class="al-pill rec">✓ Recommended</span>' : "") + '</label><span class="d">' + esc(v[1]) + "</span></div>"; }).join("");
+    return '<div class="al-q" id="' + x.id + '"><h3><span class="id">' + x.id + "</span><span>" + esc(x.t) + '</span><span class="al-pill open">' + PILL.open + "</span></h3><p>" + esc(x.q) + '</p><p class="why">' + esc(x.why) + "</p><fieldset><legend>Your answer to " + x.id + "</legend>" + o + '</fieldset><p class="recline"><b>Recommended:</b> ' + esc(x.opts[x.rec][0]) + ". " + esc(x.recWhy) + '</p>' + (x.dep ? '<p class="al-dep"><b>Departs from a standard.</b> ' + esc(x.dep) + "</p>" : "") + '<div class="al-note"><label for="n-' + x.id + '">Your note for ' + x.id + ' (optional)</label><textarea id="n-' + x.id + '" rows="1"></textarea></div></div>';
+  }
+  /* a question goes to the slot named by its slot field (a [data-slot] element right beside the frame it asks about), else to its section's slot */
+  ITEMS.filter(isQ).forEach(function (x) { var slot = document.querySelector('[data-slot="' + (x.slot || x.sec) + '"]') || document.querySelector('[data-slot="' + x.sec + '"]'); if (slot) slot.insertAdjacentHTML("beforeend", card(x)); });
+  /* the other items (decided, assumed, changed, prove first, gap) are listed in their section too, where [data-items] is, so a section reads whole */
+  qa("[data-items]").forEach(function (c) { var own = ITEMS.filter(function (x) { return x.sec === c.dataset.items && !isQ(x); });
+    c.innerHTML = own.length ? '<ul class="al-list-plain">' + own.map(function (x) { return '<li><span class="al-pill ' + x.st + '">' + PILL[x.st] + '</span> <b>' + x.id + "</b> " + esc(x.t) + (x.dep ? ' <span class="al-dep">Departs from a standard: ' + esc(x.dep) + "</span>" : "") + "</li>"; }).join("") + "</ul>" : ""; });
+
+  /* the nav, the tallies and the register are built from the data, so the three never disagree */
+  var navEl = $("nav"), regEl = $("reg"), fSt = "all", needle = "";
+  navEl.innerHTML = SECS.map(function (s) { return '<li><a href="#' + s.id + '" data-nav="' + s.id + '"><span>' + esc(s.t) + '</span><span class="n" data-n="' + s.id + '"></span></a></li>'; }).join("");
+  regEl.insertAdjacentHTML("beforeend", SECS.filter(function (s) { return ITEMS.some(function (x) { return x.sec === s.id; }); }).map(function (s) {
+    return '<h3 data-g="' + s.id + '"><a href="#' + s.id + '">' + esc(s.t) + "</a></h3>" + ITEMS.filter(function (x) { return x.sec === s.id; }).map(function (x) {
+      return '<div class="al-row" data-id="' + x.id + '" data-sec="' + x.sec + '"><a class="id" href="#' + (isQ(x) ? x.id : x.sec) + '" aria-label="' + x.id + ', go to it">' + x.id + '</a><span class="t"><b>' + esc(x.t) + "</b><span>" + esc(x.x || x.q) + '</span></span><span data-stc></span><span class="ans" data-ans></span><span><button type="button" class="al-btn sm" data-flag="' + x.id + '" aria-pressed="false">Flag</button></span>' +
+        '<div class="al-flagpanel al-rowflag" data-flagpanel="' + x.id + '" hidden><label for="fl-' + x.id + '">What is wrong with ' + x.id + "?</label><textarea id=\"fl-" + x.id + '" rows="1"></textarea></div></div>';
+    }).join("");
+  }).join(""));
+  $("f-st").innerHTML = ["all"].concat(ST_ORDER).map(function (k) { return '<button type="button" data-v="' + k + '" aria-pressed="' + (k === "all") + '">' + (k === "all" ? "All" : ST_LABEL[k].replace(/^\S+ /, "")) + "</button>"; }).join("");
+
+  function secOpen(id) { return ITEMS.filter(function (x) { return x.sec === id && x.st === "open" && !answered(x); }).length; }
+  function tallies() {
+    var n = {}; ST_ORDER.forEach(function (k) { n[k] = ITEMS.filter(function (x) { return has(x, k); }).length; }); n.flagged = Object.keys(S.f).length;
+    $("tallies").innerHTML = ST_ORDER.concat(["flagged"]).map(function (k) { return '<button type="button" class="al-tally" data-t="' + k + '"><b>' + n[k] + '</b><span class="al-pill ' + k + '">' + (k === "flagged" ? "⚑ Flagged" : ST_LABEL[k]) + "</span></button>"; }).join("");
+  }
+  function build() {
+    var qs = ITEMS.filter(function (x) { return isQ(x) && x.dec === undefined; }), out = [], fl = [];
+    qs.forEach(function (x) { var note = (S.n[x.id] || "").replace(/\s+/g, " ").trim(), a = idxOf(x);
+      out.push(x.id + " | " + x.t + " | " + (a < 0 ? "UNANSWERED" : "Answer: " + x.opts[a][0] + " | " + (a === x.rec ? "recommended" : "NOT the recommendation")) + (note ? " | Note: " + note : "")); });
+    Object.keys(S.f).forEach(function (k) { var it = ITEMS.filter(function (x) { return x.id === k; })[0], sc = secOf(k), txt = (S.f[k] || "").replace(/\s+/g, " ").trim();
+      fl.push(k + " | " + (it ? it.t : sc ? sc.t : k) + " | FLAG: " + (txt || "(no text)")); });
+    return "Board: " + BOARD.file + " | " + qs.filter(answered).length + " of " + qs.length + " open questions answered | " + fl.length + " flagged\nANSWERS\n" + (out.join("\n") || "(no open questions)") + "\nFLAGS\n" + (fl.join("\n") || "(none)");
+  }
+  function refresh(rebuild) {
+    tallies();
+    SECS.forEach(function (s) { var n = secOpen(s.id), e = document.querySelector('[data-n="' + s.id + '"]'); e.textContent = n ? n + " open" : ""; e.classList.toggle("open", n > 0); });
+    ITEMS.forEach(function (x) {
+      var r = document.querySelector('.al-row[data-id="' + x.id + '"]'), st = x.st, a = isQ(x) ? idxOf(x) : -1;
+      r.querySelector("[data-stc]").innerHTML = '<span class="al-pill ' + st + '">' + PILL[st] + "</span>" + (x.chg && st !== "changed" ? ' <span class="al-pill changed">' + PILL.changed + "</span>" : "") + (flagged(x.id) ? ' <span class="al-pill flagged">⚑</span>' : "");
+      r.querySelector("[data-ans]").textContent = !isQ(x) ? "" : x.dec !== undefined ? x.opts[x.dec][0] + (x.decNote ? ": " + x.decNote : "") : a >= 0 ? "Answered: " + x.opts[a][0] : "Not answered";
+      var show = (fSt === "all" || (fSt === "flagged" ? flagged(x.id) : has(x, fSt))) && (!needle || (x.id + " " + x.t + " " + (x.x || x.q)).toLowerCase().indexOf(needle) >= 0);
+      r.hidden = !show;
+    });
+    qa("[data-g]").forEach(function (h) { var any = qa('.al-row[data-sec="' + h.dataset.g + '"]').some(function (r) { return !r.hidden; }); h.hidden = !any; });
+    $("reg-empty").hidden = qa(".al-row:not(.head):not([hidden])").length > 0;
+    var qs = ITEMS.filter(function (x) { return isQ(x) && x.dec === undefined; });
+    $("bar-count").textContent = qs.filter(answered).length + " of " + qs.length + " open questions answered, " + Object.keys(S.f).length + " flagged";
+    $("f-count").textContent = qa(".al-row:not(.head):not([hidden])").length + " shown";
+    qa("[data-flag]").forEach(function (b) { var on = flagged(b.dataset.flag); b.setAttribute("aria-pressed", on); b.textContent = (b.closest("header") ? "Flag this section" : "Flag") .replace(/^(Flag.*)$/, on ? "Unflag" : "$1"); });
+    qa("[data-flagpanel]").forEach(function (p) { p.hidden = !flagged(p.dataset.flagpanel); });
+    if (rebuild) { $("paste").value = build(); grow($("paste")); }
+    pad();
+  }
+  function load() {
+    ITEMS.filter(isQ).forEach(function (x) { if (x.dec !== undefined) return; var c = $(x.id); qa("input", c).forEach(function (r) { r.checked = idxOf(x) === +r.value; }); $("n-" + x.id).value = S.n[x.id] || ""; });
+    Object.keys(S.f).forEach(function (k) { var t = $("fl-" + k); if (t) t.value = S.f[k] || ""; });
+    qa("textarea").forEach(grow);
+  }
+  function pad() { $("shell").style.paddingBottom = document.querySelector(".al-bar").offsetHeight + 24 + "px"; }
+
+  document.addEventListener("change", function (e) { var r = e.target; if (r.matches('.al-q input[type="radio"]')) { var qid = r.closest(".al-q").id, qx = ITEMS.filter(function (i) { return i.id === qid; })[0]; S.a[qid] = qx.opts[+r.value][0]; save(); refresh(true); } });
+  document.addEventListener("input", function (e) {
+    var t = e.target; if (!t.matches || !t.matches("textarea, #f-q")) return; grow(t);
+    if (t.id === "paste") return; /* an edit here is only for Copy: the next change to an answer builds the text again */
+    if (t.id === "f-q") { needle = t.value.trim().toLowerCase(); refresh(false); return; }
+    if (t.id.indexOf("n-") === 0) S.n[t.id.slice(2)] = t.value; else if (t.id.indexOf("fl-") === 0) S.f[t.id.slice(3)] = t.value; save(); refresh(true);
+  });
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest("[data-flag]");
+    if (b) { var k = b.dataset.flag; if (flagged(k)) delete S.f[k]; else S.f[k] = ""; save(); refresh(true); if (flagged(k)) { var t = $("fl-" + k); t.hidden = false; grow(t); t.focus(); } return; }
+    var tl = e.target.closest("[data-t]"); if (tl) { fSt = tl.dataset.t; qa("#f-st button").forEach(function (x) { x.setAttribute("aria-pressed", x.dataset.v === fSt); }); refresh(false); $("register").scrollIntoView(); return; }
+    var row = e.target.closest(".al-row"); if (row && !row.classList.contains("head") && !e.target.closest("a, button, textarea, label")) {
+      var x = ITEMS.filter(function (i) { return i.id === row.dataset.id; })[0], target = isQ(x) ? $(x.id) : secOf(x.sec).el; target.scrollIntoView(); return; }
+  });
+  function seg(id, fn) { $(id).addEventListener("click", function (e) { var b = e.target.closest("button"); if (!b) return; qa("button", $(id)).forEach(function (x) { x.setAttribute("aria-pressed", x === b); }); fn(b.dataset.v); }); }
+  seg("f-st", function (v) { fSt = v; refresh(false); });
+  seg("c-theme", function (v) { document.documentElement.dataset.theme = v; });
+  seg("c-width", function (v) { $("shell").classList.toggle("al-narrow", v === "narrow"); });
+
+  /* state switchers: one frame at a time, a line saying what changed */
+  qa("[data-states]").forEach(function (g) {
+    var sts = qa(".al-state", g), bar = g.querySelector(".al-seg");
+    sts.forEach(function (s, i) { var ch = document.createElement("p"); ch.className = "chg"; ch.innerHTML = "<b>State " + (i + 1) + " of " + sts.length + ", " + esc(s.dataset.name) + ".</b> " + esc(s.dataset.chg); s.insertBefore(ch, s.firstChild);
+      var b = document.createElement("button"); b.type = "button"; b.textContent = s.dataset.name; bar.appendChild(b); b.addEventListener("click", function () { show(i); }); });
+    function show(i) { sts.forEach(function (s, j) { s.hidden = j !== i; }); qa("button", bar).forEach(function (b, j) { b.setAttribute("aria-pressed", j === i); }); }
+    show(0);
+  });
+
+  /* the bar: Copy, Read (goes to the answers section), Clear (asks twice) */
+  var paste = $("paste");
+  function toAnswers() { $("answers").scrollIntoView(); grow(paste); paste.focus(); }
+  $("read").addEventListener("click", toAnswers);
+  $("copy").addEventListener("click", function () {
+    var b = $("copy"), done = function () { b.textContent = "Copied"; setTimeout(function () { b.textContent = "Copy"; }, 1600); }, fail = function () { toAnswers(); paste.select(); };
+    try { paste.select(); if (document.execCommand("copy")) { paste.setSelectionRange(0, 0); done(); return; } } catch (err) { /* try the clipboard API */ }
+    var settled = false, wd = setTimeout(function () { if (!settled) { settled = true; fail(); } }, 1200);
+    try { navigator.clipboard.writeText(paste.value).then(function () { if (!settled) { settled = true; clearTimeout(wd); done(); } }, function () { if (!settled) { settled = true; clearTimeout(wd); fail(); } }); } catch (err2) { clearTimeout(wd); fail(); }
+  });
+  var armT = 0, clr = $("clear"), keep = $("keep");
+  function disarm() { clearTimeout(armT); clr.textContent = "Clear"; keep.hidden = true; clr.removeAttribute("data-armed"); }
+  clr.addEventListener("click", function () { if (!clr.getAttribute("data-armed")) { clr.setAttribute("data-armed", "1"); clr.textContent = "Clear all: press again"; keep.hidden = false; armT = setTimeout(disarm, 8000); return; } disarm(); S = { a: {}, n: {}, f: {} }; save(); qa("textarea").forEach(function (t) { t.value = ""; }); load(); refresh(true); });
+  keep.addEventListener("click", disarm);
+
+  /* the nav marks the section being read */
+  if ("IntersectionObserver" in window) { var io = new IntersectionObserver(function (es) { es.forEach(function (en) { if (en.isIntersecting) qa("[data-nav]").forEach(function (a) { a.setAttribute("aria-current", a.dataset.nav === en.target.dataset.sec); }); }); }, { rootMargin: "-10% 0px -80% 0px" }); SECS.forEach(function (s) { io.observe(s.el); }); }
+  /* a host may strip the html attributes (an Artifact page does): set the theme here, from the system, so the shell palette always applies */
+  var root = document.documentElement.dataset; if (!root.theme) root.theme = matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark"; if (!root.themeName) root.themeName = "podium";
+  qa("#c-theme button").forEach(function (b) { b.setAttribute("aria-pressed", b.dataset.v === root.theme); });
+  var q = new URLSearchParams(location.search); if (q.get("theme")) document.documentElement.dataset.theme = q.get("theme"); if (q.get("w") === "narrow") $("shell").classList.add("al-narrow");
+  window.addEventListener("resize", pad); load(); refresh(true);
+  /*TEMPLATE-JS2-END*/
+})();
+</script>
+
+
+</body>
+</html>

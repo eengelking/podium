@@ -1491,6 +1491,11 @@ CREATE TABLE brain_reporter_status (
 CREATE INDEX brain_reporter_status_person ON brain_reporter_status(person_id, reporter_key);
 `),
   },
+  {
+    version: 75,
+    // What an Admin's reading has included (DECISIONS 98). See SQLite migration 100.
+    sql: typed(`ALTER TABLE chat_admin_reads ADD COLUMN covered TXT NOT NULL DEFAULT '';`),
+  },
 ];
 
 export const ACTIVITY_STEPS: Step[] = [

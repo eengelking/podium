@@ -8,7 +8,7 @@ import { personKeyOf, type Actor, type MessageRow, type PeerChange } from '../fl
 import type { ReporterSeen } from './rows.js';
 import type { PeerStoreApi, Storage } from './types.js';
 import { session } from './contract.js';
-import { counted } from './statementCount.js';
+import { costOf, counted } from './statementCount.js';
 import type { SessionRow } from './rows.js';
 /** A stored session of ed (or eve), bound to the person's id as a report from their token binds it (#1284). */
 const sess = (over: Partial<SessionRow> & { id: string }): SessionRow => session({ owner_id: over.owner === 'eve' ? EVE_ID : ED_ID, ...over });
@@ -524,6 +524,26 @@ export function peerCases(o: Openers): void {
     expect([trips('after one'), trips('after the person'), trips('after the answer')]).toEqual([0, 0, 1]);
   });
 
+  it('tells the sender of a declined or undelivered message where it stays, in the same words on every adapter (#1759)', async () => {
+    const t = await sameOnAll(o, async (s, rec) => {
+      const clock = { now: T0 };
+      const { peers, a, b, c } = await setUp(s, clock);
+      await peers.rights.setRight(ED_ID, a, b, 'send', ED);
+      await peers.rights.setRight(ED_ID, a, c, 'ask', ED);
+      const ask = await peers.messages.send('sa', 'gamma@box-c', 'may I?');
+      await peers.answer((ask as { requestId: string }).requestId, ED_ID, 'decline', ED);
+      clock.now = T0 + 1;
+      await peers.messages.send('sa', 'beta@box-b', 'one');
+      await peers.ended('sb');
+      await rec('the sender is told', peers.replyFor('sa', true));
+    });
+    const reply = t.get('the sender is told') as { peerDeliveries: { kind: string; text: string }[] };
+    expect(reply.peerDeliveries.filter((d) => d.kind === 'notice').map((d) => d.text)).toEqual([
+      'Your message to gamma on box-c was declined by ed. It stays in Podium > Chat.',
+      expect.stringMatching(/^Your message to beta on box-b was not delivered: .*because it ended first\. It stays in Podium > Chat\.$/),
+    ]);
+  });
+
   it('tells a live agent in Podium\'s voice and not one that is not live, and still says an agent ended once its conversation is deleted, the same on every adapter (#1283)', async () => {
     const t = await sameOnAll(o, async (s, rec) => {
       const clock = { now: T0 };
@@ -892,38 +912,34 @@ export function peerCases(o: Openers): void {
     expect(t.get('after the agent ended')).toMatchObject({ ok: false });
   });
 
-  // The Chat reads that used to scan every message (#1046): the cost of one pair, or of one person's count, does not grow with the history of the others.
-  onEachAdapter(o, 'reads one conversation and the conversation counts without reading the rest of a large history (#1046)', async (s) => {
+  // The Chat reads that used to load every message (#1046): the rows that one pair, or everyone's count, brings to Node do not grow with the history of the others. Counted and not
+  // timed (#1729), so a busy machine cannot fail it. The counts still scan the messages inside the database, which this case does not hold.
+  onEachAdapter(o, 'reads one conversation and the conversation counts without loading the rest of a large history (#1046)', async (s) => {
     const clock = { now: T0 };
     const { peers } = await setUp(s, clock);
     const m = peers.messages;
     const fill = async (to: string, n: number): Promise<void> => {
       for (let i = 0; i < n; i++) await m.sendFromPerson({ ownerId: ED_ID, person: 'Ed', toSession: to, text: `m ${i}` });
     };
-    // The slowest of three rounds of 20 calls is noise; the fastest is the cost.
-    const cost = async (): Promise<number> => {
-      let best = Infinity;
-      for (let r = 0; r < 3; r++) {
-        const t0 = performance.now();
-        for (let i = 0; i < 20; i++) {
-          await m.conversationOf(ED_KEY, 'sa');
-          await m.conversationCounts([ED_ID, EVE_ID]);
-        }
-        best = Math.min(best, performance.now() - t0);
-      }
-      return best;
-    };
+    const cost = async () => ({
+      one: await costOf(() => m.conversationOf(ED_KEY, 'sa')),
+      counts: await costOf(() => m.conversationCounts([ED_ID, EVE_ID])),
+    });
+    // The three conversations are there from the start, so only the messages in the other two grow: about 30 times the history.
     await fill('sa', 100);
+    await fill('sb', 1);
+    await fill('sc', 1);
     const small = await cost();
-    await fill('sb', 1500);
-    await fill('sc', 1400);
-    const large = await cost();
+    await fill('sb', 1499);
+    await fill('sc', 1399);
+    expect(await cost()).toEqual(small);
+    // The counter saw the rows: the 100 messages of the pair (and the few rows that say who may write), and one row for each conversation.
+    expect(small.one.rows).toBeGreaterThanOrEqual(100);
+    expect(small.counts).toEqual({ statements: 1, rows: 3 });
     const one = await m.conversationOf('sa', ED_KEY);
     expect(one).toMatchObject({ messages: 100, owner: 'ed' });
     expect(await m.conversationCounts([ED_ID, EVE_ID])).toEqual({ [ED_ID]: 3, [EVE_ID]: 0 });
     expect((await m.ownerConversations(ED_ID)).length).toBe(3);
-    // 30 times the history in other conversations. Reading every message would cost about as many times more; five times is the margin for a slow runner.
-    expect(large).toBeLessThan(Math.max(small * 5, 250));
   }, 300_000);
 
   it('lets a person edit and delete their own direct message while it has not been sent to an agent, whether it waits for approval, is ready, was declined or was dropped, the same on every adapter (#1269)', async () => {

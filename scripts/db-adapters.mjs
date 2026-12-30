@@ -56,7 +56,7 @@ export const DB_ADAPTERS = [
     test: { image: "docker.io/library/mariadb:11.4", user: "root", dataTmpfs: DATA_IN_MEMORY, env: { MARIADB_ROOT_PASSWORD: "{password}", MARIADB_DATABASE: "podium_test" }, url: "mariadb://{user}:{password}@{host}:{port}/podium_test" },
     e2e: {
       dataTmpfs: DATA_IN_MEMORY,
-      image: "docker.io/library/mariadb:11.4.13", // 11.4, pinned to a patch release so a run does not change under the suite
+      image: "docker.io/library/mariadb:11.4.14", // 11.4, pinned to a patch release so a run does not change under the suite
       imageVar: "E2E_MARIADB_IMAGE",
       env: { MARIADB_USER: "{user}", MARIADB_PASSWORD: "{password}", MARIADB_DATABASE: "{db}", MARIADB_ROOT_PASSWORD: "{password}" },
       args: ["--innodb-flush-log-at-trx-commit=0"], // the database is thrown away

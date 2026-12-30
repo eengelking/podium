@@ -432,6 +432,8 @@ export const LIMITS = {
   activityEntries: 20,
   activityText: 300,
   activityChars: 60_000,
+  /** Characters of an entry sent from Podium (#1818): a whole message (RESPOND_LIMITS.message) and the words Podium puts before it. */
+  podiumText: 20_100,
   /** A Bash entry's command and its output (#431): the 20,000-character cap plus room for the mod's cut-off marker, as `fullText`. */
   activityDetail: 20_100,
   /** Characters of commands and output over the whole report (#431), apart from `activityChars`. Under the 512 KB body limit with the summaries and full text. */
@@ -817,8 +819,15 @@ function agent(v: unknown, path: string, version: ReportVersion): AgentReport {
     ...(o.answerText === undefined || o.answerText === null ? {} : { answerText: text(o.answerText, `${path}.answerText`, LIMITS.fullText) }),
     ...activity(o.activity, `${path}.activity`),
     ...backgroundItems(o.backgroundItems, `${path}.backgroundItems`),
+    ...agentBackground(o.background, `${path}.background`),
     failure: failure(o.failure, `${path}.failure`),
   };
+}
+
+/** What a stopped agent waits on (#1267), checked as a session's wait is; absent stays absent. */
+function agentBackground(v: unknown, path: string): { background?: BackgroundWait } {
+  const bg = background(v, path);
+  return bg ? { background: bg } : {};
 }
 
 function event(v: unknown, path: string): ActivityEvent {

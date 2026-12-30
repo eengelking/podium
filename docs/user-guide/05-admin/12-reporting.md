@@ -41,7 +41,7 @@ covers every harness and the page says so.
 
 ## Spend
 
-Three sections.
+Four sections.
 
 - **Spend today** is what each person, or each group, has spent since midnight on the server, live or ended sessions, as
   bars or as a table.
@@ -63,7 +63,7 @@ Three sections.
 - **Spend over time** gives total spend by day, week or month, and can break it down by person, group, model or project.
   A session counts on the day it was last seen, so one that runs past midnight is not split.
 
-A fourth section, **Tokens and cache hit rate**, follows them. It shows how many tokens went in, came out and were served from the cache in each day, week or month, as a chart of the cache hit rate
+The fourth, **Tokens and cache hit rate**, follows them. It shows how many tokens went in, came out and were served from the cache in each day, week or month, as a chart of the cache hit rate
 and a table, with a row for the whole period and for each harness. The **cache hit rate** is the tokens read from the cache over all the input the model was given (input, cache read and cache write),
 so a harness that does not report cache tokens lowers it. It has its own **Harness** filter and its own **CSV** and **JSON**. Cost estimates are unchanged.
 
@@ -112,6 +112,7 @@ What stopped arriving after Claude Code or OpenCode updated, so you learn about 
   version before and on this one, the reporters on that version on the last day of the period, and what you lose in the console (for example, "Permission prompts are not counted"). A feature is listed once, against the first version
   that lost it, when at least a quarter of the earlier version's sessions sent it, under a tenth of that share send it now, and the new version has at least 20 sessions and 2 reporters. A version that changed nothing is not listed,
   and the page says "Nothing has stopped". A reporter older than 1.6.0 sends no hook counts, so it is left out of the comparison and never looks like a break. A tool name that stops may only mean people stopped using it.
+  A detail that the harness fills only for some kinds of use, such as the name of an agent launch, is not listed, because it goes missing when nobody uses it that way. The agent a compaction ran in is the exception and is still listed.
 - **Reporters behind the newest version** counts, for each period, the reporters on a version older than the newest Podium had seen for that harness, as a chart and a table with a row for each harness. A harness is only compared with itself.
 - The top bar shows `N features stopped after a harness update` next to "reporters need an update", only while Admin is unlocked. Click it to open this page.
 

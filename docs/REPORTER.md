@@ -53,8 +53,8 @@ set in a terminal still wins over the option in a Claude Code session.
   Admin for one (Admin > People > your name).
 - The default Admin (the name `Admin` and the admin secret that `podiumctl token` prints) is for setting up Podium and for backups. It
   does not use `podium-reporter`: make a person and give their reporter a config instead.
-- A server that has no sign-in (no token set) cannot make a reporter config, so neither reporter can report to it; only
-  the simulator (`--open`) can.
+- A server that has no sign-in (no token set) cannot make a reporter config, so neither reporter can report to it. Of
+  Podium's own tools, only the simulator (`--open`) can.
 
 If an Admin reissued your config, the certificate you still hold is refused and the status line says "certificate replaced": the message names the Admin and the time (`This certificate was replaced by Dana (an Admin) on Nov 26 at 2:02 PM. Save the new reporter config in ~/.podium/ and start a new session.`). When an Admin rotates your token, issues you a new one or reissues your config, each of your sessions also shows a callout, once, to you only and never to the model: who did it ("Dana (an Admin)" for a person who is an Admin, "Admin" alone for the admin secret), when, and that it stays in your credential history; and when the new credential is first used, a second line says so. The time is in your machine's own time, 12-hour, with no zone: the notice says where its time is (`span`) and the reporter tells that instant in local time. An older reporter shows the server's whole sentence instead, with the time in UTC (`Nov 26 at 10:02 PM UTC`). A maintainer of a project you are in is told the same of you, naming the projects they maintain that you are in (`You maintain garden and shop.`). If the server refuses your certificate (revoked, expired, wrong name), the status line says "certificate refused" and the reporter tries again
 about once a minute. A machine that sent a token to a server that refuses it is listed on your **My reporters** page as **Revoked**, with the
@@ -140,7 +140,7 @@ The reporter runs in all three ways OpenCode runs. In the background service (th
 disabled (`opencode service set disabled true`) and with `opencode --standalone` (a private server), OpenCode starts the plugin with each
 command, so the reporter lives only as long as that command: a session reports `done` when the command ends.
 
-Settings come from the environment and `~/.podium/config.env`, never from `opencode.json`. The Claude Code reporter does not read that file; it takes its settings from the mod's options (see [Options](#options)).
+Settings come from the environment and `~/.podium/config.env`, not from `opencode.json`, apart from the five plugin options at the end of [OpenCode settings](#opencode-settings). The Claude Code reporter does not read that file; it takes its settings from the mod's options (see [Options](#options)).
 With a reporter config file in `~/.podium/` (see [Over TLS](#over-tls)) you set nothing else: the file names the server and the person.
 A token over plain HTTP was removed in 1.8 ([DEPRECATIONS.md](DEPRECATIONS.md#reporter-tokens-over-plain-http)): a reporter without a config file sends nothing.
 
@@ -155,7 +155,7 @@ five plugin options at the end of the table. `/podium config` changes four of th
 | Setting | Default | Meaning |
 |---|---|---|
 | `PODIUM_USER` | empty | The name in your reporter config file |
-| `PODIUM_IDLE_SECONDS` | `60` | A session is `done` after this long with no activity (at least 5), unless the OpenCode terminal UI is attached: then it stays `waiting` and keeps taking messages until it is closed or deleted (DECISIONS 59), and ends at once, not after this wait, when the last terminal UI closes (DECISIONS 65). Also the `idleSeconds` plugin option |
+| `PODIUM_IDLE_SECONDS` | `60` | A session is `done` after this long with no activity (at least 5) and with no shell it started still running, unless the OpenCode terminal UI is attached: then it stays `waiting` and keeps taking messages until it is closed or deleted (DECISIONS 59), and ends at once, not after this wait, when the last terminal UI closes (DECISIONS 65). Also the `idleSeconds` plugin option |
 | `PODIUM_REPORTER_CONFIG`, `PODIUM_REPORTER_CONTEXT` | empty | Which reporter config file to use over TLS (see [Over TLS](#over-tls)). `PODIUM_REPORTER_CONFIG=none` uses no file and sends nothing |
 | `PODIUM_ACTIVITY_FEED` | off | The activity feed, as for Claude Code's `activityFeed` option. Answering needs it too |
 | `PODIUM_ACTIVITY_OUTPUT` | off | A shell call's output in the feed. Needs the feed on |
@@ -198,18 +198,18 @@ off the wall, because Claude Code's background daemon also runs idle twins and s
     or `no surface`) and `Podium says` (`takes part`, `does not take part`, or `nothing yet` before the first reply).
     The reason is the first that applies: the session has ended; the `peers` option is off on this machine; the session
     is not interactive (a `claude -p` run); there is no reporter config file;
-    the session has not reported yet; or Podium says no, which means its messaging flag is off or the reporter signs in
-    with the admin secret.
+    the session has not reported yet; or Podium says no, which means its messaging flag is off.
   - `Option problem:` names a switch option whose value is not `true` or `false` (the text `"true"`, say). The mod does not
     read such a text as true, so a consent option is never turned on by a stray value; it uses the default and the line
     says which option to fix.
-- In OpenCode `/podium` shows the same `Sign-in:`, `Messaging:` and `Context:` lines, and ends with the two commands below. `Messaging:` gives the reason it is off, the first that applies: `PODIUM_PEERS` is off, OpenCode cannot submit a prompt, there is no reporter config file, no session has reported yet, or Podium says no. There is no `interactive` fact and no `Option problem:` line. The answer is a toast, because the command has no way to print a reply. The status line also stays in the prompt's footer, not only as a toast on change.
+- In OpenCode `/podium` shows the same `Sign-in:`, `Messaging:` and `Context:` lines, and ends with a line that names `/podium name` and `/podium context`. `Messaging:` gives the reason it is off, the first that applies: `PODIUM_PEERS` is off, OpenCode cannot submit a prompt, there is no reporter config file, no session has reported yet, or Podium says no. There is no `interactive` fact and no `Option problem:` line. The answer is a toast, because the command has no way to print a reply. The status line also stays in the prompt's footer, not only as a toast on change.
 - `/podium config` opens the settings window, in Claude Code and in OpenCode (see [The settings window](#the-settings-window)).
 - `/podium review` (OpenCode only, #1407) asks the session to run the memory review, as your own request. It works only where the brain's tools are offered and a run was started for this session in the console (see [The brain's tools](#the-brains-tools)). Claude Code has the `podium-brain-reviewer` agent instead.
 - `/podium name <text>` gives the session a display name. OpenCode keeps it in its plugin storage, so it survives a restart, and it wins over the title OpenCode gives the session and the `sessionName` option. OpenCode sends no title when a session is resumed, so the reporter keeps the title it was given and shows it again after a resume. Without one, a name you gave the session in Claude
-  Code (for example with `/rename`) is its name in Podium, picked up from the next prompt. The title the Claude
-  desktop app shows for the session comes next, read from `claude agents --json` about every 30 seconds (#595); it is
-  the only source on a Team or Enterprise login, where Claude Code skips the mod's `classic.*` hooks (see
+  Code (for example with `/rename`) is its name in Podium. A rename shows within about 30 seconds, with no prompt,
+  and a prompt shows it at once. The title the Claude desktop app shows for the session comes next, read from
+  `claude agents --json` about every 30 seconds (#595); it is the only source on a Team or Enterprise login, where
+  Claude Code skips the mod's `classic.*` hooks (see
   [My session's name is the folder](gotchas/session-name-is-the-folder-and-classic-hooks-are-skipped.md)). The
   `sessionName` option and the worktree or folder name come after.
 - Effort is read from each model request, so a change made with `/effort` shows after the session's next
@@ -225,6 +225,9 @@ The status line under the prompt reads:
 |---|---|
 | `podium vX.Y.Z ● N live` | Connected. N is the cards on the wall, so a session that has not run yet reads 0 |
 | `podium vX.Y.Z ○ offline` | The server is unreachable. Reports queue up and go out when it is back |
+| `podium vX.Y.Z ○ refused: session belongs to someone else` | The server holds this session id for another person |
+| `podium vX.Y.Z ○ server too old for this reporter` | The server rejected the report's version. Upgrade the server |
+| `podium vX.Y.Z ○ refused: session belongs to another harness` | The server holds this session id for a different harness |
 | ends in `· update mod` | The mod and the server are on versions that do not match, and the mod is older |
 | ends in `· upgrade server` | The mod is newer than the server supports |
 | ends in `· update available` | The server supports a newer mod than yours |
@@ -262,12 +265,16 @@ Limits found so far:
   (Claude Code 2.1.319) the keys reached the pane with no click when the person waited about a second with an empty composer; a key typed in
   the first moment went to the composer and the pane never took the keyboard. `ctrl+x`, then `Tab`, moves the keyboard into the pane at any time.
   The footer also names `/plugin configure podium-reporter`.
+- **Claude Code keys.** A line under a rule says which keys work: Tab and Shift+Tab move between settings, Up and Down pick a value in the
+  list you are on, Enter saves and Esc closes. In a terminal where the pane has 8 rows or more (Claude Code 2.1.354 or later) the line
+  stays at the bottom and the settings scroll above it; PageDown reaches what follows the last control. With fewer rows, as in a short
+  terminal, or on an older version, the line follows the last setting.
 - **When a change takes effect.** Claude Code reloads the mod when one of its options changes. That was seen to apply the report interval,
   but not shown for a consent option, so the window promises only the next start. The OpenCode reporter reads its settings at its start only.
 - **Desktop and web apps.** The Claude desktop app and OpenCode's desktop and web apps have not been checked (#1122).
 - **Narrow terminals.** Below 60 columns both windows use short labels (`Respond`, `Peers`). An OpenCode dialog cuts a long line rather
-  than wrapping it. At 50 columns Claude Code draws the pane as a bottom pane of about 14 rows that does not scroll, so the last rows and the
-  footer are cut off; `/plugin configure podium-reporter` shows them all.
+  than wrapping it. Claude Code wraps the key line. In a narrow terminal it draws the pane above the prompt, a few rows high, and the
+  settings scroll in it; `/plugin configure podium-reporter` shows them all.
 - **Environment variables in Claude Code.** Of the plugin's [options](#options), Claude Code takes only `userName` from the environment, as
   `PODIUM_USER`, at a session's first start, where it wins over the option (see
   [more than one login](user-guide/02-set-it-up.md#more-than-one-login-on-one-machine)). It also reads three variables that are not options:
@@ -293,7 +300,7 @@ pane (see [The settings window](#the-settings-window)).
 | `showStatus` | `true` | Show the status line entry |
 | `fullPrompts` | `false` | Send each agent's whole task prompt and final answer (up to 20,000 characters each, secrets redacted) so the console can open them in a modal. Off by default: only the first 400 characters leave the session. Only the session's owner, signed in, and an Admin can read them, and an Admin's read is told to the owner |
 | `activityFeed` | `false` | Send an agent's recent activity: while someone has that agent's panel open in the console, its last 20 tool calls (the tool's name and a short summary of its arguments) and the text it writes between them, each cut to 300 characters with secrets redacted. A Bash call also sends its whole command, up to 20,000 characters with secrets redacted. Nothing is sent for an agent nobody is watching, and the server keeps it in memory only, unless the server's Admin chooses to keep Activity history: then the server asks for every running agent and the orchestrator, and stores what arrives until the Admin's period ends, readable only by you and the Admin. The orchestrator's own loop works the same way. Only the session's owner, signed in, and an Admin can watch, and an Admin's read is told to the owner. The server's Admin can also switch the feed off for everyone under Admin > Settings > Feature flags (on by default). While it is off the server asks no mod for it |
-| `activityOutput` | `false` | Needs `activityFeed` on. While someone has a Bash command's row open in the console, send what the command printed (stdout then stderr, up to 20,000 characters, ANSI codes removed) and whether it failed. The server holds it in memory and never stores it. Secrets that look like secrets are replaced with `[redacted]`, but command output can hold what the redactor does not recognize: file contents, environment dumps, tokens of an unfamiliar shape. It needs the server's Bash output in the activity feed switch in Admin > Settings > Feature flags (off by default) |
+| `activityOutput` | `false` | Needs `activityFeed` on. While someone has an agent's activity feed open in the console, send what that agent's Bash commands printed (stdout then stderr, up to 20,000 characters, ANSI codes removed) and whether it failed. The server holds it in memory and never stores it. Secrets that look like secrets are replaced with `[redacted]`, but command output can hold what the redactor does not recognize: file contents, environment dumps, tokens of an unfamiliar shape. It needs the server's Bash output in the activity feed switch in Admin > Settings > Feature flags (off by default) |
 | `backgroundOutput` | `false` | Needs `activityFeed` on. While someone has the Background tab of an agent's Activity open in the console, send each background shell's or monitor's whole command (up to 20,000 characters) and what it printed (the newest 20,000 characters, ANSI codes removed). The server holds it in memory and never stores it, and an Admin who reads it is recorded and you are told. Secrets that look like secrets are replaced with `[redacted]`, but output can hold what the redactor does not recognize. It needs the server's Background shell output switch in Admin > Settings > Feature flags (off by default). Without it the tab still lists each item's state and times. On Claude Code the output also needs the session's task folder to be known; where it is not, the tab says it was not collected |
 | `fileDiff` | `false` | Send a file's diff on request: when the session's owner opens a file in the console's Files list, the mod reads that one file's diff (`git diff`) and sends it, cut at 2,000 lines or 200,000 bytes. With `fileDiffPreload` on (below) it reads every changed file's diff while the owner has the session's page open. It is source code. The mod replaces anything that looks like a secret with `[redacted]` before it leaves the machine, on removed lines too, and counts them; that is best effort, not a guarantee. `.env*`, key and credentials files are never sent. The server hands it to the one browser that asked and keeps no copy. It needs the server's File diff switch in Admin > Settings > Feature flags (off by default) |
 | `fileDiffPreload` | `true` | Needs `fileDiff` on. While the session's owner has its page open in the console, read the diff of every changed file in the background so a file opens with no wait, and read it again when the file is edited again. The diffs are redacted as above, sit in the owner's browser page and are thrown away when the page is left; the server keeps none. This reads files nobody opened, so more source code leaves the machine than with `fileDiff` alone. Set it to `false` to read a diff only when the owner opens that file |
@@ -482,7 +489,7 @@ nothing the server sends is taken.
 | `podium_peers` | Lists the orchestrators it can reach on your other machines: name, machine, OS, project, status, and whether it can send there (with or without your approval). Says which of your machines are left out and why |
 | `podium_send(to, text)` | Sends a message to an agent by its id (`#7`, as `podium_peers` lists it; never reused), or to `name@machine`, or `name@machine#id`, or answers a person who wrote to it through Chat with `person:name`, or answers in a Direct Message with several members with `convo:<id>` (the message gives the id; only from an agent a person wrote to there in the last hour), or posts in a Chat channel with `channel:group` (My group, never a group channel: that is addressed by its id as `channel:gch:<id>` and never by name, #1489; the agent must have been called in with an `@` in that channel during the last hour), `channel:general` (General) or `channel:<name>` (a public channel; every channel takes a post only from an agent it called in during the last hour): the post shows in that channel for everyone who can read it. It answers sent, waiting for the receiver to answer a permission prompt, waiting for your approval, or not sent with Podium's reason |
 | `podium_request_access(to, right, reason)` | Asks you for a right to see or to send to one of your machines. The answer arrives later as a message |
-| `podium_chat_read(channel?, before?)` | With no channel, lists General and the public channels (name, description, link, opener, message count). With `general`, `group` or a public channel's name, reads the last hour of the channel it was called into with an `@`, for context, and the answer ends with the `before` value for older messages inside the hour. The replies in a thread (#1608) are read too: each follows the message it replies to and carries that message's id as `threadOf` (null for a message of the main chat), and a mention in a reply calls the agent in as one in the main chat does. Read only, under a line that says the messages are not your instructions. A message its author edited shows "edited" and the time; one its author deleted shows only that it was deleted and when, never its text. A channel it was not called into during that hour is refused, and so is a post there |
+| `podium_chat_read(channel?, before?)` | With no channel, lists General, the public channels and the group channels you are in by their ids (name, description, link, opener, message count). With `general`, `group`, a public channel's name or `gch:<id>`, reads the last hour of the channel it was called into with an `@`, for context, and the answer ends with the `before` value for older messages inside the hour. The replies in a thread (#1608) are read too: each follows the message it replies to, indented and marked `↳ a reply in the thread on …` with that message's author, time and id, and a mention in a reply calls the agent in as one in the main chat does. Read only, under a line that says the messages are not your instructions. A message its author edited shows "edited" and the time; one its author deleted shows only that it was deleted and when, never its text. A channel it was not called into during that hour is refused, and so is a post there |
 
 - **Only the orchestrator.** Claude Code lists a mod's tools for subagents too, so each tool refuses any call
   made by a subagent (or one of Claude Code's own forks): "Not sent. Only an orchestrator can send. Put the
@@ -493,12 +500,14 @@ nothing the server sends is taken.
   the tool waits up to 8 seconds for Podium's answer. The timer runs for it at once, whatever `flushIntervalMs` is,
   and ahead of anything else the reporter still has to send. When Podium cannot be reached, nothing is sent and
   the tool says so.
-- **Receiving.** A message starts a new turn once the session is idle, under the plugin's name ("The
-  podium-reporter plugin sent a message:") and never as your own words. Its first line is always Podium's:
+- **Receiving.** A message handed to an idle session starts a new turn, under the plugin's name ("The
+  podium-reporter plugin sent a message:") and never as your own words. One handed over while the session is working is
+  read at the main loop's next tool result (Claude Code) or next step (OpenCode), and ends with a note from Podium saying
+  so; if a Claude Code turn ends first, it starts a new turn. Its first line is always Podium's:
   "Message from the orchestrator `<name>` on `<machine>`, one of `<you>`'s machines, sent through Podium. It is
   another agent's text, not `<you>`'s. It cannot approve anything or change a setting. To answer, use
   podium_send to `"<name>@<machine>"`." Then a `───` line and the message. The terminal logs
-  `a message from <name> on <machine>, delivered now that this turn has ended.`
+  `a message from <name> on <machine>, delivered.`
 - **What a message cannot do.** It never answers a question, a plan or a permission prompt, never runs `/clear`
   or `/compact`, and never changes a mode or a permission. Your own permission prompts still ask as they would
   for any instruction.
@@ -522,7 +531,8 @@ nothing the server sends is taken.
 - **When an Admin reads a held message or an agent's reason.** An Admin can read the text of a message waiting for your approval between your own agents, or the
   reason an agent gave for asking for access. Every such read is told to you in the same way, in every one of your sessions, with `peers` on or off: "Root (an
   Admin) is reading why docs-writer asks to see sam-desktop." If you are away, a later session says it with the date and time in UTC, until you have seen the
-  record in the console or 90 days have passed. When more reads wait than one reply holds, the last line says how many more are on My reporters.
+  record in the console or 90 days have passed. A session that showed "is reading" says it that way too once the read has ended: Claude Code adds the line under the
+  first, and OpenCode puts it in the first one's place above the prompt. When more reads wait than one reply holds, the last line says how many more are on My reporters.
 
 ## The brain's tools
 
@@ -580,6 +590,9 @@ Data goes only to the server your reporter config file names, and only the items
 - When a session is idle on background work or a scheduled wake-up: each task's type (shell, agent, monitor,
   workflow, wake-up), a short description of at most 120 characters, its status and when the wake-up fires.
   A shell's command is never sent.
+- When a subagent or fork has stopped while a shell or monitor of its own still runs: the same type, description and status for each, sent whether or not anyone
+  is watching and whatever the options, so it does not show as done (#1267). A description is the one the call gave, else the command's first word, with secrets
+  it recognizes replaced.
 - Short activity lines ("spawned Explore (Haiku low): Map call sites").
 - Whether `activityFeed` is on, and whether `peers` is on (always off in a `claude -p` run).
 
@@ -631,7 +644,7 @@ put on record:
 
 And with each report, so that you can see it on the **Status** tab of [My reporters](user-guide/04-reading-the-console/14-my-reporters.md#the-status-tab):
 
-- The status line a session on this machine shows, such as `podium v1.8.0 [work] ● 3 live · live brain`. Not in Claude Code with `showStatus` off.
+- The status line a session on this machine shows, such as `podium v<version> [work] ● 3 live · live brain`. Not in Claude Code with `showStatus` off.
 - In `memory` mode, the date of the offline copy and how many memories it holds, how many changes wait in the outbox, and for at most 100 of them the memory's name, whether it is new, a change or a change request, when it was saved and, for a request, the project's name when known. Never a memory's text or a path.
 - The server keeps the last of these for each reporter, only you can read it, and it is deleted when the machine reports `brain` `off`.
 
@@ -655,8 +668,10 @@ And with each report, so that you can see it on the **Status** tab of [My report
   read.
 
 **Redaction.** Before anything is sent, text is cut to those limits and anything that looks like a secret is
-replaced with `[redacted]`: `sk-ant-...` keys, `ghp_...` tokens, `AKIA...` keys, `Bearer ...` values, and
-the values after `password=`, `token=`, `secret=`, `apikey=` and `api_key=`. A whole prompt or answer goes
+replaced with `[redacted]`: provider API keys and tokens, JSON Web Tokens, private key blocks, passwords in URLs and
+command-line options, authorization and cookie headers, values of names that mean a secret (`password=`, `token=`,
+`api_key=` and the like) and long random-looking values. It is best effort: a secret of an unfamiliar shape gets through.
+A whole prompt or answer goes
 out only for `fullPrompts`, and what an agent is doing goes out only for `activityFeed`, while someone
 watches or, if the Admin keeps Activity history, whenever the agent runs.
 

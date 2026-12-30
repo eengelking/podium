@@ -164,6 +164,9 @@ export interface Toucher {
 /** A project memory a session was shown, with the project it belongs to as it is shown. */
 type ShownItem = NewShown['items'][number];
 
+/** The ids a memory's texts link to (`[[id:…]]`, SPEC 13.2), each once. */
+export const linkIdsIn = (texts: readonly string[]): string[] => [...new Set(texts.flatMap((t) => [...t.matchAll(/\[\[id:([0-9a-f-]+)\]\]/g)].map((m) => m[1]!)))];
+
 /** What a route is given in place of the store: the methods that touch a memory, each writing its entry, and those that return no text. */
 export type AuditedBrain = Omit<Pick<BrainStore, Of<'logged'> | Of<'metadata'>>, 'clearFlags' | 'unflag'> & {
   /** The store's own, with the reason the person gave for clearing, which the `unflag` entry keeps (DECISIONS 95). */
@@ -189,6 +192,8 @@ export type AuditedBrain = Omit<Pick<BrainStore, Of<'logged'> | Of<'metadata'>>,
    * is gone is left out.
    */
   requestsWithText(ids: string[]): Promise<BrainRequest[]>;
+  /** The ids of the memories one memory's current text and resources link to (#1850): ids and no text, so it is no touch of the memory. An Admin's page asks it before the yes, to say whose names a read would show. */
+  linkedIds(id: string): Promise<string[]>;
 };
 
 const DEFAULT_DELAY_MS = 250;
@@ -764,6 +769,10 @@ export function auditedBrain(store: BrainStore, log: MemoryLog, who: Toucher): A
     brainLimits: store.brainLimits,
     personMemoryCounts: store.personMemoryCounts,
     requestLog: store.requestLog,
+    async linkedIds(id) {
+      const content = (await store.memoryView(id))?.current?.content;
+      return content ? linkIdsIn([content.body, ...content.resources.map((r) => r.content)]) : [];
+    },
     async outOfDate(request) {
       const header = request.memoryId === null ? undefined : await store.memoryHeader(request.memoryId);
       const toVersion = header && header.state !== 'deleted' ? (await numberOf(header.id)) ?? null : null;

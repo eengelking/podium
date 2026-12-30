@@ -834,10 +834,13 @@ a map of it.
 **The feed**
 - An answer, message or command sent from Podium is a feed entry: "You, from Podium:" for the signed-in
   person's own, "`<Name>`, from Podium:" (for example "Alex, from Podium:") for someone else's, with the
-  mockup's notes, such as "(queued until the session is idle)".
+  mockup's notes, such as "(queued until the session is idle)". The entry keeps the whole message, up to the
+  message limit of 20,000 characters, in the live feed and in the Activity history alike (#1818); only the
+  entries the reporter sends are cut to 300 characters. The server redacts the entry before showing or keeping it
+  ([6.4](../06-reporter-protocol/06-04-failure-and-excerpt-rules.md)); the session gets the message as typed.
 - The server adds these entries to the loop's in-memory feed ([6.4](../06-reporter-protocol/06-04-failure-and-excerpt-rules.md)) when it
-  takes the delivery and updates them when the mod reports its result. They follow the feed's lease rules and
-  are never stored.
+  takes the delivery and updates them when the mod reports its result. In that feed they follow the feed's lease
+  rules. When the Admin keeps the Activity history (#432), they are stored in it with the other entries.
 
 **Settings**
 - Admin > Settings > Feature flags has the **Respond from Podium** row ([7.7](../07-server/07-07-hardening.md)), off by default.
@@ -850,7 +853,7 @@ becomes a standard in the release-prep PR, not in the feature PR.
 
 **Admin**
 - **Settings > Feature flags > Session recording** (`session-recording`) with its warning bar ([8.1](#feature-flags-118-mockuppodium-feature-flagshtml)
-  lists the others). Unavailable, with a line saying a token is needed, when the server has none.
+  lists the others). It stays switchable when the server has no token, and its description then adds "This server has no sign-in, so nothing can be recorded."
 - **Settings > Session recording** holds the form of the three limits: *Keep a recording for* (a number and hours or
   days, 6 hours by default, at most 7 days), *Disk budget* (GB) and *Limit for one session* (MB). Saving is the
   page's primary button and is written to the Admin log; a shorter time removes recordings that are already older,
@@ -1372,7 +1375,7 @@ are in [7.7](../07-server/07-07-hardening.md#chat-1034) and the routes in [7.1](
   done) in the same shape and color as the session cards, and a person shows the avatar below. A People and agents row takes its state's
   color when pointed at or focused. People and agents lists every live session of the person, including one the wall keeps off because it has
   done nothing yet, and a session that ends leaves it by the wall's own leave animation (one class, one time, and the same reduced-motion rule) (#1110).
-  **People and agents is paged ten at a time** (#1272, `mockup/podium-chat-people-cap.html`), with the footer the Files tab uses (`Showing 1–10 of 23`, then Back, `1 of 3` and Next; with one page, `10 per page`). The page size is fixed. The order is
+  **People and agents is paged ten at a time** (#1272, `mockup/podium-chat-people-cap.html`), with the left rail's compact footer (`Showing 1–10 of 23`, then Back, `1 of 3` and Next; with one page, `10 per page`). The page size is fixed. The order is
   the rows that need the person first (an agent that is running, delegating or waiting for you, or one with unread messages or mentions in a Direct Message with it; a done, idle-on-background-work or heartbeat-lost agent does not need the person by its state), then the newest last message in a Direct Message with the person or agent, then the name; a new message moves its sender up. The order and the
   count come from the Direct Messages the console already holds, so nothing is stored for the page, and the page number is the console's own. A person who is not on the page is found with the **+** (New direct message), which searches everyone. A row opens with a click or Enter, and has a **...** button and a right-click that open its menu.
   Above the Direct Messages a notice row says how many messages from other people wait for the person's approval in My reporters,
@@ -1406,7 +1409,7 @@ are in [7.7](../07-server/07-07-hardening.md#chat-1034) and the routes in [7.1](
 - **Pins** (#1036, `mockup/podium-align-chat.html`, [DECISIONS 91](../../decisions/91-chat-pins-are-kept-from-retention-and-chat-search-is-a-second-in-process-index-searched-one-audience-at-a-time.md)). Anyone who reads a conversation as one of its people may pin a message in it: every signed-in person in General and a public channel, a current member in a group channel or a conversation of people, and the person in their own My group and Direct Messages. **Pin message** is in the message's menu (above); a pinned message has **Unpin message** in its place, on for the person who pinned it and for an Admin, and off for anyone else with "Only the person who pinned it, or an Admin, can unpin it." A deleted message cannot be pinned. A pin is one message, or a thread when the message is a root with replies (#1608): its menu then has **Pin message** and **Pin thread** (the same pin) and **Unpin thread** once pinned, and the strip and the Pinned tab say "Thread:" before its text and "N replies" after it, and open its thread when it is clicked. A reply cannot be pinned on its own.
   - **The marker and the count.** A pinned message carries a marker that names who pinned it, with the date in its tip, and the header has a tag "N pinned" (none when nothing is pinned).
   - **The strip.** At the top of the thread, under its banners, a strip shows the three newest pins, newest first: each the first line of its message (the whole text in its tip), its author, who pinned it and when, and **Unpin**. Its header says "Pinned N" and "Showing 3 of N" and has **Show all N**, which opens the right panel on the Pinned tab. A conversation with no pin has no strip.
-  - **The Pinned tab.** Every pin of the conversation, newest pin first, in the same rows, paged by the server with the compact footer of the Files and Plan tabs (`PageNav`, Back to the previous page and Next page as arrows) and **Rows per page** (25, 50 or 100; 50 until changed) on a row of its own. An empty list says "No pinned messages yet. Pin one from its menu." and has no footer, and a list that fits one page shows its count only. A pin whose message is gone says "This message is no longer here."
+  - **The Pinned tab.** Every pin of the conversation, newest pin first, in the same rows, paged by the server with the left rail's compact footer (`PageNav`, Back to the previous page and Next page as arrows) and **Rows per page** (25, 50 or 100; 50 until changed) on a row of its own. An empty list says "No pinned messages yet. Pin one from its menu." and has no footer, and a list that fits one page shows its count only. A pin whose message is gone says "This message is no longer here."
   - **What a pin keeps.** A pinned message cannot be deleted (above) and can be edited. Chat's retention skips it until it is unpinned, and then counts from the message's own date, so it may go at the next sweep; **Remove all messages** leaves the pinned messages. Deleting a conversation, a channel or a Direct Message removes its pins with it ([7.2](../07-server/07-02-database.md#chat-pins-1036)).
   - **Live.** A pin or an unpin by anyone shows on every console that has the conversation open, from the content-free `chat` signal, with no refresh ([7.6](../07-server/07-06-sse-stream.md)). A refused pin or unpin shows the server's words above the messages.
   - **Who is told.** A pin removed in General, a public channel, a group channel or a conversation of people is told to everyone else who reads it, as an Info notice in the lower-right corner ("Sam Reyes unpinned a message in the channel ops."); the person who removed it gets none. A person who unpins their own pin in their My group or a Direct Message tells no one. When an Admin removes someone else's pin, wherever it is, that person gets a Warning that names the Admin ("Dana Whitlock (an Admin) removed your pin of a message in General."), the other readers get the Info notice with the Admin named, and the person is told in `podium-reporter` as well, a callout to the person that the model never gets ([7.7](../07-server/07-07-hardening.md#chat-1034)). One removal is one notice for each person. Each notice has **Acknowledge**, never holds the message's text, and is shown for 7 days.
@@ -1426,15 +1429,15 @@ are in [7.7](../07-server/07-07-hardening.md#chat-1034) and the routes in [7.1](
   message to an agent shows Waiting until the agent has taken it, and the page does not promise an immediate reply.
 - **Threads** (#1608, `mockup/podium-align-chat.html` sections 2 and 4, D18 to D22, A9 to A14, Q10 to Q16). Every chat surface has them: General and the public channels, My group, a group channel, a conversation and a Direct Message to an agent. A thread is the replies to one message, the root, and has one level. **Open thread** is in the menu of every message of the main chat (first for someone else's, after **Edit message** for your own), by right-click, long press, Enter, the Menu key and Shift+F10; a deleted message has it only while replies stand under it, and a reply has none. A root with replies shows a button under its text, an icon, "N replies" and "Last reply <time>" (`.pn-rc`, named "Open thread, N replies"), which opens its thread. Replies are never in the main chat, and the count changes without a refresh, on the console's `chat` signal. The thread opens in the **Thread** tab of the right panel: the panel always has the tabs **Members**, **Pinned** and **Thread** (Pinned and Thread for an Admin reading a channel from outside), one Thread tab for every thread, with no count, no label of a thread and no X of its own; opening another thread shows it in the same tab. Before one is open the tab says how to open one. The view (`.pn-thr`) keeps the root on top (`.pn-root`) with "N replies" under it, and the replies oldest first in a focusable region named "Replies, oldest first" with its own scrollbar, opened at the newest reply. A thread of more than 50 replies says "Showing N of M" with **Earlier messages** at the top, which keeps the reader's place, with no pager; **Newest replies** (`.pn-jump`) floats over the bottom edge when the reader has scrolled up, as **Newest messages** does in the main chat. The message box, "Reply in thread" with "Replies stay in this thread. Enter sends.", stays at the bottom of the panel and posts with `threadOf`; you edit and delete your own reply with its menu. An Admin reading sends nothing, and an Admin's read of a thread of a group channel they are not in goes through the same warning, record and notice as the channel. A thread the viewer cannot read, or that is gone, says so in the tab. A search result that is a reply opens its root's thread. A Direct Message has the same panel: its **Members** tab lists its two parties. Agents cannot post into a thread; their answer is a message of the main chat.
 - **Members and the right panel** (#1236; the panel and its tabs #1036, `mockup/podium-align-chat.html`). The header of *My group* and of a channel has an avatar stack (up to four avatars, then the count; one button, named "Members, 9.
-  Show the list") that opens a panel on the right, closed when a conversation opens and not remembered. The panel has fixed tabs, **Members** (the default) and **Pinned** (below), and an X at its upper
-  right; a Direct Message, which has no member list, has the Pinned tab only. The tab row shows a left and a right arrow only when its tabs do not fit. Between the thread and the panel is a divider with a
+  Show the list") that opens a panel on the right, closed when a conversation opens and not remembered. The panel has fixed tabs, **Members** (the default), **Pinned** (below) and **Thread** (#1608, below), and an X at its upper
+  right; an Admin reading a channel from outside, who has no member list, has Pinned and Thread only. The tab row shows a left and a right arrow only when its tabs do not fit. Between the thread and the panel is a divider with a
   visible grip (`ResizeHandle`, the panel `chat`): it is dragged, or moved with Left and Right (Shift for 48 px), and a double-click or Home resets it. The panel is 260 to 700 px wide, 300 by default,
   the width is kept in the browser, and the thread keeps at least 420 px beside Chat's list. The Members tab has a search ("Find a member"), the filters
   All, Waiting N and Running N, People then Agents with counts (an agent's state is a shape and a word; a person has none, because the page has no presence
   for them), and a footer "Showing N of M" with "Show N more". Escape or the close button closes the panel (an Escape the @ list or the divider used is theirs) and the focus returns to what opened it; at 760 px and narrower it
   is a sheet over the thread, the whole width, with no divider. It is built from what the page already has: in My group, the person (the one an Admin reads as) and their orchestrators with
   the subagents and forks the console knows; in a channel, the people and agents the overview lists, which is not everyone who can read it, and the panel
-  says so. There is no route that lists a large channel. A Direct Message has two parties, named by avatars before its title, and has no stack; its panel, opened from the pin strip's Show all, has the Pinned tab only.
+  says so. There is no route that lists a large channel. A Direct Message has two parties, named by avatars before its title; it has the avatar stack and the same panel, whose Members tab lists the two.
 - **Menus.** Right-click and the **...** button open the same menu, which opens on arrow keys, closes on Escape and offers
   only what the viewer may do.
   - A Direct Message: **Pause link** or **Resume link**, **Remove link…** (a confirmation that names what goes) and **Delete
@@ -1879,6 +1882,20 @@ workflow) or a scheduled wake-up is not waiting on the person.
 - When the work ends the wording goes back to normal at once. "Waiting for your input" and approval waits are
   unchanged.
 
+**An agent or fork that waits** (#1267, `mockup/podium-align-orchestrator.html` sections 5 to 10). One whose turn has ended while a shell or monitor of its
+own still runs is not done. It is a look on a `running` agent, not a new status:
+
+- Its agent tree row reads the short form, "waiting on shell" ("waiting on monitor", "waiting on 2 tasks"), with the orchestrator's pulsing blue ring, the
+  sentence and each task in the tooltip. Its square stays the solid running square. A parent above it still reads delegating, and so does a waiting agent with a
+  running child of its own.
+- Its side panel shows that status chip only, with no band.
+- Its square on the card says "waiting on shell" on hover; the card's and the rail's counts, the facts bar, the KPIs, the wall's status filter, sort by
+  status and the running time all treat it as running. It is never "waiting on you".
+- The activity feed has a row for the wait that names the agent at its end and says "Open agent", tinted blue while that agent waits, and plain and in the past
+  tense once it does not.
+- In Chat's Members list it reads "Idle" with the idle-on-background mark, and the Running filter still lists it.
+- The Background tab says who started a shell without "which has finished" while the agent waits.
+
 ## Right panel
 
 **Activity list**
@@ -1911,7 +1928,8 @@ Two buttons, **Task prompt** and **Final answer**, each with the length of the t
   still running `not finished`. It turns on when the answer arrives, without a reload.
 - A click opens a centered modal (`role="dialog"`, `aria-modal`, labeled by its title) with the text rendered
   as markdown, the rest of the page blurred behind it.
-  - Markdown supports headings, lists, bold, italic, inline code, fenced code, block quotes and links. A fence
+  - Markdown supports headings, lists with one level of nesting, tables (each row a card below 720 px), bold, italic,
+    inline code, fenced code, block quotes and links; an image stays as its text, so nothing is fetched. A fence
     closes only on a fence at least as long as the one that opened it, and a link's address may hold one level
     of balanced parentheses.
   - The renderer builds elements only: raw HTML in the text shows as text, and a link opens in a new tab with
@@ -1945,8 +1963,8 @@ the loop's recent tool calls and the text it writes ([6.4](../06-reporter-protoc
 - *Footer.* One row that keeps its height whatever the text says (each text on one line; the count is cut with
   an ellipsis and carries its full text as a tooltip; the time reads "Updated Ns ago" from the first second,
   never "just now"): "Last N of M since you started watching" (or "Nothing yet") and "Updated Ns ago". Then
-  the line "Kept only while someone is watching. Closing this clears it. Secrets are removed before they leave
-  the session."
+  the line "Kept only while someone is watching. Closing this clears it. Recognized secrets are removed before
+  anything is shown or kept."
 - *Finished.* A finished agent (or an ended session) is fetched a few more times for its last entries (and for as long as its own Background list holds a running item, #1242), offers no
   dropdown while nothing is being fetched, and says "Agent finished, no more updates" (for the orchestrator's main loop, "Session ended, no more updates").
 - *Stored history (#432).* When the Admin keeps the Activity history and a reply carries `history`, the window
@@ -1961,8 +1979,8 @@ the loop's recent tool calls and the text it writes ([6.4](../06-reporter-protoc
   - The footer count reads "412 stored entries since 2026-10-12" (one entry: "1 stored entry"), and the time
     reads as above. The line under it says how long entries stay and who can read them: "Kept until 2026-11-11,
     then purged." (when the policy is a period), "Kept until the session ends, then removed." or "Kept until the
-    session is removed from Podium.", each followed by "Only the owner and the Admin can open it. Secrets are
-    removed before they leave the session." The modal shows the same line.
+    session is removed from Podium.", each followed by "Only the owner and the Admin can open it.
+    Recognized secrets are removed before anything is shown or kept." The modal shows the same line.
   - A viewer who may not read it sees no entries. The list says "History is kept for this session. Only Ed and
     the Admin can open it." (or, when not signed in, "Sign in as Ed or an Admin to open it."; for a session owned
     by `Admin`, "Only an Admin can open it." and "Sign in as an Admin to open it."; on the History page, which does

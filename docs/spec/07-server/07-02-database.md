@@ -14,13 +14,13 @@ The server reaches the database through async storage interfaces, and SQLite is 
 
 The Activity history (#432) is a second file, `activity.sqlite`, in the same folder (`:memory:` when the main
 database is). It has its own schema version in `PRAGMA user_version`, WAL, `synchronous=NORMAL` and incremental
-auto-vacuum (schema version 5), and holds these tables and the recording tables `rec_sessions` and `rec_entries` (below), which nothing in the main database references:
+auto-vacuum (schema version 5), and holds these tables and the recording tables `rec_sessions` and `rec_entries` (what a recording keeps is in [6.4](../06-reporter-protocol/06-04-failure-and-excerpt-rules.md#session-recording-opt-in-353); they are not printed here), which nothing in the main database references:
 
 ```sql
 CREATE TABLE entries (id INTEGER PRIMARY KEY, session_id TEXT NOT NULL, loop TEXT NOT NULL, seq INTEGER NOT NULL,
   at INTEGER NOT NULL, t INTEGER NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL, "by" TEXT, note TEXT, ref TEXT,
   command TEXT, command_cut INTEGER);  -- command and command_cut hold a Bash row's command and whether it was cut (schema version 5, #431)
-  -- unique (session_id, loop, seq); indexes on t and on (session_id, ref); `at` is the entry's own time, `t` the same
+  -- unique (session_id, loop, seq); indexes on t, on (session_id, ref) and `entries_session_t` on (session_id, t, loop); `at` is the entry's own time, `t` the same
   -- instant on the server's clock; "by", note and ref are set only for an entry sent from Podium
 CREATE TABLE stored_sessions (session_id TEXT PRIMARY KEY, name TEXT NOT NULL, project TEXT, owner TEXT,
   first_t INTEGER NOT NULL, last_t INTEGER NOT NULL,
@@ -464,7 +464,7 @@ ALTER TABLE people DROP COLUMN token_last4;
 
 ## The messaging and Chat tables as they are now (#1296)
 
-The sections below follow the order the migrations came in, so a table is printed first as the migration that made it left it and changed in a later paragraph. This is each of them after migration 61 (PostgreSQL and MariaDB main step 36), read from the schema. Later migrations add `chat_admin_reads.detail` (62) and `thread_of` on the message tables (91, below). PostgreSQL and MariaDB carry the same columns, keys and indexes; only SQLite lays three tables out without a `rowid` ([Physical layout](../../architecture/02-components/19-storage.md#physical-layout)).
+The sections below follow the order the migrations came in, so a table is printed first as the migration that made it left it and changed in a later paragraph. This is each of them after migration 61 (PostgreSQL and MariaDB main step 36), read from the schema. Later migrations add `chat_admin_reads.detail` (62), `thread_of` on the message tables (91, above) and `chat_admin_reads.covered` (100, `TEXT NOT NULL DEFAULT ''`: what the reading has included, below). PostgreSQL and MariaDB carry the same columns, keys and indexes; only SQLite lays three tables out without a `rowid` ([Physical layout](../../architecture/02-components/19-storage.md#physical-layout)).
 
 ```
 agent_ids              (id PK autoincrement, session_id UNIQUE)
@@ -573,7 +573,7 @@ CREATE TABLE chat_admin_reads (   -- one row per Admin and thread and reading se
   PRIMARY KEY (thread, admin_key, started_at)
 );
 CREATE INDEX chat_admin_reads_seen ON chat_admin_reads(last_seen_at);
-ALTER TABLE chat_admin_reads ADD COLUMN kind TEXT NOT NULL DEFAULT 'read';   -- migration 34: 'read', 'cleared', 'paused', 'resumed', 'disconnected', 'reconnected', or (#1078, on an `act:<name>` thread, no migration) 'recording_stopped', 'recording_deleted', 'activity_deleted', 'session_deleted', 'access_revoked', 'person_deleted', 'reporter_removed', (#1487) 'group_renamed' or (#1251) 'respond_refused', or (#1328, with its words in `detail`) 'links_paused', 'links_resumed', 'link_removed', 'channel_edited' or 'channel_removed'
+ALTER TABLE chat_admin_reads ADD COLUMN kind TEXT NOT NULL DEFAULT 'read';   -- migration 34: 'read', 'cleared', 'paused', 'resumed', 'disconnected', 'reconnected', or (#1078, on an `act:<name>` thread, no migration) 'recording_stopped', 'recording_deleted', 'activity_deleted', 'session_deleted', 'access_revoked', 'person_deleted', 'reporter_removed', (#1487) 'group_renamed' or (#1251) 'respond_refused', or (#1328, with its words in `detail`) 'links_paused', 'links_resumed', 'link_removed', 'channel_edited', 'channel_removed', 'pin_removed' or 'pins_assigned', or 'memory_deleted' or 'memory_purged'
 ```
 
 Migration 35 (#1051; PostgreSQL and MariaDB main step 11) keeps a record until each person it names has seen it:
@@ -880,7 +880,7 @@ ALTER TABLE sessions ADD COLUMN resume_window_days INTEGER;   -- the days the ha
 
 It is read from the report's `resumeWindowDays` ([6.2](../06-reporter-protocol/06-02-the-report.md)) and decides how long a hidden Direct Message is kept ([7.5](07-05-lifecycle-timers.md)).
 
-A reading is one row for the reads of one thread by one Admin less than 30 minutes apart; `last_seen_at` moves on each read or ping. The other kinds
+A reading is one row for the reads of one thread by one Admin less than 30 minutes apart; `last_seen_at` moves on each read or ping, and a person a later read names that `people` does not hold is added to it and owed the row (#1458). A read of something else inside those 30 minutes starts another row (DECISIONS 98); `covered` holds what the reading has included, as JSON `{ "i": [ids and hashes], "n": newest time }` with at most 500 ids, never any text, and is empty for a row made by a ping or before SQLite migration 100 (PostgreSQL and MariaDB step 75), which takes the next read's without starting another. The other kinds
 are one row for each stop (an Admin's remove all messages, pause or resume), never a session. A look at a person's list of conversations is a reading of the
 thread `list:<id>` (the person's `people.id`, #1284). A row is protected until every person in `people` is in `seen`; after that it goes by retention. A person has seen a row when Podium sent it to their console: they loaded the
 group or conversation it is about, or, for a look at their list, their own overview. The row of a conversation they can no longer open is not seen on a thread,
@@ -983,10 +983,18 @@ The sweeper runs this hourly:
   skipped, since what is left of it would lower its figures, except the day the retention cutoff falls in: when no run
   has written it yet, as on the first run after an upgrade, it is written from what is left, so the oldest day can be
   partly built), in one transaction, so a run twice gives the
-  same rows. A day whose raw rows are already gone is left as it is. Rollup rows older than 395 days are deleted.
+  same rows. A day whose raw rows are already gone is left as it is, with one exception (#1798): a report that moves a session
+  from the day it was last seen to a later one notes that day, in a `rollup.stale.<day>` row of `settings`, and the next run
+  rebuilds it from the sessions still stored, also when none of them is left on it, so the session is counted on one day. A noted
+  day the session retention has reached is left as it was written, since sessions it has removed may be in it. Rollup rows older than 395 days are deleted.
   `peak_live_sessions` is the highest count of sessions live at one second, read from the day's samples while
   they last and never lowered once written (a day's figure only grows). `answers_daily` (#725) is the one rollup the run does not rebuild: it is written as answers are
   taken, the run only leaves its marker row for the day and deletes rows older than 395 days.
+  The rollups, and nothing else of the run, are also written before the first report read after midnight (server's zone), when no run has come since: a
+  report takes every day before today from them, and yesterday's last figures would otherwise be missing until the next run (#1665).
+  They are also written before a report when a session first heard of today started yesterday, which `sessions_started` counts there, and a report read while
+  the server starts waits for its first run (#1716). They are written too before a report when a session has reported on a later day
+  than before (#1798). When nothing stored was last seen on that day, the run raises its `sessions_started` and leaves the rest of the row alone.
 - A rollup holds no session content (see the schema). Admin > Server > Data lists each table, its row
   count, its oldest day and how long it is kept.
 - The Activity history (#432) is purged by its own run every 5 minutes, not by this hourly one, because the
@@ -1021,6 +1029,13 @@ database settings are (`PODIUM_DB`, `PODIUM_DATA_DIR`), with the `_FILE` ending 
 - A `PODIUM_DB` URL that holds a password while the setting is set stops the server at start and says to give the password one way.
   The setting with a SQLite `PODIUM_DB` stops the server at start too.
 - Without the setting, a URL that holds its password works as before.
+- A PostgreSQL or MariaDB URL with an `@` (or `%40`) in its database name stops the server at start, with a message that does not
+  repeat the URL. Three slashes, or a `/` in the password that is not written as `%2F`, make such a URL.
+- A value that is not a `kind://` URL but starts with `postgres:`, `postgresql:` or `mariadb:` in any case, or has a `:` and then an
+  `@` before any `/`, is a mistyped URL and not a SQLite file. It stops the server at start, and its label is
+  `sqlite://<unparseable>`. A SQLite file with such a name is written with `./` before it.
+- A label shows `<kind>://<unparseable>` when the URL cannot be read, or holds an `@` after the host, where a piece of the password
+  could be.
 - The password is never logged, returned by `/health` or put in an error, whichever way it came.
 
 **The check before start.** Before it migrates and before it opens any port, the server connects to its database and checks

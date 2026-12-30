@@ -59,7 +59,7 @@ describe('the upsert and insert-ignore sites', () => {
       'fleet.ts:samples:update', 'fleet.ts:samples:update', 'fleet.ts:session_waits:update', 'fleet.ts:sessions:update',
       'modelPrices.ts:settings:update', 'peerRights.ts:peer_owner_settings:update', 'peerRights.ts:peer_rights:update', 'peerSettings.ts:settings:update',
       'people.ts:person_machines:update','recordingSettings.ts:settings:update', 'recordings.ts:rec_sessions:update',
-      'reportQueries.ts:answers_daily:update', 'reportQueries.ts:answers_daily:update', 'reportQueries.ts:fleet_daily:update', 'reportQueries.ts:hour_peaks_daily:update',
+      'reportQueries.ts:answers_daily:update', 'reportQueries.ts:answers_daily:update', 'reportQueries.ts:fleet_daily:update', 'reportQueries.ts:hour_peaks_daily:update', 'reportQueries.ts:settings:update',
       'reporters.ts:reporter_ignores:update', 'reporters.ts:reporter_refusals:update', 'reporters.ts:reporter_sessions:update', 'reporters.ts:reporter_sessions:update', 'reporters.ts:reporters:update', 'reporters.ts:settings:update',
       'credentialHistory.ts:credential_replacement_told:update', 'brainAccess.ts:brain_reporters:update', 'brainAccess.ts:brain_reporters:update', 'brainAccess.ts:brain_reporters:update', 'brainReview.ts:brain_reviewers:update', 'brain.ts:brain_shown:update', 'schema.ts:brain_shown:update', 'brainSync.ts:brain_mirrors:update', 'brainSync.ts:brain_trash_marks:update', 'brainAccess.ts:brain_agent_maintainers:update', 'brainAccess.ts:brain_reporter_status:update', 'peerMessages.ts:agent_ids:update', 'projects.ts:directory_rules:update', 'projects.ts:session_projects:update', 'schema.ts:agent_ids:update', 'schema.ts:groups:skip', 'schema.ts:person_groups:update', 'tlsSettings.ts:settings:update', 'wallSettings.ts:settings:update',
     ].sort());
@@ -119,6 +119,14 @@ describe.skipIf(!TEST_MARIADB)('the upsert and insert-ignore sites on a database
     expect(after.length).toBe(before.length);
     expect(after.filter((r, i) => JSON.stringify(r) !== JSON.stringify(before[i])).length).toBe(1);
     expect(after.find((r) => r.key === 'neighbor')?.value).toBe('n');
+  });
+
+  it('a day a session has left: noted once, and taking the noted days leaves every other setting', async () => {
+    await db.run('INSERT INTO settings (key, value) VALUES (?, ?)', ['rollup.stalest', 'n']);
+    await s.fleet.markRollupStale('2026-11-01');
+    await s.fleet.markRollupStale('2026-11-01');
+    expect(await s.fleet.takeStaleRollupDays()).toEqual(['2026-11-01']);
+    expect(await db.all('SELECT key, value FROM settings ORDER BY key')).toEqual([{ key: 'rollup.stalest', value: 'n' }]);
   });
 
   it('sessions and session_waits: a second write replaces that session only', async () => {

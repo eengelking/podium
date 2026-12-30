@@ -63,7 +63,7 @@ interface SessionNow {
 type Status = "checking" | "locked" | "open" | "disabled";
 type TabId = "people" | "groups" | "archived" | "reporters" | "reporting" | "settings" | "certs" | "prices" | "spend" | "log" | "usage" | "rpeople" | "sessions" | "failures" | "tools" | "harness" | "activity" | "kept" | "stored" | "about" | "projects" | "record" | "pmem" | "mset";
 const PAGES: Record<TabId, { name: string; lead: string }> = {
-  people: { name: "People", lead: "Each person gets a token that only works with their own name. A report is accepted when the two match." },
+  people: { name: "People", lead: "Who reports to this server, with a token for the console and a certificate for the reporter." },
   groups: { name: "Groups", lead: "Arrange people into groups. The fleet wall shows a band per group." },
   archived: { name: "Archived channels", lead: ARCHIVED_LEAD },
   reporters: { name: "Reporters", lead: "Every reporter this server has heard from, and whether it is still reporting." },

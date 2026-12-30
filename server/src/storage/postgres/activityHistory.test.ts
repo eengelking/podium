@@ -220,12 +220,12 @@ describe.skipIf(!TEST_PG)('postgres activity history', () => {
       expect((await off.h.totals()).entries).toBe(0);
 
       const { h } = setup();
-      await h.addPodium('s', MAIN_LOOP, 'd1', { at: T0, text: 'x'.repeat(400), by: 'Ed', note: null }, META);
+      await h.addPodium('s', MAIN_LOOP, 'd1', { at: T0, text: 'x'.repeat(LIMITS.podiumText + 100), by: 'Ed', note: null }, META);
       const before = (await h.totals()).bytes;
       await h.updatePodium('s', 'd1', 'the session took it');
       expect((await h.page('s', MAIN_LOOP, null, 20)).entries[0]).toMatchObject({ note: 'the session took it' });
       expect((await h.totals()).bytes).toBe(before + 'the session took it'.length);
-      expect(await n('SELECT length(text) AS n FROM entries')).toBe(300);
+      expect(await n('SELECT length(text) AS n FROM entries')).toBe(LIMITS.podiumText);
       await h.removePodium('s', 'other');
       expect((await h.totals()).entries).toBe(1);
       await h.removePodium('s', 'd1');

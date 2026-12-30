@@ -2,10 +2,10 @@
 // memories is recorded first, on the person's `pmr:` thread, and the person is told in the console (Critical while it is live, Info after) and in each live reporter session, or from the record when none is live.
 // A delete or a purge is kept with its words on the `mact:` thread of each person told. An Admin who is a member of a project is a maintainer: what they do there is logged and tells no one. Never any text: the Admin,
 // the project and the reason the Admin typed. The time is injected.
-import type { AdminReads } from './chatAdminReads.js';
+import type { AdminReads, ReadMark } from './chatAdminReads.js';
 import type { ChatViewer } from './chatTypes.js';
 import { adminWho } from './credentialReplacements.js';
-import { MEMORY_ACT_PREFIX, PERSON_MEMORY_PREFIX, WHY_WORDS, isMemoryAct, memoryActLine, memoryActWords, memoryReadWords, personMemoryShowsReason, personMemoryThread, personOfMemoryThread } from './memoryReadWords.js';
+import { MEMORY_ACT_PREFIX, PERSON_MEMORY_PREFIX, WHY_WORDS, isMemoryAct, memoryActLine, memoryActWords, memoryReadWords, personMemoryShowsReason, personMemoryThread, personNameThread, isPersonNameThread, personOfMemoryThread } from './memoryReadWords.js';
 import { PROJECT_READ_PREFIX, parseProjectThread, projectPhrase, readerWho } from './projectReadWords.js';
 import { readSubject } from './chatAdminReads.js';
 import type { ProjectReads } from './projectReads.js';
@@ -88,18 +88,30 @@ export class MemoryReads {
     };
   }
 
+  /** As `audience`, for the name of a memory of `target` shown to the Admin through a link (#1850): the words say a name was seen and no more. */
+  async nameAudience(viewer: ChatViewer, target: MemoryOwner): Promise<MemoryAudience> {
+    const a = await this.audience(viewer, target);
+    const words = target.kind === 'personal'
+      ? `${adminWho(viewer.actor)} ${memoryReadWords(personNameThread(target.owner.id), true)}`
+      : `${readerWho(viewer.actor)} ${projectPhrase({ kind: 'memory-name' }, { project: target.project.name }, true)}`;
+    return { ...a, console: words, reporter: `${words}.` };
+  }
+
   /**
    * An Admin reads a person's own memories (the list, or one of them). Recorded first, so a read that cannot be recorded is not made: this rejects. A read of the Admin's own tells no one. `ping` keeps an open read live.
    * Writes the Admin log line once for each reading session. Returns how many live sessions of the person show it now.
    */
-  async readPersonal(viewer: ChatViewer, owner: { id: number; name: string }, what: 'list' | 'memory' | 'request' | 'flagged-memory', ping = false): Promise<number> {
+  async readPersonal(viewer: ChatViewer, owner: { id: number; name: string }, what: 'list' | 'memory' | 'request' | 'flagged-memory' | 'name', ping = false, mark?: ReadMark): Promise<number> {
     if (!viewer.admin || viewer.personId === null || viewer.personId === owner.id) return 0;
-    // A flagged memory opened with the reason it was flagged for is a thread of its own (#1586): the words, the notice and the record say so, and the record holds one row for it.
-    const thread = personMemoryThread(owner.id, what === 'flagged-memory');
+    // A flagged memory opened with the reason it was flagged for is a thread of its own (#1586), and so is a name seen through a link (#1850): the words, the notice and the record say so, and the record holds one row for it.
+    const thread = what === 'name' ? personNameThread(owner.id) : personMemoryThread(owner.id, what === 'flagged-memory');
     const subject = readSubject('pmem', thread, memoryReadWords(thread, true), { names: [owner.name], ids: [owner.id] });
-    const got = await this.d.reads.noteProject(viewer, subject, ping);
+    const got = await this.d.reads.noteProject(viewer, subject, ping, mark);
     if (got.changed) this.d.changed();
-    if (got.started && !ping) await this.d.log('memory_read', `${viewer.actor} ${what === 'list' ? `read ${owner.name}’s memory list` : what === 'request' ? `opened a request of ${owner.name}’s` : `opened a memory of ${owner.name}’s${what === 'flagged-memory' ? WHY_WORDS : ''}`}`, viewer.actor);
+    const did = {
+      list: `read ${owner.name}’s memory list`, request: `opened a request of ${owner.name}’s`, memory: `opened a memory of ${owner.name}’s`, 'flagged-memory': `opened a memory of ${owner.name}’s${WHY_WORDS}`, name: `saw the name of a memory of ${owner.name}’s`,
+    }[what];
+    if (got.started && !ping) await this.d.log('memory_read', `${viewer.actor} ${did}`, viewer.actor);
     return this.d.reads.sessionsOf(owner.id).length;
   }
 
@@ -163,7 +175,8 @@ export class MemoryReads {
       const id = personOfMemoryThread(r.thread);
       if (id === null || r.kind !== 'read') continue;
       const name = await nameOf(id);
-      out.push({ what: 'read', scope: 'person', aboutId: id, about: name, admin: r.admin, at: r.startedAt, endedAt: r.lastSeenAt, text: `${adminWho(r.admin)} read ${name}’s memories${personMemoryShowsReason(r.thread) ? WHY_WORDS : ''}`, told: [name], toldMore: 0 });
+      const did = isPersonNameThread(r.thread) ? `saw the name of one of ${name}’s memories` : `read ${name}’s memories${personMemoryShowsReason(r.thread) ? WHY_WORDS : ''}`;
+      out.push({ what: 'read', scope: 'person', aboutId: id, about: name, admin: r.admin, at: r.startedAt, endedAt: r.lastSeenAt, text: `${adminWho(r.admin)} ${did}`, told: [name], toldMore: 0 });
     }
     const projects = new Map<number, string | null>();
     const maintainers = new Map<number, { names: string[]; more: number }>();

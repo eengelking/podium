@@ -1,5 +1,5 @@
 // The brain's rate limits (#1398, SPEC 13.7): sliding windows in memory, per key. A call over a limit is answered `429` with `Retry-After` and counts nothing, so a caller that waits that long is let in.
-// Nothing is stored: a restart forgets the counts. The numbers are the defaults of 13.9; the Admin's setting that lowers them comes with Admin > Memories.
+// Nothing is stored: a restart forgets the counts. The numbers are those of 13.9 and are fixed: no setting changes them.
 
 export interface Rate {
   max: number;

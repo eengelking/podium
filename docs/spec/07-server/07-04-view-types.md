@@ -57,7 +57,7 @@ interface SessionView {
   }[];
   clearedFrom: string | null;           // the session this one continues after a /clear (5.8)
   recording?: RecordingView | null;     // #353: { state: 'recording' | 'stopped' | 'limit', limit, startedBy, startedAt, stoppedBy, stoppedAt, keptUntil, bytes, loops: { loop, name, recorded }[], ownerAllows }; everything the wall and the page show about a recording and no text; null or absent when nothing is chosen or kept
-  agents: AgentView[];                  // AgentReport + modelFamily + costUsdEst + modelLabel and modelProvider (string | null, #945; the row and the panel read the label, with `model` as its title) + promptChars and answerChars (number | null: the length of the agent's prompt and of its answer in characters, from the stored `prompt_chars` and `answer_chars`; null when the reporter did not send them)
+  agents: AgentView[];                  // AgentReport + modelFamily + costUsdEst + modelLabel and modelProvider (string | null, #945; the row and the panel read the label, with `model` as its title) + promptChars and answerChars (number | null: the length of the agent's prompt and of its answer in characters, computed from the texts stored in `agent_texts`; null when the reporter did not send them); and `background` on a `running` agent that has stopped on work of its own (#1267), held in memory from the newest report, absent otherwise
   series: { tokensPerSec: number[]; peakContext: number[]; running: number[]; blowoutSecondsAgo: number[] };  // 60 points, oldest first; peakContext in 0..1; missing seconds zero-filled
 }
 ```

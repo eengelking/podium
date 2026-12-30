@@ -1,6 +1,6 @@
 {
   "name": "podium-reporter",
-  "version": "1.8.0",
+  "version": "1.8.1",
   "description": "Reports this Claude Code session (model, effort, plan, agents, context, cost, git, failures) to a local Podium fleet console.",
   "types": "./types/index.d.ts",
   "agents": [
@@ -109,7 +109,7 @@
     "brain": {
       "type": "string",
       "title": "Allow the brain",
-      "description": "What this machine allows Podium's brain to do for its sessions. off: Nothing. The default. sync: Agents can search and save memories with tools, and memory files are synced, while Claude Code keeps its own memory. memory: The brain takes the place of Claude Code's own memory. Memories are loaded when a session starts and every prompt you submit is searched. A session does the lowest of this option, the Podium server's Brain switch, and the mode you set for this machine in Podium > My reporters, and one with no person behind it never has the brain. The nine podium_brain tools are offered while this is not off; file sync comes in a later release.",
+      "description": "What this machine allows Podium's brain to do for its sessions. off: Nothing. The default. sync: Agents can search and save memories with tools, and you can have memory folders synced (Podium > My reporters), while Claude Code keeps its own memory. memory: The brain takes the place of Claude Code's own memory. Memories are loaded when a session starts and every prompt you submit is searched. A session does the lowest of this option, the Podium server's Brain switch, and the mode you set for this machine in Podium > My reporters, and one with no person behind it never has the brain. The podium_brain tools are offered while this is not off.",
       "options": [
         "off",
         "sync",

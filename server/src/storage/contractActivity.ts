@@ -3,6 +3,7 @@
 // (`sameOnAll`).
 import { it, expect } from 'vitest';
 import { sameOnAll, type Openers } from './contractSame.js';
+import { redactBounded } from '../../../plugin/core/diffRedact.js';
 import { ACTIVITY_HISTORY_DEFAULTS } from '../fleet/activityHistoryTypes.js';
 import { MAIN_LOOP, RECORDING_DEFAULTS, type ActivityEntry, type RecordingBatch, type Report } from '../fleet/protocol.js';
 import { fixtureReport } from '../fleet/testing.js';
@@ -69,6 +70,47 @@ export function activityCases(o: Openers): void {
     });
     expect(t.get('stored')).toBeGreaterThan(0);
     expect(t.get('stored again (nothing new)')).toBe(0);
+  });
+
+  it('agrees on every adapter that a long message sent from Podium is kept whole, in the Activity history and on its recorded prompt (#1818)', async () => {
+    // Plan feedback at the message limit is the longest line Podium adds: its own words and then 20,000 characters, here of multi-byte text.
+    const message = 'é漢😀\n'.repeat(4000);
+    const text = `No, keep planning: ${message}`;
+    const t = await sameOnAll(o, async (s, rec) => {
+      const memory = { now: T0, live: new Set(['s1']) };
+      const stores = activityOf(s, memory);
+      await rec('add', stores.history.addPodium('s1', MAIN_LOOP, 'ref-1', { at: T0 + 1, text, by: 'ed', note: null }, META('one')));
+      await rec('page', stores.history.page('s1', MAIN_LOOP, null));
+      await rec('totals', stores.history.totals());
+      const r = stores.recordings;
+      r.noteOption('s1', true);
+      await rec('record', r.start('s1', [MAIN_LOOP], 'ed', META('one')));
+      await r.notePodiumPrompt('s1', MAIN_LOOP, { at: T0, text: message, by: 'ed' }, 'ref-2');
+      await rec('prompt', r.accept('s1', { v: 1, sentAt: T0, entries: [{ loop: MAIN_LOOP, seq: 1, at: T0 + 2, kind: 'prompt', text: message }] }, META('one')));
+      await rec('replay', r.page('s1', null, 10, MAIN_LOOP));
+    });
+    expect(text).toHaveLength(message.length + 19);
+    expect((t.get('page') as { entries: { text: string }[] }).entries[0]!.text).toBe(text);
+    const prompt = (t.get('replay') as { entries: { kind: string; text: string; by: string | null }[] }).entries.find((e) => e.kind === 'prompt')!;
+    expect(prompt).toMatchObject({ text: message, by: 'ed' });
+  });
+
+  it('agrees on every adapter that a recorded prompt is matched to a message from Podium that holds a secret (#1818)', async () => {
+    // The reporter redacts its prompt entry on the machine; the message Podium remembers is the one typed. Fake secrets, in pieces.
+    const password = 'hunter2' + 'hunter2';
+    const message = `log in with --password ${password} at https://deploy:${password}@example.test and set DB_PASSWORD=${password}`;
+    const recorded = redactBounded(message).text;
+    const t = await sameOnAll(o, async (s, rec) => {
+      const r = activityOf(s, { now: T0, live: new Set(['s1']) }).recordings;
+      r.noteOption('s1', true);
+      await rec('record', r.start('s1', [MAIN_LOOP], 'ed', META('one')));
+      await r.notePodiumPrompt('s1', MAIN_LOOP, { at: T0, text: message, by: 'ed' }, 'ref-1');
+      await rec('prompt', r.accept('s1', { v: 1, sentAt: T0, entries: [{ loop: MAIN_LOOP, seq: 1, at: T0 + 2, kind: 'prompt', text: recorded }] }, META('one')));
+      await rec('replay', r.page('s1', null, 10, MAIN_LOOP));
+    });
+    expect(recorded).not.toContain(password);
+    const prompt = (t.get('replay') as { entries: { kind: string; by: string | null }[] }).entries.find((e) => e.kind === 'prompt')!;
+    expect(prompt.by).toBe('ed');
   });
 
   it('agrees on every adapter for the Activity history purge, preview, deletes, dropping missing sessions and forgetting one', async () => {

@@ -63,8 +63,10 @@ export function useBrainAccess(api: BrainSwitchesApi | undefined, on: boolean, b
   const [err, setErr] = useState("");
   const [said, setSaid] = useState("");
   const [version, setVersion] = useState(0);
-  /** Changes not yet saved: a timed read would take back what they show. */
+  /** Changes not yet saved: a read would take back what they show, so none is asked for until the last of them is saved, which reads again (#1617). */
   const saving = useRef(0);
+  /** Settles once every change made so far is answered: the next one is sent only then, so two quick ones cannot reach the server the wrong way round (#1617). */
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
 
   /** The reads asked for, and the newest one whose answer is shown or has been overtaken by a change. */
   const asked = useRef(0);
@@ -85,6 +87,7 @@ export function useBrainAccess(api: BrainSwitchesApi | undefined, on: boolean, b
     }
   }, [api]);
   const reload = useCallback(async () => {
+    if (saving.current) return;
     await read();
     setVersion((v) => v + 1);
   }, [read]);
@@ -107,8 +110,10 @@ export function useBrainAccess(api: BrainSwitchesApi | undefined, on: boolean, b
     // A read that is out now would take the change back.
     settled.current = asked.current;
     saving.current++;
+    const sent = queue.current.then(save);
+    queue.current = sent.catch(() => {});
     try {
-      await save();
+      await sent;
       if (card) raiseSaid({ id: `machine-${card.r.key}`, title: `${card.r.machine} updated`, text: card.text });
     } catch (e) {
       setErr(`Could not save the change: ${failWords(e)}. Nothing changed.`);

@@ -434,11 +434,11 @@ body.podium-resizing .podium .cols { transition: none; }
 /* agent tree */
 .podium .tw { overflow-x: auto; position: relative; }
 /* --deep (set on .tw) is how many levels the agent tree goes past two: each widens the Task column by one 16px guide, and the table scrolls sideways in .tw, so a deep row keeps as much text as a second-level one (#101). */
-.podium .trow { display: grid; grid-template-columns: minmax(calc(210px + var(--deep, 0) * 16px), 1fr) 148px 52px 142px 64px 64px 70px 104px; gap: 10px; align-items: center; padding: 0 12px; min-height: 36px; border-bottom: 1px solid var(--grid); width: 100%; min-width: calc(948px + var(--deep, 0) * 16px); }
+.podium .trow { display: grid; grid-template-columns: minmax(calc(194px + var(--deep, 0) * 16px), 1fr) 148px 52px 142px 64px 64px 70px 120px; gap: 10px; align-items: center; padding: 0 12px; min-height: 36px; border-bottom: 1px solid var(--grid); width: 100%; min-width: calc(948px + var(--deep, 0) * 16px); }
 /* A column the session's harness cannot report is absent from every row, so the row loses its track (#944). The tracks are the ones above. */
-.podium .trow.no-eff { grid-template-columns: minmax(calc(210px + var(--deep, 0) * 16px), 1fr) 148px 142px 64px 64px 70px 104px; min-width: calc(886px + var(--deep, 0) * 16px); }
-.podium .trow.no-ctx { grid-template-columns: minmax(calc(210px + var(--deep, 0) * 16px), 1fr) 148px 52px 64px 64px 70px 104px; min-width: calc(796px + var(--deep, 0) * 16px); }
-.podium .trow.no-eff.no-ctx { grid-template-columns: minmax(calc(210px + var(--deep, 0) * 16px), 1fr) 148px 64px 64px 70px 104px; min-width: calc(734px + var(--deep, 0) * 16px); }
+.podium .trow.no-eff { grid-template-columns: minmax(calc(194px + var(--deep, 0) * 16px), 1fr) 148px 142px 64px 64px 70px 120px; min-width: calc(886px + var(--deep, 0) * 16px); }
+.podium .trow.no-ctx { grid-template-columns: minmax(calc(194px + var(--deep, 0) * 16px), 1fr) 148px 52px 64px 64px 70px 120px; min-width: calc(796px + var(--deep, 0) * 16px); }
+.podium .trow.no-eff.no-ctx { grid-template-columns: minmax(calc(194px + var(--deep, 0) * 16px), 1fr) 148px 64px 64px 70px 120px; min-width: calc(734px + var(--deep, 0) * 16px); }
 .podium .trow.hd { min-height: 28px; color: var(--muted); font-size: 11.5px; position: sticky; top: 0; background: var(--surface); z-index: 1; }
 .podium button.trow:hover { background: var(--hover); }
 .podium button.trow[aria-current="true"] { background: var(--sel); }
@@ -785,10 +785,10 @@ body.notices-open { overflow: hidden; }
 .podium .trow.hd button[aria-pressed="true"] { color: var(--ink); font-weight: 600; }
 
 @media (max-width: 1280px) {
-  .podium .trow { grid-template-columns: minmax(calc(200px + var(--deep, 0) * 16px), 1fr) 148px 52px 150px 64px 70px 104px; }
-  .podium .trow.no-eff { grid-template-columns: minmax(calc(200px + var(--deep, 0) * 16px), 1fr) 148px 150px 64px 70px 104px; }
-  .podium .trow.no-ctx { grid-template-columns: minmax(calc(200px + var(--deep, 0) * 16px), 1fr) 148px 52px 64px 70px 104px; }
-  .podium .trow.no-eff.no-ctx { grid-template-columns: minmax(calc(200px + var(--deep, 0) * 16px), 1fr) 148px 64px 70px 104px; }
+  .podium .trow { grid-template-columns: minmax(calc(200px + var(--deep, 0) * 16px), 1fr) 148px 52px 150px 64px 70px 120px; }
+  .podium .trow.no-eff { grid-template-columns: minmax(calc(200px + var(--deep, 0) * 16px), 1fr) 148px 150px 64px 70px 120px; }
+  .podium .trow.no-ctx { grid-template-columns: minmax(calc(200px + var(--deep, 0) * 16px), 1fr) 148px 52px 64px 70px 120px; }
+  .podium .trow.no-eff.no-ctx { grid-template-columns: minmax(calc(200px + var(--deep, 0) * 16px), 1fr) 148px 64px 70px 120px; }
   .podium .trow .c-tok { display: none; }
   .podium { --rail-base: 224px; }
   .podium .cols { --side-w: 310px; }
@@ -1119,7 +1119,8 @@ body.notices-open { overflow: hidden; }
 .podium .mono-g.sm, .podium .gtile.sm { width: 18px; height: 18px; font-size: 9px; }
 .podium .gtile.sm { border-radius: 5px; }
 .podium .mono-g.special, .podium .gtile.special { border-style: dashed; color: var(--muted); }
-.podium .you { font-size: 11px; font-weight: 500; color: var(--muted); border: 1px solid var(--border); border-radius: 4px; padding: 0 5px; white-space: nowrap; }
+/* The owner tag chip. A span only: the feed's row for what was sent from Podium is an li.you, and wraps like the other rows (#1575). */
+.podium span.you { font-size: 11px; font-weight: 500; color: var(--muted); border: 1px solid var(--border); border-radius: 4px; padding: 0 5px; white-space: nowrap; }
 .podium .tg { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; }
 .podium .chipbtn { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border); font-size: 12px; color: var(--ink2); }
 .podium .chipbtn:hover:not(:disabled) { background: var(--hover); }
@@ -1531,8 +1532,6 @@ body.notices-open { overflow: hidden; }
 .podium .replay .feedfoot.stat { height: auto; }
 .podium .replay .errbox { color: var(--crit-text); font-size: 12.5px; border: 1px solid color-mix(in srgb, var(--crit-text) 40%, transparent); border-radius: 8px; padding: 12px 16px; }
 .podium .replay .formacts { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-/* A prompt is a .you row, as the feed draws one sent from Podium; the owner tag's own .you rule (a bordered, unbreakable chip) is taken off it here. */
-.podium .replay .feed li.you { white-space: normal; border-width: 0 0 1px; border-radius: 0; }
 .podium .replay .feed li:last-child { border-bottom: 0; }
 .podium .feed li.mark { box-shadow: inset 3px 0 0 var(--warn); background: color-mix(in srgb, var(--warn) 8%, transparent); }
 .podium .feed li.cur { outline: 2px solid var(--sonnet); outline-offset: -2px; }
@@ -1605,3 +1604,18 @@ body.notices-open { overflow: hidden; }
 /* The top bar button wraps the tag under its words when the bar is narrow. */
 .podium .tb-me.ar-wrap { flex-wrap: wrap; max-width: 100%; }
 .podium .top .btn.ar-marked { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 2px 6px; }
+
+/* A table drawn from Markdown (components/Markdown.tsx, #1840), wherever it is drawn. At the app's narrow width each row is a small card and each cell says its column. */
+.podium table.md-table { width: auto; max-width: 100%; margin: 0 0 10px; border-collapse: collapse; table-layout: auto; }
+.podium table.md-table th, .podium table.md-table td { padding: 5px 10px; border: 1px solid var(--grid); text-align: left; vertical-align: top; white-space: normal; overflow-wrap: break-word; text-transform: none; }
+.podium table.md-table th { font-weight: 650; color: var(--ink); background: var(--bg); }
+.podium table.md-table code { overflow-wrap: anywhere; }
+/* A second-level item takes no number: the step after it keeps the next one. */
+.podium ul li.md-sub, .podium ol li.md-sub { margin-left: 20px; list-style: circle; counter-increment: list-item 0; }
+@media (max-width: 720px) {
+  .podium table.md-table, .podium table.md-table tbody, .podium table.md-table tr, .podium table.md-table td { display: block; width: auto; }
+  .podium table.md-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .podium table.md-table tr { border: 1px solid var(--grid); border-radius: 6px; margin-bottom: 8px; padding: 4px 0; }
+  .podium table.md-table td { border: 0; padding: 3px 10px; overflow-wrap: anywhere; }
+  .podium table.md-table td::before { content: attr(data-l); display: block; font-size: 12px; font-weight: 650; color: var(--muted); }
+}

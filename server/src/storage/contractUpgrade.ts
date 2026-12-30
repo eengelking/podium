@@ -384,6 +384,20 @@ export function upgradeCases(o: UpgradeOpeners): void {
       await s.close();
     }
   });
+  it('takes what a read included into a reading made before a record held it, without starting another, when the database is upgraded (DECISIONS 98, #1458)', async () => {
+    const MIN = 60_000;
+    const old: LegacyAdminRead = { thread: 'ask:sa', adminKey: 'root', admin: 'Root', startedAt: T0 - MIN, lastSeenAt: T0 - MIN };
+    const s = await o.openUpgraded([], [], [], [], [], [old]);
+    try {
+      const reads = s.chat({ now: () => T0 + MIN }).adminReads;
+      expect(await reads.touch('ask:sa', 'Root', null, 30 * MIN, [11], { items: ['a'], liveMs: 30_000 })).toMatchObject({ started: false, record: { startedAt: T0 - MIN } });
+      expect(await reads.touch('ask:sa', 'Root', null, 30 * MIN, [11], { items: ['a'], liveMs: 30_000 })).toMatchObject({ started: false });
+      expect(await reads.touch('ask:sa', 'Root', null, 30 * MIN, [11], { items: ['b'], liveMs: 30_000 })).toMatchObject({ started: true });
+      expect(await reads.list('ask:sa')).toHaveLength(2);
+    } finally {
+      await s.close();
+    }
+  });
   it('reads an Admin\'s record made before a record had a kind as a reading, in order, that live and touch treat as a reading, when the database is upgraded (#1034)', async () => {
     const MIN = 60_000;
     const read = (adminKey: string, admin: string, startedAt: number, lastSeenAt: number, thread = 'group:ed'): LegacyAdminRead => ({ thread, adminKey, admin, startedAt, lastSeenAt });

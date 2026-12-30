@@ -1,6 +1,7 @@
-// The text of a memory as the board draws it (#1675, mockup/podium-align-my-memories.html md() and inline()): paragraphs, headings, lists with one level of nesting, bold, code, and [[links]] as buttons. Every piece is a
-// text node or an element built here: the text of a memory is data and never becomes markup. A search's words are marked wherever they are in the text.
+// The text of a memory as the board draws it (#1675, #1840, mockup/podium-align-my-memories.html section 36): the console's Markdown, with [[links]] as buttons and a search's words marked wherever they are in
+// the text. Every piece is a text node or an element: the text of a memory is data and never becomes markup.
 import { Fragment, type ReactNode } from "react";
+import { Markdown } from "./components/Markdown";
 import { hashOf } from "./memoriesView";
 
 /** The memory a [[link]] names: by its ID (`[[id:...]]`, the form a save stores) or by its title, with no prefix and `_` as `-`, as the board matches them. */
@@ -53,93 +54,21 @@ const open = (id: string): void => {
   window.location.hash = hashOf({ view: "memory", id });
 };
 
-function Inline({ text, targets, words }: { text: string; targets: LinkTargets; words: readonly string[] }) {
-  return (
-    <>
-      {text.split(/(`[^`]*`)/).map((part, i) => {
-        if (part.length > 1 && part.startsWith("`") && part.endsWith("`"))
-          return (
-            <code key={i}>
-              <Marked text={part.slice(1, -1)} words={words} />
-            </code>
-          );
-        return (
-          <Fragment key={i}>
-            {part.split(/(\*\*(?:[^*]|\*(?!\*))+\*\*|\[\[[^[\]]+\]\])/).map((piece, j) => {
-              if (piece.startsWith("**") && piece.endsWith("**") && piece.length > 4)
-                return (
-                  <b key={j}>
-                    <Marked text={piece.slice(2, -2)} words={words} />
-                  </b>
-                );
-              if (piece.startsWith("[[") && piece.endsWith("]]")) {
-                const ref = piece.slice(2, -2);
-                const id = ref.startsWith("id:") ? ref.slice(3) : targets.byTitle.get(titleKey(ref));
-                const name = id === undefined ? undefined : targets.byId.get(id);
-                if (id !== undefined && name !== undefined)
-                  return (
-                    <button key={j} type="button" className="mm-open mm-link" onClick={() => open(id)}>
-                      <Marked text={name} words={words} />
-                    </button>
-                  );
-                return <Marked key={j} text={ref.startsWith("id:") ? "a memory that was deleted" : ref} words={words} />;
-              }
-              return <Marked key={j} text={piece} words={words} />;
-            })}
-          </Fragment>
-        );
-      })}
-    </>
-  );
-}
-
-type ListBlock = { kind: "list"; tag: "ul" | "ol"; items: { text: string; sub: boolean }[] };
-type Block = { kind: "p"; text: string } | { kind: "h"; text: string } | ListBlock;
-
-/** The blocks of a text: a line is a paragraph, a `#` line a heading, and a run of `-`, `*` or `1.` lines a list whose lines indented by two or more spaces are its second level. */
-export function blocksOf(text: string): Block[] {
-  const out: Block[] = [];
-  let list: ListBlock | null = null;
-  for (const line of text.split("\n")) {
-    const li = /^(\s*)(?:([-*])|\d+\.)\s(.*)$/.exec(line);
-    if (li) {
-      const tag = li[2] ? "ul" : "ol";
-      const sub = (li[1] ?? "").length >= 2;
-      if (list === null || (!sub && list.tag !== tag)) {
-        list = { kind: "list", tag, items: [] };
-        out.push(list);
-      }
-      list.items.push({ text: (li[3] ?? "").trimStart(), sub });
-      continue;
-    }
-    list = null;
-    const hashes = /^#+/.exec(line);
-    if (hashes) out.push({ kind: "h", text: line.slice(hashes[0].length).trimStart() });
-    else if (line.trim()) out.push({ kind: "p", text: line });
-  }
-  return out;
-}
-
-/** A memory's text, drawn from its blocks. `targets` makes a [[link]] a button; `words` marks a search's words. */
-export function Md({ text, targets, words = [] }: { text: string; targets: LinkTargets; words?: readonly string[] }) {
-  return (
-    <>
-      {blocksOf(text).map((b, i) => {
-        if (b.kind === "p") return <p key={i}><Inline text={b.text} targets={targets} words={words} /></p>;
-        if (b.kind === "h") return <p key={i} className="mm-h"><Inline text={b.text} targets={targets} words={words} /></p>;
-        const Tag = b.tag;
-        return (
-          <Tag key={i}>
-            {b.items.map((it, j) => (
-              <li key={j} className={it.sub ? "mm-sub" : undefined}>
-                <Inline text={it.text} targets={targets} words={words} />
-              </li>
-            ))}
-          </Tag>
-        );
-      })}
-    </>
-  );
+/** A memory's text, drawn as Markdown (#1840). `targets` makes a [[link]] a button, or plain words with `plain` (where there is no page to open, #1850); `words` marks a search's words. */
+export function Md({ text, targets, words = [], plain = false }: { text: string; targets: LinkTargets; words?: readonly string[]; plain?: boolean }) {
+  const marked = (s: string): ReactNode => <Marked text={s} words={words} />;
+  const wiki = (ref: string): ReactNode => {
+    const id = ref.startsWith("id:") ? ref.slice(3) : targets.byTitle.get(titleKey(ref));
+    const name = id === undefined ? undefined : targets.byId.get(id);
+    if (id === undefined || name === undefined) return marked(ref.startsWith("id:") ? "a memory that was deleted" : ref);
+    if (plain) return marked(name);
+    return (
+      <button type="button" className="mm-open mm-link" onClick={() => open(id)}>
+        {marked(name)}
+      </button>
+    );
+  };
+  return <Markdown source={text} breaks headingFrom={3} wiki={wiki} text={marked} />;
 }
 
 /** The plain words of a text, for a search to match: a link is its title, bold and code lose their marks. */
